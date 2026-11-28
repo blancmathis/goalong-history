@@ -61,6 +61,7 @@ Target: parity with Cold Turkey Blocker Pro, as far as macOS allows.
 | Breaks | « Pauses » |
 | Frozen Turkey | « Geler le Mac » |
 | Friction instead of a block | « Ralentir » (list action), « Renoncer » / « Continuer » |
+| Cover without closing | « Recouvrir sans fermer » (list action) |
 | Protection level | Standard / Renforcée |
 
 The red screen reuses this program model (`BlockProgram`, range locks, `programWeakening`) for its
@@ -235,6 +236,38 @@ shows them; `goalong friction [DAY]` prints them.
 the delay, lowering `continueMinutes` are allowed (stricter).
 
 **Freeze.** Unchanged: a freeze ignores `slowDown` lists.
+
+## Recouvrir sans fermer (T-060 L1)
+
+A list can cover a target instead of closing it. Nothing is terminated, hidden or killed: the app and
+the tab keep their work.
+
+**Model.** `action` gains `cover`. Strength: `slowDown` < `cover` < `block`. On disk a cover list is
+written `"action":"block","cover":true`, so an older build reads a block (stronger, never a
+data reset); the decoder also accepts `"action":"cover"` (CLI input). `cover:true` with
+`slowDown` is refused. `block-lists` prints `action: "cover"`; `block-list show` prints the stored
+form (`action: "block"`, `cover: true`).
+
+**Stacking.** The strongest active list acts: block, then cover, then slow down.
+
+**App.** When a covered app is in front (activation or sample), Goalong puts a panel over every
+screen and Space (`canJoinAllSpaces`, `fullScreenAuxiliary`, under the menu bar) and takes the
+keyboard. It says the app, the list and the range end, and offers « Revenir à <app> »: the last
+regular app in front that no list stopped (else « Passez à une autre app avec ⌘⇥ »). Goalong in
+front keeps the cover. It falls when an allowed app (or an exempt app such as Finder) comes in
+front, when the covered app quits, or when the rule no longer covers it (range end, pause, a
+stronger rule). Background samples never cover.
+
+**Site.** The usual veil covers the window but the tab is never closed, even for an unreadable
+address; it drops when the address is allowed.
+
+**Allow-only.** With `cover`, any unlisted app in front (exemptions aside) is covered.
+
+**Lock.** Under a lock only a stronger action is accepted: `slowDown` → `cover` → `block`.
+`block` → `cover` and `cover` → `slowDown` are refused. The page only offers stronger choices.
+
+**Limits.** The site veil does not take the keyboard. An older build that rewrites the file drops
+`cover` (the list stays a block).
 
 ## Observation (reuse, no second observer)
 

@@ -218,7 +218,7 @@ private extension BlockRule {
         let key = BlockRule.Key(weekdays: draft.weekdays, start: draft.startMinute, end: draft.endMinute, lock: draft.lock)
         let parts = lists.filter { draft.listIDs.contains($0.id) }.map { list in
             ListPart(id: list.id, rangeIDs: [], name: list.name,
-                     kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : .block, state: .idle)
+                     kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : list.effectiveAction == .cover ? .cover : .block, state: .idle)
         }
         let red = draft.hasRedPart ? RedPart(rangeID: UUID(), intensity: draft.red ? draft.intensity : 0,
                                              brightness: draft.brightness, enabled: true, state: .idle) : nil

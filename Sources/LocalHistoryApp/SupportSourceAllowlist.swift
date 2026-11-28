@@ -38,6 +38,7 @@ enum SupportSourceAllowlist {
         "BlockRuleRow.swift",
         "BlockingAXLane.swift",
         "BlockingController.swift",
+        "BlockingCoverViews.swift",
         "BlockingEnforcement.swift",
         "BlockingFormat.swift",
         "BlockingListAdditionFailure.swift",

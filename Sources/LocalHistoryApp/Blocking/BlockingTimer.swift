@@ -91,9 +91,9 @@ enum BlockingTimerSelection {
             BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { $0 - (usage.quotaSecondsUsed[list.id] ?? 0) }
         }
         /// Same order as `BlockingController.enforce`: a used quota veils for both actions,
-        /// a block list without quota always veils.
+        /// a block or cover list without quota always veils.
         func veils(_ list: BlockList) -> Bool {
-            quotaLeft(list).map { $0 <= 0 } ?? (list.effectiveAction == .block)
+            quotaLeft(list).map { $0 <= 0 } ?? (list.effectiveAction != .slowDown)
         }
         var candidates: [BlockingVisibleTimer] = []
 

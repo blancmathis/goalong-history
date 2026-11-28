@@ -119,7 +119,8 @@ import SwiftUI
         // R4d-26 (tour 2): a block list with nothing in it blocks nothing yet; it must not claim « ces sites et apps ».
         let empty = list.sites.isEmpty && list.apps.isEmpty && (list.keywords?.isEmpty ?? true)
         let blocks = empty && list.mode != .allowOnly ? "Ne bloque encore rien" : "Bloque l’accès \(blockedSubject(list))"
-        var parts = [list.effectiveAction == .slowDown ? "Ralentit de \(list.delaySeconds) secondes" : blocks]
+        var parts = [list.effectiveAction == .slowDown ? "Ralentit de \(list.delaySeconds) secondes"
+                     : list.effectiveAction == .cover && !(empty && list.mode != .allowOnly) ? "Recouvre sans fermer \(blockedSubject(list))" : blocks]
         if let quota = list.quotaMinutesPerDay { parts.append("\(BlockingFormat.duration(minutes: quota)) libres par jour") }
         if let breaks = list.breaks { parts.append("\(breaks.count) pause\(breaks.count > 1 ? "s" : "")") }
         return parts.joined(separator: ", ")
@@ -257,9 +258,11 @@ import SwiftUI
             part("Quand on l’ouvre") {
                 VStack(alignment: .leading, spacing: 12) {
                     GoalongSegmentedControl("Action", selection: Binding(get: { list.effectiveAction }, set: { action in
-                        var next = list; next.action = action == .block ? nil : .slowDown; controller.save(next)
-                    }), options: [BlockList.Action.block, .slowDown]) {
-                        $0 == .block ? "Bloquer" : "Ralentir"
+                        // Under a lock only a stronger action is offered (slowDown < cover < block, T-060 L1).
+                        guard !stricterOnly || action.strength >= list.effectiveAction.strength else { return }
+                        var next = list; next.action = action == .block ? nil : action; controller.save(next)
+                    }), options: [BlockList.Action.block, .cover, .slowDown]) {
+                        switch $0 { case .block: return "Bloquer"; case .cover: return "Recouvrir sans fermer"; case .slowDown: return "Ralentir" }
                     }
                     .disabled(stricterOnly && list.effectiveAction == .block)
                     .accessibilityIdentifier("blocking-list-action")
@@ -692,10 +695,15 @@ struct BlockingActionPicture: View {
     let list: BlockList
     /// An app is asked to quit, never force-quit: one that asks to save is hidden instead.
     static let blockText = "Bloqué tout de suite : le site est couvert, l’app est priée de quitter. Si elle demande d’enregistrer, elle est masquée, jamais forcée : rien n’est perdu."
+    /// T-060 L1: nothing closes, nothing hides; Goalong covers the app and takes the keyboard.
+    static let coverText = "Recouvert tout de suite : Goalong couvre l’app et prend le clavier, le site est voilé. Rien n’est fermé ni masqué : l’app et l’onglet restent ouverts."
     var body: some View {
         HStack(spacing: 10) {
             ZStack(alignment: .leading) {
-                if list.effectiveAction == .block {
+                if list.effectiveAction == .cover {
+                    Image(systemName: "rectangle.on.rectangle").font(.system(size: 14, weight: .semibold)).foregroundStyle(LHTheme.text)
+                        .frame(width: 18, height: 18)
+                } else if list.effectiveAction == .block {
                     // A « no entry » sign, not a box: it must not read as a checkbox or a close button.
                     Image(systemName: "nosign").font(.system(size: 14, weight: .semibold)).foregroundStyle(LHTheme.text)
                         .frame(width: 18, height: 18)
@@ -710,15 +718,16 @@ struct BlockingActionPicture: View {
                     }
                 }
             }
-            .frame(width: list.effectiveAction == .block ? 18 : 66, alignment: .leading)
-            Text(list.effectiveAction == .block
-                 ? Self.blockText
+            .frame(width: list.effectiveAction == .slowDown ? 66 : 18, alignment: .leading)
+            Text(list.effectiveAction == .block ? Self.blockText
+                 : list.effectiveAction == .cover ? Self.coverText
                  : "Attendre \(list.delaySeconds) s, puis renoncer ou continuer \(list.allowanceMinutes) min. Une app est masquée, jamais fermée.")
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(list.effectiveAction == .block ? "Action : bloquer" : "Action : ralentir de \(list.delaySeconds) secondes")
+        .accessibilityLabel(list.effectiveAction == .block ? "Action : bloquer"
+                            : list.effectiveAction == .cover ? "Action : recouvrir sans fermer" : "Action : ralentir de \(list.delaySeconds) secondes")
     }
 
     private var tile: some View {

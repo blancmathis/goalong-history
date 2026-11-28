@@ -19,7 +19,11 @@ struct BlockList: Codable, Identifiable, Equatable, Hashable {
     /// Minutes the list allows per local day while it is active, before it blocks.
     var quotaMinutesPerDay: Int?
     var breaks: BlockBreaks?
-    enum Action: String, Codable { case block, slowDown }
+    /// T-060 L1: `cover` lays a Goalong panel over the app (or a veil over the page) and never closes it.
+    /// Strength: `slowDown < cover < block`; under a lock only a stronger action is accepted.
+    enum Action: String, Codable { case block, slowDown, cover
+        var strength: Int { switch self { case .slowDown: return 0; case .cover: return 1; case .block: return 2 } }
+    }
     var action: Action?
     var slowDownSeconds: Int?
     var continueMinutes: Int?
@@ -41,6 +45,60 @@ struct BlockList: Codable, Identifiable, Equatable, Hashable {
     }
 
     var isEmpty: Bool { sites.isEmpty && apps.isEmpty && (keywords ?? []).isEmpty && mode == .block }
+}
+
+/// T-060 L1: `cover` is written as `"action": "block", "cover": true`. A build before L1 ignores the extra key and
+/// reads a block (stronger, never weaker) instead of failing on an unknown action and setting the whole file aside.
+/// `"action": "cover"` is read too (CLI input).
+extension BlockList {
+    private enum CodingKeys: String, CodingKey {
+        case id, name, mode, sites, exceptions, keywords, reason, triggers, earn, apps, program
+        case quotaMinutesPerDay, breaks, action, slowDownSeconds, continueMinutes, cover
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        mode = try c.decode(Mode.self, forKey: .mode)
+        sites = try c.decode([BlockSiteRule].self, forKey: .sites)
+        exceptions = try c.decodeIfPresent([BlockSiteRule].self, forKey: .exceptions)
+        keywords = try c.decodeIfPresent([String].self, forKey: .keywords)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        triggers = try c.decodeIfPresent(BlockTriggers.self, forKey: .triggers)
+        earn = try c.decodeIfPresent(BlockEarn.self, forKey: .earn)
+        apps = try c.decode([BlockAppRule].self, forKey: .apps)
+        program = try c.decode(BlockProgram.self, forKey: .program)
+        quotaMinutesPerDay = try c.decodeIfPresent(Int.self, forKey: .quotaMinutesPerDay)
+        breaks = try c.decodeIfPresent(BlockBreaks.self, forKey: .breaks)
+        action = try c.decodeIfPresent(Action.self, forKey: .action)
+        slowDownSeconds = try c.decodeIfPresent(Int.self, forKey: .slowDownSeconds)
+        continueMinutes = try c.decodeIfPresent(Int.self, forKey: .continueMinutes)
+        if try c.decodeIfPresent(Bool.self, forKey: .cover) == true {
+            // Only a block (or absent action) carries the flag; a slow-down list with it is not a document this code wrote.
+            guard action == nil || action == .block || action == .cover else {
+                throw DecodingError.dataCorruptedError(forKey: .cover, in: c, debugDescription: "cover needs action block")
+            }
+            action = .cover
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(name, forKey: .name); try c.encode(mode, forKey: .mode)
+        try c.encode(sites, forKey: .sites)
+        try c.encodeIfPresent(exceptions, forKey: .exceptions); try c.encodeIfPresent(keywords, forKey: .keywords)
+        try c.encodeIfPresent(reason, forKey: .reason); try c.encodeIfPresent(triggers, forKey: .triggers)
+        try c.encodeIfPresent(earn, forKey: .earn)
+        try c.encode(apps, forKey: .apps); try c.encode(program, forKey: .program)
+        try c.encodeIfPresent(quotaMinutesPerDay, forKey: .quotaMinutesPerDay); try c.encodeIfPresent(breaks, forKey: .breaks)
+        if action == .cover {
+            try c.encode(Action.block, forKey: .action); try c.encode(true, forKey: .cover)
+        } else {
+            try c.encodeIfPresent(action, forKey: .action)
+        }
+        try c.encodeIfPresent(slowDownSeconds, forKey: .slowDownSeconds); try c.encodeIfPresent(continueMinutes, forKey: .continueMinutes)
+    }
 }
 
 /// A normalized `host[/path]` or explicit loopback `host:port[/path]`. Domain rules include

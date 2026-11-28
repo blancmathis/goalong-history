@@ -581,7 +581,8 @@ struct FocusPlanChip: View {
         let names = lists.map(\.name).joined(separator: ", ")
         // R-84: the state first, then the group (« Bloqué : Réseaux sociaux, Vidéo »).
         if !phase.isWork && !session.blockDuringBreaks { return "Libre pendant le repos : \(names)" }
-        return lists.allSatisfy { $0.effectiveAction == .slowDown } ? "Ralenti : \(names)" : "Bloqué : \(names)"
+        if lists.allSatisfy({ $0.effectiveAction == .slowDown }) { return "Ralenti : \(names)" }
+        return lists.allSatisfy { $0.effectiveAction == .cover } ? "Recouvert : \(names)" : "Bloqué : \(names)"
     }
 
     private func act(_ action: () throws -> Void) {

@@ -40,7 +40,7 @@ struct BlockRule: Identifiable, Equatable {
 
     /// One list the rule blocks, with the ranges of its program that carry this rule.
     struct ListPart: Identifiable, Equatable {
-        enum Kind: Equatable { case block, slowDown, allowOnly }
+        enum Kind: Equatable { case block, cover, slowDown, allowOnly }
         var id: UUID
         var rangeIDs: [UUID]
         var name: String
@@ -121,7 +121,7 @@ enum BlockRules {
                 if parts[key] == nil { keys.append(key) }
                 parts[key, default: []].append(BlockRule.ListPart(
                     id: list.id, rangeIDs: ranges.map(\.id), name: list.name,
-                    kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : .block,
+                    kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : list.effectiveAction == .cover ? .cover : .block,
                     state: listState(ranges, running: input.runningRanges, runningEnds: input.runningRangeEnds, stopped: input.stoppedRanges,
                                      now: input.now, calendar: input.calendar),
                     pause: ranges.lazy.compactMap(\.pause).first))
@@ -279,6 +279,7 @@ extension BlockRule {
             if !names.isEmpty { parts.append("\(verb) \(Self.joined(names))") }
         }
         sentence("Bloque", .block)
+        sentence("Recouvre sans fermer", .cover)
         sentence("Ralentit", .slowDown)
         sentence("Autorise seulement", .allowOnly)
         if let red {

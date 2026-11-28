@@ -482,7 +482,8 @@ unconditional replacement route.
 
 The list uses the native BlockList schema: id, name, mode (block/allowOnly), sites [{pattern}],
 apps [{bundleIdentifier,name}], program {ranges,lockedUntil?}, optional exceptions, keywords, reason,
-triggers, earn, quotaMinutesPerDay, breaks, action, slowDownSeconds and continueMinutes. Each range
+triggers, earn, quotaMinutesPerDay, breaks, action (block/slowDown/cover), slowDownSeconds,
+continueMinutes and cover (stored form of the cover action: action block + cover true). Each range
 requires id, weekdays (ISO 1…7), startMinute/endMinute (0…1440), optional lock and pause.
 end <= start crosses midnight. Give all required native fields; use show as the editable source.
 Unknown fields, duplicate IDs, out-of-bounds values and malformed rules are refused before native

@@ -16,6 +16,10 @@ import SwiftUI
     func updateProtection(locked: Bool) -> BlockingProtectionState
     func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String)
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String)
+    /// T-060 L1: a Goalong panel over the app in front, with the keyboard. Never terminate, hide or kill.
+    func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?)
+    func clearCover()
+    var coveredTarget: BlockingObservation? { get }
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void)
     func clearSite()
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void)
@@ -34,6 +38,9 @@ extension BlockingEnforcementBackend {
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get { nil } set {} }
     func invalidateSiteActions() {}
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {}
+    func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {}
+    func clearCover() {}
+    var coveredTarget: BlockingObservation? { nil }
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void) {}
     func clearSlowDown() {}
     func renounceSlowDown(_ target: BlockingObservation) {}
@@ -216,6 +223,73 @@ enum BlockingAppQuit {
         running.hide()
         showAppNotice(target, app: app, block: block, listName: listName)
     }
+    // MARK: Cover (T-060 L1)
+
+    private var coverPanels: [NSPanel] = []
+    private var coverTarget: BlockingObservation?
+    private var coverPresentation: CoveredAppPresentation?
+    private var coverReturn: BlockingCoverReturn?
+    private var coverTokens: [NSObjectProtocol] = []
+    var coveredTarget: BlockingObservation? { coverTarget }
+
+    func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
+        guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
+              running.bundleIdentifier == target.bundleIdentifier, running.activationPolicy == .regular else { return }
+        terminations[target.pid]?.cancel(); terminations[target.pid] = nil
+        if let id = block.feedback?.listID { _ = onBlockPresented?(target, id) }
+        // Only a still-running app is offered: the cover never launches anything.
+        let back = returnTo.flatMap { value -> BlockingCoverReturn? in
+            guard value.pid != target.pid, value.bundleIdentifier != target.bundleIdentifier,
+                  let other = NSRunningApplication(processIdentifier: value.pid), !other.isTerminated,
+                  other.bundleIdentifier == value.bundleIdentifier else { return nil }
+            return value
+        }
+        let returnName = back.flatMap { value in NSRunningApplication(processIdentifier: value.pid).map { $0.localizedName ?? value.bundleIdentifier } }
+        let presentation = CoveredAppPresentation(appName: running.localizedName ?? app.name, bundleIdentifier: target.bundleIdentifier,
+                                                  listName: listName, end: block.end, lock: block.lock, returnName: returnName)
+        coverTarget = target; coverReturn = back
+        if coverPresentation != presentation || coverPanels.isEmpty { coverPresentation = presentation; rebuildCover() }
+        if coverTokens.isEmpty {
+            coverTokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.rebuildCover() }
+            })
+            coverTokens.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                Task { @MainActor in if let self, pid != nil, pid == self.coverTarget?.pid { self.clearCover() } }
+            })
+        }
+        for panel in coverPanels { panel.orderFrontRegardless() }
+        // The keyboard comes to Goalong, so typing never reaches the covered app.
+        NSApp.activate(ignoringOtherApps: true); coverPanels.first?.makeKeyAndOrderFront(nil)
+    }
+    private func rebuildCover() {
+        for panel in coverPanels { panel.close() }; coverPanels.removeAll()
+        guard let presentation = coverPresentation, coverTarget != nil else { return }
+        for screen in NSScreen.screens {
+            let panel = BlockingFreezePanel(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            configure(panel)
+            // Above the Dock and every app window, under the menu bar: Goalong's menu stays reachable.
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
+            panel.contentView = host(CoveredAppShield(presentation: presentation, onReturn: { [weak self] in self?.returnFromCover() }), frame: screen.frame)
+            panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless(); coverPanels.append(panel)
+        }
+    }
+    private func returnFromCover() {
+        guard let back = coverReturn else { return }
+        // Activation only, never a launch (privacy audit: one reviewed launcher in this file).
+        guard let running = NSRunningApplication(processIdentifier: back.pid), running.bundleIdentifier == back.bundleIdentifier,
+              !running.isTerminated else { return }
+        running.activate(options: [.activateIgnoringOtherApps])
+        // The activation of that app lifts the cover through `enforce`.
+    }
+    func clearCover() {
+        guard coverTarget != nil || !coverPanels.isEmpty else { return }
+        for panel in coverPanels { panel.close() }; coverPanels.removeAll()
+        for token in coverTokens { NotificationCenter.default.removeObserver(token); NSWorkspace.shared.notificationCenter.removeObserver(token) }
+        coverTokens.removeAll()
+        coverTarget = nil; coverPresentation = nil; coverReturn = nil
+    }
+
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void) {
         var presentation = presentation
         if let id = presentation.feedback?.listID { presentation.feedback = onBlockPresented?(target, id) ?? presentation.feedback }
@@ -234,7 +308,7 @@ enum BlockingAppQuit {
         }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         panel.alphaValue = 1; panel.orderFrontRegardless(); veil = panel
-        if veilTarget?.pid != target.pid || veilTarget?.windowBoundary != target.windowBoundary
+        if !presentation.keepsTab, veilTarget?.pid != target.pid || veilTarget?.windowBoundary != target.windowBoundary
             || veilTarget?.url != target.url || veilTarget?.privateWindow != target.privateWindow
             || target.at.throttleElapsed(since: lastTabClose) >= 1.5 {
             lastTabClose = target.at
@@ -371,6 +445,7 @@ enum BlockingAppQuit {
     func shutdown() {
         invalidateSiteActions()
         clearSlowDown()
+        clearCover()
         updateFreeze(nil)
         veilClear?.cancel(); noticeClear?.cancel()
         for work in terminations.values { work.cancel() }; terminations.removeAll()

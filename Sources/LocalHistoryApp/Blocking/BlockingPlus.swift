@@ -71,6 +71,8 @@ struct BlockingVeilPresentation: Equatable {
     var pauseBudget: String?
     /// D1b: a pause runs, but another rule keeps this blocked (« … bloque encore. »).
     var heldBy: String?
+    /// T-060 L1: a cover list veils the page and never closes the tab.
+    var keepsTab = false
 }
 
 extension BlockingRules {

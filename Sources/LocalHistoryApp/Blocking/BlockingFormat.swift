@@ -182,6 +182,7 @@ enum BlockingFormat {
             parts.append("\(weekdays(first.weekdays)) \(range(first))\(more)")
         }
         if list.effectiveAction == .slowDown { parts.append("ralentir \(list.delaySeconds) s") }
+        if list.effectiveAction == .cover { parts.append("recouvrir sans fermer") }
         if let quota = list.quotaMinutesPerDay { parts.append("\(duration(minutes: quota)) par jour") }
         if let breaks = list.breaks { parts.append("\(breaks.count) pause\(breaks.count > 1 ? "s" : "") de \(breaks.minutes) min") }
         return parts.joined(separator: ", ")
@@ -189,7 +190,8 @@ enum BlockingFormat {
 
     /// « Ralenti » when every list only slows down, else « Bloqué ».
     static func verb(_ lists: [BlockList]) -> String {
-        !lists.isEmpty && lists.allSatisfy({ $0.effectiveAction == .slowDown }) ? "Ralenti" : "Bloqué"
+        !lists.isEmpty && lists.allSatisfy({ $0.effectiveAction == .slowDown }) ? "Ralenti"
+            : !lists.isEmpty && lists.allSatisfy({ $0.effectiveAction == .cover }) ? "Recouvert" : "Bloqué"
     }
 
     /// « tant que Xcode est ouvert » for a trigger block; at most two app names.

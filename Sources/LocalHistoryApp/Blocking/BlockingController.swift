@@ -89,6 +89,8 @@ import LocalHistoryQueryCLI
     private var protectionNotice: String?
     private var lastGood: BlockingDocument?
     private var lastObservation: BlockingObservation?
+    /// The last regular app in front that no list stopped: the cover's « Revenir à » target (T-060 L1).
+    private(set) var lastAllowedApp: BlockingCoverReturn?
     private var unreadableSince: [Int32: Date] = [:]
     var onObservationRequirementChanged: ((Bool) -> Void)?
     /// Called after each refresh, sample or allowance: the timer capsule re-reads `timerInput`.
@@ -390,8 +392,11 @@ import LocalHistoryQueryCLI
     /// The list's own settings (« stricter only », shared by a running block and a protected rule): nil = the change
     /// only adds or hardens. `prefix` starts most refusals.
     nonisolated static func contentWeakening(_ current: BlockList, _ next: BlockList, prefix: String) -> String? {
-        if (current.effectiveAction == .block && next.effectiveAction == .slowDown)
-            || next.delaySeconds < current.delaySeconds || next.allowanceMinutes > current.allowanceMinutes {
+        // T-060 L1: slowDown < cover < block. Only a stronger action is accepted.
+        if next.effectiveAction.strength < current.effectiveAction.strength {
+            return (prefix + "l’action peut seulement devenir plus forte (ralentir, puis recouvrir, puis bloquer).")
+        }
+        if next.delaySeconds < current.delaySeconds || next.allowanceMinutes > current.allowanceMinutes {
             return (prefix + "Ralentir peut seulement devenir plus strict.")
         }
         if next.mode != current.mode { return ("Le mode ne change pas pendant un verrou.") }
@@ -1760,9 +1765,17 @@ import LocalHistoryQueryCLI
 
     private func enforce(_ target: BlockingObservation) {
         guard let backend else { return }
-        guard target.sessionAvailable, !BlockingRules.exempt(target) else { presentedAttempt = nil; backend.clearSite(); if frictionTarget?.isBrowser == true { clearFriction() }; return }
+        guard target.sessionAvailable, !BlockingRules.exempt(target) else {
+            presentedAttempt = nil; backend.clearSite(); if frictionTarget?.isBrowser == true { clearFriction() }
+            // Goalong in front (its cover took the keyboard) or a non-regular helper keep the cover: the covered app
+            // stays behind it. Another exempt app the member chose in front (Finder…) lifts it.
+            if target.isForeground, target.sessionAvailable, target.regular, target.pid != ProcessInfo.processInfo.processIdentifier,
+               !ProductIdentity.isGoalong(target.bundleIdentifier) { backend.clearCover() }
+            else if let covered = backend.coveredTarget, !coverStillRequired(covered) { backend.clearCover() }
+            return
+        }
         if target.isForeground, let freeze, freeze.mode == .shield, !freeze.allowedApps.contains(where: { $0.bundleIdentifier == target.bundleIdentifier }) {
-            presentedAttempt = nil; clearFriction(); backend.returnToShield(); return
+            presentedAttempt = nil; clearFriction(); backend.clearCover(); backend.returnToShield(); return
         }
         let blockedSite = false
         var slowCandidates: [(BlockList, BlockingActiveBlock)] = []
@@ -1772,7 +1785,8 @@ import LocalHistoryQueryCLI
         let addressUnreadable = target.isBrowser && !target.isActivation && !target.isInternalPage && target.url == nil
         if !addressUnreadable { unreadableSince[target.pid] = nil }
         var siteRulesSeen = false
-        for list in lists.sorted(by: { $0.effectiveAction == .block && $1.effectiveAction != .block }) {
+        // The strongest list acts: block, then cover, then slow down (T-060 L1).
+        for list in lists.sorted(by: { $0.effectiveAction.strength > $1.effectiveAction.strength }) {
             guard let block = rulingBlock(for: list.id) else { continue }
             let usage = todayUsage()
             if pauseEnd(of: list.id, at: target.at) != nil { continue }
@@ -1792,7 +1806,9 @@ import LocalHistoryQueryCLI
                 if target.isForeground || target.isActivation { slowCandidates.append((list, block)) }
                 continue
             }
-            if special == nil, list.effectiveAction == .block, list.quotaMinutesPerDay != nil, quotaLeft { continue }
+            if special == nil, list.effectiveAction != .slowDown, list.quotaMinutesPerDay != nil, quotaLeft { continue }
+            // A cover acts on the app in front only; a background sample leaves it alone.
+            if list.effectiveAction == .cover, !target.isForeground { continue }
             clearFriction()
             if !target.isBrowser || (list.mode == .block && list.apps.contains(where: { $0.bundleIdentifier == target.bundleIdentifier })) {
                 backend.clearSite()
@@ -1800,14 +1816,21 @@ import LocalHistoryQueryCLI
                     ?? BlockAppRule(bundleIdentifier: target.bundleIdentifier, name: target.bundleIdentifier)
                 var presentationBlock = block; presentationBlock.feedback = feedback(for: list.id)
                 presentationBlock.start = wallFrame(block.start); presentationBlock.end = wallFrame(block.end)
+                if list.effectiveAction == .cover {
+                    backend.coverApp(target, app: app, block: presentationBlock, listName: list.name, returnTo: lastAllowedApp)
+                    return
+                }
+                backend.clearCover()
                 if list.effectiveAction == .slowDown { backend.blockSlowDownApp(target, app: app, block: presentationBlock, listName: list.name) }
                 else { backend.blockApp(target, app: app, block: presentationBlock, listName: list.name) }
             } else {
+                if target.isForeground { backend.clearCover() }
                 let reason = special ?? list.quotaMinutesPerDay.map { BlockingVeilPresentation.Reason.quotaUsed(target.url ?? "", minutes: $0) } ?? .site(target.url ?? "")
-                let presentation = BlockingVeilPresentation(reason: reason, listName: list.name, start: wallFrame(block.start), end: wallFrame(block.end),
+                var presentation = BlockingVeilPresentation(reason: reason, listName: list.name, start: wallFrame(block.start), end: wallFrame(block.end),
                     lock: block.lock, breakMinutes: pauseMinutes(listID: list.id), breaksLeft: block.breaksLeft[list.id] ?? 0,
                     feedback: feedback(for: list.id), extraBreak: offersExtraBreak(listID: list.id),
                     pauseBudget: pauseBudget(listID: list.id), heldBy: pauseHolder(listID: list.id))
+                presentation.keepsTab = list.effectiveAction == .cover
                 backend.blockSite(target, presentation: presentation) { [weak self] in self?.breakFromVeil(listID: list.id) }
             }
             return
@@ -1815,11 +1838,33 @@ import LocalHistoryQueryCLI
         // No site list ruled this observation: a later one starts its own 3 s window.
         if !siteRulesSeen { unreadableSince[target.pid] = nil }
         if target.isForeground { presentedAttempt = nil } else { presentedAppAttempts[target.pid] = nil }
+        if target.isForeground {
+            // Any allowed app in front lifts the cover; it becomes the cover's « Revenir à » target.
+            backend.clearCover()
+            if target.regular, !target.isBrowser || target.url != nil || target.isInternalPage {
+                lastAllowedApp = BlockingCoverReturn(bundleIdentifier: target.bundleIdentifier, pid: target.pid)
+            }
+        }
         if !blockedSite { backend.clearSite() }
         if let (list, _) = slowCandidates.first(where: { !isFrictionAllowed(target, list: $0.0) }) {
             showFriction(target, list: list)
         } else if frictionTarget?.isBrowser == true { clearFriction() }
         else if let current = friction, !activeBlocks.contains(where: { $0.listIDs.contains(current.listID) }) { clearFriction() }
+    }
+
+    /// T-060 L1: true while the strongest list that would act on `target` now is a cover list. The cover stays
+    /// while Goalong is in front; it falls when its range ends, a pause starts or a stronger rule takes over.
+    func coverStillRequired(_ target: BlockingObservation) -> Bool {
+        guard target.sessionAvailable, !BlockingRules.exempt(target), freeze == nil else { return false }
+        let usage = todayUsage()
+        for list in lists.sorted(by: { $0.effectiveAction.strength > $1.effectiveAction.strength }) {
+            guard rulingBlock(for: list.id) != nil, pauseEnd(of: list.id, at: clock()) == nil,
+                  BlockingRules.wouldBlock(target, list: list) else { continue }
+            let quotaLeft = BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { (usage.quotaSecondsUsed[list.id] ?? 0) < $0 } ?? true
+            if quotaLeft, list.quotaMinutesPerDay != nil || list.effectiveAction == .slowDown { continue }
+            return list.effectiveAction == .cover
+        }
+        return false
     }
 
     /// The block a veil speaks for when several cover one list (a free session inside a locked range):
@@ -1846,6 +1891,8 @@ import LocalHistoryQueryCLI
                   pauseEnd(of: list.id, at: now) == nil else { continue }
             let special = BlockingRules.hasSites(list) && !target.isInternalPage && target.url == nil && (!siteBlockingAvailable
                 || unreadableSince[target.pid].map({ now.throttleElapsed(since: $0) >= 3 }) == true)
+            // A cover list keeps the tab (T-060 L1): it never asks for a tab close, even for an unreadable address.
+            if list.effectiveAction == .cover { continue }
             let required = special || (BlockingRules.wouldBlock(target, list: list)
                 && (list.effectiveAction == .slowDown
                     || (BlockingRules.effectiveQuotaSeconds(list, usage: usage).map({ (usage.quotaSecondsUsed[list.id] ?? 0) >= $0 }) ?? true)))
@@ -1915,7 +1962,7 @@ import LocalHistoryQueryCLI
         guard let value = friction, let target = frictionTarget, clock() >= value.readyAt, let list = list(value.listID) else { return }
         refresh(enforceLast: false)
         guard freeze == nil, activeBlocks.contains(where: { $0.listIDs.contains(list.id) }),
-            !lists.contains(where: { candidate in candidate.effectiveAction == .block && activeBlocks.contains { $0.listIDs.contains(candidate.id) }
+            !lists.contains(where: { candidate in candidate.effectiveAction != .slowDown && activeBlocks.contains { $0.listIDs.contains(candidate.id) }
                 && pauseEnd(of: candidate.id, at: clock()) == nil
                 && (BlockingRules.effectiveQuotaSeconds(candidate, usage: todayUsage()).map { (todayUsage().quotaSecondsUsed[candidate.id] ?? 0) >= $0 } ?? true)
                 && BlockingRules.wouldBlock(target, list: candidate) }) else { clearFriction(); return }

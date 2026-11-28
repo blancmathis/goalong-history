@@ -298,11 +298,14 @@ struct BlockingStopRequest: Identifiable {
         let lists = block.listIDs.compactMap(controller.list)
         if !lists.isEmpty, lists.allSatisfy({ $0.effectiveAction == .slowDown }) {
             words = words.replacingOccurrences(of: "Bloqué jusqu", with: "Ralenti jusqu")
+        } else if !lists.isEmpty, lists.allSatisfy({ $0.effectiveAction == .cover }) {
+            words = words.replacingOccurrences(of: "Bloqué jusqu", with: "Recouvert jusqu")
         }
         let origin: String
         if case .program = block.origin { origin = ", selon le programme" } else { origin = "" }
         if triggerApps(block) != nil {
-            words = lists.allSatisfy({ $0.effectiveAction == .slowDown }) ? "Ralenti tant que l’app est ouverte" : "Bloqué tant que l’app est ouverte"
+            words = lists.allSatisfy({ $0.effectiveAction == .slowDown }) ? "Ralenti tant que l’app est ouverte"
+                : lists.allSatisfy({ $0.effectiveAction == .cover }) ? "Recouvert tant que l’app est ouverte" : "Bloqué tant que l’app est ouverte"
             symbol = "app.badge"
         }
         return Label(words + origin, systemImage: symbol)
