@@ -57,6 +57,68 @@ extension BlockLock {
 
 private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength >= b.strength ? a : b }
 
+/// T-060 L2: which password stops a « Mot de passe » range. Shown only once a named password exists.
+@MainActor struct BlockingPasswordProfilePicker: View {
+    @ObservedObject var controller: BlockingController
+    @Binding var profile: UUID?
+
+    var body: some View {
+        if !controller.passwordProfiles.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Mot de passe", selection: $profile) {
+                    Text("Mot de passe de blocage").tag(UUID?.none)
+                    ForEach(controller.passwordProfiles) { summary in
+                        Text(summary.defined ? summary.name : "\(summary.name) (illisible)").tag(UUID?.some(summary.id))
+                    }
+                }
+                .pickerStyle(.menu).fixedSize()
+                .accessibilityIdentifier("blocking-password-profile")
+                if profile.map({ id in !controller.passwordProfiles.contains { $0.id == id } }) == true {
+                    Text("Ce mot de passe n’existe plus : choisissez-en un autre.")
+                        .font(.system(size: 12)).foregroundStyle(LHTheme.warning)
+                } else if !controller.passwordAvailable(profile) {
+                    Text("Ce mot de passe n’est pas utilisable : la plage serait verrouillée.")
+                        .font(.system(size: 12)).foregroundStyle(LHTheme.warning)
+                }
+            }
+        }
+    }
+}
+
+/// T-060 L2: the named passwords, under the blocking password in « Protection ».
+@MainActor struct BlockingPasswordProfileRows: View {
+    @ObservedObject var controller: BlockingController
+    @Binding var purpose: BlockingPasswordSheet.Purpose?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(controller.passwordProfiles) { summary in
+                HStack(spacing: 12) {
+                    Image(systemName: "key").font(.system(size: 13)).foregroundStyle(LHTheme.tertiaryText)
+                        .frame(width: 20).accessibilityHidden(true)
+                    Text(summary.name).font(.system(size: 13))
+                    Spacer(minLength: 12)
+                    Menu(summary.defined ? (summary.inUse ? "En cours" : "Défini") : "Illisible") {
+                        Button("Renommer…") { purpose = .renameProfile(summary.id) }
+                        Button("Changer…") { purpose = .changeProfile(summary.id) }
+                        Button("Supprimer…") { purpose = .deleteProfile(summary.id) }
+                    }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .foregroundStyle(LHTheme.secondaryText)
+                }
+                .frame(minHeight: 32)
+                .accessibilityIdentifier("blocking-password-profile-row")
+            }
+            if controller.passwordProfiles.count < BlockPasswordProfile.maximumCount {
+                Button("Ajouter un mot de passe nommé…") { purpose = .createProfile }
+                    .buttonStyle(LHQuietButtonStyle()).controlSize(.small)
+                    .padding(.leading, 32).padding(.vertical, 6)
+                    .accessibilityIdentifier("blocking-password-profile-add")
+            }
+        }
+    }
+}
+
 /// Every use of the blocking password: choose it, unlock one block, change or remove it.
 @MainActor struct BlockingPasswordSheet: View {
     enum Purpose: Equatable {
@@ -67,6 +129,11 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         case remove
         /// One break more for a password block whose breaks of the day are used.
         case extraBreak(UUID, what: String)
+        /// T-060 L2: a named password, for the rules that should not share the blocking password.
+        case createProfile
+        case renameProfile(UUID)
+        case changeProfile(UUID)
+        case deleteProfile(UUID)
     }
 
     @ObservedObject var controller: BlockingController
@@ -75,11 +142,12 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
     @State private var old = ""
     @State private var new = ""
     @State private var again = ""
+    @State private var name = ""
     @State private var message: String?
     @State private var deriving = false
     @FocusState private var focused: Field?
 
-    enum Field: Hashable { case old, new }
+    enum Field: Hashable { case old, new, name }
 
     /// Long enough that it is not guessed, short enough that a friend types it without a fuss.
     static let minimumLength = 6
@@ -91,21 +159,29 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if purpose == .create { handOver }
+            if purpose == .create || purpose == .createProfile { handOver }
             VStack(alignment: .leading, spacing: 10) {
+                if needsName {
+                    GoalongFormField(title: "Nom") {
+                        TextField("", text: $name)
+                            .textFieldStyle(GoalongFieldStyle()).focused($focused, equals: .name)
+                            .accessibilityLabel("Nom du mot de passe")
+                            .accessibilityIdentifier("blocking-password-name")
+                    }
+                }
                 if needsOld {
-                    GoalongFormField(title: purpose == .change ? "Mot de passe actuel" : "Mot de passe de blocage") {
+                    GoalongFormField(title: oldTitle) {
                         SecureField("", text: $old)
                             .textFieldStyle(GoalongFieldStyle()).focused($focused, equals: .old)
-                            .accessibilityLabel(purpose == .change ? "Mot de passe actuel" : "Mot de passe de blocage")
+                            .accessibilityLabel(oldTitle)
                             .accessibilityIdentifier("blocking-password-field")
                     }
                 }
                 if needsNew {
-                    GoalongFormField(title: purpose == .change ? "Nouveau mot de passe" : "Mot de passe") {
+                    GoalongFormField(title: isChange ? "Nouveau mot de passe" : "Mot de passe") {
                         SecureField("", text: $new)
                             .textFieldStyle(GoalongFieldStyle()).focused($focused, equals: .new)
-                            .accessibilityLabel(purpose == .change ? "Nouveau mot de passe" : "Mot de passe")
+                            .accessibilityLabel(isChange ? "Nouveau mot de passe" : "Mot de passe")
                             .accessibilityIdentifier("blocking-password-new")
                     }
                     GoalongFormField(title: "Confirmer le mot de passe") {
@@ -132,11 +208,35 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         .font(.system(size: 13))
         .padding(28).frame(width: 480)
         .background(LHTheme.pageBackground)
-        .onAppearWhenShown { focused = Self.firstField(purpose) }
+        .onAppearWhenShown {
+            if case .renameProfile(let id) = purpose { name = controller.passwordProfileName(id) ?? "" }
+            focused = Self.firstField(purpose)
+        }
     }
 
     /// T-063: the field that takes the keys when the sheet opens: the password to check, or the new one for « create ».
-    static func firstField(_ purpose: Purpose) -> Field { purpose == .create ? .new : .old }
+    static func firstField(_ purpose: Purpose) -> Field {
+        switch purpose {
+        case .create: return .new
+        case .createProfile, .renameProfile: return .name
+        default: return .old
+        }
+    }
+
+    private var profileID: UUID? {
+        switch purpose {
+        case .renameProfile(let id), .changeProfile(let id), .deleteProfile(let id): return id
+        default: return nil
+        }
+    }
+
+    private var profileName: String { profileID.flatMap(controller.passwordProfileName) ?? "" }
+    private var isChange: Bool { if case .changeProfile = purpose { return true }; return purpose == .change }
+    private var oldTitle: String {
+        if isChange { return "Mot de passe actuel" }
+        if profileID != nil { return "Mot de passe « \(profileName) »" }
+        return "Mot de passe de blocage"
+    }
 
     /// The point of the password: someone else keeps it.
     private var handOver: some View {
@@ -164,6 +264,10 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         case .change: return "Changer le mot de passe"
         case .remove: return "Supprimer le mot de passe"
         case .extraBreak: return "Pause supplémentaire"
+        case .createProfile: return "Nouveau mot de passe nommé"
+        case .renameProfile: return "Renommer le mot de passe"
+        case .changeProfile: return "Changer « \(profileName) »"
+        case .deleteProfile: return "Supprimer « \(profileName) »"
         }
     }
 
@@ -174,6 +278,11 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         case .unlock(_, let what), .extraBreak(_, let what): return what
         case .change: return "Possible seulement quand aucun blocage « Mot de passe » n’est actif ou prévu."
         case .remove: return "Possible seulement quand aucun blocage « Mot de passe » n’est actif ou prévu."
+        case .createProfile:
+            return "Un mot de passe à part, pour les plages qui le choisissent. Le mot de passe de blocage ne les arrête pas."
+        case .renameProfile: return "Le mot de passe reste le même."
+        case .changeProfile: return "Possible seulement quand aucun blocage qui l’utilise n’est actif ou prévu."
+        case .deleteProfile: return "Possible seulement quand plus aucune plage ne l’utilise."
         }
     }
 
@@ -184,6 +293,10 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         case .change: return "Changer"
         case .remove: return "Supprimer"
         case .extraBreak: return "Prendre la pause"
+        case .createProfile: return "Enregistrer"
+        case .renameProfile: return "Renommer"
+        case .changeProfile: return "Changer"
+        case .deleteProfile: return "Supprimer"
         }
     }
 
@@ -195,11 +308,18 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         return "Annuler"
     }
 
-    private var needsOld: Bool { purpose != .create }
-    private var needsNew: Bool { purpose == .create || purpose == .change }
+    private var needsOld: Bool {
+        switch purpose {
+        case .create, .createProfile, .renameProfile: return false
+        default: return true
+        }
+    }
+    private var needsNew: Bool { purpose == .create || purpose == .createProfile || isChange }
+    private var needsName: Bool { purpose == .createProfile || profileID != nil && !needsOld }
 
     private var ready: Bool {
         (!needsOld || !old.isEmpty) && (!needsNew || new.count >= Self.minimumLength)
+            && (!needsName || BlockPasswordProfile.normalizedName(name) != nil)
     }
 
     private func submit() {
@@ -211,8 +331,15 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         // The slow key derivation runs off the main actor; the checks and counters run in `apply()` right after.
         deriving = true
         let oldText = needsOld ? old : nil, newText = needsNew ? new : nil
+        var profile = profileID
+        if case .unlock(let id, _) = purpose { profile = controller.passwordProfileID(forBlock: id) }
+        if case .renameProfile(let id) = purpose {
+            // Renaming asks no password: nothing to derive.
+            if let refusal = controller.renamePasswordProfile(id, to: name) { message = refusal } else { clear(); onClose() }
+            return
+        }
         Task { @MainActor in
-            await controller.prepareDerivations(old: oldText, new: newText)
+            await controller.prepareDerivations(old: oldText, new: newText, profile: profile)
             deriving = false
             apply()
             controller.discardPreparedDerivations()
@@ -227,6 +354,12 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         case .change: result = controller.changePassword(old: old, new: new)
         case .remove: result = controller.removePassword(old: old)
         case .extraBreak(let id, _): result = controller.takeBreak(listID: id, password: old)
+        case .createProfile:
+            result = controller.createPasswordProfile(name: name, password: new) != nil ? .ok
+                : .refused(reason: controller.error ?? "Mot de passe refusé : choisissez-en un non vide, plus court.")
+        case .renameProfile: result = .ok
+        case .changeProfile(let id): result = controller.changePasswordProfile(id, old: old, new: new)
+        case .deleteProfile(let id): result = controller.deletePasswordProfile(id, password: old)
         }
         switch result {
         case .ok:
@@ -246,7 +379,7 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         }
     }
 
-    private func clear() { old = ""; new = ""; again = "" }
+    private func clear() { old = ""; new = ""; again = ""; name = "" }
 
     static func wrongMessage(remaining: Int, purpose: Purpose) -> String {
         var text = "Mot de passe incorrect"

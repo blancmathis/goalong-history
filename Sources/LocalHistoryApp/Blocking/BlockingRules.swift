@@ -354,6 +354,11 @@ enum BlockingRules {
             document.usage.map(validPlusUsage) ?? true,
             document.usageHistory?.values.allSatisfy(validPlusUsage) ?? true,
             document.usageHistory.map({ $0.count <= 366 }) ?? true else { return false }
+        // T-060 L2: profiles have unique ids and valid names. A reference to a missing profile is not refused here
+        // (an unreadable profile is dropped at decoding; its rules count as « Verrouillé »): edits refuse new ones.
+        let profiles = document.passwordProfiles ?? []
+        guard profiles.count <= BlockPasswordProfile.maximumCount, Set(profiles.map(\.id)).count == profiles.count,
+              profiles.allSatisfy({ BlockPasswordProfile.normalizedName($0.name) == $0.name }) else { return false }
         if let freeze = document.freeze { return freeze.end > freeze.start }
         return true
     }

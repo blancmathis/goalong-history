@@ -218,6 +218,7 @@ goalong commitment joker --day 2026-10-04
 goalong commitment declare --week 2026-W40
 goalong commitments --from 2026-10-01 --to 2026-10-31
 goalong block-lists
+goalong passwords
 goalong friction yesterday
 ```
 
@@ -285,6 +286,9 @@ They warn without refusing a session. Changes are made through the module settin
 `block-lists` returns `{schema:1,lists:[{id,name,mode,action,locked,graceUsedToday?}]}` using only the Blocking module.
 `graceUsedToday` appears on a list with a grace (softLimit.graceMinutes): true once today's grace was taken.
 `locked` means the list is stricter-only: frozen by a non-free active block (« Difficile », password, locked) or by a program lock.
+`passwords` returns `{schema:1,global:{defined},profiles:[{id,name,defined,ranges,sessions,activeBlocks}]}`
+(Blocking module only): the named passwords and how many `password` ranges, coming sessions and active
+blocks use each. It never prints a password, hash, salt or try count, and no CLI route accepts a password.
 `friction DAY` returns the selected `BlockDayUsage`: `day` and optional per-list `slowDownShown`,
 `renounced`, `continued` counters. UUID-keyed dictionaries use Swift Codable's alternating key/value
 array encoding. Up to 366 historical usage days are retained in Blocking's existing schema-1 store.
@@ -487,7 +491,8 @@ triggers, earn, quotaMinutesPerDay, breaks, action (block/slowDown/cover), slowD
 continueMinutes, cover (stored form of the cover action: action block + cover true) and softLimit
 {warnMinutes?, graceMinutes?, graceSites?} (minutes 1…30, at most 200 grace sites [{pattern}], a quota
 list only; grace sites need graceMinutes). Each range
-requires id, weekdays (ISO 1…7), startMinute/endMinute (0…1440), optional lock and pause.
+requires id, weekdays (ISO 1…7), startMinute/endMinute (0…1440), optional lock, pause and
+passwordProfileID (a UUID from `goalong passwords`; refused when unknown or unreadable).
 end <= start crosses midnight. Give all required native fields; use show as the editable source.
 An app rule may carry windowTitle {match: prefix|contains|regex, pattern} (pattern 1…256 characters;
 an invalid regex is refused): the rule then holds only while the focused window's title matches.

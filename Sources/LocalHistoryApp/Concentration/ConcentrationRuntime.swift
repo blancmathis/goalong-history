@@ -241,6 +241,11 @@ import LocalHistoryQueryCLI
             guard modules?.isEnabled(.blocking) == true, let blocking = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
             return try GoalongBlockingEvaluation.handle(request, controller: blocking)
         }
+        if request.command == "passwords" {
+            guard modules?.isEnabled(.blocking) == true, let b = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
+            _ = try request.validated()
+            return try JSONSerialization.data(withJSONObject: b.passwordProfilesPayload(), options: [.sortedKeys])
+        }
         if request.command == "block-lists" || request.command == "friction" {
             guard modules?.isEnabled(.blocking) == true, let b = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
             let validated = try request.validated()

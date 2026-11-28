@@ -247,15 +247,17 @@ enum PasswordDisengagement {
         (blocking?.activeBlocks.contains { $0.lock == .password } ?? false) || braise?.protectedWindow?.lock == .password
     }
 
-    @MainActor static func end(password: String, blocking: BlockingController?, braise: BraiseController?) -> String? {
+    /// `key`: the password typed (T-060 L2; nil = the global one). Only the blocks of that password end: another
+    /// profile's counter never sees it.
+    @MainActor static func end(password: String, key: UUID? = nil, blocking: BlockingController?, braise: BraiseController?) -> String? {
         guard let blocking else { return "Le mot de passe vient du module Garde-fous." }
         if password.isEmpty { return BlockingController.emptyPasswordText }
         var ended = false
-        for block in blocking.activeBlocks where block.lock == .password {
+        for block in blocking.activeBlocks where block.lock == .password && block.passwordProfileID == key {
             if let refusal = BlockRuleSwitchAction.passwordWords(blocking.unlockWithPassword(password, blockID: block.id)) { return refusal }
             ended = true
         }
-        if let braise, braise.protectedWindow?.lock == .password {
+        if key == nil, let braise, braise.protectedWindow?.lock == .password {
             if let refusal = RedScreenPasswordSheet.stopWords(braise.stopActiveRanges(password: password)) { return refusal }
             ended = true
         }

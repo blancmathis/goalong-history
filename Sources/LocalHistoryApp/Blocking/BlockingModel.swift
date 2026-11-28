@@ -151,6 +151,8 @@ struct BlockProgramRange: Codable, Hashable, Identifiable {
     var lock: BlockLock?
     /// The rule's pauses (T-050 D1). Absent = no pause during this range.
     var pause: PausePolicy?
+    /// T-060 L2: the password profile of « Mot de passe » and of a password pause. Nil = the global password.
+    var passwordProfileID: UUID?
 
     var effectiveLock: BlockLock { lock ?? .free }
 
@@ -189,6 +191,8 @@ struct BlockSession: Codable, Identifiable, Hashable {
     var origin: Origin = .manual
     /// The session's pauses (T-050 D1). Absent = the former pauses of each list (`BlockList.breaks`).
     var pause: PausePolicy?
+    /// T-060 L2: the password profile (a held window copies its range's). Nil = the global password.
+    var passwordProfileID: UUID?
 }
 
 struct BlockDayUsage: Codable, Hashable {
@@ -237,6 +241,8 @@ struct BlockingDocument: Codable, Equatable {
     var heldPrograms: [BlockSession]?
     var usageHistory: [String: BlockDayUsage]?
     var passwordLock: BlockPasswordLock?
+    /// T-060 L2: named passwords of their own. Nil or empty = only the global password (`passwordLock`).
+    var passwordProfiles: [BlockPasswordProfile]?
     /// Use of the rules' pause budgets, by `PausePolicy.id` (T-050 D1). The former list pauses stay in `usage`.
     var pauses: [UUID: PauseUsage]?
     /// 1 once the lists' `BlockBreaks` were copied onto their ranges (T-050 D1, point 10).
@@ -250,7 +256,7 @@ struct BlockingDocument: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case version, lists, sessions, usage, freeze, clock, programSkips, heldPrograms, usageHistory, passwordLock
-        case pauses, pauseMigration, usageDayCarry
+        case pauses, pauseMigration, usageDayCarry, passwordProfiles
     }
     init(version: Int = currentVersion, lists: [BlockList] = [], sessions: [BlockSession] = [],
          usage: BlockDayUsage? = nil, freeze: BlockFreeze? = nil, clock: BlockingClockState? = nil,
@@ -273,6 +279,9 @@ struct BlockingDocument: Codable, Equatable {
         usageHistory = try c.decodeIfPresent([String: BlockDayUsage].self, forKey: .usageHistory)
         // A damaged credential must not make the store recover an older, weaker document.
         passwordLock = try? c.decodeIfPresent(BlockPasswordLock.self, forKey: .passwordLock)
+        // Same for a profile: an unreadable entry is dropped (its rules then count as « Verrouillé »).
+        passwordProfiles = (try? c.decodeIfPresent([BlockingLenient<BlockPasswordProfile>].self, forKey: .passwordProfiles))
+            .flatMap { $0 }.map { $0.compactMap(\.value) }
         pauses = try c.decodeIfPresent([UUID: PauseUsage].self, forKey: .pauses)
         pauseMigration = try c.decodeIfPresent(Int.self, forKey: .pauseMigration)
         usageDayCarry = try? c.decodeIfPresent(BlockUsageDayCarry.self, forKey: .usageDayCarry)
@@ -296,6 +305,7 @@ struct BlockingDocument: Codable, Equatable {
         try c.encodeIfPresent(heldPrograms, forKey: key(.heldPrograms))
         try c.encodeIfPresent(usageHistory, forKey: key(.usageHistory))
         try c.encodeIfPresent(passwordLock, forKey: key(.passwordLock))
+        try c.encodeIfPresent(passwordProfiles, forKey: key(.passwordProfiles))
         try c.encodeIfPresent(pauses, forKey: key(.pauses))
         try c.encodeIfPresent(pauseMigration, forKey: key(.pauseMigration))
         try c.encodeIfPresent(usageDayCarry, forKey: key(.usageDayCarry))
@@ -358,6 +368,14 @@ struct BlockingActiveBlock: Identifiable, Hashable {
     var pauses: [UUID: PausePolicy] = [:]
     /// Feedback for the particular list selected by enforcement, including multi-list sessions.
     var feedback: BlockingListFeedback?
+    /// T-060 L2: the password that stops it (« Mot de passe ») or opens its password pause. Nil = the global one.
+    var passwordProfileID: UUID?
+}
+
+/// Decodes one array element, or nil when it is unreadable.
+struct BlockingLenient<Value: Decodable>: Decodable {
+    var value: Value?
+    init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
 }
 
 struct BlockingBrowserSupport: Identifiable, Hashable {

@@ -125,9 +125,10 @@ import SwiftUI
         let parts = Self.parts(of: module)
         // T-059 lot 2: switching Garde-fous off stops its protected rules, running or not: their stop first.
         var askedRuleStop = false
+        let ruleKeys = (blockingController ?? blocking.controller)?.moduleOffRuleKeys ?? [nil]
         if !value, parts.contains(.blocking), let lock = (blockingController ?? blocking.controller)?.moduleOffRuleStop, lock != .locked,
-           !RuleStopGrant.shared.covers(lock) {
-            guard RuleStopGrant.confirm(lock, action: "Désactiver \(module.title)") else { return }
+           !RuleStopGrant.shared.covers(lock, keys: ruleKeys) {
+            guard RuleStopGrant.confirm(lock, keys: ruleKeys, action: "Désactiver \(module.title)") else { return }
             askedRuleStop = true
         }
         defer { if askedRuleStop { RuleStopGrant.shared.revoke() } }

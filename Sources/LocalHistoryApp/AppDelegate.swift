@@ -613,8 +613,11 @@ import AppleScreenTime
         private func confirmRulesQuitIfNeeded(consumeAuthorization: Bool, passwordGiven: Bool) -> Bool {
             MainActor.assumeIsolated {
                 if consumeAuthorization, ruleQuitAuthorized { ruleQuitAuthorized = false; return true }
-                guard let lock = BlockingRuntime.shared.protectedRuleStop(),
-                      Self.ruleQuitNeedsStop(lock, passwordGiven: passwordGiven) else { return true }
+                guard let lock = BlockingRuntime.shared.protectedRuleStop() else { return true }
+                // T-060 L2: the lists' prompt proved only the passwords of the running blocks.
+                let given = passwordGiven ? Set(BlockingRuntime.shared.controller?.quitPasswordKeys ?? [nil]) : []
+                let missing = BlockingRuntime.shared.protectedRuleKeys().subtracting(given)
+                guard Self.ruleQuitNeedsStop(lock, passwordGiven: passwordGiven) || (lock == .password && !missing.isEmpty) else { return true }
                 if lock == .locked {
                     NSApplication.shared.activate(ignoringOtherApps: true)
                     let alert = NSAlert()
@@ -628,7 +631,7 @@ import AppleScreenTime
                 guard !quitAlertIsVisible else { return false }
                 quitAlertIsVisible = true
                 defer { quitAlertIsVisible = false }
-                guard RuleStopGrant.confirm(lock, action: quitAction) else { return false }
+                guard RuleStopGrant.confirm(lock, keys: missing.isEmpty ? [nil] : missing, action: quitAction) else { return false }
                 RuleStopGrant.shared.revoke()
                 ruleQuitAuthorized = !consumeAuthorization
                 return true
@@ -696,12 +699,16 @@ import AppleScreenTime
             guard !quitAlertIsVisible else { return false }
             quitAlertIsVisible = true
             defer { quitAlertIsVisible = false }
+            // T-060 L2: one prompt per password the running blocks need, the global password first.
+            while true {
+            let key = controller.quitPasswordKeysMissing.first ?? nil
             let alert = NSAlert()
             alert.messageText = quitForInstall ? "Une installation demande de quitter Goalong" : "Mot de passe de blocage exigé"
             alert.informativeText = (quitForInstall ? "Goalong se rouvre à la fin de l’installation. " : "")
-                + "Quitter Goalong suspend le blocage jusqu’au prochain lancement. Le mot de passe choisi pour le blocage est nécessaire."
+                + (key == nil ? "Quitter Goalong suspend le blocage jusqu’au prochain lancement. Le mot de passe choisi pour le blocage est nécessaire."
+                   : "Quitter Goalong suspend le blocage jusqu’au prochain lancement. Entrez \(RuleStopGrant.passwordWords(key)).")
             let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-            field.placeholderString = "Mot de passe de blocage"
+            field.placeholderString = key.flatMap { controller.passwordProfileName($0) } ?? "Mot de passe de blocage"
             alert.accessoryView = field
             alert.addButton(withTitle: "Quitter")
             alert.addButton(withTitle: "Annuler")
@@ -713,7 +720,7 @@ import AppleScreenTime
             NSApplication.shared.activate(ignoringOtherApps: true)
             let answer = alert.runModal()
             if offersEnd, answer == .alertThirdButtonReturn {
-                let refusal = PasswordDisengagement.end(password: field.stringValue, blocking: controller, braise: braise)
+                let refusal = PasswordDisengagement.end(password: field.stringValue, key: key, blocking: controller, braise: braise)
                 field.stringValue = ""
                 let done = NSAlert()
                 done.messageText = refusal == nil ? "Blocage arrêté" : "Le blocage continue"
@@ -722,7 +729,7 @@ import AppleScreenTime
                 return false
             }
             guard answer == .alertFirstButtonReturn else { field.stringValue = ""; return false }
-            let result = controller.authorizeQuit(password: field.stringValue)
+            let result = controller.authorizeQuit(password: field.stringValue, profile: key)
             field.stringValue = ""
             guard result == .ok else {
                 let failure = NSAlert(); failure.messageText = "Goalong reste ouvert"
@@ -734,8 +741,10 @@ import AppleScreenTime
                 }
                 failure.addButton(withTitle: "OK"); NSApplication.shared.activate(ignoringOtherApps: true); failure.runModal(); return false
             }
+            if !controller.quitPasswordKeysMissing.isEmpty { continue }
             passwordGiven = true
             return !consumeAuthorization || controller.consumeQuitAuthorization()
+            }
             }
         }
 

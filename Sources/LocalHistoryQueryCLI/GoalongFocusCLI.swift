@@ -45,7 +45,7 @@ extension GoalongFocusRequest {
 /// The client validates syntax; the app validates the same normalized request and owns every write.
 public enum GoalongFocusCLI {
     public static let maximumInputBytes = 64 * 1024
-    public static let commands = ["focus", "session", "sessions", "plan", "routine", "guide", "review", "limits", "block-lists", "block-list", "blocking", "friction", "commitment", "commitments", "braise"]
+    public static let commands = ["focus", "session", "sessions", "plan", "routine", "guide", "review", "limits", "block-lists", "block-list", "passwords", "blocking", "friction", "commitment", "commitments", "braise"]
     private static func text(_ value: String, max: Int = 140) -> Bool {
         !value.trimmingCharacters(in: .whitespaces).isEmpty && value.count <= max && value.utf8.count <= max * 32
             && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
@@ -85,7 +85,7 @@ public enum GoalongFocusCLI {
         var body: Data?
         let route = command + (action.isEmpty ? "" : " " + action)
         switch route {
-        case "focus status", "focus watch", "session current", "session skip", "limits", "block-lists", "routine show", "guide show", "guide usage":
+        case "focus status", "focus watch", "session current", "session skip", "limits", "block-lists", "passwords", "routine show", "guide show", "guide usage":
             guard options.isEmpty, flags.isEmpty, positional.isEmpty else { throw GoalongFocusError.invalidArgument }
         case "session start":
             guard positional.isEmpty, options.keys.allSatisfy({ ["--intent", "--minutes", "--cycles", "--block", "--plan-item", "--pomodoro"].contains($0) }),
@@ -270,7 +270,7 @@ public enum GoalongFocusCLI {
         }
         if let raw = list["program"] {
             guard let program = raw as? [String: Any], Set(program.keys).isSubset(of: ["ranges", "lockedUntil"]) else { throw GoalongFocusError.invalidArgument }
-            try rows(program["ranges"], keys: ["id", "weekdays", "startMinute", "endMinute", "lock", "pause"], maximum: 128)
+            try rows(program["ranges"], keys: ["id", "weekdays", "startMinute", "endMinute", "lock", "pause", "passwordProfileID"], maximum: 128)
             if let ranges = program["ranges"] as? [[String: Any]] {
                 for range in ranges {
                     guard (range["id"] as? String).flatMap(UUID.init(uuidString:)) != nil,
@@ -278,6 +278,10 @@ public enum GoalongFocusCLI {
                           Set(days).count == days.count, days.allSatisfy({ (1...7).contains($0) }) else { throw GoalongFocusError.invalidArgument }
                     try bounded(range, "startMinute", 0...1440, required: true)
                     try bounded(range, "endMinute", 0...1440, required: true)
+                    // T-060 L2: a range may name a password profile by ID (never a password).
+                    if let profile = range["passwordProfileID"], !(profile is NSNull) {
+                        guard (profile as? String).flatMap(UUID.init(uuidString:)) != nil else { throw GoalongFocusError.invalidArgument }
+                    }
                     if let rawPause = range["pause"], !(rawPause is NSNull) {
                         guard let pause = rawPause as? [String: Any],
                               Set(pause.keys).isSubset(of: ["id", "budgetMinutes", "period", "maxPauseMinutes", "maxPauses", "gate", "extraPerPeriod"]),

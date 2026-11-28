@@ -64,7 +64,8 @@ import SwiftUI
         guard let list = controller.list(listID),
               let range = list.program.ranges.first(where: { $0.id == rangeID }) else { return nil }
         return BlockingRangeDraft(existing: rangeID, listIDs: [list.id], days: range.weekdays,
-                                  start: range.startMinute, end: range.endMinute, lock: range.effectiveLock, anchor: anchor)
+                                  start: range.startMinute, end: range.endMinute, lock: range.effectiveLock,
+                                  passwordProfileID: range.passwordProfileID, anchor: anchor)
     }
 
     private static let weekdayNames = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
@@ -311,6 +312,8 @@ struct BlockingRangeDraft: Identifiable {
     var start: Int
     var end: Int
     var lock: BlockLock = .free
+    /// T-060 L2: the named password of a « Mot de passe » range; nil = the blocking password.
+    var passwordProfileID: UUID?
     var anchor: CGRect = .zero
 }
 
@@ -395,6 +398,9 @@ struct BlockingRangeDraft: Identifiable {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Arrêt").font(.system(size: 12, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
                 BlockingLockPicker(controller: controller, lock: $draft.lock, minimum: minimumLock)
+                if draft.lock == .password {
+                    BlockingPasswordProfilePicker(controller: controller, profile: $draft.passwordProfileID)
+                }
             }
             if locked {
                 GoalongNote("Programme verrouillé : la plage peut seulement s’allonger ou se durcir.", symbol: "lock.fill")
@@ -413,7 +419,7 @@ struct BlockingRangeDraft: Identifiable {
                     .buttonStyle(LHPrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(draft.days.isEmpty || draft.listIDs.isEmpty || minutes(start) == minutes(end)
-                              || (draft.lock == .password && !controller.hasPassword))
+                              || (draft.lock == .password && !controller.passwordAvailable(draft.passwordProfileID)))
                     .accessibilityIdentifier("blocking-range-save")
             }
         }
@@ -425,8 +431,10 @@ struct BlockingRangeDraft: Identifiable {
     private func minutes(_ date: Date) -> Int { BlockingWallClock.minuteOfDay(date) }
 
     private func range(id: UUID = UUID()) -> BlockProgramRange {
-        BlockProgramRange(id: id, weekdays: draft.days, startMinute: minutes(start),
-                          endMinute: minutes(end) == 0 ? 1_440 : minutes(end), lock: draft.lock == .free ? nil : draft.lock)
+        var value = BlockProgramRange(id: id, weekdays: draft.days, startMinute: minutes(start),
+                                      endMinute: minutes(end) == 0 ? 1_440 : minutes(end), lock: draft.lock == .free ? nil : draft.lock)
+        value.passwordProfileID = draft.lock == .password ? draft.passwordProfileID : nil
+        return value
     }
 
     /// A refused save keeps the popover open: its note shows why, and the draft stays.

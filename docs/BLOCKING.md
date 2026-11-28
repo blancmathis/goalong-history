@@ -184,6 +184,22 @@ range popover under « Arrêt »). A window of the range blocks with that lock: 
 counts as `locked`. While `program.lockedUntil > now`, every window of the program is `locked`,
 whatever its range lock. Choosing `password` needs a blocking password set first.
 
+**Named passwords (T-060 L2a).** `BlockingDocument.passwordProfiles` (optional, at most 16) holds
+named passwords `{id, name (1…40 characters), lock}`; `lock` is the same PBKDF2 credential as the
+global `passwordLock` (same derivation, own tries and own waits). A `password` range, session or
+held window may carry `passwordProfileID`; nil = the global blocking password. Only that password
+stops it, lightens its lists, passes its pauses or lets Goalong quit over it: the global password
+does not cover a profile, nor the reverse. A profile that is unknown, deleted or unreadable counts as a
+missing password: the rule holds as `locked`. Saving a range that names an unknown or unreadable
+profile is refused. Changing the profile of a protected `password` range is a weakening (same refusal
+as lowering its lock). A profile is changed only while no block or range uses it, and deleted only
+once no rule names it; renaming is free. « Quitter » asks each needed password in turn. The floor copy
+(`BlockingFloor`) keeps the profiles like the global password: a lost profile comes back, a replaced
+credential is restored, tries and waits never go down. Managed in « Protection » under the blocking
+password; the range popover offers the profile once one exists. Builds before L2a ignore
+`passwordProfileID` and read such a range as a global-password range (or `locked` without one).
+Braise and session pickers wait for L2b (they use the global password).
+
 **Range lock can only rise.** While the list is stricter-only, saving a program is refused if any
 minute covered at a given lock strength (`typing` < `password` < `locked`) would lose that coverage:
 a range keeps or raises its lock, never lowers it (« le verrou d’une plage peut seulement monter »).

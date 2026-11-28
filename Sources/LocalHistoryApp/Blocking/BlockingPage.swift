@@ -1062,6 +1062,7 @@ struct BlockingLockExplainer: View {
                 }
                 GoalongRowDivider()
                 passwordRow
+                BlockingPasswordProfileRows(controller: controller, purpose: $passwordPurpose)
                 GoalongRowDivider()
                 statusRow(symbol: "shield.lefthalf.filled", title: "Niveau",
                           ok: Self.levelIsSettled(controller.protection),

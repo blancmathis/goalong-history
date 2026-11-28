@@ -28,7 +28,12 @@ import LocalHistoryCore
     var lifetime: TimeInterval = 60
     private let uptime: () -> TimeInterval
     private let verifyPassword: @MainActor (String) -> BlockingPasswordResult
+    /// T-060 L2: a password profile's check (`BlockingController.verifyPassword(_:profile:)`).
+    private let verifyProfile: @MainActor (String, UUID) -> BlockingPasswordResult
     private var granted: (lock: BlockLock, until: TimeInterval)?
+    /// T-060 L2: the passwords passed under this grant (nil = the global password). A « Mot de passe » need covers
+    /// only the passwords it names.
+    private var grantedKeys: Set<UUID?> = []
     /// The text the member must retype for « Difficile », issued here so a caller cannot choose it.
     private(set) var challenge: String?
 
@@ -36,8 +41,12 @@ import LocalHistoryCore
          verifyPassword: @escaping @MainActor (String) -> BlockingPasswordResult = {
              BlockingRuntime.shared.controller?.verifyRedScreenPassword($0)
                  ?? .refused(reason: "Les blocages sont arrêtés : aucun mot de passe n’est disponible.")
+         },
+         verifyProfile: @escaping @MainActor (String, UUID) -> BlockingPasswordResult = { password, key in
+             BlockingRuntime.shared.controller?.verifyProfilePassword(password, profile: key)
+                 ?? .refused(reason: "Les blocages sont arrêtés : aucun mot de passe n’est disponible.")
          }) {
-        self.uptime = uptime; self.verifyPassword = verifyPassword
+        self.uptime = uptime; self.verifyPassword = verifyPassword; self.verifyProfile = verifyProfile
     }
 
     func newChallenge() -> String {
@@ -46,34 +55,41 @@ import LocalHistoryCore
         return text
     }
 
-    /// True when a change that needs `lock` may be written now.
-    func covers(_ lock: BlockLock) -> Bool {
+    /// True when a change that needs `lock` may be written now. `keys`: the passwords a « Mot de passe » need names
+    /// (T-060 L2; nil = the global password, the only one without profiles).
+    func covers(_ lock: BlockLock, keys: Set<UUID?> = [nil]) -> Bool {
         if lock == .free { return true }
         guard lock != .locked, let granted, uptime() < granted.until else { return false }
-        return granted.lock.strength >= lock.strength
+        guard granted.lock.strength >= lock.strength else { return false }
+        return lock != .password || (keys.isEmpty ? [nil] : keys).isSubset(of: grantedKeys)
     }
 
     /// Checks the proof of `lock`. Nil = passed: the grant covers `lock` until `revoke()` or `lifetime`.
     /// `verify` replaces the blocking password check (the page's own controller).
     func pass(_ lock: BlockLock, proof: BlockRuleStopProof,
-              verify: (@MainActor (String) -> BlockingPasswordResult)? = nil) -> String? {
+              verify: (@MainActor (String) -> BlockingPasswordResult)? = nil, key: UUID? = nil) -> String? {
         switch (lock, proof) {
         case (.free, _): return nil
         case (.locked, _): return Self.lockedText
         case (.typing, .typed(let typed, let shown)):
             guard let challenge, shown == challenge, typed == challenge else { return Self.wrongText }
         case (.password, .password(let password)):
-            let answer = (verify ?? verifyPassword)(password)
+            let answer = key.map { verifyProfile(password, $0) } ?? (verify ?? verifyPassword)(password)
             if answer != .ok { return RedScreenPasswordSheet.text(answer) }
         default: return Self.needText(lock)
         }
         challenge = nil
+        if granted.map({ uptime() >= $0.until }) ?? true { granted = nil; grantedKeys = [] }
+        if lock == .password { grantedKeys.insert(key) }
         let strongest = granted.map { $0.lock.strength >= lock.strength ? $0.lock : lock } ?? lock
         granted = (strongest, uptime() + lifetime)
         return nil
     }
 
-    func revoke() { granted = nil; challenge = nil }
+    func revoke() { granted = nil; grantedKeys = []; challenge = nil }
+
+    /// The name shown for a profile in the stop alert (T-060 L2).
+    static var profileName: @MainActor (UUID) -> String? = { BlockingRuntime.shared.controller?.passwordProfileName($0) }
 
     /// Asks the blocking password to end a running « Mot de passe » range first (Mathis, 2026-11-21). Nil = cancelled.
     static func askPassword(action: String) -> String? {
@@ -93,8 +109,17 @@ import LocalHistoryCore
     }
 
     /// Asks the stop of `lock` in a modal alert and passes it. True = the grant covers `lock`.
-    static func confirm(_ lock: BlockLock, action: String = "Affaiblir la règle", grant: RuleStopGrant = .shared) -> Bool {
-        if grant.covers(lock) { return true }
+    static func confirm(_ lock: BlockLock, keys: Set<UUID?> = [nil], action: String = "Affaiblir la règle", grant: RuleStopGrant = .shared) -> Bool {
+        if grant.covers(lock, keys: keys) { return true }
+        // T-060 L2: one password step per profile the change needs, global first.
+        if lock == .password, keys != [nil], !keys.isEmpty {
+            if NSClassFromString("XCTestCase") != nil { return false }
+            let ordered = keys.sorted { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") }
+            for key in ordered where !grant.covers(.password, keys: [key]) {
+                guard confirmPassword(key: key, action: action, grant: grant) else { return false }
+            }
+            return grant.covers(lock, keys: keys)
+        }
         // Tests never show a modal alert (nor take focus): no proof = refused.
         if NSClassFromString("XCTestCase") != nil { return false }
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -133,6 +158,33 @@ import LocalHistoryCore
             return false
         }
         return true
+    }
+
+    /// One password of a « Mot de passe » need (T-060 L2). True = passed.
+    private static func confirmPassword(key: UUID?, action: String, grant: RuleStopGrant) -> Bool {
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = action
+        alert.informativeText = "Cette règle est « \(BlockLock.password.title) ». Entrez \(passwordWords(key)) pour l’affaiblir."
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Continuer")
+        alert.addButton(withTitle: "Annuler").keyEquivalent = "\u{1b}"
+        alert.window.initialFirstResponder = field
+        alert.layout()
+        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        if let reason = grant.pass(.password, proof: .password(field.stringValue), key: key) {
+            let failure = NSAlert(); failure.messageText = action; failure.informativeText = reason
+            failure.runModal()
+            return false
+        }
+        return true
+    }
+
+    /// « le mot de passe de blocage » or « le mot de passe « Travail » ».
+    static func passwordWords(_ key: UUID?) -> String {
+        guard let key else { return "le mot de passe de blocage" }
+        return profileName(key).map { "le mot de passe « \($0) »" } ?? "le mot de passe de cette règle"
     }
 }
 #endif
