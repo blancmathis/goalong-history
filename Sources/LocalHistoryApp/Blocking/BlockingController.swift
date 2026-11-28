@@ -177,7 +177,7 @@ import LocalHistoryQueryCLI
                 list.effectiveAction == .block &&
                 self.activeBlocks.contains { $0.listIDs.contains(list.id) }
                     && self.pauseEnd(of: list.id, at: now) == nil
-                    && (BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { (usage.quotaSecondsUsed[list.id] ?? 0) >= $0 } ?? true)
+                    && (list.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now))
                     && BlockingRules.wouldBlock(target, list: list)
             }
         }
@@ -373,6 +373,9 @@ import LocalHistoryQueryCLI
         if let earn = next.earn, !earn.valid || next.quotaMinutesPerDay == nil {
             return .refused("Le temps gagné exige un quota et des durées dans les limites indiquées.")
         }
+        if let soft = next.softLimit, !soft.valid || next.quotaMinutesPerDay == nil {
+            return .refused("L’alerte et le sursis exigent un quota, de 1 à 30 min, et des sites valides.")
+        }
         let existing = list(next.id)
         if next.program.ranges.contains(where: { $0.effectiveLock == .password }), !hasPassword,
            next.program.ranges != existing?.program.ranges {
@@ -433,6 +436,8 @@ import LocalHistoryQueryCLI
         if (next.quotaMinutesPerDay ?? 0) > (current.quotaMinutesPerDay ?? 0) {
             return (prefix + "le temps permis peut seulement baisser.")
         }
+        // T-060 L3: the warning is free; the grace only shrinks or goes.
+        if let weakening = BlockSoftLimit.weakening(current.softLimit, next.softLimit) { return prefix + weakening }
         if let breaks = next.breaks {
             let old = current.breaks ?? BlockBreaks(count: 0, minutes: 0)
             if breaks.count > old.count || breaks.minutes > old.minutes {
@@ -541,6 +546,12 @@ import LocalHistoryQueryCLI
                 return refuse("La raison doit contenir de 1 à 140 caractères.")
             }
             next.reason = trimmed.isEmpty ? nil : trimmed
+        }
+        if var soft = next.softLimit {
+            // T-060 L3: grace sites in their stored form before any « stricter only » comparison.
+            guard soft.graceSites.allSatisfy({ BlockingRules.normalize($0.pattern) != nil }) else { return refuse("Adresse de sursis invalide.") }
+            soft.graceSites = Array(Set(soft.graceSites.compactMap { BlockingRules.normalize($0.pattern).map { BlockSiteRule(pattern: $0) } })).sorted { $0.pattern < $1.pattern }
+            next.softLimit = soft.warnMinutes == nil && soft.graceMinutes == nil && soft.graceSites.isEmpty ? nil : soft
         }
         if case .refused(let reason) = editCheck(next) { return refuse(reason) }
         guard !next.program.ranges.contains(where: { $0.effectiveLock == .password }) || hasPassword
@@ -1460,7 +1471,8 @@ import LocalHistoryQueryCLI
         let earned = (usage.earnedSeconds ?? [:]).mapValues { $0 / 60 }
         if earnedMinutesToday != earned { earnedMinutesToday = earned }
         document.usage = document.usage == nil && usage.quotaSecondsUsed.isEmpty && usage.breaksTaken.isEmpty && usage.slowDownShown == nil
-            && usage.blocked == nil && usage.earnedSeconds == nil && usage.earnedSessionIDs == nil ? nil : usage
+            && usage.blocked == nil && usage.earnedSeconds == nil && usage.earnedSessionIDs == nil
+            && usage.graceStarts == nil && usage.softWarned == nil ? nil : usage
         let blocks = blocks(at: now, usage: usage)
         if activeBlocks != blocks { activeBlocks = blocks }
         let scheduled = document.sessions.filter { $0.start > now && $0.end > now }.sorted { $0.start < $1.start }
@@ -1755,8 +1767,53 @@ import LocalHistoryQueryCLI
             }
         }
         lastObservation = target
+        warnSoftLimit(target)
         enforce(target)
         onTimerInputChanged?()
+    }
+
+    /// T-060 L3: once a day per list, a quiet banner when the quota left reaches the list's warning (and is above 0),
+    /// while the app in front spends it. Never activates Goalong, never takes the keyboard.
+    private func warnSoftLimit(_ target: BlockingObservation) {
+        guard target.isForeground, target.sessionAvailable, !BlockingRules.exempt(target) else { return }
+        var usage = todayUsage()
+        for list in lists {
+            guard let warn = list.softLimit?.warnMinutes, !(usage.softWarned ?? []).contains(list.id),
+                  let quota = BlockingRules.effectiveQuotaSeconds(list, usage: usage) else { continue }
+            let left = quota - (usage.quotaSecondsUsed[list.id] ?? 0)
+            guard left > 0, left <= Double(warn * 60), BlockingRules.wouldBlock(target, list: list),
+                  activeBlocks.contains(where: { $0.listIDs.contains(list.id) && $0.start <= target.at }),
+                  pauseEnd(of: list.id, at: target.at) == nil else { continue }
+            usage.softWarned = (usage.softWarned ?? []) + [list.id]
+            document.usage = usage; commit(reenforce: false)
+            guard !storeFailed else { return }
+            backend?.softLimitWarning(target, listName: list.name, minutesLeft: Int((left / 60).rounded(.up)))
+            return
+        }
+    }
+
+    /// T-060 L3: the minutes of the grace list `listID` offers now (quota used, grace not taken today). Nil = none.
+    func graceOffer(listID: UUID) -> Int? {
+        guard let list = list(listID), freeze == nil, rulingBlock(for: listID) != nil,
+              BlockingRules.graceAvailable(list, usage: todayUsage()) else { return nil }
+        return list.softLimit?.graceMinutes
+    }
+    /// The end of list `listID`'s grace while it runs, in the wall frame for display. Nil = no grace running.
+    func graceRunningEnd(listID: UUID) -> Date? {
+        guard let list = list(listID), BlockingRules.graceRunning(list, usage: todayUsage(), at: clock()),
+              let end = BlockingRules.graceEnd(list, usage: todayUsage()) else { return nil }
+        return wallFrame(end)
+    }
+    /// True when list `listID` took its grace today (running or over).
+    func graceUsedToday(listID: UUID) -> Bool { todayUsage().graceStarts?[listID] != nil }
+
+    /// « Finir en cours (+N min) »: the one grace of the day, saved before it opens anything.
+    @discardableResult func startGrace(listID: UUID) -> Bool {
+        guard admitEdit(), graceOffer(listID: listID) != nil else { return false }
+        var usage = todayUsage(); usage.graceStarts = usage.graceStarts ?? [:]
+        usage.graceStarts?[listID] = clock()
+        document.usage = usage; commit()
+        return !storeFailed
     }
 
     /// T-060 L5: what `enforce` decides for one observation, without acting. `enforce` and `goalong blocking evaluate`
@@ -1810,8 +1867,9 @@ import LocalHistoryQueryCLI
                 if target.at.throttleElapsed(since: first) < 3 { decision.titlePending = true; continue }
             }
             guard special != nil || BlockingRules.wouldBlock(target, list: list) else { continue }
-            // Unreadable addresses cannot establish eligible quota use: fail closed.
-            let quotaLeft = BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { (usage.quotaSecondsUsed[list.id] ?? 0) < $0 } ?? true
+            // Unreadable addresses cannot establish eligible quota use: fail closed. A running grace (T-060 L3) counts
+            // as quota left, for its sites only when it has some.
+            let quotaLeft = BlockingRules.quotaAllows(target, list: list, usage: usage, at: target.at)
             if special == nil, list.effectiveAction == .slowDown, quotaLeft, !storeFailed {
                 if target.isForeground || target.isActivation { decision.slowCandidates.append((list, block)) }
                 continue
@@ -1872,7 +1930,12 @@ import LocalHistoryQueryCLI
                     feedback: feedback(for: list.id), extraBreak: offersExtraBreak(listID: list.id),
                     pauseBudget: pauseBudget(listID: list.id), heldBy: pauseHolder(listID: list.id))
                 presentation.keepsTab = list.effectiveAction == .cover
-                backend.blockSite(target, presentation: presentation) { [weak self] in self?.breakFromVeil(listID: list.id) }
+                if special == nil, list.quotaMinutesPerDay != nil {
+                    presentation.graceMinutes = graceOffer(listID: list.id)
+                    presentation.graceSitesOnly = graceRunningEnd(listID: list.id) != nil
+                }
+                backend.blockSite(target, presentation: presentation, onBreak: { [weak self] in self?.breakFromVeil(listID: list.id) },
+                                  onGrace: { [weak self] in _ = self?.startGrace(listID: list.id) })
             }
             return
         }
@@ -1900,7 +1963,7 @@ import LocalHistoryQueryCLI
         for list in lists.sorted(by: { $0.effectiveAction.strength > $1.effectiveAction.strength }) {
             guard rulingBlock(for: list.id) != nil, pauseEnd(of: list.id, at: clock()) == nil,
                   BlockingRules.wouldBlock(target, list: list) else { continue }
-            let quotaLeft = BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { (usage.quotaSecondsUsed[list.id] ?? 0) < $0 } ?? true
+            let quotaLeft = BlockingRules.quotaAllows(target, list: list, usage: usage, at: clock())
             if quotaLeft, list.quotaMinutesPerDay != nil || list.effectiveAction == .slowDown { continue }
             return list.effectiveAction == .cover
         }
@@ -1936,7 +1999,7 @@ import LocalHistoryQueryCLI
             if list.effectiveAction == .cover { continue }
             let required = special || (BlockingRules.wouldBlock(target, list: list)
                 && (list.effectiveAction == .slowDown
-                    || (BlockingRules.effectiveQuotaSeconds(list, usage: usage).map({ (usage.quotaSecondsUsed[list.id] ?? 0) >= $0 }) ?? true)))
+                    || (list.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now))))
             if required { deadline = max(deadline ?? end, end) }
         }
         return deadline
@@ -2005,7 +2068,7 @@ import LocalHistoryQueryCLI
         guard freeze == nil, activeBlocks.contains(where: { $0.listIDs.contains(list.id) }),
             !lists.contains(where: { candidate in candidate.effectiveAction != .slowDown && activeBlocks.contains { $0.listIDs.contains(candidate.id) }
                 && pauseEnd(of: candidate.id, at: clock()) == nil
-                && (BlockingRules.effectiveQuotaSeconds(candidate, usage: todayUsage()).map { (todayUsage().quotaSecondsUsed[candidate.id] ?? 0) >= $0 } ?? true)
+                && (candidate.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: candidate, usage: todayUsage(), at: clock()))
                 && BlockingRules.wouldBlock(target, list: candidate) }) else { clearFriction(); return }
         var usage = todayUsage(); usage.continued = usage.continued ?? [:]; usage.continued?[list.id, default: 0] += 1
         document.usage = usage; commit(reenforce: false)

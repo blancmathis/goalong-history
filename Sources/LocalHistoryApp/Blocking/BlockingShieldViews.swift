@@ -1,5 +1,6 @@
 #if os(macOS)
 import SwiftUI
+import LocalHistoryCore
 
 /// Covers a browser window showing a blocked page. It is the block page: struck icon, what is
 /// blocked, until when, and the one way out the member chose in advance (a break).
@@ -8,6 +9,7 @@ struct BlockedSiteVeil: View {
     /// Fixed for renders; live veils follow the clock.
     var now: Date?
     var onBreak: () -> Void = {}
+    var onGrace: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,6 +40,18 @@ struct BlockedSiteVeil: View {
                     Text(counts).font(.system(size: 12).monospacedDigit()).foregroundStyle(LHTheme.secondaryText)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("blocking-veil-attempts")
+                }
+                if let minutes = presentation.graceMinutes {
+                    // T-060 L3: the day's one grace, before the pause (it does not touch the pause budget).
+                    VStack(spacing: 6) {
+                        Button(action: onGrace) { Label(Self.graceButton(minutes), systemImage: "hourglass") }
+                            .accessibilityIdentifier("blocking-veil-grace")
+                        Text("Une seule fois par jour.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    }
+                } else if presentation.graceSitesOnly {
+                    Text("Sursis en cours : seuls certains sites restent ouverts.")
+                        .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                        .accessibilityIdentifier("blocking-veil-grace-sites")
                 }
                 if let held = presentation.heldBy {
                     // D1 point 5: the pause runs, another rule keeps this page blocked. Say which one.
@@ -106,6 +120,8 @@ struct BlockedSiteVeil: View {
         if BlockingFormat.isOpenEnded(presentation.end) { return "Bloqué pendant que vous travaillez" }
         return presentation.lock == .locked ? "Verrouillé" : "Bloqué"
     }
+
+    static func graceButton(_ minutes: Int) -> String { "Finir en cours (+\(minutes) min)" }
 
     /// The line under the pause button: the pool's budget when known (any period), else the former day count.
     static func breakNote(_ presentation: BlockingVeilPresentation) -> String {
@@ -185,6 +201,34 @@ struct BlockedAppNotice: View {
         .foregroundStyle(LHTheme.text)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("blocking-app-notice")
+    }
+}
+
+/// T-060 L3: the quota of a list nears its end. Non-blocking, shown a few seconds, once a day per list.
+struct BlockingSoftLimitNotice: View {
+    let listName: String
+    let minutesLeft: Int
+    static let height: CGFloat = 64
+    static func line(listName: String, minutesLeft: Int) -> String {
+        "« \(listName) » : plus que \(minutesLeft) \(FrenchCount.word(minutesLeft, "minute", "minutes")) aujourd’hui."
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "hourglass").font(.system(size: 20, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
+                .frame(width: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Bientôt la fin du temps permis").font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(Self.line(listName: listName, minutesLeft: minutesLeft))
+                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 16).frame(width: 380, height: Self.height)
+        .background(GoalongSurface(corner: 14, fill: LHTheme.elevatedBackground, highlighted: true))
+        .foregroundStyle(LHTheme.text)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("blocking-soft-limit-notice")
     }
 }
 

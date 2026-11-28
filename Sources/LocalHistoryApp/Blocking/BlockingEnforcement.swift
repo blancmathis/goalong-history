@@ -21,6 +21,11 @@ import SwiftUI
     func clearCover()
     var coveredTarget: BlockingObservation? { get }
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void)
+    /// T-060 L3: the same veil, with « Finir en cours » when the presentation offers the day's grace.
+    func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void,
+                   onGrace: @escaping () -> Void)
+    /// T-060 L3: a quiet banner, once a day per list, when its quota nears its end. No activation, no focus.
+    func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int)
     func clearSite()
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void)
     func clearSlowDown()
@@ -37,6 +42,11 @@ extension BlockingEnforcementBackend {
     var siteActionDeadline: ((BlockingObservation) -> Date?)? { get { nil } set {} }
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get { nil } set {} }
     func invalidateSiteActions() {}
+    func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void,
+                   onGrace: @escaping () -> Void) {
+        blockSite(target, presentation: presentation, onBreak: onBreak)
+    }
+    func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int) {}
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {}
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {}
     func clearCover() {}
@@ -215,6 +225,18 @@ enum BlockingAppQuit {
         let work = DispatchWorkItem { [weak self] in self?.notice?.close(); self?.notice = nil; self?.appNoticeFeedback = nil }
         noticeClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
     }
+    func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int) {
+        let screen = target.windowFrame.flatMap { frame in NSScreen.screens.first { $0.frame.intersects(Self.appKitFrame(frame)) } } ?? NSScreen.main
+        guard let screen else { return }
+        let height = BlockingSoftLimitNotice.height
+        let frame = NSRect(x: screen.visibleFrame.midX - 190, y: screen.visibleFrame.maxY - 16 - height, width: 380, height: height)
+        let panel = notice ?? makePanel(frame: frame)
+        panel.contentView = host(BlockingSoftLimitNotice(listName: listName, minutesLeft: minutesLeft), frame: frame)
+        panel.setFrame(frame, display: true); panel.orderFrontRegardless(); notice = panel
+        noticeClear?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.notice?.close(); self?.notice = nil; self?.appNoticeFeedback = nil }
+        noticeClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+    }
     /// Even an exhausted quota of a slow-down list preserves the member's open work.
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {
         guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
@@ -291,6 +313,10 @@ enum BlockingAppQuit {
     }
 
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void) {
+        blockSite(target, presentation: presentation, onBreak: onBreak, onGrace: {})
+    }
+    func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void,
+                   onGrace: @escaping () -> Void) {
         var presentation = presentation
         if let id = presentation.feedback?.listID { presentation.feedback = onBlockPresented?(target, id) ?? presentation.feedback }
         veilClear?.cancel(); veilClear = nil
@@ -298,7 +324,8 @@ enum BlockingAppQuit {
         let panel = veil ?? makePanel(frame: frame)
         // One hosting view per veil; rebuild its content only when what it says changes.
         if veilHost == nil || veilPresentation != presentation {
-            let content = AnyView(BlockedSiteVeil(presentation: presentation, onBreak: onBreak).tint(LHTheme.accent).goalongControls())
+            let content = AnyView(BlockedSiteVeil(presentation: presentation, onBreak: onBreak, onGrace: onGrace)
+                .tint(LHTheme.accent).goalongControls())
             if let veilHost { veilHost.rootView = content } else {
                 let host = NSHostingView(rootView: content)
                 host.sizingOptions = []; host.frame = CGRect(origin: .zero, size: frame.size); host.autoresizingMask = [.width, .height]

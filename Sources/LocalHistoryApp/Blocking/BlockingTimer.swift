@@ -19,7 +19,7 @@ struct BlockingTimerInput: Equatable {
 
 /// One countdown of the Blocage that ends in a veil or a slow-down screen.
 struct BlockingVisibleTimer: Equatable {
-    enum Kind: Int, Equatable { case quota, breakTime, slowDownAllowance, upcomingStart }
+    enum Kind: Int, Equatable { case quota, breakTime, slowDownAllowance, upcomingStart, grace }
     enum Urgency: Int, Comparable {
         case neutral, warning, critical
         init(seconds: Int) { self = seconds <= 60 ? .critical : seconds <= 300 ? .warning : .neutral }
@@ -56,6 +56,7 @@ struct BlockingVisibleTimer: Equatable {
         case .breakTime: return "Pause du blocage \(listName) : il reste \(left)"
         case .slowDownAllowance: return "Ralentissement \(listName) : il reste \(left) de temps accordé"
         case .upcomingStart: return "Blocage \(listName) dans \(left)"
+        case .grace: return "Sursis du blocage \(listName) : il reste \(left)"
         }
     }
 
@@ -90,10 +91,11 @@ enum BlockingTimerSelection {
         func quotaLeft(_ list: BlockList) -> Double? {
             BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { $0 - (usage.quotaSecondsUsed[list.id] ?? 0) }
         }
-        /// Same order as `BlockingController.enforce`: a used quota veils for both actions,
-        /// a block or cover list without quota always veils.
-        func veils(_ list: BlockList) -> Bool {
-            quotaLeft(list).map { $0 <= 0 } ?? (list.effectiveAction != .slowDown)
+        /// Same order as `BlockingController.enforce`: a used quota veils for both actions unless its grace lets
+        /// the target through (T-060 L3), a block or cover list without quota always veils.
+        func veils(_ list: BlockList, _ target: BlockingObservation) -> Bool {
+            list.quotaMinutesPerDay == nil ? list.effectiveAction != .slowDown
+                : !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now)
         }
         var candidates: [BlockingVisibleTimer] = []
 
@@ -111,14 +113,21 @@ enum BlockingTimerSelection {
         if let target = input.target, target.isForeground, !BlockingRules.exempt(target) {
             // A hard veil already covers the target: its quota or next start is no longer a warning.
             let veiled = input.lists.contains { list in
-                active(list.id) && !onBreak(list.id, at: now) && veils(list) && BlockingRules.wouldBlock(target, list: list)
+                active(list.id) && !onBreak(list.id, at: now) && veils(list, target) && BlockingRules.wouldBlock(target, list: list)
             }
             if !veiled {
                 // Mirrors the lists `BlockingController.observe` charges for this target.
                 let counting = target.sessionAvailable && target.idleSeconds <= idleLimit
                 let elapsed = counting ? min(quotaExtrapolationLimit, max(0, now.timeIntervalSince(target.at))) : 0
                 for list in input.lists where list.quotaMinutesPerDay != nil && active(list.id) && !onBreak(list.id, at: now) {
-                    guard let left = quotaLeft(list), left > 0, BlockingRules.wouldBlock(target, list: list) else { continue }
+                    guard let left = quotaLeft(list), BlockingRules.wouldBlock(target, list: list) else { continue }
+                    if left <= 0 {
+                        // A running grace counts down on its own, never paused by idleness.
+                        if let end = BlockingRules.graceEnd(list, usage: usage), end > now {
+                            candidates.append(.init(kind: .grace, listID: list.id, listName: list.name, remaining: end.timeIntervalSince(now)))
+                        }
+                        continue
+                    }
                     candidates.append(.init(kind: .quota, listID: list.id, listName: list.name,
                                             remaining: max(0, left - elapsed), counting: counting))
                 }
@@ -127,7 +136,7 @@ enum BlockingTimerSelection {
                           !onBreak(list.id, at: start.date), BlockingRules.wouldBlock(target, list: list) else { continue }
                     // A block list with quota left lets the target through at the start; a slow-down
                     // list interrupts it unless an allowance outlasts the start.
-                    let interrupts = veils(list) || (list.effectiveAction == .slowDown
+                    let interrupts = veils(list, target) || (list.effectiveAction == .slowDown
                         && input.allowances[BlockingFrictionPresentation.key(target, listID: list.id)].map { $0 > start.date } != true)
                     guard interrupts else { continue }
                     candidates.append(.init(kind: .upcomingStart, listID: list.id, listName: list.name,

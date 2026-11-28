@@ -244,7 +244,7 @@ public enum GoalongFocusCLI {
         guard data.count <= maximumInputBytes,
               let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(object.keys) == ["list"], let list = object["list"] as? [String: Any],
-              Set(list.keys).isSubset(of: ["id", "name", "mode", "sites", "exceptions", "keywords", "reason", "triggers", "earn", "apps", "program", "quotaMinutesPerDay", "breaks", "action", "cover", "slowDownSeconds", "continueMinutes"]),
+              Set(list.keys).isSubset(of: ["id", "name", "mode", "sites", "exceptions", "keywords", "reason", "triggers", "earn", "apps", "program", "quotaMinutesPerDay", "breaks", "action", "cover", "slowDownSeconds", "continueMinutes", "softLimit"]),
               (list["id"] as? String).flatMap(UUID.init(uuidString:)) != nil else { throw GoalongFocusError.invalidArgument }
         func rows(_ raw: Any?, keys: Set<String>, maximum: Int) throws {
             guard let raw, !(raw is NSNull) else { return }
@@ -296,6 +296,13 @@ public enum GoalongFocusCLI {
                     }
                 }
             }
+        }
+        // T-060 L3: {warnMinutes 1…30?, graceMinutes 1…30?, graceSites [{pattern}]}; Goalong checks the patterns.
+        if let raw = list["softLimit"], !(raw is NSNull) {
+            guard let soft = raw as? [String: Any], Set(soft.keys).isSubset(of: ["warnMinutes", "graceMinutes", "graceSites"]) else { throw GoalongFocusError.invalidArgument }
+            try bounded(soft, "warnMinutes", 1...30)
+            try bounded(soft, "graceMinutes", 1...30)
+            try rows(soft["graceSites"], keys: ["pattern"], maximum: 200)
         }
         let objects: [(String, Set<String>)] = [("breaks", ["count", "minutes"]), ("earn", ["workMinutes", "rewardMinutes", "capMinutes"]), ("triggers", ["apps", "focus"])]
         for (key, keys) in objects {

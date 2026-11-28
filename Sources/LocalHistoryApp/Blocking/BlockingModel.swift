@@ -19,6 +19,8 @@ struct BlockList: Codable, Identifiable, Equatable, Hashable {
     /// Minutes the list allows per local day while it is active, before it blocks.
     var quotaMinutesPerDay: Int?
     var breaks: BlockBreaks?
+    /// T-060 L3: warning before the quota ends, and one daily grace once it is used. Nil = neither.
+    var softLimit: BlockSoftLimit?
     /// T-060 L1: `cover` lays a Goalong panel over the app (or a veil over the page) and never closes it.
     /// Strength: `slowDown < cover < block`; under a lock only a stronger action is accepted.
     enum Action: String, Codable { case block, slowDown, cover
@@ -36,12 +38,12 @@ struct BlockList: Codable, Identifiable, Equatable, Hashable {
          quotaMinutesPerDay: Int? = nil, breaks: BlockBreaks? = nil, action: Action? = nil,
          slowDownSeconds: Int? = nil, continueMinutes: Int? = nil,
          exceptions: [BlockSiteRule]? = nil, keywords: [String]? = nil,
-         reason: String? = nil, triggers: BlockTriggers? = nil, earn: BlockEarn? = nil) {
+         reason: String? = nil, triggers: BlockTriggers? = nil, earn: BlockEarn? = nil, softLimit: BlockSoftLimit? = nil) {
         self.id = id; self.name = name; self.mode = mode; self.sites = sites; self.apps = apps
         self.program = program; self.quotaMinutesPerDay = quotaMinutesPerDay; self.breaks = breaks
         self.action = action; self.slowDownSeconds = slowDownSeconds; self.continueMinutes = continueMinutes
         self.exceptions = exceptions; self.keywords = keywords
-        self.reason = reason; self.triggers = triggers; self.earn = earn
+        self.reason = reason; self.triggers = triggers; self.earn = earn; self.softLimit = softLimit
     }
 
     var isEmpty: Bool { sites.isEmpty && apps.isEmpty && (keywords ?? []).isEmpty && mode == .block }
@@ -53,7 +55,7 @@ struct BlockList: Codable, Identifiable, Equatable, Hashable {
 extension BlockList {
     private enum CodingKeys: String, CodingKey {
         case id, name, mode, sites, exceptions, keywords, reason, triggers, earn, apps, program
-        case quotaMinutesPerDay, breaks, action, slowDownSeconds, continueMinutes, cover
+        case quotaMinutesPerDay, breaks, action, slowDownSeconds, continueMinutes, cover, softLimit
     }
 
     init(from decoder: Decoder) throws {
@@ -74,6 +76,7 @@ extension BlockList {
         action = try c.decodeIfPresent(Action.self, forKey: .action)
         slowDownSeconds = try c.decodeIfPresent(Int.self, forKey: .slowDownSeconds)
         continueMinutes = try c.decodeIfPresent(Int.self, forKey: .continueMinutes)
+        softLimit = try c.decodeIfPresent(BlockSoftLimit.self, forKey: .softLimit)
         if try c.decodeIfPresent(Bool.self, forKey: .cover) == true {
             // Only a block (or absent action) carries the flag; a slow-down list with it is not a document this code wrote.
             guard action == nil || action == .block || action == .cover else {
@@ -98,6 +101,7 @@ extension BlockList {
             try c.encodeIfPresent(action, forKey: .action)
         }
         try c.encodeIfPresent(slowDownSeconds, forKey: .slowDownSeconds); try c.encodeIfPresent(continueMinutes, forKey: .continueMinutes)
+        try c.encodeIfPresent(softLimit, forKey: .softLimit)
     }
 }
 
@@ -200,6 +204,9 @@ struct BlockDayUsage: Codable, Hashable {
     var earnedSeconds: [UUID: Double]?
     /// Reward and receipt are saved in the same Blocking document, so replay cannot pay twice.
     var earnedSessionIDs: [UUID]?
+    /// T-060 L3: when each list's daily grace started (one per local day), and the lists already warned today.
+    var graceStarts: [UUID: Date]?
+    var softWarned: [UUID]?
 }
 
 /// T-057 F2 (bugs-temps-02): the usage day kept across a zone change, with its absolute bounds (wall frame). Saved, so

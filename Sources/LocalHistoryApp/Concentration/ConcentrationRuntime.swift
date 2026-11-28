@@ -245,8 +245,13 @@ import LocalHistoryQueryCLI
             guard modules?.isEnabled(.blocking) == true, let b = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
             let validated = try request.validated()
             if validated.command == "block-lists" {
-                let lists: [[String: Any]] = b.lists.map { list in ["id": list.id.uuidString, "name": list.name, "mode": list.mode.rawValue,
-                    "action": list.effectiveAction.rawValue, "locked": b.isStricterOnly(list.id)] }
+                let lists: [[String: Any]] = b.lists.map { list in
+                    var row: [String: Any] = ["id": list.id.uuidString, "name": list.name, "mode": list.mode.rawValue,
+                                              "action": list.effectiveAction.rawValue, "locked": b.isStricterOnly(list.id)]
+                    // T-060 L3: whether the day's grace was taken (only for a list that has one).
+                    if list.softLimit?.graceMinutes != nil { row["graceUsedToday"] = b.graceUsedToday(listID: list.id) }
+                    return row
+                }
                 return try JSONSerialization.data(withJSONObject: ["schema": 1, "lists": lists], options: [.sortedKeys])
             }
             return try FocusJSON.encode(b.frictionCounts(day: resolveDay(validated.options["--day"] ?? "today")))

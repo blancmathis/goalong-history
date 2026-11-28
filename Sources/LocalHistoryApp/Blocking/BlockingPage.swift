@@ -377,7 +377,16 @@ struct BlockingStopRequest: Identifiable {
                 Image(systemName: "hourglass").foregroundStyle(LHTheme.secondaryText).frame(width: 16)
                 Text(BlockingFormat.quotaGaugeLine(name: list.name, secondsLeft: left, quotaMinutes: quota, earnedMinutes: earned))
                 Spacer(minLength: 8)
-                BlockingMeter(fraction: 1 - left / Double(max(1, (quota + earned) * 60))).frame(width: 120)
+                if let minutes = controller.graceOffer(listID: list.id) {
+                    // T-060 L3: the day's one grace, here too (the veil may already have closed the page).
+                    Button(BlockedSiteVeil.graceButton(minutes)) { controller.startGrace(listID: list.id) }
+                        .buttonStyle(LHQuietButtonStyle()).accessibilityIdentifier("blocking-grace")
+                } else if let end = controller.graceRunningEnd(listID: list.id) {
+                    Text("Sursis jusqu’à \(BlockingFormat.endTime(end))").foregroundStyle(LHTheme.secondaryText)
+                        .accessibilityIdentifier("blocking-grace-running")
+                } else {
+                    BlockingMeter(fraction: 1 - left / Double(max(1, (quota + earned) * 60))).frame(width: 120)
+                }
             }
         }
         .font(.system(size: 12)).foregroundStyle(LHTheme.text)

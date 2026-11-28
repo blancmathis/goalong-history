@@ -669,6 +669,23 @@ time already earned that day. While locked, enabling earn, lowering its work thr
 raising its reward/cap is refused. Disabling it, raising the work threshold and reducing
 reward/cap are permitted. Remove earn together with a quota if removing the quota.
 
+### Soft limit (T-060 L3)
+
+A quota list may carry `softLimit {warnMinutes?, graceMinutes?, graceSites?}` (minutes 1…30, at most
+200 sites, sites only with a grace; refused on a list without quota). Additive field, schema stays 1.
+- Warning: once a day per list, when the quota left is at most `warnMinutes` and above 0, while a
+  matching target is in front. A quiet banner (non-activating panel, no focus, 6 s) with only the
+  list name and the minutes. Marked in `usage.softWarned` before it shows.
+- Grace: once the quota is used, the veil and the Blocking page offer « Finir en cours (+N min) »
+  once per calendar day. `usage.graceStarts[list]` keeps the trusted start; it resets with the
+  usage day. Inside `BlockingRules.quotaAllows` a running grace counts as quota left, so
+  `decide` (enforce and `blocking evaluate`), the HUD (`.grace`), tab close and friction agree.
+- Grace sites: while the grace runs, only list addresses that match `graceSites` pass; the rest of
+  the list stays blocked. Apps are never in a site grace. When the grace ends the block returns.
+- Under a lock: adding a grace, raising `graceMinutes`, widening or emptying non-empty
+  `graceSites` are refused (weaker). Lowering or removing the grace, removing sites, and any
+  `warnMinutes` change are allowed. Taking the configured grace is allowed under a lock.
+
 ### API for the separate UI
 
 - `setReason(_:for:)`, `setTriggers(_:for:)`, `setEarn(_:for:)` → `BlockingEditCheck`.

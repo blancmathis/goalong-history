@@ -38,6 +38,47 @@ struct BlockEarn: Codable, Hashable {
     }
 }
 
+/// T-060 L3: a soft limit on a list with a daily quota. `warnMinutes`: one quiet banner a day when that much quota is left.
+/// `graceMinutes`: once the quota is used, one grace a day (« Finir en cours »). `graceSites`: during the grace, only these
+/// addresses stay open (empty = everything the quota allowed).
+struct BlockSoftLimit: Codable, Hashable {
+    static let minutesRange = 1...30
+    var warnMinutes: Int?
+    var graceMinutes: Int?
+    var graceSites: [BlockSiteRule] = []
+    init(warnMinutes: Int? = nil, graceMinutes: Int? = nil, graceSites: [BlockSiteRule] = []) {
+        self.warnMinutes = warnMinutes; self.graceMinutes = graceMinutes; self.graceSites = graceSites
+    }
+    enum CodingKeys: String, CodingKey { case warnMinutes, graceMinutes, graceSites }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        warnMinutes = try c.decodeIfPresent(Int.self, forKey: .warnMinutes)
+        graceMinutes = try c.decodeIfPresent(Int.self, forKey: .graceMinutes)
+        graceSites = try c.decodeIfPresent([BlockSiteRule].self, forKey: .graceSites) ?? []
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(warnMinutes, forKey: .warnMinutes); try c.encodeIfPresent(graceMinutes, forKey: .graceMinutes)
+        if !graceSites.isEmpty { try c.encode(graceSites, forKey: .graceSites) }
+    }
+    var valid: Bool {
+        (warnMinutes.map { Self.minutesRange.contains($0) } ?? true) && (graceMinutes.map { Self.minutesRange.contains($0) } ?? true)
+            && graceSites.count <= 200 && graceSites.allSatisfy { BlockingRules.normalize($0.pattern) != nil }
+            && Set(graceSites.map(\.pattern)).count == graceSites.count
+            && (graceSites.isEmpty || graceMinutes != nil)
+    }
+    /// Nil = `next` only removes or hardens. Raising or adding a grace, widening or emptying its sites = weaker.
+    static func weakening(_ current: BlockSoftLimit?, _ next: BlockSoftLimit?) -> String? {
+        guard let minutes = next?.graceMinutes else { return nil }
+        guard let old = current?.graceMinutes, minutes <= old else { return "le sursis peut seulement baisser ou être retiré." }
+        let oldSites = Set((current?.graceSites ?? []).map(\.pattern)), newSites = Set((next?.graceSites ?? []).map(\.pattern))
+        if !oldSites.isEmpty, newSites.isEmpty || !newSites.isSubset(of: oldSites) {
+            return "les sites permis pendant le sursis peuvent seulement être retirés."
+        }
+        return nil
+    }
+}
+
 /// Local presentation data only. No target, URL, title, session intent or Jev verdict is retained.
 struct BlockingListFeedback: Equatable, Hashable {
     var listID: UUID
@@ -73,6 +114,10 @@ struct BlockingVeilPresentation: Equatable {
     var heldBy: String?
     /// T-060 L1: a cover list veils the page and never closes the tab.
     var keepsTab = false
+    /// T-060 L3: the day's grace still to take (« Finir en cours (+N min) »). Nil = none.
+    var graceMinutes: Int?
+    /// T-060 L3: a grace runs, but only for some sites; this page is not one of them.
+    var graceSitesOnly = false
 }
 
 extension BlockingRules {
@@ -95,10 +140,35 @@ extension BlockingRules {
     static func effectiveQuotaSeconds(_ list: BlockList, usage: BlockDayUsage) -> Double? {
         list.quotaMinutesPerDay.map { Double($0 * 60) + (usage.earnedSeconds?[list.id] ?? 0) }
     }
+    /// T-060 L3: the end of list `list`'s grace today, once it was taken. Nil = not taken, or no grace any more.
+    static func graceEnd(_ list: BlockList, usage: BlockDayUsage) -> Date? {
+        guard let minutes = list.softLimit?.graceMinutes, let start = usage.graceStarts?[list.id] else { return nil }
+        return start.addingTimeInterval(TimeInterval(minutes * 60))
+    }
+    static func graceRunning(_ list: BlockList, usage: BlockDayUsage, at date: Date) -> Bool {
+        guard let start = usage.graceStarts?[list.id], let end = graceEnd(list, usage: usage) else { return false }
+        return start <= date && date < end
+    }
+    /// The grace can still be taken today: a quota list with a grace, quota used, grace not taken yet.
+    static func graceAvailable(_ list: BlockList, usage: BlockDayUsage) -> Bool {
+        guard list.softLimit?.graceMinutes != nil, usage.graceStarts?[list.id] == nil,
+              let quota = effectiveQuotaSeconds(list, usage: usage) else { return false }
+        return (usage.quotaSecondsUsed[list.id] ?? 0) >= quota
+    }
+    /// The quota (or its running grace) still lets `target` through list `list`. A list without quota: true.
+    /// During a grace with sites, only an address that matches them passes; everything else of the list is blocked.
+    static func quotaAllows(_ target: BlockingObservation, list: BlockList, usage: BlockDayUsage, at date: Date) -> Bool {
+        guard let quota = effectiveQuotaSeconds(list, usage: usage) else { return true }
+        if (usage.quotaSecondsUsed[list.id] ?? 0) < quota { return true }
+        guard graceRunning(list, usage: usage, at: date) else { return false }
+        let sites = list.softLimit?.graceSites ?? []
+        return sites.isEmpty || (target.isBrowser && target.url.map { url in sites.contains { matches($0, url: url) } } == true)
+    }
     static func validPlusUsage(_ usage: BlockDayUsage) -> Bool {
         (usage.blocked?.values.allSatisfy { $0 >= 0 } ?? true)
             && (usage.earnedSeconds?.values.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 240 * 60 } ?? true)
             && (usage.earnedSessionIDs.map { $0.count <= 4096 && Set($0).count == $0.count } ?? true)
+            && (usage.softWarned.map { $0.count <= 4096 && Set($0).count == $0.count } ?? true)
     }
     /// Work-phase elapsed time, excluding breaks and skipped work; no inferred work/AI score.
     static func earnedWorkSeconds(_ session: FocusSession) -> Double {

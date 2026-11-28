@@ -333,6 +333,7 @@ enum BlockingRules {
                   list.reason.map({ normalizeReason($0) == $0 }) ?? true,
                   list.triggers.map({ validTriggers($0, list: list) }) ?? true,
                   list.earn.map({ $0.valid && list.quotaMinutesPerDay != nil }) ?? true,
+                  list.softLimit.map({ $0.valid && list.quotaMinutesPerDay != nil }) ?? true,
                   list.apps.allSatisfy({ !$0.bundleIdentifier.isEmpty && ($0.windowTitle.map(validWindowTitle) ?? true) }),
                   (3...60).contains(list.delaySeconds), (1...60).contains(list.allowanceMinutes),
                   list.quotaMinutesPerDay.map({ (1...720).contains($0) }) ?? true,

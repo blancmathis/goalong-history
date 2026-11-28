@@ -282,7 +282,8 @@ replace an independently authored item with the same title.
 and `usesActiveTime`; daily/end-time warnings are once per day, weekly warnings once per week.
 They warn without refusing a session. Changes are made through the module settings/controller.
 
-`block-lists` returns `{schema:1,lists:[{id,name,mode,action,locked}]}` using only the Blocking module.
+`block-lists` returns `{schema:1,lists:[{id,name,mode,action,locked,graceUsedToday?}]}` using only the Blocking module.
+`graceUsedToday` appears on a list with a grace (softLimit.graceMinutes): true once today's grace was taken.
 `locked` means the list is stricter-only: frozen by a non-free active block (« Difficile », password, locked) or by a program lock.
 `friction DAY` returns the selected `BlockDayUsage`: `day` and optional per-list `slowDownShown`,
 `renounced`, `continued` counters. UUID-keyed dictionaries use Swift Codable's alternating key/value
@@ -483,7 +484,9 @@ unconditional replacement route.
 The list uses the native BlockList schema: id, name, mode (block/allowOnly), sites [{pattern}],
 apps [{bundleIdentifier,name,windowTitle?}], program {ranges,lockedUntil?}, optional exceptions, keywords, reason,
 triggers, earn, quotaMinutesPerDay, breaks, action (block/slowDown/cover), slowDownSeconds,
-continueMinutes and cover (stored form of the cover action: action block + cover true). Each range
+continueMinutes, cover (stored form of the cover action: action block + cover true) and softLimit
+{warnMinutes?, graceMinutes?, graceSites?} (minutes 1…30, at most 200 grace sites [{pattern}], a quota
+list only; grace sites need graceMinutes). Each range
 requires id, weekdays (ISO 1…7), startMinute/endMinute (0…1440), optional lock and pause.
 end <= start crosses midnight. Give all required native fields; use show as the editable source.
 An app rule may carry windowTitle {match: prefix|contains|regex, pattern} (pattern 1…256 characters;
@@ -529,6 +532,9 @@ titlePending, verdict, list?, block?{start,end,lock,origin}, quota?, reason{code
 verdict is allow, pending (title not read yet), slowDown, veil (a page), cover (the app or page stays
 open under Goalong's cover), block (the app is closed), exempt or freezeShield. lists[] explains every
 active list: matches, reason, paused, block, quota and windowTitleFilters (the configured filters).
+quota adds warnMinutes/warnedToday and grace {minutes, sites, usedToday, running, available, end?} for
+a soft limit. During a running grace the verdict is allow with reason code grace (only grace sites pass
+when it has some).
 A given or read window title is used for this call only and never appears in the answer.
 --at takes HH:mm (today) or a local YYYY-MM-DDTHH:mm; at another time a quota starts from zero for
 another day. A named target is read in steady state (an unreadable address or title has waited its

@@ -143,6 +143,7 @@ import SwiftUI
     @State private var addingException = false
     @State private var addingKeyword = false
     @State private var ruleError: String?
+    @State private var graceSitesText = ""
     @State private var reasonDraft: String
     @State private var nameDraft: String
     @State private var nameError: String?
@@ -162,6 +163,7 @@ import SwiftUI
         _moreOpen = State(initialValue: list.mode == .allowOnly || list.quotaMinutesPerDay != nil || list.breaks != nil)
         _reasonDraft = State(initialValue: list.reason ?? "")
         _nameDraft = State(initialValue: list.name)
+        _graceSitesText = State(initialValue: (list.softLimit?.graceSites ?? []).map(\.pattern).joined(separator: ", "))
     }
 
     private var stricterOnly: Bool { controller.isStricterOnly(list.id) }
@@ -322,6 +324,7 @@ import SwiftUI
                         }
                         value: { EmptyView() }
                         .accessibilityIdentifier("blocking-list-earn")
+                        softLimitRows
                     }
                     if let breaks = list.breaks {
                         // D1b: pauses belong to rules and sessions now. The former list line stays readable; it can
@@ -463,6 +466,55 @@ import SwiftUI
         let trimmed = reasonDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != (list.reason ?? "") else { return }
         ruleError = message(controller.setReason(trimmed, for: list.id))
+    }
+
+    /// T-060 L3: a warning before the quota ends, and one grace a day once it is used.
+    @ViewBuilder private var softLimitRows: some View {
+        let soft = list.softLimit ?? BlockSoftLimit()
+        limitRow(on: soft.warnMinutes != nil, title: "Prévenir avant la fin",
+                 detail: "Un bandeau discret, une fois par jour, quand il reste ce temps.") { on in
+            saveSoft { $0.warnMinutes = on ? 5 : nil }
+        } value: {
+            if let warn = soft.warnMinutes {
+                // The warning never weakens a block: free even under a lock.
+                Stepper(value: Binding(get: { warn }, set: { value in saveSoft { $0.warnMinutes = value } }),
+                        in: BlockSoftLimit.minutesRange) {
+                    Text("\(warn) min avant").monospacedDigit()
+                }.fixedSize()
+            }
+        }
+        .accessibilityIdentifier("blocking-list-warn")
+        limitRow(on: soft.graceMinutes != nil, title: "Sursis pour finir",
+                 detail: "Une fois par jour, le temps écoulé : « Finir en cours », puis blocage.") { on in
+            saveSoft { $0.graceMinutes = on ? 5 : nil; if !on { $0.graceSites = [] } }
+        } value: {
+            if let grace = soft.graceMinutes {
+                Stepper(value: Binding(get: { grace }, set: { value in saveSoft { $0.graceMinutes = value } }),
+                        in: BlockSoftLimit.minutesRange.lowerBound...(stricterOnly ? grace : BlockSoftLimit.minutesRange.upperBound)) {
+                    Text("+\(grace) min").monospacedDigit()
+                }.fixedSize()
+            }
+        }
+        .accessibilityIdentifier("blocking-list-grace")
+        if soft.graceMinutes != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pendant le sursis, seulement ces sites").font(.system(size: 13, weight: .medium))
+                TextField("Tous (laisser vide) ou exemple.org, autre.org", text: $graceSitesText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { saveSoft { $0.graceSites = Self.graceSites(graceSitesText) } }
+                    .accessibilityIdentifier("blocking-list-grace-sites")
+                Text(controller.graceUsedToday(listID: list.id) ? "Sursis déjà pris aujourd’hui." : "Sursis pas encore pris aujourd’hui.")
+                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+            }
+        }
+    }
+    private func saveSoft(_ change: (inout BlockSoftLimit) -> Void) {
+        var next = list; var soft = list.softLimit ?? BlockSoftLimit(); change(&soft); next.softLimit = soft
+        ruleError = controller.save(next)
+        graceSitesText = (controller.list(list.id)?.softLimit?.graceSites ?? []).map(\.pattern).joined(separator: ", ")
+    }
+    nonisolated static func graceSites(_ text: String) -> [BlockSiteRule] {
+        text.split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\n" }).map { BlockSiteRule(pattern: String($0)) }
     }
 
     private var earnDetail: String {

@@ -110,8 +110,23 @@ import LocalHistoryQueryCLI
         func quotaJSON(_ list: BlockList) -> Any {
             guard let seconds = BlockingRules.effectiveQuotaSeconds(list, usage: usage) else { return NSNull() }
             let used = usage.quotaSecondsUsed[list.id] ?? 0
-            return ["minutesPerDay": Int((seconds / 60).rounded()), "usedMinutes": Int((used / 60).rounded(.down)),
+            var quota: [String: Any] = ["minutesPerDay": Int((seconds / 60).rounded()), "usedMinutes": Int((used / 60).rounded(.down)),
                     "leftMinutes": Int((max(0, seconds - used) / 60).rounded(.down)), "exhausted": used >= seconds]
+            if let warn = list.softLimit?.warnMinutes { quota["warnMinutes"] = warn; quota["warnedToday"] = usage.softWarned?.contains(list.id) == true }
+            if let grace = graceJSON(list) { quota["grace"] = grace }
+            return quota
+        }
+        /// T-060 L3: the day's grace of `list` at `at`: available, running (with its end) or used.
+        func graceJSON(_ list: BlockList) -> [String: Any]? {
+            guard let soft = list.softLimit, let minutes = soft.graceMinutes else { return nil }
+            let running = BlockingRules.graceRunning(list, usage: usage, at: at)
+            var grace: [String: Any] = ["minutes": minutes, "sites": soft.graceSites.map(\.pattern),
+                                        "usedToday": usage.graceStarts?[list.id] != nil, "running": running,
+                                        "available": BlockingRules.graceAvailable(list, usage: usage)]
+            if running, let end = BlockingRules.graceEnd(list, usage: usage) {
+                grace["end"] = ISO8601DateFormatter().string(from: controller.wallFrame(end))
+            }
+            return grace
         }
         switch decision.outcome {
         case .exempt:
@@ -138,6 +153,14 @@ import LocalHistoryQueryCLI
                 result["verdict"] = "slowDown"
                 result["list"] = listJSON(list); result["block"] = blockJSON(block); result["quota"] = quotaJSON(list)
                 result["reason"] = reasonJSON(BlockingRules.explain(observation, list: list, title: observation.isBrowser ? nil : target.title))
+            } else if !decision.titlePending, let list = controller.lists.first(where: { list in
+                BlockingController.ruling(for: list.id, in: blocks) != nil && BlockingRules.graceRunning(list, usage: usage, at: at)
+                    && BlockingRules.wouldBlock(observation, list: list)
+                    && BlockingController.pauseEnd(of: list.id, blocks: blocks, at: at) == nil }) {
+                // T-060 L3: the quota is used, but the day's grace lets this target through until it ends.
+                result["verdict"] = "allow"
+                result["list"] = listJSON(list); result["quota"] = quotaJSON(list)
+                result["reason"] = ["code": "grace", "message": "Sursis en cours pour la liste « \(list.name) » : le quota du jour est utilisé."]
             } else {
                 result["verdict"] = decision.titlePending ? "pending" : "allow"
                 result["reason"] = ["code": decision.titlePending ? "titlePending" : "noMatch",
