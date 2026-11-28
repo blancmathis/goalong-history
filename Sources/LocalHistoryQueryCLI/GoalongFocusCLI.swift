@@ -212,7 +212,14 @@ public enum GoalongFocusCLI {
         }
         try rows(list["sites"], keys: ["pattern"], maximum: 2000)
         try rows(list["exceptions"], keys: ["pattern"], maximum: 2000)
-        try rows(list["apps"], keys: ["bundleIdentifier", "name"], maximum: 500)
+        try rows(list["apps"], keys: ["bundleIdentifier", "name", "windowTitle"], maximum: 500)
+        // T-060 L4: {match: prefix|contains|regex, pattern ≤ 256}; Goalong itself compiles and checks the regex.
+        for app in (list["apps"] as? [[String: Any]]) ?? [] {
+            guard let raw = app["windowTitle"], !(raw is NSNull) else { continue }
+            guard let filter = raw as? [String: Any], Set(filter.keys) == ["match", "pattern"],
+                  let match = filter["match"] as? String, ["prefix", "contains", "regex"].contains(match),
+                  let pattern = filter["pattern"] as? String, (1...256).contains(pattern.count) else { throw GoalongFocusError.invalidArgument }
+        }
         if let raw = list["program"] {
             guard let program = raw as? [String: Any], Set(program.keys).isSubset(of: ["ranges", "lockedUntil"]) else { throw GoalongFocusError.invalidArgument }
             try rows(program["ranges"], keys: ["id", "weekdays", "startMinute", "endMinute", "lock", "pause"], maximum: 128)

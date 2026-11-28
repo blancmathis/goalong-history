@@ -85,6 +85,7 @@ extension BlockingRules {
               Set(triggers.apps.map(\.bundleIdentifier)).count == triggers.apps.count else { return false }
         return triggers.apps.allSatisfy { app in
             let id = app.bundleIdentifier
+            guard app.windowTitle == nil else { return false }
             guard !id.isEmpty, id == id.trimmingCharacters(in: .whitespacesAndNewlines),
                   !isNeverBlocked(id), !app.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
             let appMatch = list.apps.contains { $0.bundleIdentifier == id }

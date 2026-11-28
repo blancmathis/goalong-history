@@ -112,7 +112,20 @@ struct BlockSiteRule: Codable, Hashable, Identifiable {
 struct BlockAppRule: Codable, Hashable, Identifiable {
     var bundleIdentifier: String
     var name: String
-    var id: String { bundleIdentifier }
+    /// T-060 L4: the rule holds only while the focused window's title matches. Absent = the whole app.
+    /// Several rules for one app = OR. Older builds ignore the key (the rule then covers the whole app).
+    var windowTitle: BlockWindowTitleFilter? = nil
+    var id: String { bundleIdentifier + (windowTitle.map { "|" + $0.key } ?? "") }
+}
+
+/// T-060 L4: a window-title condition on an app rule. `prefix`/`contains` ignore case and accents;
+/// `regex` is an ICU pattern of at most 256 characters, matched on the first 1024 characters of the title.
+struct BlockWindowTitleFilter: Codable, Hashable {
+    enum Match: String, Codable, CaseIterable { case prefix, contains, regex }
+    var match: Match
+    var pattern: String
+    /// Stable identity of the condition (never the title itself).
+    var key: String { match.rawValue + ":" + pattern }
 }
 
 struct BlockProgram: Codable, Hashable {

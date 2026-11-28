@@ -238,8 +238,11 @@ import SwiftUI
             part(list.mode == .block ? "Apps" : "Apps permises") {
                 BlockingFlow(spacing: 6) {
                     ForEach(list.apps) { app in
-                        BlockingItemChip(item: .app(app), removable: canRemove) {
-                            var next = list; next.apps.removeAll { $0 == app }; controller.save(next)
+                        HStack(spacing: 2) {
+                            BlockingItemChip(item: .app(app), label: BlockingWindowTitleEditor.chipLabel(app), removable: canRemove) {
+                                var next = list; next.apps.removeAll { $0 == app }; controller.save(next)
+                            }
+                            BlockingWindowTitleButton(list: list, app: app) { controller.save($0) }
                         }
                     }
                     Button { pickingApp = true } label: { Label("Ajouter une app", systemImage: "plus") }
@@ -805,7 +808,9 @@ struct BlockingIconCluster: View {
     /// Each app or host once, in list order: several rules can share a host and lists can share an app.
     static func items(for lists: [BlockList]) -> [BlockingItem] {
         var seen = Set<BlockingItem>()
-        return lists.flatMap { list in list.apps.map(BlockingItem.app) + list.sites.map { .site($0.host) } }
+        // One icon per app, whatever its window-title conditions (T-060 L4).
+        return lists.flatMap { list in list.apps.map { BlockingItem.app(BlockAppRule(bundleIdentifier: $0.bundleIdentifier, name: $0.name)) }
+            + list.sites.map { .site($0.host) } }
             .filter { seen.insert($0).inserted }
     }
 
@@ -861,6 +866,114 @@ struct BlockingSiteTile: View {
 }
 
 /// One site or app in a list: icon, name, and a remove cross when removing is allowed.
+/// T-060 L4: opens the window-title condition of one app rule.
+struct BlockingWindowTitleButton: View {
+    let list: BlockList
+    let app: BlockAppRule
+    let save: (BlockList) -> String?
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            Image(systemName: app.windowTitle == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(LHTheme.secondaryText)
+                .frame(width: 22, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Condition de titre pour \(app.name)")
+        .help("Seulement si le titre de la fenêtre…")
+        .popover(isPresented: $open) {
+            BlockingWindowTitleEditor(list: list, app: app, save: save) { open = false }
+                .goalongMotion()
+        }
+        .accessibilityIdentifier("blocking-app-window-title")
+    }
+}
+
+struct BlockingWindowTitleEditor: View {
+    let list: BlockList
+    let app: BlockAppRule
+    let save: (BlockList) -> String?
+    var onDone: () -> Void
+    @State private var match: BlockWindowTitleFilter.Match
+    @State private var pattern: String
+    @State private var error: String?
+
+    init(list: BlockList, app: BlockAppRule, save: @escaping (BlockList) -> String?, onDone: @escaping () -> Void) {
+        self.list = list; self.app = app; self.save = save; self.onDone = onDone
+        _match = State(initialValue: app.windowTitle?.match ?? .contains)
+        _pattern = State(initialValue: app.windowTitle?.pattern ?? "")
+    }
+
+    static func matchTitle(_ match: BlockWindowTitleFilter.Match) -> String {
+        switch match { case .prefix: return "commence par"; case .contains: return "contient"; case .regex: return "correspond à (regex)" }
+    }
+    static func chipLabel(_ app: BlockAppRule) -> String {
+        guard let filter = app.windowTitle else { return app.name }
+        return "\(app.name) · \(matchTitle(filter.match)) « \(filter.pattern) »"
+    }
+
+    private var filter: BlockWindowTitleFilter { .init(match: match, pattern: pattern) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Seulement si le titre de la fenêtre…").font(.system(size: 13, weight: .semibold))
+            GoalongSegmentedControl("Condition", selection: $match, options: BlockWindowTitleFilter.Match.allCases) { Self.matchTitle($0) }
+                .accessibilityIdentifier("blocking-window-title-match")
+            TextField(match == .regex ? "Expression régulière" : "Texte du titre", text: $pattern)
+                .textFieldStyle(GoalongFieldStyle())
+                .onChange(of: pattern) { value in
+                    if value.count > BlockingRules.windowTitlePatternLimit { pattern = String(value.prefix(BlockingRules.windowTitlePatternLimit)) }
+                    error = nil
+                }
+                .onSubmit { apply(adding: false) }
+                .accessibilityIdentifier("blocking-window-title-pattern")
+            Text(list.mode == .block ? "\(app.name) est bloquée seulement quand le titre de sa fenêtre répond à la condition."
+                 : "\(app.name) est permise seulement quand le titre de sa fenêtre répond à la condition.")
+                .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
+            if let error {
+                Text(error).font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                if app.windowTitle != nil {
+                    Button("Retirer la condition") { replace(with: nil) }.buttonStyle(LHQuietButtonStyle())
+                    Button("Ajouter en plus") { apply(adding: true) }.buttonStyle(LHQuietButtonStyle())
+                        .help("Garde la condition actuelle et en ajoute une autre : l’une ou l’autre suffit.")
+                }
+                Spacer(minLength: 0)
+                Button("Enregistrer") { apply(adding: false) }.buttonStyle(LHPrimaryButtonStyle())
+                    .accessibilityIdentifier("blocking-window-title-save")
+            }
+        }
+        .padding(16).frame(width: 380)
+    }
+
+    private func apply(adding: Bool) {
+        guard BlockingRules.validWindowTitle(filter) else {
+            error = match == .regex ? "Cette expression régulière n’est pas valide." : "Écrivez un texte d’au moins un caractère."
+            return
+        }
+        if adding {
+            var next = list
+            var rule = app; rule.windowTitle = filter
+            if !next.apps.contains(rule) { next.apps.append(rule) }
+            finish(next)
+        } else { replace(with: filter) }
+    }
+
+    private func replace(with value: BlockWindowTitleFilter?) {
+        var next = list
+        guard let index = next.apps.firstIndex(of: app) else { onDone(); return }
+        var rule = app; rule.windowTitle = value
+        if next.apps.contains(rule) { next.apps.remove(at: index) } else { next.apps[index] = rule }
+        finish(next)
+    }
+
+    private func finish(_ next: BlockList) {
+        if let refusal = save(next) { error = refusal } else { onDone() }
+    }
+}
+
 struct BlockingItemChip: View {
     let item: BlockingItem
     /// Shown instead of the item's own name, e.g. a keyword next to its symbol.

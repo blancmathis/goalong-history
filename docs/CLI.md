@@ -481,11 +481,14 @@ after a timeout must inspect the list before writing again. There is no direct s
 unconditional replacement route.
 
 The list uses the native BlockList schema: id, name, mode (block/allowOnly), sites [{pattern}],
-apps [{bundleIdentifier,name}], program {ranges,lockedUntil?}, optional exceptions, keywords, reason,
+apps [{bundleIdentifier,name,windowTitle?}], program {ranges,lockedUntil?}, optional exceptions, keywords, reason,
 triggers, earn, quotaMinutesPerDay, breaks, action (block/slowDown/cover), slowDownSeconds,
 continueMinutes and cover (stored form of the cover action: action block + cover true). Each range
 requires id, weekdays (ISO 1…7), startMinute/endMinute (0…1440), optional lock and pause.
 end <= start crosses midnight. Give all required native fields; use show as the editable source.
+An app rule may carry windowTitle {match: prefix|contains|regex, pattern} (pattern 1…256 characters;
+an invalid regex is refused): the rule then holds only while the focused window's title matches.
+Several rules for the same bundleIdentifier combine with OR. Trigger apps take no windowTitle.
 Unknown fields, duplicate IDs, out-of-bounds values and malformed rules are refused before native
 coverage arithmetic. At most 128 ranges can be configured in one list through this route.
 

@@ -63,6 +63,7 @@
         private let blockingLane: BlockingAXLane
         private var blockingGeneration = UUID()
         var blockingKeywords: (() -> [String])?
+        var blockingWindowTitleFilters: (() -> [String: [BlockWindowTitleFilter]])?
         private let blockingProbe: (() -> BlockingObservation?)?
         private let privateWindowSink: (Bool) -> Void
         private(set) var lastCaptureProvedExternalAX = false
@@ -314,6 +315,7 @@
             if let blockingProbe { completion(blockingProbe()); return }
             var input = blockingParameters()
             input.blockingKeywords = blockingKeywords?() ?? []
+            input.blockingWindowTitleFilters = blockingWindowTitleFilters?() ?? [:]
             let generation = blockingGeneration
             blockingLane.request(input, application: application.map(ForegroundAXApplication.init)) { [weak self] observation in
                 guard let self, self.blockingGeneration == generation else { completion(nil); return }
@@ -323,7 +325,8 @@
                       current.foregroundApplication?.instanceStartedAt == input.foregroundApplication?.instanceStartedAt,
                       current.sessionAvailable == input.sessionAvailable,
                       current.blockingAXTrusted == input.blockingAXTrusted,
-                      input.blockingKeywords == (self.blockingKeywords?() ?? []) else { completion(nil); return }
+                      input.blockingKeywords == (self.blockingKeywords?() ?? []),
+                      input.blockingWindowTitleFilters == (self.blockingWindowTitleFilters?() ?? [:]) else { completion(nil); return }
                 completion(observation)
             }
         }
@@ -332,6 +335,7 @@
             precondition(backend == .legacy, "Synchronous blocking capture is parity-only")
             var input = blockingParameters()
             input.blockingKeywords = blockingKeywords?() ?? []
+            input.blockingWindowTitleFilters = blockingWindowTitleFilters?() ?? [:]
             return AXAccess.withClient(client, requestID: client.clock.identifier()) {
                 blockingReader.captureBlocking(parameters: input, of: application.map(ForegroundAXApplication.init))
             }

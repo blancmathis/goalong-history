@@ -301,6 +301,12 @@
             }
             result.windowIdentity = Int(CFHash(window))
             result.windowBoundary = AXReadBoundary(window: window, pid: running.processIdentifier)
+            // T-060 L4: the focused window's title, only for an app named by an active title condition. Only the
+            // keys of the matched conditions leave this call; the title is never kept, written or logged.
+            if let filters = parameters.blockingWindowTitleFilters[result.bundleIdentifier], !filters.isEmpty {
+                result.windowTitleMatches = BlockingRules.matchingWindowTitleKeys(filters,
+                    readTitle: { AXReader.string(window, attribute: kAXTitleAttribute as CFString) })
+            }
             result.addressFieldMarkers = parameters.config.addressFieldMarkers
             var position: CFTypeRef?, size: CFTypeRef?
             AXAccess.copyAttributeValue(window, kAXPositionAttribute as CFString, &position)

@@ -92,6 +92,8 @@ import LocalHistoryQueryCLI
     /// The last regular app in front that no list stopped: the cover's « Revenir à » target (T-060 L1).
     private(set) var lastAllowedApp: BlockingCoverReturn?
     private var unreadableSince: [Int32: Date] = [:]
+    /// T-060 L4: first sample whose window title could not be read, for an allowOnly title condition.
+    private var titleUnreadableSince: [Int32: Date] = [:]
     var onObservationRequirementChanged: ((Bool) -> Void)?
     /// Called after each refresh, sample or allowance: the timer capsule re-reads `timerInput`.
     var onTimerInputChanged: (() -> Void)?
@@ -113,6 +115,13 @@ import LocalHistoryQueryCLI
         }
     }
     /// Read for each blocking request; upcoming lists do not read titles.
+    /// T-060 L4: window-title conditions of active lists, by app; only these apps get their title read.
+    var activeWindowTitleFilters: [String: [BlockWindowTitleFilter]] {
+        let now = clock()
+        return BlockingRules.windowTitleFilters(lists.filter { list in
+            activeBlocks.contains { $0.listIDs.contains(list.id) && $0.start <= now && $0.end > now }
+        })
+    }
     var activeKeywords: [String] {
         let now = clock()
         return Array(Set(lists.filter { list in
@@ -401,9 +410,11 @@ import LocalHistoryQueryCLI
         }
         if next.mode != current.mode { return ("Le mode ne change pas pendant un verrou.") }
         let oldSites = Set(current.sites.map(\.pattern)), newSites = Set(next.sites.map(\.pattern))
-        let oldApps = Set(current.apps.map(\.bundleIdentifier)), newApps = Set(next.apps.map(\.bundleIdentifier))
         let sitesSafe = current.mode == .block ? oldSites.isSubset(of: newSites) : newSites.isSubset(of: oldSites)
-        let appsSafe = current.mode == .block ? oldApps.isSubset(of: newApps) : newApps.isSubset(of: oldApps)
+        // T-060 L4: a block list keeps each rule or widens it (a title condition added = weaker); allowOnly keeps,
+        // narrows or removes each rule (a condition added or tightened = stricter, widened or removed = weaker).
+        let appsSafe = current.mode == .block ? BlockingRules.appRules(next.apps, cover: current.apps)
+            : BlockingRules.appRules(current.apps, cover: next.apps)
         if !sitesSafe || !appsSafe { return (prefix + "la liste peut seulement devenir plus stricte.") }
         let oldKeywords = Set((current.keywords ?? []).map(BlockingRules.foldKeyword))
         let newKeywords = Set((next.keywords ?? []).map(BlockingRules.foldKeyword))
@@ -1741,7 +1752,7 @@ import LocalHistoryQueryCLI
         if clock().throttleElapsed(since: lastRefresh) >= 5 { refresh(enforceLast: false) }
         if !target.isForeground { enforce(target); return }
         if let previous = lastObservation, previous.pid == target.pid, previous.url == target.url,
-           previous.titleKeywordMatches == target.titleKeywordMatches,
+           previous.titleKeywordMatches == target.titleKeywordMatches, previous.windowTitleMatches == target.windowTitleMatches,
            previous.windowIdentity == target.windowIdentity, previous.sessionAvailable, target.sessionAvailable,
            previous.idleSeconds <= 120, target.idleSeconds <= 120 {
             let from = max(previous.at, usageDayBounds(at: target.at).start)
@@ -1784,7 +1795,7 @@ import LocalHistoryQueryCLI
         // (no address read, by design: a fresh 3 s window) resets it.
         let addressUnreadable = target.isBrowser && !target.isActivation && !target.isInternalPage && target.url == nil
         if !addressUnreadable { unreadableSince[target.pid] = nil }
-        var siteRulesSeen = false
+        var siteRulesSeen = false, titleUnreadableSeen = false, titlePending = false
         // The strongest list acts: block, then cover, then slow down (T-060 L1).
         for list in lists.sorted(by: { $0.effectiveAction.strength > $1.effectiveAction.strength }) {
             guard let block = rulingBlock(for: list.id) else { continue }
@@ -1798,6 +1809,14 @@ import LocalHistoryQueryCLI
             if siteRules && addressUnreadable {
                 let first = unreadableSince[target.pid] ?? target.at; unreadableSince[target.pid] = first
                 if !siteBlockingAvailable || target.at.throttleElapsed(since: first) >= 3 { special = .unsupportedBrowser(NSRunningApplication(processIdentifier: target.pid)?.localizedName ?? target.bundleIdentifier) }
+            }
+            if special == nil, !target.isBrowser, BlockingRules.appRuleMatch(target, list: list) == .unreadable, list.mode == .allowOnly {
+                // T-060 L4: an unreadable title fails closed after 3 s, like an unreadable address. An activation reads
+                // no title by design: it opens a fresh window.
+                guard !target.isActivation else { titleUnreadableSince[target.pid] = nil; titlePending = true; continue }
+                titleUnreadableSeen = true
+                let first = titleUnreadableSince[target.pid] ?? target.at; titleUnreadableSince[target.pid] = first
+                if target.at.throttleElapsed(since: first) < 3 { titlePending = true; continue }
             }
             guard special != nil || BlockingRules.wouldBlock(target, list: list) else { continue }
             // Unreadable addresses cannot establish eligible quota use: fail closed.
@@ -1837,8 +1856,10 @@ import LocalHistoryQueryCLI
         }
         // No site list ruled this observation: a later one starts its own 3 s window.
         if !siteRulesSeen { unreadableSince[target.pid] = nil }
+        if !titleUnreadableSeen { titleUnreadableSince[target.pid] = nil }
         if target.isForeground { presentedAttempt = nil } else { presentedAppAttempts[target.pid] = nil }
-        if target.isForeground {
+        // A title still unread is not « allowed » yet: it neither lifts a cover nor becomes « Revenir à ».
+        if target.isForeground, !titlePending {
             // Any allowed app in front lifts the cover; it becomes the cover's « Revenir à » target.
             backend.clearCover()
             if target.regular, !target.isBrowser || target.url != nil || target.isInternalPage {
@@ -2214,6 +2235,7 @@ import LocalHistoryQueryCLI
             hud.update()
             monitor?.blockingSink = { [weak value] target in value?.observe(target) }
             monitor?.blockingKeywords = { [weak value] in value?.activeKeywords ?? [] }
+            monitor?.blockingWindowTitleFilters = { [weak value] in value?.activeWindowTitleFilters ?? [:] }
             value.focusSessionUsesList = { id in ConcentrationRuntime.shared.controller?.currentSession?.blockListIds.contains(id) == true }
             value.isFocusBlock = { id in ConcentrationRuntime.shared.controller?.ownedPhaseBlockID == id }
             monitor?.setBlockingObservationEnabled(value.needsObservation)
@@ -2236,6 +2258,7 @@ import LocalHistoryQueryCLI
             timerHUD?.hide(); timerHUD = nil
             monitor?.blockingSink = nil
             monitor?.blockingKeywords = nil
+            monitor?.blockingWindowTitleFilters = nil
             monitor?.setBlockingObservationEnabled(false)
             self.controller = nil
             syncRedScreenGuard()

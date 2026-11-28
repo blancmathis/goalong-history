@@ -98,7 +98,7 @@ and rewritten. A store error refuses edits; it is never a lock and never stops �
   empty hosts and single-label hosts remain unsupported. A local service needs an ordinary list
   entry: there is no global loopback exemption. Adding one to a protected allow-list still requires
   the native stop/password flow. Listing a browser app in `allowOnly` never allows all its sites.
-- `BlockAppRule`: `bundleIdentifier`, `name`.
+- `BlockAppRule`: `bundleIdentifier`, `name`, optional `windowTitle` (T-060 L4, see « Window title »).
 - `BlockProgram`: `ranges: [BlockProgramRange]` (`id`, `weekdays: Set<Int>` ISO 1 = Monday … 7,
   `startMinute`, `endMinute` in 0…1440; `end <= start` means it ends the next day, `lock:
   BlockLock?` — absent = `free`, read through `effectiveLock`), `lockedUntil: Date?`.
@@ -134,6 +134,25 @@ with `.`, `/`, `-`, `_` as separators; never query, fragment or credentials. An 
 port remains part of the in-memory address. Title matching
 can therefore catch a Google search such as « école - Recherche Google » without reading its query.
 Keywords do not apply to non-browser apps.
+
+**Window title (T-060 L4).** An app rule may carry `windowTitle: {match, pattern}` with `match`
+`prefix` | `contains` | `regex`. Several rules for the same bundle id combine with OR; a rule without
+`windowTitle` covers the whole app. `prefix` and `contains` ignore case and accents. `regex` is an ICU
+pattern of at most 256 characters, compiled once and matched on the first 1024 characters of the
+title; an invalid pattern is refused by `validate`. `block`: the app is blocked only while the title
+of its focused window matches. `allowOnly`: the app is allowed only while it matches. Unreadable title
+(no window, AX error): `allowOnly` blocks after the same 3 s as an unreadable address (an activation
+starts a fresh window and leaves a cover in place); `block` does not block. Goalong reads the
+focused window's AX title only for the app in front and only when an active list holds a condition
+for its bundle id; the observation keeps the keys of the matched conditions, never the title, and
+the title is never written or logged. A title change without an app change is seen by the regular
+sample (about 1 s). Trigger apps take no condition. An older build ignores the key: the rule then
+covers the whole app (stronger in `block`, wider in `allowOnly`), and a rewrite by that build drops it.
+Under a lock (« stricter only »): in `block`, each rule must stay or widen (adding a condition to a
+listed app, or narrowing one, is a weakening); in `allowOnly`, each rule must stay, narrow or go
+(adding or tightening a condition is stricter; widening or removing one is a weakening). A
+`contains` condition widens a `prefix`/`contains` whose pattern holds it; a `prefix` widens a longer
+`prefix`; a regex only equals itself.
 
 **Never blocked.** Goalong itself, Finder, Dock, `loginwindow`, SystemUIServer, Control Center,
 Notification Center, Spotlight, `SecurityAgent`/`coreautha` prompts, screensaver, and any process
