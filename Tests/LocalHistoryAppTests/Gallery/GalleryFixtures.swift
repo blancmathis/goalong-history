@@ -185,6 +185,16 @@ import SwiftUI
         return BlockingController(document: document, clock: { sunday }, continuous: { sunday.timeIntervalSince1970 }, runningApps: noApps)
     }
 
+    /// T-060 L2b: the blocking password and one named password (in the document, never in the keychain).
+    static func blockingNamedPasswords() -> BlockingController {
+        var document = BlockingDocument()
+        document.lists = [socialList, videoList, focusList]
+        let sunday = sunday
+        document.passwordLock = BlockPasswordLock.make("rendu-fixe", at: sunday)
+        document.passwordProfiles = [BlockPasswordProfile(name: "Soirée", lock: BlockPasswordLock.make("rendu-fixe-2", at: sunday))]
+        return BlockingController(document: document, clock: { sunday }, continuous: { sunday.timeIntervalSince1970 }, runningApps: noApps)
+    }
+
     static func blockingActive() -> BlockingController {
         let now = blockingNow
         var document = BlockingDocument()

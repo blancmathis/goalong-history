@@ -65,6 +65,7 @@ struct RedScreenState: Equatable {
                                legacySettings: support.appendingPathComponent("Braise/settings.json"), floor: .standard)
         let value = try BraiseController(store: store, gamma: GammaController(directory: store.directory), brightness: DisplayServicesBrightness())
         value.askStop = { RuleStopGrant.confirm($0) }
+        value.askProfileStop = { RuleStopGrant.confirm($0, keys: $1) }
         return value
     }) {
         self.factory = factory; self.registersShortcut = registersShortcut; self.diagnostics = diagnostics; self.defaults = defaults
@@ -188,6 +189,7 @@ struct RedScreenState: Equatable {
             let end = GoalongBraiseCLI.minute(o["end"]!)!
             var range = BlockProgramRange(weekdays: days, startMinute: GoalongBraiseCLI.minute(o["start"]!)!, endMinute: end == 0 ? 1_440 : end)
             range.lock = o["lock"].flatMap(BlockLock.init(rawValue:)).flatMap { $0 == .free ? nil : $0 }
+            range.passwordProfileID = try Self.profile(o["password-profile"], current: nil)
             let write = BraiseController.RangeWrite(range: range, intensity: o["intensity"].flatMap(Double.init).map { $0 / 100 } ?? controller.preferences.intensity,
                                                     brightness: Self.brightness(o["brightness"]))
             try Self.saveFromCommandLine(write, controller: controller)
@@ -203,6 +205,11 @@ struct RedScreenState: Equatable {
                 // « Verrouillé » is never set nor lifted from the command line.
                 guard range.effectiveLock != .locked else { throw GoalongFocusError.locked }
                 range.lock = lock == .free ? nil : lock
+                if lock != .password { range.passwordProfileID = nil }
+            }
+            if o["password-profile"] != nil {
+                guard range.effectiveLock == .password else { throw GoalongFocusError.invalidArgument }
+                range.passwordProfileID = try Self.profile(o["password-profile"], current: range.passwordProfileID)
             }
             let write = BraiseController.RangeWrite(range: range, intensity: o["intensity"].flatMap(Double.init).map { $0 / 100 } ?? controller.ranges.intensity(of: id),
                                                     enabled: !controller.ranges.disabled.contains(id), brightness: Self.brightness(o["brightness"]))
@@ -230,6 +237,16 @@ struct RedScreenState: Equatable {
         guard value != "off", let level = Double(value) else { return .some(nil) }
         return .some(level / 100)
     }
+    /// T-060 L2b: `--password-profile` takes `global` or the UUID of a defined profile (`goalong passwords`), never a
+    /// password. Absent keeps the current one. A profile unknown or unreadable is refused.
+    private static func profile(_ value: String?, current: UUID?) throws -> UUID? {
+        guard let value else { return current }
+        if value == "global" { return nil }
+        guard let id = UUID(uuidString: value), BlockingRuntime.shared.controller?.passwordAvailable(id) == true else {
+            throw GoalongFocusError.invalidArgument
+        }
+        return id
+    }
     /// The command line never borrows a stop the page asked for, nor asks one: a change that needs a stop is « locked ».
     private static func saveFromCommandLine(_ write: BraiseController.RangeWrite, controller: BraiseController) throws {
         guard controller.weakeningStop([write]) == nil else { throw GoalongFocusError.locked }
@@ -243,7 +260,8 @@ struct RedScreenState: Equatable {
         let rows: [[String: Any]] = ranges.program.ranges.map { range in
             ["id": range.id.uuidString, "weekdays": range.weekdays.sorted(), "startMinute": range.startMinute,
              "endMinute": range.endMinute, "intensity": ranges.intensity(of: range.id),
-             "enabled": !ranges.disabled.contains(range.id), "lock": range.effectiveLock.rawValue]
+             "enabled": !ranges.disabled.contains(range.id), "lock": range.effectiveLock.rawValue,
+             "passwordProfileID": range.passwordProfileID.map { $0.uuidString as Any } ?? NSNull()]
         }
         return try JSONSerialization.data(withJSONObject: ["follows": ranges.follows, "ranges": rows], options: [.sortedKeys])
     }

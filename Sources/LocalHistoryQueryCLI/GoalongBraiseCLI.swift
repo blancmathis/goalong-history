@@ -31,15 +31,19 @@ public enum GoalongBraiseCLI {
             let days = tokens.compactMap { Int($0) }
             guard !days.isEmpty, days.count == tokens.count, days.allSatisfy({ (1...7).contains($0) }),
                   let start = minute(arguments[3]), let end = minute(arguments[4]), start != end else { throw GoalongFocusError.invalidArgument }
-            var options = try rangeOptions(Array(arguments.dropFirst(5)), allowed: ["--intensity", "--brightness", "--lock"])
+            var options = try rangeOptions(Array(arguments.dropFirst(5)), allowed: ["--intensity", "--brightness", "--lock", "--password-profile"])
             guard options["brightness"] != "off" else { throw GoalongFocusError.invalidArgument }
+            // T-060 L2b: a password profile only with `--lock password`.
+            guard options["password-profile"] == nil || options["lock"] == "password" else { throw GoalongFocusError.invalidArgument }
             options["days"] = arguments[2]; options["start"] = arguments[3]; options["end"] = arguments[4]
             return .init(command: "braise rule-add", options: options)
         }
-        // `set ID [--intensity 0…100] [--brightness 5…100|off] [--lock free|typing|password] [--start HH:mm --end HH:mm]`.
+        // `set ID [--intensity 0…100] [--brightness 5…100|off] [--lock free|typing|password] [--start HH:mm --end HH:mm]
+        // [--password-profile UUID|global]`.
         if operation == "set", arguments.count >= 4, UUID(uuidString: arguments[2]) != nil {
-            var options = try rangeOptions(Array(arguments.dropFirst(3)), allowed: ["--intensity", "--brightness", "--lock", "--start", "--end"])
-            guard (options["start"] == nil) == (options["end"] == nil),
+            var options = try rangeOptions(Array(arguments.dropFirst(3)), allowed: ["--intensity", "--brightness", "--lock", "--start", "--end", "--password-profile"])
+            guard options["password-profile"] == nil || options["lock"] == nil || options["lock"] == "password",
+                  (options["start"] == nil) == (options["end"] == nil),
                   options["start"].map({ minute($0)! != minute(options["end"]!)! }) ?? true else { throw GoalongFocusError.invalidArgument }
             options["id"] = arguments[2]
             return .init(command: "braise rule-set", options: options)
@@ -62,6 +66,7 @@ public enum GoalongBraiseCLI {
             case "--intensity": valid = Double(value).map { $0.isFinite && (0...100).contains($0) } ?? false
             case "--brightness": valid = value == "off" || (Double(value).map { $0.isFinite && (5...100).contains($0) } ?? false)
             case "--lock": valid = ["free", "typing", "password"].contains(value)
+            case "--password-profile": valid = value == "global" || UUID(uuidString: value) != nil
             default: valid = minute(value) != nil
             }
             guard valid else { throw GoalongFocusError.invalidArgument }
@@ -85,10 +90,10 @@ public enum GoalongBraiseCLI {
         case "schedule": args = ["schedule", "list"]
         case "rule-add":
             args = ["schedule", "add", o["days"] ?? "", o["start"] ?? "", o["end"] ?? ""]
-            for key in ["intensity", "brightness", "lock"] { if let value = o[key] { args += ["--" + key, value] } }
+            for key in ["intensity", "brightness", "lock", "password-profile"] { if let value = o[key] { args += ["--" + key, value] } }
         case "rule-set":
             args = ["schedule", "set", o["id"] ?? ""]
-            for key in ["intensity", "brightness", "lock", "start", "end"] { if let value = o[key] { args += ["--" + key, value] } }
+            for key in ["intensity", "brightness", "lock", "start", "end", "password-profile"] { if let value = o[key] { args += ["--" + key, value] } }
         case "evaluate": if let at = o["at"] { args += ["--at", at] }
         case "rule-remove", "rule-enable", "rule-disable": args = ["schedule", String(action.dropFirst(5)), o["id"] ?? ""]
         case "intensity", "brightness", "login": args.append(o["value"] ?? "")

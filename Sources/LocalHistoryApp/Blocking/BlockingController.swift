@@ -907,15 +907,19 @@ import LocalHistoryQueryCLI
 
     /// The same start, with the session's identifier: « Surveillance » follows this session (T-050 B1).
     @discardableResult
-    func startSession(listIDs: [UUID], until end: Date, lock: BlockLock, pause: PausePolicy? = nil) -> UUID? {
-        createSession(listIDs: listIDs, start: nil, end: end, lock: lock, pause: pause)
+    func startSession(listIDs: [UUID], until end: Date, lock: BlockLock, pause: PausePolicy? = nil,
+                      passwordProfileID: UUID? = nil) -> UUID? {
+        createSession(listIDs: listIDs, start: nil, end: end, lock: lock, pause: pause, profile: passwordProfileID)
     }
 
     @discardableResult
-    func schedule(listIDs: [UUID], start: Date, end: Date, lock: BlockLock, pause: PausePolicy? = nil) -> UUID? {
-        createSession(listIDs: listIDs, start: start, end: end, lock: lock, pause: pause)
+    func schedule(listIDs: [UUID], start: Date, end: Date, lock: BlockLock, pause: PausePolicy? = nil,
+                  passwordProfileID: UUID? = nil) -> UUID? {
+        createSession(listIDs: listIDs, start: start, end: end, lock: lock, pause: pause, profile: passwordProfileID)
     }
-    private func createSession(listIDs: [UUID], start: Date?, end: Date, lock: BlockLock, pause: PausePolicy? = nil) -> UUID? {
+    /// T-060 L2b: a profile counts only with « Mot de passe »; one missing or unreadable refuses the session.
+    private func createSession(listIDs: [UUID], start: Date?, end: Date, lock: BlockLock, pause: PausePolicy? = nil,
+                               profile: UUID? = nil) -> UUID? {
         guard admitEdit() else { return nil }
         let now = clock(), end = trusted(end)
         let start = start.map(trusted) ?? now
@@ -923,8 +927,13 @@ import LocalHistoryQueryCLI
               Set(listIDs).isSubset(of: Set(lists.map(\.id))), start >= now, end > start else {
             error = "Choisissez une liste, un début présent ou futur et une fin après le début."; return nil
         }
-        guard lock != .password || hasPassword else { error = "Définissez d’abord le mot de passe de blocage."; return nil }
-        let session = BlockSession(listIDs: listIDs, start: start, end: end, lock: lock, pause: pause)
+        let profile = lock == .password ? profile : nil
+        guard lock != .password || passwordAvailable(profile) else {
+            error = profile == nil ? "Définissez d’abord le mot de passe de blocage." : "Ce mot de passe n’existe plus ou n’est pas défini."
+            return nil
+        }
+        var session = BlockSession(listIDs: listIDs, start: start, end: end, lock: lock, pause: pause)
+        session.passwordProfileID = profile
         document.sessions.append(session)
         commit()
         return storeFailed ? nil : session.id
@@ -1151,7 +1160,9 @@ import LocalHistoryQueryCLI
     var quitPasswordKeys: [UUID?] {
         guard quitRequiresPassword else { return [] }
         var keys = Set(activeBlocks.filter { $0.lock == .password }.map(\.passwordProfileID))
-        if redScreenLock == .password || keys.isEmpty { keys.insert(nil) }
+        // T-060 L2b: a red-screen « Mot de passe » needs the passwords of its windows (the global one when unknown).
+        if redScreenLock == .password { let red = Self.redScreenPasswordKeys(); keys.formUnion(red.isEmpty ? [nil] : red) }
+        if keys.isEmpty { keys.insert(nil) }
         return keys.sorted { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") }
     }
     /// The passwords still missing from the current authorization.
@@ -1280,6 +1291,8 @@ import LocalHistoryQueryCLI
         return String((0..<120).map { _ in alphabet.randomElement()! })
     }
 
+    /// T-060 L2b: the passwords of the red screen's « Mot de passe » protections in progress (tests replace it).
+    static var redScreenPasswordKeys: @MainActor () -> Set<UUID?> = { BraiseRuntime.shared.controller?.passwordKeys ?? [] }
     /// The red screen's « Mot de passe » ranges use the blocking password, its attempts and its waits.
     func verifyRedScreenPassword(_ password: String) -> BlockingPasswordResult {
         guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
@@ -2510,8 +2523,8 @@ import LocalHistoryQueryCLI
     }
     /// T-060 L2: the passwords that stop names: the lists' and sessions' (module on), the global one for a red-screen range.
     func protectedRuleKeys() -> Set<UUID?> {
-        let red = BraiseRuntime.shared.controller?.ranges.program.ranges.contains { $0.effectiveLock == .password } == true
-        return (controller?.moduleOffRuleKeys ?? []).union(red ? [nil] : [])
+        let red = (BraiseRuntime.shared.controller?.ranges.program.ranges ?? []).filter { $0.effectiveLock == .password }.map(\.passwordProfileID)
+        return (controller?.moduleOffRuleKeys ?? []).union(red)
     }
     nonisolated static func strongestRuleStop(_ locks: [BlockLock]) -> BlockLock? {
         locks.filter { $0 != .free }.max { $0.strength < $1.strength }

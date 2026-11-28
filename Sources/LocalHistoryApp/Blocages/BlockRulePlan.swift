@@ -13,6 +13,8 @@ struct BlockRuleDraft: Equatable {
     /// Nil = the brightness stays free.
     var brightness: Double?
     var lock: BlockLock = .free
+    /// T-060 L2b: the password of a « Mot de passe » rule, nil = the global one. Ignored for another lock.
+    var passwordProfileID: UUID?
     /// A rule with the red screen only can be switched off without being removed.
     var paused = false
     /// « Surveillance » checked, with its settings (T-050 B1). Nil = unchecked.
@@ -29,7 +31,7 @@ struct BlockRuleDraft: Equatable {
     init(_ rule: BlockRule) {
         weekdays = rule.key.weekdays; startMinute = rule.key.start; endMinute = rule.key.end
         listIDs = Set(rule.lists.map(\.id))
-        lock = rule.key.lock
+        lock = rule.key.lock; passwordProfileID = rule.key.passwordProfileID
         if let part = rule.red {
             red = part.intensity > 0 || part.brightness == nil
             if red { intensity = part.intensity }
@@ -59,11 +61,24 @@ struct BlockRuleDraft: Equatable {
     var pauseChanged: Bool { pause != originalPause }
 
     var hasRedPart: Bool { red || brightness != nil }
+    /// The password profile the ranges get: only for « Mot de passe ».
+    var profile: UUID? { lock == .password ? passwordProfileID : nil }
+    /// The key of the rule's ranges.
+    var key: BlockRule.Key { BlockRule.Key(weekdays: weekdays, start: startMinute, end: endMinute, lock: lock, passwordProfileID: profile) }
+    /// A new range with the rule's days, hours, lock and password.
+    var newRange: BlockProgramRange {
+        var range = BlockProgramRange(weekdays: weekdays, startMinute: startMinute, endMinute: endMinute, lock: lock)
+        range.passwordProfileID = profile
+        return range
+    }
 
     /// Why the rule cannot be saved as it is. Nil = it can be handed to the engines.
     var problem: String? {
         if weekdays.isEmpty || startMinute == endMinute { return "Choisissez au moins un jour et deux heures différentes." }
         if listIDs.isEmpty && !hasRedPart && surveillance == nil { return "Choisissez ce que la règle fait." }
+        if surveillance != nil, profile != nil {
+            return "La surveillance s’arrête avec le mot de passe de blocage : choisissez-le pour cette règle."
+        }
         return nil
     }
 }
@@ -100,10 +115,8 @@ enum BlockRulePlan {
             var next = list
             if let draft, draft.listIDs.contains(list.id) {
                 if own.isEmpty {
-                    let key = BlockRule.Key(weekdays: draft.weekdays, start: draft.startMinute, end: draft.endMinute, lock: draft.lock)
-                    if !next.program.ranges.contains(where: { BlockRule.Key($0) == key }) {
-                        var range = BlockProgramRange(weekdays: draft.weekdays, startMinute: draft.startMinute,
-                                                      endMinute: draft.endMinute, lock: draft.lock)
+                    if !next.program.ranges.contains(where: { BlockRule.Key($0) == draft.key }) {
+                        var range = draft.newRange
                         range.pause = newPause(list, draft)
                         next.program.ranges.append(range)
                     }
@@ -135,7 +148,7 @@ enum BlockRulePlan {
         let existing = rule?.red.flatMap { part in program.program.ranges.first { $0.id == part.rangeID } }
         if let draft, draft.hasRedPart {
             let range = existing.map { edited($0, draft) }
-                ?? BlockProgramRange(weekdays: draft.weekdays, startMinute: draft.startMinute, endMinute: draft.endMinute, lock: draft.lock)
+                ?? draft.newRange
             let intensity = draft.red ? draft.intensity : 0
             let enabled = draft.listIDs.isEmpty ? !draft.paused : true
             let same = existing == range && program.intensity(of: range.id) == intensity
@@ -155,6 +168,7 @@ enum BlockRulePlan {
         var next = range
         next.weekdays = draft.weekdays; next.startMinute = draft.startMinute; next.endMinute = draft.endMinute
         if next.effectiveLock != draft.lock { next.lock = draft.lock }
+        next.passwordProfileID = draft.profile
         return next
     }
 
@@ -167,8 +181,10 @@ enum BlockRulePlan {
                                  surveillance: JevSurveillanceStore? = nil, now: Date = Date(),
                                  grant: RuleStopGrant = .shared,
                                  confirmStop: ((BlockLock) -> Bool)? = nil,
+                                 confirmProfileStop: ((BlockLock, Set<UUID?>) -> Bool)? = nil,
                                  askPassword: ((String) -> String?)? = nil) -> String? {
         let confirmStop = confirmStop ?? { RuleStopGrant.confirm($0, grant: grant) }
+        let confirmProfileStop = confirmProfileStop ?? { RuleStopGrant.confirm($0, keys: $1, grant: grant) }
         if !writes.jev.isEmpty, surveillance == nil { return "La surveillance n’a pas pu être enregistrée." }
         if !writes.lists.isEmpty, blocking == nil { return "Le blocage est désactivé. Activez-le dans Réglages › Modules." }
         if writes.touchesRed, braise == nil { return "L’écran rouge n’est pas disponible sur ce Mac pour l’instant." }
@@ -183,33 +199,47 @@ enum BlockRulePlan {
         if writes.touchesRed, let braise {
             runningRed = braise.runningPasswordRanges(writes.red, deleting: writes.deleting)
             if !runningRed.isEmpty {
+                // T-060 L2b: one typed password stops windows of one password only.
+                let runningKeys = braise.passwordKeys(of: runningRed)
+                guard runningKeys.count <= 1 else { return BraiseController.severalPasswordsText }
                 let action = writes.red.isEmpty ? "Supprimer la règle" : "Modifier la règle"
                 guard let given = (askPassword ?? { RuleStopGrant.askPassword(action: $0) })(action) else { return RuleStopGrant.keptText }
                 if given.isEmpty { return BlockingController.emptyPasswordText }
-                if let refusal = grant.pass(.password, proof: .password(given)) { return refusal }
+                if let refusal = grant.pass(.password, proof: .password(given), key: runningKeys.first ?? nil) { return refusal }
                 asked = true; password = given
             }
         }
         var stop = BlockLock.free
         func raise(_ lock: BlockLock?) { if let lock, lock.strength > stop.strength { stop = lock } }
+        // T-060 L2b: the passwords a « Mot de passe » stop names, from each engine whose own stop is « Mot de passe ».
+        var keys: Set<UUID?> = []
         for write in writes.jev {
             switch surveillance?.check(write, now: now) {
             case .refused(let reason): return reason
-            case .stop(let lock): raise(lock)
+            case .stop(let lock): raise(lock); if lock == .password { keys.insert(nil) }
             default: continue
             }
         }
-        for list in writes.lists { raise(blocking?.weakeningStop(list)) }
+        for list in writes.lists {
+            let need = blocking?.weakeningStop(list)
+            raise(need)
+            if need == .password { keys.formUnion(blocking?.weakeningKeys(list) ?? [nil]) }
+        }
         if writes.touchesRed, let braise {
             // Before the running windows end: the stop the change needs once they are ended (never weaker than after).
-            do { raise(runningRed.isEmpty ? braise.weakeningStop(writes.red, deleting: writes.deleting)
-                                          : try braise.idleWeakeningStop(writes.red, deleting: writes.deleting)) }
-            catch { return words(error) }
+            do {
+                let need = runningRed.isEmpty ? braise.weakeningStop(writes.red, deleting: writes.deleting)
+                    : try braise.idleWeakeningStop(writes.red, deleting: writes.deleting)
+                raise(need)
+                if need == .password { keys.formUnion(braise.weakeningKeys(writes.red, deleting: writes.deleting)) }
+            } catch { return words(error) }
         }
+        if keys.isEmpty { keys = [nil] }
         if stop == .locked { return RuleStopGrant.lockedText }
         // The stop is passed before the checks: each engine then reads the same grant, used for this change only.
-        if stop != .free, !grant.covers(stop) {
-            guard confirmStop(stop), grant.covers(stop) else { return RuleStopGrant.keptText }
+        if stop != .free, !grant.covers(stop, keys: keys) {
+            let passed = stop == .password && keys != [nil] ? confirmProfileStop(stop, keys) : confirmStop(stop)
+            guard passed, grant.covers(stop, keys: keys) else { return RuleStopGrant.keptText }
             asked = true
         }
         for write in writes.jev {
@@ -229,7 +259,8 @@ enum BlockRulePlan {
                 if let refusal = RedScreenPasswordSheet.stopWords(braise.stopRange(id, password: password)) { return refusal }
             }
             // The windows just ended: the real stop of the red change, read again (a stricter one still refuses).
-            if let need = braise.weakeningStop(writes.red, deleting: writes.deleting), need != .free, !grant.covers(need) {
+            if let need = braise.weakeningStop(writes.red, deleting: writes.deleting), need != .free,
+               !grant.covers(need, keys: braise.weakeningKeys(writes.red, deleting: writes.deleting)) {
                 return need == .locked ? RuleStopGrant.lockedText : RuleStopGrant.needText(need)
             }
         }

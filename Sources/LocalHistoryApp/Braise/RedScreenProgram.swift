@@ -19,6 +19,8 @@ struct RedScreenProgram: Codable, Equatable {
         var boot: String?
         /// Hardware brightness the range holds (T-048 D2), nil = none. Absent in older files.
         var brightness: Double? = nil
+        /// T-060 L2b: the password of a « Mot de passe » hold, nil = the global one. Absent in older files.
+        var passwordProfileID: UUID? = nil
     }
     /// The slider moved above the ranges in progress: their red is this strong until `until` (end of those ranges).
     struct Raise: Codable, Equatable {
@@ -111,6 +113,8 @@ struct RedScreenWindow: Equatable {
     var intensity: Double
     /// Hardware brightness the window holds (T-048 D2), nil = none.
     var brightness: Double? = nil
+    /// T-060 L2b: the password that stops a « Mot de passe » window, nil = the global one.
+    var passwordProfileID: UUID? = nil
     var isProtected: Bool { lock != .free }
 }
 
@@ -138,10 +142,20 @@ enum RedScreenRules {
     static func effectiveLock(_ lock: BlockLock, hasPassword: Bool) -> BlockLock {
         lock == .password && !hasPassword ? .locked : lock
     }
+    /// T-060 L2b: which passwords are usable, by key (nil = the global one). A missing profile is not usable.
+    typealias Passwords = (UUID?) -> Bool
+    static func passwords(_ hasPassword: Bool) -> Passwords { { $0 == nil && hasPassword } }
+    static func rangeLock(_ range: BlockProgramRange, _ available: Passwords) -> BlockLock {
+        effectiveLock(range.effectiveLock, hasPassword: available(range.passwordProfileID))
+    }
 
     /// The windows in progress at `now`: scheduled ones and held ones, minus the ones stopped for today.
     /// `stillHeld` lets the controller keep a hold whose wall-clock end a forward clock jump passed.
     static func activeWindows(_ value: RedScreenProgram, at now: Date, calendar: Calendar, hasPassword: Bool,
+                              stillHeld: (UUID, RedScreenProgram.Hold) -> Bool = { _, _ in false }) -> [RedScreenWindow] {
+        activeWindows(value, at: now, calendar: calendar, passwords: passwords(hasPassword), stillHeld: stillHeld)
+    }
+    static func activeWindows(_ value: RedScreenProgram, at now: Date, calendar: Calendar, passwords available: Passwords,
                               stillHeld: (UUID, RedScreenProgram.Hold) -> Bool = { _, _ in false }) -> [RedScreenWindow] {
         var result: [UUID: RedScreenWindow] = [:]
         let ranges = Dictionary(value.program.ranges.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -151,9 +165,11 @@ enum RedScreenRules {
             ? BlockingSchedule.windows(of: value.enabledProgram, at: now, calendar: calendar, endPolicy: .last) : []
         for window in scheduled where window.start <= now && now < window.end {
             if let skip = value.skips[window.rangeID], skip > now { continue }
-            let lock = effectiveLock(ranges[window.rangeID]?.effectiveLock ?? .free, hasPassword: hasPassword)
+            let range = ranges[window.rangeID]
+            let lock = range.map { rangeLock($0, available) } ?? .free
             let candidate = RedScreenWindow(rangeID: window.rangeID, start: window.start, end: window.end, lock: lock,
-                                            intensity: value.intensity(of: window.rangeID), brightness: value.brightness(of: window.rangeID))
+                                            intensity: value.intensity(of: window.rangeID), brightness: value.brightness(of: window.rangeID),
+                                            passwordProfileID: lock == .password ? range?.passwordProfileID : nil)
             if let existing = result[window.rangeID], existing.end >= candidate.end { continue }
             result[window.rangeID] = candidate
         }
@@ -161,10 +177,11 @@ enum RedScreenRules {
             guard value.follows || ranges[id] == nil else { continue }
             if let skip = value.skips[id], skip > now { continue }
             if let existing = result[id], existing.end >= hold.end, existing.lock.strength >= hold.lock.strength { continue }
-            let lock = effectiveLock(hold.lock, hasPassword: hasPassword)
+            let lock = effectiveLock(hold.lock, hasPassword: available(hold.passwordProfileID))
             result[id] = RedScreenWindow(rangeID: id, start: result[id]?.start ?? now, end: max(hold.end, result[id]?.end ?? hold.end),
                                          lock: lock, intensity: max(hold.intensity, result[id]?.intensity ?? 0),
-                                         brightness: [hold.brightness, result[id]?.brightness].compactMap { $0 }.min())
+                                         brightness: [hold.brightness, result[id]?.brightness].compactMap { $0 }.min(),
+                                         passwordProfileID: lock == .password ? hold.passwordProfileID : nil)
         }
         return result.values.sorted { ($0.end, $0.rangeID.uuidString) < ($1.end, $1.rangeID.uuidString) }
     }
@@ -191,9 +208,13 @@ enum RedScreenRules {
     /// (no minute lost, no lock lowered), the same rule for each intensity level, and « Suivre mes
     /// horaires » stays on. Nil = allowed.
     static func weakening(from current: RedScreenProgram, to next: RedScreenProgram, hasPassword: Bool) -> String? {
+        weakening(from: current, to: next, passwords: passwords(hasPassword))
+    }
+    /// T-060 L2b: a password's minutes keep the same password (`BlockingController.programWeakening`).
+    static func weakening(from current: RedScreenProgram, to next: RedScreenProgram, passwords available: Passwords) -> String? {
         if current.follows, !next.follows { return "« Suivre mes horaires » reste coché jusqu’à la fin de la plage." }
         let old = current.enabledProgram, new = next.enabledProgram
-        if let reason = BlockingController.programWeakening(old, new, effectiveLock: { effectiveLock($0, hasPassword: hasPassword) }) {
+        if let reason = BlockingController.programWeakening(old, new, rangeLock: { rangeLock($0, available) }) {
             return reason
         }
         let levels = Set(old.ranges.map { current.intensity(of: $0.id) }).sorted()
@@ -215,16 +236,19 @@ enum RedScreenRules {
     /// P3 (T-059): the stop a change needs, running or not. Each protected level (« Difficile » and stronger) keeps its
     /// ranges, minutes, red and brightness unless that level's stop is passed. Nil = the change only adds or hardens.
     static func weakeningStop(from current: RedScreenProgram, to next: RedScreenProgram, hasPassword: Bool) -> BlockLock? {
+        weakeningStop(from: current, to: next, passwords: passwords(hasPassword))
+    }
+    static func weakeningStop(from current: RedScreenProgram, to next: RedScreenProgram, passwords available: Passwords) -> BlockLock? {
         for lock in [BlockLock.locked, .password, .typing] {
             func atLeast(_ value: RedScreenProgram) -> RedScreenProgram {
                 var copy = value
-                copy.program.ranges = value.program.ranges.filter { effectiveLock($0.effectiveLock, hasPassword: hasPassword).strength >= lock.strength }
+                copy.program.ranges = value.program.ranges.filter { rangeLock($0, available).strength >= lock.strength }
                 copy.follows = current.follows
                 return copy
             }
             let old = atLeast(current)
             guard !old.enabledProgram.ranges.isEmpty else { continue }
-            if weakening(from: old, to: atLeast(next), hasPassword: hasPassword) != nil { return lock }
+            if weakening(from: old, to: atLeast(next), passwords: available) != nil { return lock }
         }
         return nil
     }

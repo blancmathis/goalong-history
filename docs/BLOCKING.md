@@ -198,7 +198,17 @@ once no rule names it; renaming is free. « Quitter » asks each needed password
 credential is restored, tries and waits never go down. Managed in « Protection » under the blocking
 password; the range popover offers the profile once one exists. Builds before L2a ignore
 `passwordProfileID` and read such a range as a global-password range (or `locked` without one).
-Braise and session pickers wait for L2b (they use the global password).
+
+**Named passwords, second half (T-060 L2b).** Red-screen ranges and held windows carry the same
+`passwordProfileID` (in the red-screen ranges file; builds before L2b read it as global). Each active
+window holds its own key; one stop field never lifts windows of two different passwords (« arrêtez-les
+une par une »). The brightness lock of the page, « Jev » and « Surveillance » keep the global password
+(a Surveillance rule cannot take a profile). « Maintenant » and the « Séance » of the rule editor take a
+profile for the session and its red-screen window; a missing or unreadable profile refuses the start.
+Rules show and group by `(lock, profile)`; the rule editor, the range editors (lists and red screen) and
+the composer show the profile picker under « Mot de passe », with « Nouveau mot de passe… ». Pauses have
+no key of their own: a pause gated by « Mot de passe » asks the key of its rule or block (`PausePolicy`
+unchanged). With no profile defined nothing changes.
 
 **Range lock can only rise.** While the list is stricter-only, saving a program is refused if any
 minute covered at a given lock strength (`typing` < `password` < `locked`) would lose that coverage:

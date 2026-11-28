@@ -64,6 +64,10 @@ extension GalleryCatalog {
             panel("programme/composer-plus-tard", width: 820, clock: .injected) { _ in
                 AnyView(BlockingNowComposer(controller: F.blockingIdle(), now: F.sunday, later: true, lock: .password).padding(24))
             },
+            // T-060 L2b: « Mot de passe » with a named password: the profile menu and « Nouveau mot de passe… ».
+            panel("programme/composer-mot-de-passe-nomme", width: 820, clock: .injected) { _ in
+                AnyView(BlockingNowComposer(controller: F.blockingNamedPasswords(), now: F.sunday, lock: .password).padding(24))
+            },
             panel("programme/mot-de-passe-a-creer", width: 480, clock: .injected) { _ in
                 AnyView(BlockingPasswordSheet(controller: F.blockingIdle(), purpose: .create, onClose: {}))
             },

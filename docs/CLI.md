@@ -630,7 +630,10 @@ Errors use the same JSON stderr/exit contract: `appNotRunning`, `moduleDisabled`
 Le module filtre rouge dispose des commandes `goalong braise enable|disable|status|probe|show`,
 `on|off|auto`, `pause|resume`, `intensity 0…100`, `brightness 20…100`,
 `schedule list|add JOURS HH:mm HH:mm|set UUID|remove UUID|enable UUID|disable UUID`, `evaluate` et `login on|off`.
-`schedule add` accepte `--intensity 0…100`, `--brightness 5…100` et `--lock free|typing|password`.
+`schedule add` accepte `--intensity 0…100`, `--brightness 5…100`, `--lock free|typing|password` et
+`--password-profile UUID|global` (avec `--lock password` seulement ; UUID d’un mot de passe nommé défini,
+lu par `goalong passwords` ; jamais de mot de passe en ligne de commande). Changer le mot de passe d’une
+plage protégée est un affaiblissement (`locked`). `schedule list` donne `passwordProfileID` (ou `null`).
 `schedule set UUID` change une plage : mêmes options, `--brightness off`, `--start HH:mm --end HH:mm`
 (les deux ensemble). Les champs non donnés restent. Une modification qui affaiblit une plage protégée
 est refusée (`locked`) sans fenêtre ; « Verrouillé » ne se pose ni ne se retire en ligne de commande.

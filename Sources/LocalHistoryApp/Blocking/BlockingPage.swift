@@ -529,6 +529,7 @@ struct BlockingMeter: View {
     @State private var span: Span = .minutes(60)
     @State private var until = Calendar.current.date(byAdding: .hour, value: 2, to: GoalongToday.now) ?? GoalongToday.now
     @State private var lock: BlockLock = .free
+    @State private var profile: UUID?
     @State private var freezeMode: BlockFreeze.Mode = .shield
     @State private var kept: [BlockAppRule] = []
     @State private var confirmingLock = false
@@ -590,7 +591,7 @@ struct BlockingMeter: View {
     private var startHint: String? {
         BlockingProtectionDetails.startHint(wholeMac: wholeMac, frozen: controller.freeze != nil,
                                             hasLists: !controller.lists.isEmpty || redPart, anySelected: anyListSelected || redPart,
-                                            needsPassword: lock == .password && !controller.hasPassword)
+                                            needsPassword: lock == .password && !controller.passwordAvailable(profile))
     }
 
     private var actionTitle: String {
@@ -742,7 +743,12 @@ struct BlockingMeter: View {
                 }
             } else {
                 if let braise, !scheduling { row("Écran") { redRows(braise) } }
-                row("Arrêt") { BlockingLockPicker(controller: controller, lock: $lock) }
+                row("Arrêt") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        BlockingLockPicker(controller: controller, lock: $lock)
+                        if lock == .password { BlockingPasswordProfilePicker(controller: controller, profile: $profile) }
+                    }
+                }
             }
             HStack {
                 Spacer()
@@ -759,7 +765,7 @@ struct BlockingMeter: View {
                 }
                 .buttonStyle(LHPrimaryButtonStyle())
                 .disabled(wholeMac ? controller.freeze != nil
-                                   : !(anyListSelected || redPart) || (lock == .password && !controller.hasPassword))
+                                   : !(anyListSelected || redPart) || (lock == .password && !controller.passwordAvailable(profile)))
                 .accessibilityIdentifier(wholeMac ? "blocking-freeze" : "blocking-start")
             }
         }
@@ -768,7 +774,8 @@ struct BlockingMeter: View {
     /// Keeps the promised end and reads the clock for the start only (`BlockingNowStart`).
     private func start(_ promised: BlockingNowPlan) {
         let ids = controller.lists.map(\.id).filter(selected.contains)
-        if BlockingNowStart.run(promised, listIDs: ids, lock: lock, controller: controller, braise: redPart ? braise : nil,
+        if BlockingNowStart.run(promised, listIDs: ids, lock: lock,
+                                passwordProfileID: lock == .password ? profile : nil, controller: controller, braise: redPart ? braise : nil,
                                 red: red, intensity: intensity, brightness: brightness, refusal: Self.refusal(span, freeze: false)) {
             later = false
             onDone()
@@ -815,27 +822,27 @@ struct BlockingMeter: View {
 /// screen starts no block, and the reverse. True = started or scheduled: the caller closes.
 enum BlockingNowStart {
     @MainActor static func run(_ promised: BlockingNowPlan, listIDs ids: [UUID], lock: BlockLock, pause: PausePolicy? = nil,
-                               controller: BlockingController,
+                               passwordProfileID profile: UUID? = nil, controller: BlockingController,
                                braise holds: BraiseController?, red: Bool, intensity: Double, brightness: Double?,
                                refusal: String, started onSession: (UUID) -> Void = { _ in }) -> Bool {
         guard let plan = promised.confirmed(at: Date()) else { controller.error = refusal; return false } // wall: page input; the controller moves it to its trusted frame
         if plan.startsLater {
-            guard let id = controller.schedule(listIDs: ids, start: plan.start, end: plan.end, lock: lock, pause: pause) else { return false }
+            guard let id = controller.schedule(listIDs: ids, start: plan.start, end: plan.end, lock: lock, pause: pause, passwordProfileID: profile) else { return false }
             onSession(id)
             return true
         }
         let level = red ? intensity : 0
-        if let refused = holds?.holdRefusal(intensity: level, brightness: brightness, until: plan.end, lock: lock) {
+        if let refused = holds?.holdRefusal(intensity: level, brightness: brightness, until: plan.end, lock: lock, passwordProfileID: profile) {
             controller.error = refused.message; return false
         }
         var started = false
         if !ids.isEmpty || holds == nil {
-            guard let id = controller.startSession(listIDs: ids, until: plan.end, lock: lock, pause: pause) else { return false }
+            guard let id = controller.startSession(listIDs: ids, until: plan.end, lock: lock, pause: pause, passwordProfileID: profile) else { return false }
             onSession(id)
             started = true
         }
         if let holds {
-            do { _ = try holds.holdNow(intensity: level, brightness: brightness, until: plan.end, lock: lock) } catch {
+            do { _ = try holds.holdNow(intensity: level, brightness: brightness, until: plan.end, lock: lock, passwordProfileID: profile) } catch {
                 controller.error = (error as? RedScreenRefusal)?.message ?? error.localizedDescription
                 // The block runs: the sheet closes with the message. An open sheet would start a second block.
                 return started

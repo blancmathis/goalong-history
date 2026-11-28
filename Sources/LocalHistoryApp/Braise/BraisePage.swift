@@ -487,7 +487,7 @@ private struct RedScreenChallenge: Identifiable {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(title).font(LHTheme.sheetTitleFont).tracking(-0.4)
-            Text("Entrez le mot de passe de blocage. La commande demandée s’applique ensuite.").foregroundStyle(LHTheme.secondaryText)
+            Text(prompt).foregroundStyle(LHTheme.secondaryText)
             SecureField("Mot de passe", text: $password).textFieldStyle(.roundedBorder).onSubmit(submit)
                 .focused($passwordFocused)
                 .accessibilityIdentifier("braise-stop-password")
@@ -501,6 +501,13 @@ private struct RedScreenChallenge: Identifiable {
             .background(LHTheme.pageBackground).foregroundStyle(LHTheme.text)
             .onAppear { passwordFocused = true } // own layout
     }
+    /// T-060 L2b: the ranges in progress name their password when it is a profile.
+    private var prompt: String {
+        if stop == nil, controller.passwordKeys.count == 1, let key = controller.passwordKeys.first ?? nil, let name = RuleStopGrant.profileName(key) {
+            return "Entrez le mot de passe « \(name) ». La commande demandée s’applique ensuite."
+        }
+        return "Entrez le mot de passe de blocage. La commande demandée s’applique ensuite."
+    }
     private func submit() {
         // Enter in an empty field: nothing is sent, no try is counted (T-063).
         guard !password.isEmpty else { message = BlockingController.emptyPasswordText; return }
@@ -510,7 +517,8 @@ private struct RedScreenChallenge: Identifiable {
         guard let deriving else { show(stop?(typed) ?? controller.stopActiveRanges(password: typed)); return }
         busy = true
         Task { @MainActor in
-            let result = await deriving.withPreparedPassword(typed) { stop?(typed) ?? controller.stopActiveRanges(password: typed) }
+            let key = stop == nil && controller.passwordKeys.count == 1 ? controller.passwordKeys.first ?? nil : nil
+            let result = await deriving.withPreparedPassword(typed, profile: key) { stop?(typed) ?? controller.stopActiveRanges(password: typed) }
             busy = false
             show(result)
         }
@@ -555,7 +563,10 @@ private struct RedScreenChallenge: Identifiable {
     init(controller: BraiseController, initial: RedScreenRangeDraft) {
         self.controller = controller; _draft = State(initialValue: initial); self.initial = initial
     }
-    private var lock: Binding<BlockLock> { Binding(get: { draft.range.effectiveLock }, set: { draft.range.lock = $0 == .free ? nil : $0 }) }
+    private var lock: Binding<BlockLock> { Binding(get: { draft.range.effectiveLock }, set: {
+        draft.range.lock = $0 == .free ? nil : $0
+        if $0 != .password { draft.range.passwordProfileID = nil } // T-060 L2b: a key counts only with « Mot de passe »
+    }) }
     private var startMinute: Binding<Int> { Binding(get: { draft.range.startMinute }, set: { draft.range.startMinute = $0 }) }
     private var endMinute: Binding<Int> { Binding(get: { draft.range.endMinute % 1_440 }, set: { draft.range.endMinute = $0 == 0 ? 1_440 : $0 }) }
     private var next: RedScreenProgram {
@@ -607,6 +618,9 @@ private struct RedScreenChallenge: Identifiable {
                 Text("Arrêt pendant la plage").foregroundStyle(LHTheme.secondaryText)
                 if let lists = blocking.controller {
                     BlockingLockPicker(controller: lists, lock: lock)
+                    if draft.range.effectiveLock == .password {
+                        BlockingPasswordProfilePicker(controller: lists, profile: $draft.range.passwordProfileID)
+                    }
                 } else {
                     // Without Blocages there is no password: « Mot de passe » is not offered.
                     GoalongSegmentedControl("Arrêt", selection: lock, options: BlockLock.ordered.filter { $0 != .password }) { $0.title }

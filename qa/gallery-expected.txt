@@ -3281,3 +3281,4 @@ settings/accueil-   # T-060 : la hauteur de l’accueil grandit du groupe « Cla
 # T-057 U1 : popover « Verrouillé jusqu’à HH:MM » sans bouton Arrêter ; Activité : « Lecture incomplète » avec « Réessayer », pertes de capture lisibles.
 menubar/seance-verrouillee--   # T-057 U1 idée 3 : nouvelle image
 activite-etats/   # T-057 U1 idées 7 et 10 : nouvelles images
+programme/composer-mot-de-passe-nomme   # T-060 L2b : nouveau rendu, menu du mot de passe nommé et « Nouveau mot de passe… »

@@ -57,14 +57,17 @@ extension BlockLock {
 
 private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength >= b.strength ? a : b }
 
-/// T-060 L2: which password stops a « Mot de passe » range. Shown only once a named password exists.
+/// T-060 L2: which password stops a « Mot de passe » range, block or red-screen range: the blocking password, a named
+/// one, or « Nouveau mot de passe… » (creates a named one and picks it, T-060 L2b). The menu shows once a named one exists; « Nouveau » once any password exists (before, the stop row offers the first).
 @MainActor struct BlockingPasswordProfilePicker: View {
     @ObservedObject var controller: BlockingController
     @Binding var profile: UUID?
+    @State private var creating = false
+    @State private var before: Set<UUID> = []
 
     var body: some View {
-        if !controller.passwordProfiles.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
+            if !controller.passwordProfiles.isEmpty {
                 Picker("Mot de passe", selection: $profile) {
                     Text("Mot de passe de blocage").tag(UUID?.none)
                     ForEach(controller.passwordProfiles) { summary in
@@ -76,11 +79,24 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                 if profile.map({ id in !controller.passwordProfiles.contains { $0.id == id } }) == true {
                     Text("Ce mot de passe n’existe plus : choisissez-en un autre.")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning)
-                } else if !controller.passwordAvailable(profile) {
+                } else if profile != nil, !controller.passwordAvailable(profile) {
                     Text("Ce mot de passe n’est pas utilisable : la plage serait verrouillée.")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning)
                 }
             }
+            if controller.hasPassword || !controller.passwordProfiles.isEmpty,
+               controller.passwordProfiles.count < BlockPasswordProfile.maximumCount {
+                Button("Nouveau mot de passe…") { before = Set(controller.passwordProfiles.map(\.id)); creating = true }
+                    .buttonStyle(LHQuietButtonStyle()).controlSize(.small).fixedSize()
+                    .accessibilityIdentifier("blocking-password-profile-new")
+            }
+        }
+        .sheet(isPresented: $creating) {
+            BlockingPasswordSheet(controller: controller, purpose: .createProfile) {
+                creating = false
+                // The profile just created is the new choice.
+                if let made = controller.passwordProfiles.first(where: { !before.contains($0.id) }) { profile = made.id }
+            }.goalongControls()
         }
     }
 }
@@ -109,7 +125,8 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                 .frame(minHeight: 32)
                 .accessibilityIdentifier("blocking-password-profile-row")
             }
-            if controller.passwordProfiles.count < BlockPasswordProfile.maximumCount {
+            if controller.hasPassword || !controller.passwordProfiles.isEmpty,
+               controller.passwordProfiles.count < BlockPasswordProfile.maximumCount {
                 Button("Ajouter un mot de passe nommé…") { purpose = .createProfile }
                     .buttonStyle(LHQuietButtonStyle()).controlSize(.small)
                     .padding(.leading, 32).padding(.vertical, 6)

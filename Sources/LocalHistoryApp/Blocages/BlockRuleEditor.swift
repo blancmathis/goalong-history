@@ -1029,7 +1029,10 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             ForEach(Array(Set(reasons.map(\.1))).sorted(), id: \.self) { reason in
                 greyed(reason, id: "stop")
             }
-            if stopLevel == .password, let blocking, !blocking.hasPassword {
+            if stopLevel == .password, !freezing, let blocking {
+                BlockingPasswordProfilePicker(controller: blocking, profile: $draft.passwordProfileID)
+            }
+            if stopLevel == .password, let blocking, draft.passwordProfileID == nil, !blocking.hasPassword {
                 HStack(spacing: 10) {
                     Text("Pas encore de mot de passe.").font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize()
                     Button("Le choisir…") { settingPassword = true }
@@ -1277,7 +1280,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         let hint = BlockingProtectionDetails.startHint(wholeMac: freezing, frozen: blocking.freeze != nil,
                                                        hasLists: !blocking.lists.isEmpty || sessionHoldsScreen,
                                                        anySelected: !chosenIDs.isEmpty || sessionHoldsScreen,
-                                                       needsPassword: stopLevel == .password && !blocking.hasPassword)
+                                                       needsPassword: stopLevel == .password && !blocking.passwordAvailable(draft.passwordProfileID))
         if let hint { return hint }
         if freezing { return BlockingFreezePromise(end: blockPlan(at: now).end, now: now).phrase(now: now).capitalizedFirst }
         let plan = blockPlan(at: now)
@@ -1314,7 +1317,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             if watchOnly { return false }
             guard let blocking else { return true }
             if freezing { return blocking.freeze != nil }
-            return (chosenIDs.isEmpty && !sessionHoldsScreen) || (stopLevel == .password && !blocking.hasPassword)
+            return (chosenIDs.isEmpty && !sessionHoldsScreen) || (stopLevel == .password && !blocking.passwordAvailable(draft.passwordProfileID))
         }
     }
 
@@ -1424,7 +1427,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     private func startBlock(_ promised: BlockingNowPlan, _ blocking: BlockingController) {
         let holds = sessionHoldsScreen ? braise : nil
         var session: UUID?
-        if BlockingNowStart.run(promised, listIDs: chosenIDs, lock: stopLevel, pause: draft.pause, controller: blocking, braise: holds,
+        if BlockingNowStart.run(promised, listIDs: chosenIDs, lock: stopLevel, pause: draft.pause,
+                                passwordProfileID: stopLevel == .password ? draft.passwordProfileID : nil, controller: blocking, braise: holds,
                                 red: draft.red, intensity: draft.intensity, brightness: draft.brightness,
                                 refusal: BlockingNowComposer.refusal(.minutes(minutes), freeze: false), started: { session = $0 }) {
             // A block session carries the mark; the red screen alone has no session: the mark keeps its own end.

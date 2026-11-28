@@ -78,7 +78,9 @@ enum BlockRuleSwitchAction {
                 guard blocking != nil else { return "Le mot de passe vient du module Garde-fous." }
             default: return "L’arrêt de cette règle est demandé d’abord."
             }
-            if let refusal = grant.pass(stop, proof: proof, verify: blocking.map { blocking in { blocking.verifyRedScreenPassword($0) } }) {
+            // T-060 L2b: a red rule's own password (nil = the global one).
+            if let refusal = grant.pass(stop, proof: proof, verify: blocking.map { blocking in { blocking.verifyRedScreenPassword($0) } },
+                                        key: stop == .password ? rule.key.passwordProfileID : nil) {
                 return refusal
             }
             defer { grant.revoke() }
@@ -257,7 +259,7 @@ enum PasswordDisengagement {
             if let refusal = BlockRuleSwitchAction.passwordWords(blocking.unlockWithPassword(password, blockID: block.id)) { return refusal }
             ended = true
         }
-        if key == nil, let braise, braise.protectedWindow?.lock == .password {
+        if let braise, braise.protectedWindow?.lock == .password, braise.passwordKeys == [key] {
             if let refusal = RedScreenPasswordSheet.stopWords(braise.stopActiveRanges(password: password)) { return refusal }
             ended = true
         }

@@ -13,16 +13,22 @@ struct BlockRule: Identifiable, Equatable {
         var start: Int
         var end: Int
         var lock: BlockLock
+        /// T-060 L2b: the password of a « Mot de passe » rule, nil = the global one (always nil for another lock).
+        var passwordProfileID: UUID?
 
-        init(weekdays: Set<Int>, start: Int, end: Int, lock: BlockLock) {
+        init(weekdays: Set<Int>, start: Int, end: Int, lock: BlockLock, passwordProfileID: UUID? = nil) {
             self.weekdays = weekdays; self.start = start; self.end = end; self.lock = lock
+            self.passwordProfileID = lock == .password ? passwordProfileID : nil
         }
         init(_ range: BlockProgramRange) {
-            self.init(weekdays: range.weekdays, start: range.startMinute, end: range.endMinute, lock: range.effectiveLock)
+            self.init(weekdays: range.weekdays, start: range.startMinute, end: range.endMinute, lock: range.effectiveLock,
+                      passwordProfileID: range.passwordProfileID)
         }
         /// The same days and hours as a range, for the formatters.
         var range: BlockProgramRange { BlockProgramRange(weekdays: weekdays, startMinute: start, endMinute: end) }
-        var text: String { "\(weekdays.sorted().map(String.init).joined()).\(start)-\(end).\(lock.strength)" }
+        var text: String {
+            "\(weekdays.sorted().map(String.init).joined()).\(start)-\(end).\(lock.strength)" + (passwordProfileID.map { ".\($0.uuidString)" } ?? "")
+        }
         /// Every day, 00:00 → 24:00: the editor's « Toujours » (T-050). Read from the ranges, never stored apart.
         var isAlways: Bool { weekdays == Set(1...7) && start == 0 && end == 1_440 }
         static func always(lock: BlockLock) -> Key { Key(weekdays: Set(1...7), start: 0, end: 1_440, lock: lock) }
@@ -99,6 +105,8 @@ enum BlockRules {
         /// Red ranges in progress with their end (`BraiseController.windows`).
         var redWindows: [UUID: Date] = [:]
         var hasPassword = false
+        /// T-060 L2b: the password profiles that exist and are readable.
+        var availableProfiles: Set<UUID> = []
         /// The « Surveillance » blocks (`JevSurveillanceStore`).
         var jev: [JevSurveillanceRange] = []
         var now: Date
@@ -145,7 +153,7 @@ enum BlockRules {
                     joined[key] = part
                 } else {
                     alone.append(BlockRule(id: "red-\(range.id.uuidString)", key: key, lists: [], red: part,
-                                           lock: applied(key.lock, hasPassword: input.hasPassword), state: part.state))
+                                           lock: applied(key, input), state: part.state))
                 }
             }
         }
@@ -153,7 +161,7 @@ enum BlockRules {
             let lists = parts[key] ?? []
             let red = joined[key]
             return BlockRule(id: key.text, key: key, lists: lists, red: red,
-                             lock: applied(key.lock, hasPassword: input.hasPassword),
+                             lock: applied(key, input),
                              state: combined(lists.map(\.state) + (red.map { [$0.state] } ?? [])))
         }
         // A « Surveillance » block joins the rule with its days, hours and stop (lists first, then a red rule alone);
@@ -205,7 +213,12 @@ enum BlockRules {
             input.redWindows = Dictionary(braise.windows.map { ($0.rangeID, $0.end) }, uniquingKeysWith: max)
         }
         input.hasPassword = blocking?.hasPassword ?? braise?.hasBlockingPassword ?? false
+        input.availableProfiles = Set((blocking?.passwordProfiles ?? []).filter(\.defined).map(\.id))
         return rules(input)
+    }
+    /// T-060 L2b: the rule's lock as applied, read with its own password (a missing profile = « Verrouillé »).
+    static func applied(_ key: BlockRule.Key, _ input: Input) -> BlockLock {
+        applied(key.lock, hasPassword: key.passwordProfileID.map(input.availableProfiles.contains) ?? input.hasPassword)
     }
 
     /// « Mot de passe » without a usable password is applied as « Verrouillé » (both engines).
