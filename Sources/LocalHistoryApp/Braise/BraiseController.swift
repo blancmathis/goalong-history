@@ -555,8 +555,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     // MARK: Ranges
 
     /// Adds or replaces a range. While a protected range runs, only stricter changes pass (docs/BLOCKING.md).
-    func saveRange(_ range: BlockProgramRange, intensity: Double, enabled: Bool = true, brightness: Double?? = .none) throws {
-        try saveRanges([RangeWrite(range: range, intensity: intensity, enabled: enabled, brightness: brightness)])
+    func saveRange(_ range: BlockProgramRange, intensity: Double, enabled: Bool = true, brightness: Double?? = .none, asking: Bool = true) throws {
+        try saveRanges([RangeWrite(range: range, intensity: intensity, enabled: enabled, brightness: brightness)], asking: asking)
     }
 
     /// One range to add or replace. `brightness`: `.none` keeps the range's level, `.some(nil)` removes it.
@@ -569,8 +569,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
 
     /// Several ranges at once (a rule of the page « Blocages »): every range is checked, then the whole change
     /// against the protected range in progress, then one write. All pass or nothing is written.
-    func saveRanges(_ writes: [RangeWrite], deleting removed: Set<UUID> = []) throws {
-        try commitRanges(try staged(writes, deleting: removed))
+    func saveRanges(_ writes: [RangeWrite], deleting removed: Set<UUID> = [], asking: Bool = true) throws {
+        try commitRanges(try staged(writes, deleting: removed), asking: asking)
     }
 
     /// The refusal `saveRanges` would give, without writing (the page checks every engine before the first write).
@@ -831,25 +831,69 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     /// One pass of the lock now (tests: the timer does not run without `runsTimers`).
     func enforceBrightnessNow() { enforcer.tick() }
 
+    /// What the red screen shows at `at` for these ranges and windows: `evaluate()` applies it, `braise evaluate` reports it.
+    struct Verdict {
+        var paused: Bool
+        var manual: Bool
+        /// The windows that tint: a pause hides the free ones, never a protected one.
+        var shown: [RedScreenWindow]
+        var rangeIntensity: Double?
+        /// Hardware brightness ceiling, 0.05…1, nil = none.
+        var brightness: Double?
+        var active: Bool { manual || rangeIntensity != nil }
+        var intensity: Double
+    }
+    func verdict(_ value: RedScreenProgram, windows: [RedScreenWindow], at now: Date) -> Verdict {
+        let paused = preferences.pauseUntil.map { $0 > now } ?? false
+        let manual = preferences.mode == .on && !paused
+        // A pause hides the manual red and the free ranges, never a protected range.
+        let shown = windows.filter { !paused || $0.isProtected }
+        var rangeIntensity = shown.map(\.intensity).max()
+        // The slider's raise strengthens the ranges in progress only (point 4 of review B2).
+        if let raise = value.raise, raise.until > now, let level = rangeIntensity { rangeIntensity = max(level, raise.intensity) }
+        return Verdict(paused: paused, manual: manual, shown: shown, rangeIntensity: rangeIntensity,
+                       brightness: BrightnessLockRules.target(manual: value.brightnessLock, windows: shown),
+                       intensity: max(manual ? preferences.intensity : 0, rangeIntensity ?? 0))
+    }
+    /// T-060 L5: `braise evaluate [--at HH:mm]`, read-only. Now: the live windows. Another time today: the ranges
+    /// brought to now (holds, skips), read at that time. Nothing is written or applied.
+    func evaluation(at date: Date?) -> [String: Any] {
+        let now = clock(), at = date ?? now
+        let current = brought(now)
+        let windows = date == nil ? current.windows
+            : RedScreenRules.activeWindows(current.value, at: at, calendar: calendar, hasPassword: passwordAvailable())
+        let verdict = verdict(current.value, windows: windows, at: at)
+        let format = ISO8601DateFormatter()
+        let strongest = RedScreenRules.strongest(verdict.shown)
+        return [
+            "schema": 1, "at": format.string(from: at), "running": running,
+            "red": verdict.active, "intensity": Int((verdict.intensity * 100).rounded()),
+            "manual": verdict.manual, "paused": verdict.paused,
+            "brightnessCeiling": verdict.brightness.map { Int(($0 * 100).rounded()) } as Any? ?? NSNull(),
+            "lock": (strongest?.lock ?? .free).rawValue,
+            "ranges": verdict.shown.map { window -> [String: Any] in
+                ["id": window.rangeID.uuidString, "start": format.string(from: window.start), "end": format.string(from: window.end),
+                 "lock": window.lock.rawValue, "intensity": Int((window.intensity * 100).rounded()),
+                 "brightness": window.brightness.map { Int(($0 * 100).rounded()) } as Any? ?? NSNull()]
+            },
+        ]
+    }
+    var civilCalendar: Calendar { calendar }
+
     func evaluate() {
         guard running else { return }
         let now = clock()
         if let end = preferences.pauseUntil, end <= now { preferences.pauseUntil = nil; saveSoon() }
         if let end = previewUntil, end <= now { dropPreview() }
         refreshWindows(now)
-        let paused = isPaused
-        let manual = preferences.mode == .on && !paused
-        // A pause hides the manual red and the free ranges, never a protected range.
-        let shown = windows.filter { !paused || $0.isProtected }
-        var rangeIntensity = shown.map(\.intensity).max()
-        // The slider's raise strengthens the ranges in progress only (point 4 of review B2).
-        if let raise = ranges.raise, raise.until > now, let level = rangeIntensity { rangeIntensity = max(level, raise.intensity) }
+        let verdict = verdict(ranges, windows: windows, at: now)
+        let manual = verdict.manual
         if protectedWindow == nil, sliderNotice != nil { sliderNotice = nil }
         if brightnessProtection == nil, brightnessNotice != nil { brightnessNotice = nil }
-        let target = BrightnessLockRules.target(manual: ranges.brightnessLock, windows: shown)
+        let target = verdict.brightness
         if brightnessTarget != target { brightnessTarget = target }
-        active = manual || rangeIntensity != nil
-        appliedIntensity = max(manual ? preferences.intensity : 0, rangeIntensity ?? 0)
+        active = verdict.active
+        appliedIntensity = verdict.intensity
         let screen = previewed(target: target)
         enforcer.update(target: screen.brightness, displays: brightnessDisplays.filter(\.controllable).map(\.id))
         if screen.brightness == nil, preview?.brightness == nil, let before = previewBrightnessBefore {
@@ -871,7 +915,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             let timer = Timer(fire: nearest, interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.evaluate() } }
             timer.tolerance = 0.1; RunLoop.main.add(timer, forMode: .common); boundaryTimer = timer
         }
-        nextEvent = eventText(now: now, paused: paused, manual: manual)
+        nextEvent = eventText(now: now, paused: verdict.paused, manual: manual)
         stateChanged?()
     }
 

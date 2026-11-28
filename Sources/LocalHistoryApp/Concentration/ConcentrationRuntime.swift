@@ -237,6 +237,10 @@ import LocalHistoryQueryCLI
             guard modules?.isEnabled(.blocking) == true, let blocking = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
             return try GoalongBlockingConfiguration.handle(request, controller: blocking)
         }
+        if request.command.hasPrefix("blocking ") {
+            guard modules?.isEnabled(.blocking) == true, let blocking = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
+            return try GoalongBlockingEvaluation.handle(request, controller: blocking)
+        }
         if request.command == "block-lists" || request.command == "friction" {
             guard modules?.isEnabled(.blocking) == true, let b = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
             let validated = try request.validated()

@@ -45,7 +45,7 @@ extension GoalongFocusRequest {
 /// The client validates syntax; the app validates the same normalized request and owns every write.
 public enum GoalongFocusCLI {
     public static let maximumInputBytes = 64 * 1024
-    public static let commands = ["focus", "session", "sessions", "plan", "routine", "guide", "review", "limits", "block-lists", "block-list", "friction", "commitment", "commitments", "braise"]
+    public static let commands = ["focus", "session", "sessions", "plan", "routine", "guide", "review", "limits", "block-lists", "block-list", "blocking", "friction", "commitment", "commitments", "braise"]
     private static func text(_ value: String, max: Int = 140) -> Bool {
         !value.trimmingCharacters(in: .whitespaces).isEmpty && value.count <= max && value.utf8.count <= max * 32
             && !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
@@ -57,6 +57,7 @@ public enum GoalongFocusCLI {
     public static func parse(command: String, arguments: [String], readFile: (String) throws -> Data = readInput) throws -> GoalongFocusRequest {
         guard commands.contains(command), arguments.count <= 420, arguments.allSatisfy({ text($0, max: 4096) }) else { throw GoalongFocusError.invalidArgument }
         if command == "braise" { return try GoalongBraiseCLI.parse(arguments) }
+        if command == "blocking" { return try parseBlocking(arguments) }
         if command == "commitment" || command == "commitments" { return try GoalongCommitmentCLI.parse(command: command, arguments: arguments, readFile: readFile) }
         var args = arguments, action = "", options: [String: String] = [:], flags = Set<String>()
         if ["focus", "session", "plan", "routine", "guide", "block-list", "review"].contains(command) {
@@ -152,6 +153,11 @@ public enum GoalongFocusCLI {
                   let path = options.removeValue(forKey: "--file"), let match = options["--if-match"],
                   match == "new" || (match.count == 64 && match.allSatisfy({ "0123456789abcdef".contains($0) })) else { throw GoalongFocusError.invalidArgument }
             body = try readFile(path); try validateBlockListInput(body!)
+        case "block-list delete":
+            guard flags.isEmpty, positional.count == 1, UUID(uuidString: positional[0]) != nil, options.count == 1,
+                  let match = options["--if-match"], match.count == 64,
+                  match.allSatisfy({ "0123456789abcdef".contains($0) }) else { throw GoalongFocusError.invalidArgument }
+            options["id"] = positional[0]
         case "plan set", "review set":
             guard flags.isEmpty, positional.isEmpty, options.keys.allSatisfy({ ["--day", "--file"].contains($0) }), let path = options.removeValue(forKey: "--file") else { throw GoalongFocusError.invalidArgument }
             body = try readFile(path)
@@ -160,6 +166,48 @@ public enum GoalongFocusCLI {
         }
         guard options["--day"].map(day) ?? true else { throw GoalongFocusError.invalidArgument }
         return GoalongFocusRequest(command: route, options: options, flags: flags, body: body)
+    }
+    /// T-060 L5: `blocking evaluate [--at YYYY-MM-DDTHH:mm|HH:mm] (--bundle ID [--url URL] [--title TEXT] | --now)`.
+    /// Read-only: the app answers with its own decision for that target, and never echoes the title.
+    private static func parseBlocking(_ arguments: [String]) throws -> GoalongFocusRequest {
+        var args = arguments
+        guard !args.isEmpty, args.removeFirst() == "evaluate" else { throw GoalongFocusError.invalidArgument }
+        var options: [String: String] = [:], flags = Set<String>()
+        while !args.isEmpty {
+            let token = args.removeFirst()
+            if token == "--now" { guard flags.insert(token).inserted else { throw GoalongFocusError.invalidArgument }; continue }
+            guard ["--at", "--bundle", "--url", "--title"].contains(token), options[token] == nil, !args.isEmpty,
+                  !args[0].hasPrefix("--") else { throw GoalongFocusError.invalidArgument }
+            options[token] = args.removeFirst()
+        }
+        if flags.contains("--now") {
+            guard options.keys.allSatisfy({ $0 == "--at" }) else { throw GoalongFocusError.invalidArgument }
+        } else {
+            guard let bundle = options["--bundle"], bundle.count <= 255,
+                  bundle.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == "_" }) else { throw GoalongFocusError.invalidArgument }
+        }
+        guard options["--url"].map({ text($0, max: 2048) }) ?? true, options["--title"].map({ text($0, max: 1024) }) ?? true,
+              options["--at"].map({ evaluationInstant($0) != nil }) ?? true else { throw GoalongFocusError.invalidArgument }
+        return GoalongFocusRequest(command: "blocking evaluate", options: options, flags: flags)
+    }
+    /// `HH:mm` (today) or `YYYY-MM-DDTHH:mm`, civil time of the Mac.
+    public static func evaluationInstant(_ value: String, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> Date? {
+        let parts = value.split(separator: "T", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count <= 2 else { return nil }
+        let clock = parts.last!.split(separator: ":", omittingEmptySubsequences: false)
+        guard clock.count == 2, clock.allSatisfy({ $0.count == 2 && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }),
+              let hour = Int(clock[0]), let minute = Int(clock[1]), (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        var day = calendar.dateComponents([.year, .month, .day], from: now)
+        if parts.count == 2 {
+            let date = parts[0].split(separator: "-", omittingEmptySubsequences: false)
+            guard date.count == 3, date[0].count == 4, date[1].count == 2, date[2].count == 2,
+                  let y = Int(date[0]), let m = Int(date[1]), let d = Int(date[2]) else { return nil }
+            day = DateComponents(year: y, month: m, day: d)
+        }
+        day.hour = hour; day.minute = minute
+        guard let result = calendar.date(from: day),
+              calendar.dateComponents([.year, .month, .day, .hour, .minute], from: result) == DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute) else { return nil }
+        return result
     }
     /// Reject unknown routine fields before the request reaches the app. The app also validates
     /// the typed agenda, civil-time ranges and the absence of task commitments in a template.

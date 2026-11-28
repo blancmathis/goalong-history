@@ -34,6 +34,7 @@ import LocalHistoryQueryCLI
             guard let id = request.options["id"].flatMap(UUID.init(uuidString:)), let list = controller.list(id) else { throw GoalongFocusError.notFound }
             return try payload(list, controller: controller)
         }
+        if request.command == "block-list delete" { return try delete(request, controller: controller) }
         guard request.command == "block-list put", let body = request.body,
               let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
         try GoalongFocusCLI.validateBlockListInput(body)
@@ -75,6 +76,21 @@ import LocalHistoryQueryCLI
         if controller.save(value) != nil { throw GoalongFocusError.invalidArgument }
         guard let saved = controller.list(value.id) else { throw GoalongFocusError.storageFailed }
         return try payload(saved, controller: controller)
+    }
+    /// T-060 L5: delete through the same controller as the page, minus every dialog. A protected list (locked now,
+    /// a non-free range, a scheduled non-free session, the running focus session) is refused: deleting it stays a
+    /// native action with its own stop. A password is never asked nor accepted here.
+    private static func delete(_ request: GoalongFocusRequest, controller: BlockingController) throws -> Data {
+        guard let id = request.options["id"].flatMap(UUID.init(uuidString:)), let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
+        guard let list = controller.list(id) else { throw GoalongFocusError.notFound }
+        guard try fingerprint(list) == expected else { throw GoalongFocusError.conflict }
+        let now = controller.now
+        guard !controller.isStricterOnly(id), controller.deletionStop(id) == nil, !controller.focusSessionUsesList(id),
+              !controller.snapshot.sessions.contains(where: { $0.start > now && $0.lock != .free && $0.listIDs.contains(id) })
+        else { throw GoalongFocusError.locked }
+        controller.delete(id)
+        guard controller.list(id) == nil else { throw GoalongFocusError.storageFailed }
+        return try JSONSerialization.data(withJSONObject: ["schema": 1, "deleted": id.uuidString], options: [.sortedKeys])
     }
     private static func validPause(_ value: PausePolicy?) -> Bool {
         guard let value else { return true }

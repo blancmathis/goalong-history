@@ -503,6 +503,38 @@ in the native user flow. Even an already granted UI password cannot authorize a 
 Changing the guide does not stop these rules. A quota alone does not activate a list: it needs a session
 or a programmed range. Personal lists and schedules belong in local private configuration, not source.
 
+Deleting a list:
+
+```text
+goalong block-list delete LIST_UUID --if-match FINGERPRINT
+```
+
+It needs the fingerprint of a fresh show and returns {schema:1,deleted:ID}. It is refused (locked) for a
+list with a protected range or a stricter-only state, a list a running or scheduled session uses, and
+a list whose deletion would need a stop. It never asks a password; those deletions stay in the app.
+
+#### Explaining a decision: blocking evaluate
+
+```text
+goalong blocking evaluate --bundle com.example.editor --title "Rapport final"
+goalong blocking evaluate --bundle com.apple.Safari --url https://example.org/page --at 21:30
+goalong blocking evaluate --at 2026-12-01T09:00 --bundle com.example.chat
+goalong blocking evaluate --now
+```
+
+The answer comes from the same decision function the app enforces with: active lists, programmed
+ranges, sessions, pauses, quotas, freeze, cover action and window-title rules. It changes nothing
+and shows nothing. Output: {schema, at, target{bundle,isBrowser,source,url,titleProvided,titleRead},
+titlePending, verdict, list?, block?{start,end,lock,origin}, quota?, reason{code,message}, lists[]}.
+verdict is allow, pending (title not read yet), slowDown, veil (a page), cover (the app or page stays
+open under Goalong's cover), block (the app is closed), exempt or freezeShield. lists[] explains every
+active list: matches, reason, paused, block, quota and windowTitleFilters (the configured filters).
+A given or read window title is used for this call only and never appears in the answer.
+--at takes HH:mm (today) or a local YYYY-MM-DDTHH:mm; at another time a quota starts from zero for
+another day. A named target is read in steady state (an unreadable address or title has waited its
+3 seconds). --now reads the app in front: the last sample when it is still that app (address, title
+matches), else the bare app without address or title.
+
 #### Agent helper
 
 The goalong-day package includes scripts/goalong_plan.py (Python 3 standard library). snapshot
@@ -586,7 +618,15 @@ Errors use the same JSON stderr/exit contract: `appNotRunning`, `moduleDisabled`
 
 Le module filtre rouge dispose des commandes `goalong braise enable|disable|status|probe|show`,
 `on|off|auto`, `pause|resume`, `intensity 0…100`, `brightness 20…100`,
-`schedule list|add JOURS HH:mm HH:mm|remove UUID|enable UUID|disable UUID` et `login on|off`.
+`schedule list|add JOURS HH:mm HH:mm|set UUID|remove UUID|enable UUID|disable UUID`, `evaluate` et `login on|off`.
+`schedule add` accepte `--intensity 0…100`, `--brightness 5…100` et `--lock free|typing|password`.
+`schedule set UUID` change une plage : mêmes options, `--brightness off`, `--start HH:mm --end HH:mm`
+(les deux ensemble). Les champs non donnés restent. Une modification qui affaiblit une plage protégée
+est refusée (`locked`) sans fenêtre ; « Verrouillé » ne se pose ni ne se retire en ligne de commande.
+`evaluate [--at HH:mm]` dit, sans rien changer, le rouge, l’intensité et le plafond de luminosité
+appliqués maintenant ou à une heure d’aujourd’hui, avec les plages qui comptent.
+Exemples : `goalong braise schedule add 2,3,4,5,6 22:00 07:00 --intensity 70 --lock typing`,
+`goalong braise schedule set UUID --intensity 80`, `goalong braise evaluate --at 23:00`.
 `quit` désactive uniquement Braise. L’app doit être ouverte, le module explicitement activé.
 Socket du même UID, validation dans le client et l’app, aucun réseau ni nouvel accès.
 `status` d’un module désactivé ne le démarre pas. [Fonctions et migration](BRAISE.md).

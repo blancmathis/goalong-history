@@ -88,7 +88,7 @@ import LocalHistoryQueryCLI
     /// The launch-at-login notice last shown in `error`: cleared there once the component is fine again.
     private var protectionNotice: String?
     private var lastGood: BlockingDocument?
-    private var lastObservation: BlockingObservation?
+    private(set) var lastObservation: BlockingObservation?
     /// The last regular app in front that no list stopped: the cover's « Revenir à » target (T-060 L1).
     private(set) var lastAllowedApp: BlockingCoverReturn?
     private var unreadableSince: [Int32: Date] = [:]
@@ -1461,22 +1461,7 @@ import LocalHistoryQueryCLI
         if earnedMinutesToday != earned { earnedMinutesToday = earned }
         document.usage = document.usage == nil && usage.quotaSecondsUsed.isEmpty && usage.breaksTaken.isEmpty && usage.slowDownShown == nil
             && usage.blocked == nil && usage.earnedSeconds == nil && usage.earnedSessionIDs == nil ? nil : usage
-        let held = (document.heldPrograms ?? []).filter { document.programSkips?[$0.id].map { $0 > now } != true }
-        let blocks = (document.sessions + held).filter { $0.start <= now && $0.end > now }.map { session in
-            // A held window keeps the strictest of its own lock and its program's current lock (C10-01).
-            var lock = effectiveLock(session.lock)
-            if case .program = session.origin, session.listIDs.contains(where: { list($0)?.program.isLocked(at: now) == true }) { lock = .locked }
-            var block = BlockingActiveBlock(id: session.id, listIDs: session.listIDs, start: session.start,
-                                            end: session.end, lock: lock, origin: session.origin)
-            for id in session.listIDs {
-                guard let list = list(id) else { continue }
-                applyPause(pausePolicy(origin: session.origin, session: session, listID: id, lock: lock), to: &block, listID: id, usage: usage, now: now)
-                if let quota = BlockingRules.effectiveQuotaSeconds(list, usage: usage) {
-                    block.quotaSecondsLeft[id] = max(0, quota - (usage.quotaSecondsUsed[id] ?? 0))
-                }
-            }
-            return block
-        } + programBlocks(at: now, usage: usage)
+        let blocks = blocks(at: now, usage: usage)
         if activeBlocks != blocks { activeBlocks = blocks }
         let scheduled = document.sessions.filter { $0.start > now && $0.end > now }.sorted { $0.start < $1.start }
         if scheduledBlocks != scheduled { scheduledBlocks = scheduled }
@@ -1774,9 +1759,82 @@ import LocalHistoryQueryCLI
         onTimerInputChanged?()
     }
 
+    /// T-060 L5: what `enforce` decides for one observation, without acting. `enforce` and `goalong blocking evaluate`
+    /// read the same function: the CLI verdict is the app's own decision, never a copy of its rules.
+    struct Decision {
+        enum Outcome { case exempt, shield, none, act(BlockList, BlockingActiveBlock, special: BlockingVeilPresentation.Reason?) }
+        var outcome: Outcome = .none
+        /// Slow-down lists that would show their friction when nothing stronger acts.
+        var slowCandidates: [(BlockList, BlockingActiveBlock)] = []
+        /// A title condition still waiting for its 3 s window: not « allowed » yet.
+        var titlePending = false
+        /// The unreadable-address and unreadable-title clocks of `target.pid` after this decision.
+        var unreadableSince: Date?
+        var titleUnreadableSince: Date?
+    }
+
+    /// Pure for the controller's state: reads `lists`, `blocks`, `freeze` and the given clocks, writes nothing.
+    func decide(_ target: BlockingObservation, blocks: [BlockingActiveBlock], usage: BlockDayUsage, freeze: BlockFreeze?,
+                unreadableSince previousUnreadable: Date?, titleUnreadableSince previousTitle: Date?) -> Decision {
+        var decision = Decision()
+        guard target.sessionAvailable, !BlockingRules.exempt(target) else { decision.outcome = .exempt; return decision }
+        if target.isForeground, let freeze, freeze.mode == .shield, !freeze.allowedApps.contains(where: { $0.bundleIdentifier == target.bundleIdentifier }) {
+            decision.outcome = .shield; return decision
+        }
+        // One unreadable-address clock per observation, outside the lists: a list without site rules
+        // never restarts it (blocage-01). A read address, a proven internal page or an activation
+        // (no address read, by design: a fresh 3 s window) resets it.
+        let addressUnreadable = target.isBrowser && !target.isActivation && !target.isInternalPage && target.url == nil
+        var unreadable = addressUnreadable ? previousUnreadable : nil
+        var titleSince = previousTitle
+        var siteRulesSeen = false, titleUnreadableSeen = false
+        // The strongest list acts: block, then cover, then slow down (T-060 L1).
+        for list in lists.sorted(by: { $0.effectiveAction.strength > $1.effectiveAction.strength }) {
+            guard let block = Self.ruling(for: list.id, in: blocks) else { continue }
+            if Self.pauseEnd(of: list.id, blocks: blocks, at: target.at) != nil { continue }
+            if target.isBrowser, !target.isForeground,
+               !list.apps.contains(where: { $0.bundleIdentifier == target.bundleIdentifier }) { continue }
+            let siteRules = target.isBrowser && BlockingRules.hasSites(list)
+            var special: BlockingVeilPresentation.Reason?
+            if siteRules { siteRulesSeen = true }
+            if siteRules && addressUnreadable {
+                let first = unreadable ?? target.at; unreadable = first
+                if !siteBlockingAvailable || target.at.throttleElapsed(since: first) >= 3 { special = .unsupportedBrowser(NSRunningApplication(processIdentifier: target.pid)?.localizedName ?? target.bundleIdentifier) }
+            }
+            if special == nil, !target.isBrowser, BlockingRules.appRuleMatch(target, list: list) == .unreadable, list.mode == .allowOnly {
+                // T-060 L4: an unreadable title fails closed after 3 s, like an unreadable address. An activation reads
+                // no title by design: it opens a fresh window.
+                guard !target.isActivation else { titleSince = nil; decision.titlePending = true; continue }
+                titleUnreadableSeen = true
+                let first = titleSince ?? target.at; titleSince = first
+                if target.at.throttleElapsed(since: first) < 3 { decision.titlePending = true; continue }
+            }
+            guard special != nil || BlockingRules.wouldBlock(target, list: list) else { continue }
+            // Unreadable addresses cannot establish eligible quota use: fail closed.
+            let quotaLeft = BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { (usage.quotaSecondsUsed[list.id] ?? 0) < $0 } ?? true
+            if special == nil, list.effectiveAction == .slowDown, quotaLeft, !storeFailed {
+                if target.isForeground || target.isActivation { decision.slowCandidates.append((list, block)) }
+                continue
+            }
+            if special == nil, list.effectiveAction != .slowDown, list.quotaMinutesPerDay != nil, quotaLeft { continue }
+            // A cover acts on the app in front only; a background sample leaves it alone.
+            if list.effectiveAction == .cover, !target.isForeground { continue }
+            decision.outcome = .act(list, block, special: special)
+            decision.unreadableSince = unreadable; decision.titleUnreadableSince = titleSince
+            return decision
+        }
+        // No site list ruled this observation: a later one starts its own 3 s window.
+        decision.unreadableSince = siteRulesSeen ? unreadable : nil
+        decision.titleUnreadableSince = titleUnreadableSeen ? titleSince : nil
+        return decision
+    }
+
     private func enforce(_ target: BlockingObservation) {
         guard let backend else { return }
-        guard target.sessionAvailable, !BlockingRules.exempt(target) else {
+        let decision = decide(target, blocks: activeBlocks, usage: todayUsage(), freeze: freeze,
+                              unreadableSince: unreadableSince[target.pid], titleUnreadableSince: titleUnreadableSince[target.pid])
+        switch decision.outcome {
+        case .exempt:
             presentedAttempt = nil; backend.clearSite(); if frictionTarget?.isBrowser == true { clearFriction() }
             // Goalong in front (its cover took the keyboard) or a non-regular helper keep the cover: the covered app
             // stays behind it. Another exempt app the member chose in front (Finder…) lifts it.
@@ -1784,50 +1842,14 @@ import LocalHistoryQueryCLI
                !ProductIdentity.isGoalong(target.bundleIdentifier) { backend.clearCover() }
             else if let covered = backend.coveredTarget, !coverStillRequired(covered) { backend.clearCover() }
             return
-        }
-        if target.isForeground, let freeze, freeze.mode == .shield, !freeze.allowedApps.contains(where: { $0.bundleIdentifier == target.bundleIdentifier }) {
+        case .shield:
             presentedAttempt = nil; clearFriction(); backend.clearCover(); backend.returnToShield(); return
+        case .none, .act: break
         }
+        unreadableSince[target.pid] = decision.unreadableSince
+        titleUnreadableSince[target.pid] = decision.titleUnreadableSince
         let blockedSite = false
-        var slowCandidates: [(BlockList, BlockingActiveBlock)] = []
-        // One unreadable-address clock per observation, outside the lists: a list without site rules
-        // never restarts it (blocage-01). A read address, a proven internal page or an activation
-        // (no address read, by design: a fresh 3 s window) resets it.
-        let addressUnreadable = target.isBrowser && !target.isActivation && !target.isInternalPage && target.url == nil
-        if !addressUnreadable { unreadableSince[target.pid] = nil }
-        var siteRulesSeen = false, titleUnreadableSeen = false, titlePending = false
-        // The strongest list acts: block, then cover, then slow down (T-060 L1).
-        for list in lists.sorted(by: { $0.effectiveAction.strength > $1.effectiveAction.strength }) {
-            guard let block = rulingBlock(for: list.id) else { continue }
-            let usage = todayUsage()
-            if pauseEnd(of: list.id, at: target.at) != nil { continue }
-            if target.isBrowser, !target.isForeground,
-               !list.apps.contains(where: { $0.bundleIdentifier == target.bundleIdentifier }) { continue }
-            let siteRules = target.isBrowser && BlockingRules.hasSites(list)
-            var special: BlockingVeilPresentation.Reason?
-            if siteRules { siteRulesSeen = true }
-            if siteRules && addressUnreadable {
-                let first = unreadableSince[target.pid] ?? target.at; unreadableSince[target.pid] = first
-                if !siteBlockingAvailable || target.at.throttleElapsed(since: first) >= 3 { special = .unsupportedBrowser(NSRunningApplication(processIdentifier: target.pid)?.localizedName ?? target.bundleIdentifier) }
-            }
-            if special == nil, !target.isBrowser, BlockingRules.appRuleMatch(target, list: list) == .unreadable, list.mode == .allowOnly {
-                // T-060 L4: an unreadable title fails closed after 3 s, like an unreadable address. An activation reads
-                // no title by design: it opens a fresh window.
-                guard !target.isActivation else { titleUnreadableSince[target.pid] = nil; titlePending = true; continue }
-                titleUnreadableSeen = true
-                let first = titleUnreadableSince[target.pid] ?? target.at; titleUnreadableSince[target.pid] = first
-                if target.at.throttleElapsed(since: first) < 3 { titlePending = true; continue }
-            }
-            guard special != nil || BlockingRules.wouldBlock(target, list: list) else { continue }
-            // Unreadable addresses cannot establish eligible quota use: fail closed.
-            let quotaLeft = BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { (usage.quotaSecondsUsed[list.id] ?? 0) < $0 } ?? true
-            if special == nil, list.effectiveAction == .slowDown, quotaLeft, !storeFailed {
-                if target.isForeground || target.isActivation { slowCandidates.append((list, block)) }
-                continue
-            }
-            if special == nil, list.effectiveAction != .slowDown, list.quotaMinutesPerDay != nil, quotaLeft { continue }
-            // A cover acts on the app in front only; a background sample leaves it alone.
-            if list.effectiveAction == .cover, !target.isForeground { continue }
+        if case .act(let list, let block, let special) = decision.outcome {
             clearFriction()
             if !target.isBrowser || (list.mode == .block && list.apps.contains(where: { $0.bundleIdentifier == target.bundleIdentifier })) {
                 backend.clearSite()
@@ -1854,12 +1876,9 @@ import LocalHistoryQueryCLI
             }
             return
         }
-        // No site list ruled this observation: a later one starts its own 3 s window.
-        if !siteRulesSeen { unreadableSince[target.pid] = nil }
-        if !titleUnreadableSeen { titleUnreadableSince[target.pid] = nil }
         if target.isForeground { presentedAttempt = nil } else { presentedAppAttempts[target.pid] = nil }
         // A title still unread is not « allowed » yet: it neither lifts a cover nor becomes « Revenir à ».
-        if target.isForeground, !titlePending {
+        if target.isForeground, !decision.titlePending {
             // Any allowed app in front lifts the cover; it becomes the cover's « Revenir à » target.
             backend.clearCover()
             if target.regular, !target.isBrowser || target.url != nil || target.isInternalPage {
@@ -1867,7 +1886,7 @@ import LocalHistoryQueryCLI
             }
         }
         if !blockedSite { backend.clearSite() }
-        if let (list, _) = slowCandidates.first(where: { !isFrictionAllowed(target, list: $0.0) }) {
+        if let (list, _) = decision.slowCandidates.first(where: { !isFrictionAllowed(target, list: $0.0) }) {
             showFriction(target, list: list)
         } else if frictionTarget?.isBrowser == true { clearFriction() }
         else if let current = friction, !activeBlocks.contains(where: { $0.listIDs.contains(current.listID) }) { clearFriction() }
@@ -1890,8 +1909,9 @@ import LocalHistoryQueryCLI
 
     /// The block a veil speaks for when several cover one list (a free session inside a locked range):
     /// the strongest lock, then the latest end, as on the page and in `siteActionDeadline` (R5-blocage-01).
-    func rulingBlock(for listID: UUID) -> BlockingActiveBlock? {
-        activeBlocks.filter { $0.listIDs.contains(listID) }
+    func rulingBlock(for listID: UUID) -> BlockingActiveBlock? { Self.ruling(for: listID, in: activeBlocks) }
+    nonisolated static func ruling(for listID: UUID, in blocks: [BlockingActiveBlock]) -> BlockingActiveBlock? {
+        blocks.filter { $0.listIDs.contains(listID) }
             .max { ($0.lock.strength, $0.end) < ($1.lock.strength, $1.end) }
     }
 
@@ -2036,7 +2056,37 @@ import LocalHistoryQueryCLI
     }
 
     /// Every write path reads today's usage here, so a previous day is archived before it can be replaced.
-    private func todayUsage() -> BlockDayUsage {
+    /// The blocks in force at `now` (sessions, held windows, programs), as `refresh` publishes them. T-060 L5:
+    /// `goalong blocking evaluate --at` reads the same list for another instant of the day.
+    func blocks(at now: Date, usage: BlockDayUsage) -> [BlockingActiveBlock] {
+        let held = (document.heldPrograms ?? []).filter { document.programSkips?[$0.id].map { $0 > now } != true }
+        return (document.sessions + held).filter { $0.start <= now && $0.end > now }.map { session in
+            // A held window keeps the strictest of its own lock and its program's current lock (C10-01).
+            var lock = effectiveLock(session.lock)
+            if case .program = session.origin, session.listIDs.contains(where: { list($0)?.program.isLocked(at: now) == true }) { lock = .locked }
+            var block = BlockingActiveBlock(id: session.id, listIDs: session.listIDs, start: session.start,
+                                            end: session.end, lock: lock, origin: session.origin)
+            for id in session.listIDs {
+                guard let list = list(id) else { continue }
+                applyPause(pausePolicy(origin: session.origin, session: session, listID: id, lock: lock), to: &block, listID: id, usage: usage, now: now)
+                if let quota = BlockingRules.effectiveQuotaSeconds(list, usage: usage) {
+                    block.quotaSecondsLeft[id] = max(0, quota - (usage.quotaSecondsUsed[id] ?? 0))
+                }
+            }
+            return block
+        } + programBlocks(at: now, usage: usage)
+    }
+
+    /// T-060 L5: the frozen civil calendar of the controller, and the usage of the day holding `date` (empty for another day).
+    var civilCalendar: Calendar { calendar }
+    func usage(at date: Date) -> BlockDayUsage {
+        let today = todayUsage()
+        return usageDay(at: date) == today.day ? today : BlockDayUsage(day: usageDay(at: date))
+    }
+    /// The unreadable-address and unreadable-title clocks `enforce` keeps for `pid`.
+    func pendingClocks(pid: Int32) -> (address: Date?, title: Date?) { (unreadableSince[pid], titleUnreadableSince[pid]) }
+
+    func todayUsage() -> BlockDayUsage {
         let day = usageDay(at: clock())
         if let usage = document.usage, usage.day == day { return usage }
         if let previous = document.usage {

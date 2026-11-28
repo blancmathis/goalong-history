@@ -149,6 +149,7 @@ enum SupportSourceAllowlist {
         "GoalongApplicationsSettings.swift",
         "GoalongAttentionBanner.swift",
         "GoalongBlockingConfiguration.swift",
+        "GoalongBlockingEvaluation.swift",
         "GoalongBrandAssets.swift",
         "GoalongBuildCapabilities.swift",
         "GoalongButtonStyle.swift",
