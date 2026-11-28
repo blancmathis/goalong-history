@@ -91,6 +91,18 @@ import XCTest
         XCTAssertEqual(try evaluate(["--bundle", "com.apple.Safari", "--url", "https://other.example/a"], c).json["verdict"] as? String, "allow")
     }
 
+    /// T-060 revue F2: `--url` takes the form the browser reader gives `enforce`.
+    func testEvaluateURLUsesTheAddressFormEnforceSees() throws {
+        let c = controller(.init(lists: [BlockList(name: "Sites", sites: [.init(pattern: "example.org/a")])]))
+        for raw in ["HTTPS://Example.org/A?q=1#x", "https://www.example.org/b", "About:Blank?x=1#y", "notaurl", "chrome://settings/x"] {
+            let target = try XCTUnwrap(try evaluate(["--bundle", "com.apple.Safari", "--url", raw], c).json["target"] as? [String: Any])
+            XCTAssertEqual(target["url"] as? String, BlockingRules.observedAddress(raw).url, raw)
+        }
+        XCTAssertEqual(BlockingRules.observedAddress("About:Blank?x=1#y").url, "about:blank")
+        XCTAssertTrue(BlockingRules.observedAddress("about:blank").isInternalPage)
+        XCTAssertEqual(BlockingRules.observedAddress("https://example.org/a").url, BlockingRules.blockingAddress("https://example.org/a"))
+    }
+
     func testEvaluateAtAnotherTimeUsesTheProgramAndAgreesWithTheEnforcedDecision() throws {
         let range = BlockProgramRange(weekdays: Set(1...7), startMinute: 21 * 60, endMinute: 23 * 60, lock: .typing)
         let list = BlockList(name: "Soir", apps: [.init(bundleIdentifier: "com.example.chat", name: "Chat")], program: BlockProgram(ranges: [range]))

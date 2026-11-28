@@ -49,6 +49,25 @@ final class BlockingWindowTitleTests: XCTestCase {
         XCTAssertFalse(BlockingRules.validTriggers(list.triggers!, list: list))
     }
 
+    /// T-060 revue F3: a catastrophic pattern stops after its budget and the title reads as unreadable.
+    func testARegexOutOfTimeCountsAsAnUnreadableTitle() {
+        let slow = BlockWindowTitleFilter(match: .regex, pattern: "^(a+)+$")
+        let title = String(repeating: "a", count: 1000) + "!"
+        let start = DispatchTime.now().uptimeNanoseconds
+        XCTAssertNil(BlockingRules.boundedMatch(slow, title: title))
+        XCTAssertLessThan(DispatchTime.now().uptimeNanoseconds - start, 500_000_000, "stopped after its budget")
+        XCTAssertFalse(BlockingRules.matches(slow, title: title))
+        XCTAssertEqual(BlockingRules.boundedMatch(slow, title: "aaa"), true, "a short title still matches")
+        XCTAssertNil(BlockingRules.matchingWindowTitleKeys([slow]) { title }, "no clean match: unreadable")
+        let clean = BlockWindowTitleFilter(match: .contains, pattern: "aaa")
+        XCTAssertEqual(BlockingRules.matchingWindowTitleKeys([slow, clean]) { title }, [clean.key], "a clean match still counts")
+        let blockList = BlockList(name: "B", apps: [rule(slow)])
+        XCTAssertEqual(BlockingRules.appRuleMatch(app(.distantPast, matches: nil), list: blockList, title: title), .unreadable)
+        XCTAssertFalse(BlockingRules.explain(app(.distantPast, matches: nil), list: blockList, title: title).blocked)
+        let allowOnly = BlockList(name: "A", mode: .allowOnly, apps: [rule(slow)])
+        XCTAssertEqual(BlockingRules.explain(app(.distantPast, matches: nil), list: allowOnly, title: title).reason, .unreadableTitle)
+    }
+
     func testBlockListBlocksOnlyMatchingTitlesAndAnUnreadableTitleIsLeftAlone() {
         let now = Date()
         let list = BlockList(name: "B", apps: [rule(notes), rule(draft)])

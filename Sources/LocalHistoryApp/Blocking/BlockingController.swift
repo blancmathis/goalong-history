@@ -1037,6 +1037,7 @@ import LocalHistoryQueryCLI
     private func hasPasswordBlocks(key: UUID?) -> Bool {
         (document.sessions + (document.heldPrograms ?? [])).contains { $0.lock == .password && $0.passwordProfileID == key && $0.end > clock() }
             || document.lists.contains { $0.program.ranges.contains { $0.effectiveLock == .password && $0.passwordProfileID == key } }
+            || (key.map { Self.redScreenProfileUses($0, clock()).passwordUses > 0 } ?? false)
     }
 
     @discardableResult
@@ -1125,6 +1126,7 @@ import LocalHistoryQueryCLI
         guard document.passwordProfiles?.contains(where: { $0.id == id }) == true else { return refusePassword("Ce mot de passe n’existe plus.") }
         let named = document.lists.contains { $0.program.ranges.contains { $0.passwordProfileID == id } }
             || (document.sessions + (document.heldPrograms ?? [])).contains { $0.passwordProfileID == id && $0.end > clock() }
+            || Self.redScreenProfileUses(id, clock()).named
         guard !named else { return refusePassword("Une règle utilise encore ce mot de passe : changez-la d’abord.") }
         let result = verifyPassword(password, profile: id)
         guard result == .ok else { return result }
@@ -1141,8 +1143,10 @@ import LocalHistoryQueryCLI
             let ranges = document.lists.reduce(0) { $0 + $1.program.ranges.filter { $0.lock == .password && $0.passwordProfileID == profile.id }.count }
             let sessions = document.sessions.filter { $0.end > now && $0.lock == .password && $0.passwordProfileID == profile.id }.count
             let blocks = activeBlocks.filter { $0.lock == .password && $0.passwordProfileID == profile.id }.count
+            let red = Self.redScreenProfileUses(profile.id, now)
             return ["id": profile.id.uuidString, "name": profile.name, "defined": profile.lock?.isValid == true,
-                    "ranges": ranges, "sessions": sessions, "activeBlocks": blocks]
+                    "ranges": ranges, "sessions": sessions, "activeBlocks": blocks,
+                    "braiseRanges": red.ranges, "braiseHolds": red.holds]
         }
         return ["schema": 1, "global": ["defined": document.passwordLock?.isValid == true], "profiles": rows]
     }
@@ -1293,6 +1297,11 @@ import LocalHistoryQueryCLI
 
     /// T-060 L2b: the passwords of the red screen's « Mot de passe » protections in progress (tests replace it).
     static var redScreenPasswordKeys: @MainActor () -> Set<UUID?> = { BraiseRuntime.shared.controller?.passwordKeys ?? [] }
+    /// T-060 revue F1: how the red screen uses a named password (tests replace it). A Braise document apart from
+    /// blocking.json: without this, deleting the profile would turn its ranges into « Verrouillé ».
+    static var redScreenProfileUses: @MainActor (UUID, Date) -> RedScreenProfileUses = { key, now in
+        BraiseRuntime.shared.controller.map { RedScreenProfileUses($0.ranges, key: key, now: now) } ?? RedScreenProfileUses()
+    }
     /// The red screen's « Mot de passe » ranges use the blocking password, its attempts and its waits.
     func verifyRedScreenPassword(_ password: String) -> BlockingPasswordResult {
         guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }

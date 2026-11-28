@@ -286,9 +286,9 @@ They warn without refusing a session. Changes are made through the module settin
 `block-lists` returns `{schema:1,lists:[{id,name,mode,action,locked,graceUsedToday?}]}` using only the Blocking module.
 `graceUsedToday` appears on a list with a grace (softLimit.graceMinutes): true once today's grace was taken.
 `locked` means the list is stricter-only: frozen by a non-free active block (« Difficile », password, locked) or by a program lock.
-`passwords` returns `{schema:1,global:{defined},profiles:[{id,name,defined,ranges,sessions,activeBlocks}]}`
-(Blocking module only): the named passwords and how many `password` ranges, coming sessions and active
-blocks use each. It never prints a password, hash, salt or try count, and no CLI route accepts a password.
+`passwords` returns `{schema:1,global:{defined},profiles:[{id,name,defined,ranges,sessions,activeBlocks,braiseRanges,braiseHolds}]}`
+(Blocking module only): the named passwords and how many `password` ranges, coming sessions, active blocks, red-screen ranges and held red-screen windows
+use each. It never prints a password, hash, salt or try count, and no CLI route accepts a password.
 `friction DAY` returns the selected `BlockDayUsage`: `day` and optional per-list `slowDownShown`,
 `renounced`, `continued` counters. UUID-keyed dictionaries use Swift Codable's alternating key/value
 array encoding. Up to 366 historical usage days are retained in Blocking's existing schema-1 store.
@@ -639,7 +639,7 @@ plage protégée est un affaiblissement (`locked`). `schedule list` donne `passw
 est refusée (`locked`) sans fenêtre ; « Verrouillé » ne se pose ni ne se retire en ligne de commande.
 `evaluate [--at HH:mm]` dit, sans rien changer, le rouge, l’intensité et le plafond de luminosité
 appliqués maintenant ou à une heure d’aujourd’hui, avec les plages qui comptent.
-Exemples : `goalong braise schedule add 2,3,4,5,6 22:00 07:00 --intensity 70 --lock typing`,
+Exemples : `goalong braise schedule add 2,3,4,5,6 20:30 06:45 --intensity 70 --lock typing`,
 `goalong braise schedule set UUID --intensity 80`, `goalong braise evaluate --at 23:00`.
 `quit` désactive uniquement Braise. L’app doit être ouverte, le module explicitement activé.
 Socket du même UID, validation dans le client et l’app, aucun réseau ni nouvel accès.

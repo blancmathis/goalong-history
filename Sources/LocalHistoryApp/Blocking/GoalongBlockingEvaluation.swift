@@ -43,10 +43,8 @@ import LocalHistoryQueryCLI
         var observation = BlockingObservation(bundleIdentifier: bundle, pid: -1, windowFrame: nil, isBrowser: isBrowser,
                                               url: nil, privateWindow: false, at: at)
         if let raw = request.options["--url"] {
-            let lower = raw.lowercased()
-            observation.isInternalPage = lower.hasPrefix("about:") || lower.hasPrefix("favorites:")
-                || lower.hasPrefix("chrome://newtab") || lower.hasPrefix("edge://newtab")
-            observation.url = observation.isInternalPage ? raw : BlockingRules.normalize(raw) ?? raw
+            // The form `enforce` gets from the browser reader (T-060 revue F2).
+            (observation.url, observation.isInternalPage) = BlockingRules.observedAddress(raw)
         }
         let title = request.options["--title"]
         let lists = activeLists(controller, at: at)

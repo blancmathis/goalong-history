@@ -335,10 +335,7 @@
             }
             if let raw = AXReader.browserURL(from: window, addressFieldMarkers: parameters.config.addressFieldMarkers) {
                 result.isBrowser = true
-                let lower = raw.lowercased()
-                result.isInternalPage = lower.hasPrefix("about:") || lower.hasPrefix("favorites:")
-                    || lower.hasPrefix("chrome://newtab") || lower.hasPrefix("edge://newtab")
-                result.url = result.isInternalPage ? lower.components(separatedBy: "?")[0].components(separatedBy: "#")[0] : BlockingRules.blockingAddress(raw)
+                (result.url, result.isInternalPage) = BlockingRules.observedAddress(raw)
             } else if known, result.bundleIdentifier == "com.apple.Safari" {
                 // An empty Safari start page has no web area. Missing address on real content fails closed,
                 // and so does an AX error or a cut walk: only a proven absence is an internal page (blocage-02).

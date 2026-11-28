@@ -128,6 +128,20 @@ enum BlockingRules {
     /// port for loopback services), or, for an unsupported address, its scheme and host only.
     /// An unsupported address is read, not unreadable: no site rule matches it, so a block list
     /// leaves it alone and allowOnly blocks the tab. Credentials, query and fragment never survive.
+    /// T-060 revue F2: the one form of a browser address that `enforce` sees (the AX reader, the tab lane) and that
+    /// `goalong blocking evaluate --url` uses. An internal page keeps its lowercased path, without query or fragment.
+    static func observedAddress(_ raw: String) -> (url: String, isInternalPage: Bool) {
+        let lower = raw.lowercased()
+        let internalPage = isInternalAddress(lower)
+        return (internalPage ? observedAddress(raw, internalPage: true) : blockingAddress(raw), internalPage)
+    }
+    static func observedAddress(_ raw: String, internalPage: Bool) -> String {
+        internalPage ? raw.lowercased().components(separatedBy: "?")[0].components(separatedBy: "#")[0] : blockingAddress(raw)
+    }
+    static func isInternalAddress(_ lower: String) -> Bool {
+        lower.hasPrefix("about:") || lower.hasPrefix("favorites:") || lower.hasPrefix("chrome://newtab") || lower.hasPrefix("edge://newtab")
+    }
+
     static func blockingAddress(_ raw: String) -> String {
         if let normalized = normalize(raw) { return normalized }
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -186,15 +200,28 @@ enum BlockingRules {
         return filter.match != .regex || titleExpression(filter.pattern) != nil
     }
 
-    /// The title is used for this call only, cut to 1024 characters, and never kept.
-    static func matches(_ filter: BlockWindowTitleFilter, title: String) -> Bool {
+    /// Time a regular expression may take on one title (T-060 revue F3): the main thread polls it.
+    static let windowTitleRegexBudgetNanoseconds: UInt64 = 5_000_000
+
+    /// The title is used for this call only, cut to 1024 characters, and never kept. False on a timeout.
+    static func matches(_ filter: BlockWindowTitleFilter, title: String) -> Bool { boundedMatch(filter, title: title) == true }
+
+    /// Nil = the regular expression ran out of time: the title counts as unreadable (allow-only blocks after its
+    /// 3 s, a block list does not block).
+    static func boundedMatch(_ filter: BlockWindowTitleFilter, title: String) -> Bool? {
         let text = String(title.prefix(windowTitleReadLimit))
         switch filter.match {
         case .prefix: return foldKeyword(text).hasPrefix(foldKeyword(filter.pattern))
         case .contains: return foldKeyword(text).contains(foldKeyword(filter.pattern))
         case .regex:
             guard let expression = titleExpression(filter.pattern) else { return false }
-            return expression.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+            let deadline = DispatchTime.now().uptimeNanoseconds &+ windowTitleRegexBudgetNanoseconds
+            var found = false, timedOut = false
+            expression.enumerateMatches(in: text, options: [.reportProgress], range: NSRange(text.startIndex..., in: text)) { result, _, stop in
+                if result != nil { found = true; stop.pointee = true }
+                else if DispatchTime.now().uptimeNanoseconds > deadline { timedOut = true; stop.pointee = true }
+            }
+            return found ? true : timedOut ? nil : false
         }
     }
 
@@ -209,7 +236,17 @@ enum BlockingRules {
     static func matchingWindowTitleKeys(_ filters: [BlockWindowTitleFilter], readTitle: () -> String?) -> Set<String>? {
         guard !filters.isEmpty else { return nil }
         guard let title = readTitle() else { return nil }
-        return Set(filters.filter { matches($0, title: title) }.map(\.key))
+        var keys = Set<String>(), timedOut = false
+        for filter in filters {
+            switch boundedMatch(filter, title: title) {
+            case true?: keys.insert(filter.key)
+            case false?: break
+            case nil: timedOut = true
+            }
+        }
+        // A condition out of time is unknown: with no clean match the title is unreadable. A clean match still
+        // counts (the timed-out condition then reads as « no match », never weaker than unreadable).
+        return timedOut && keys.isEmpty ? nil : keys
     }
 
     /// True when every title `narrow` accepts is accepted by `broad` too (nil = the whole app).
@@ -241,7 +278,11 @@ enum BlockingRules {
         guard !rules.isEmpty else { return .none }
         if rules.contains(where: { $0.windowTitle == nil }) { return .whole }
         let filters = rules.compactMap(\.windowTitle)
-        if let title { return filters.first { matches($0, title: title) }.map { .title($0.pattern) } ?? .unmatched }
+        if let title {
+            let results = filters.map { ($0, boundedMatch($0, title: title)) }
+            if let hit = results.first(where: { $0.1 == true }) { return .title(hit.0.pattern) }
+            return results.contains { $0.1 == nil } ? .unreadable : .unmatched
+        }
         guard let keys = target.windowTitleMatches else { return .unreadable }
         return filters.first { keys.contains($0.key) }.map { .title($0.pattern) } ?? .unmatched
     }
@@ -312,9 +353,7 @@ enum BlockingRules {
     static func explain(url: String?, title: String? = nil, list: BlockList) -> BlockingMatchExplanation {
         var target = BlockingObservation(bundleIdentifier: "", pid: -1, windowFrame: nil, isBrowser: true,
                                          url: url, privateWindow: false, at: .distantPast)
-        let lower = url?.lowercased() ?? ""
-        target.isInternalPage = lower.hasPrefix("about:") || lower.hasPrefix("favorites:")
-            || lower.hasPrefix("chrome://newtab") || lower.hasPrefix("edge://newtab")
+        target.isInternalPage = isInternalAddress(url?.lowercased() ?? "")
         return explain(target, list: list, title: title)
     }
 

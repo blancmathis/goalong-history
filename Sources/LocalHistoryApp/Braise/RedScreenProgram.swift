@@ -104,6 +104,27 @@ struct RedScreenProgram: Codable, Equatable {
     }
 }
 
+/// T-060 revue F1: how the red screen uses one named password. Blocking refuses to delete it while `named`,
+/// and to change it while `passwordUses > 0`; `goalong passwords` shows the counts.
+struct RedScreenProfileUses: Equatable {
+    /// Ranges that name the password, any lock, switched off or not (switched back on, they would hold as « Verrouillé »).
+    var ranges = 0
+    /// Of those, the « Mot de passe » ones.
+    var passwordRanges = 0
+    /// Windows held until their end that name it.
+    var holds = 0
+    var named: Bool { ranges + holds > 0 }
+    var passwordUses: Int { passwordRanges + holds }
+
+    init() {}
+    init(_ value: RedScreenProgram, key: UUID, now: Date) {
+        let mine = value.program.ranges.filter { $0.passwordProfileID == key }
+        ranges = mine.count
+        passwordRanges = mine.filter { $0.effectiveLock == .password }.count
+        holds = value.holds.values.filter { $0.passwordProfileID == key && $0.lock == .password && $0.end > now }.count
+    }
+}
+
 /// One window of a range, in progress or to come.
 struct RedScreenWindow: Equatable {
     var rangeID: UUID

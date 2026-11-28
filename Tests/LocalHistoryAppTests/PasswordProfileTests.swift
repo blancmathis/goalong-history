@@ -125,6 +125,31 @@ import XCTest
         XCTAssertTrue(c.passwordProfiles.first?.inUse == true)
     }
 
+    /// T-060 revue F1: a red-screen range or held window that names the profile keeps it (no delete, no change).
+    func testARedScreenRangeOrHoldKeepsItsProfile() throws {
+        let saved = BlockingController.redScreenProfileUses
+        defer { BlockingController.redScreenProfileUses = saved }
+        var red = RedScreenProgram()
+        var range = BlockProgramRange(weekdays: [1], startMinute: 60, endMinute: 120, lock: .password)
+        range.passwordProfileID = profileID
+        red.program.ranges = [range]
+        BlockingController.redScreenProfileUses = { RedScreenProfileUses(red, key: $0, now: $1) }
+        let c = controller(document())
+        guard case .refused = c.deletePasswordProfile(profileID, password: "friend-word") else { return XCTFail("named by a Braise range: kept") }
+        guard case .refused = c.changePasswordProfile(profileID, old: "friend-word", new: "new-word") else { return XCTFail("in use: no change") }
+        let row = try XCTUnwrap((c.passwordProfilesPayload()["profiles"] as? [[String: Any]])?.first)
+        XCTAssertEqual(row["braiseRanges"] as? Int, 1)
+        XCTAssertEqual(row["braiseHolds"] as? Int, 0)
+
+        red.program.ranges = []
+        red.holds = [UUID(): .init(end: now.addingTimeInterval(600), lock: .password, intensity: 1, passwordProfileID: profileID)]
+        guard case .refused = c.deletePasswordProfile(profileID, password: "friend-word") else { return XCTFail("held window: kept") }
+        XCTAssertEqual((c.passwordProfilesPayload()["profiles"] as? [[String: Any]])?.first?["braiseHolds"] as? Int, 1)
+
+        red.holds = [UUID(): .init(end: now.addingTimeInterval(-1), lock: .password, intensity: 1, passwordProfileID: profileID)]
+        XCTAssertEqual(c.deletePasswordProfile(profileID, password: "friend-word"), .ok, "an ended hold no longer names it")
+    }
+
     // MARK: Weakening
 
     func testChangingTheProfileOfAPasswordRangeIsAWeakening() {
