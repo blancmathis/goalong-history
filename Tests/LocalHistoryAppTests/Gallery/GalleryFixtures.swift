@@ -195,6 +195,44 @@ import SwiftUI
         return BlockingController(document: document, clock: { sunday }, continuous: { sunday.timeIntervalSince1970 }, runningApps: noApps)
     }
 
+    /// T-060 L3: the social list with a soft limit (warning at 5 min, 5 min of grace for two sites).
+    static var softLimitSocialList: BlockList {
+        var list = socialList
+        list.softLimit = BlockSoftLimit(warnMinutes: 5, graceMinutes: 5, graceSites: [BlockSiteRule(pattern: "instagram.com"), BlockSiteRule(pattern: "mastodon.social")])
+        return list
+    }
+    /// T-060 L3: the quota of the social list is used up and the day's grace is still to take (« Finir en cours »).
+    static func blockingGraceOffered() -> BlockingController {
+        let now = blockingNow
+        var document = BlockingDocument()
+        document.lists = [softLimitSocialList, videoList, focusList]
+        document.sessions = [BlockSession(listIDs: [socialID], start: now.addingTimeInterval(-50 * 60),
+                                          end: now.addingTimeInterval(84 * 60), lock: .typing)]
+        var usage = BlockDayUsage(day: BlockingController.dayKey(now))
+        usage.quotaSecondsUsed[socialID] = 20 * 60
+        document.usage = usage
+        return BlockingController(document: document, clock: { now }, continuous: { now.timeIntervalSince1970 }, runningApps: noApps)
+    }
+    /// A list sheet with the soft limit on.
+    static func blockingSoftLimit() -> BlockingController {
+        var document = BlockingDocument()
+        document.lists = [softLimitSocialList, videoList, focusList]
+        let sunday = sunday
+        return BlockingController(document: document, clock: { sunday }, continuous: { sunday.timeIntervalSince1970 }, runningApps: noApps)
+    }
+    /// T-060 L2b: a named password used by a « Mot de passe » rule on the social list (Monday 14:00-18:00).
+    static func blockingNamedRule() -> BlockingController {
+        var social = socialList
+        social.program = BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...5), startMinute: 14 * 60, endMinute: 18 * 60, lock: .password)])
+        var document = BlockingDocument()
+        document.lists = [social, videoList, focusList]
+        let sunday = sunday
+        document.passwordLock = BlockPasswordLock.make("rendu-fixe", at: sunday)
+        document.passwordProfiles = [BlockPasswordProfile(name: "Soirée", lock: BlockPasswordLock.make("rendu-fixe-2", at: sunday)),
+                                     BlockPasswordProfile(name: "Travail", lock: BlockPasswordLock.make("rendu-fixe-3", at: sunday))]
+        return BlockingController(document: document, clock: { sunday }, continuous: { sunday.timeIntervalSince1970 }, runningApps: noApps)
+    }
+
     static func blockingActive() -> BlockingController {
         let now = blockingNow
         var document = BlockingDocument()

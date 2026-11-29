@@ -45,6 +45,32 @@ extension GalleryCatalog {
                                               lock: .password),
                     now: F.blockingNow, onClose: {}))
             },
+            // T-060 L3: the soft limit fields of a list with a quota, and the day's grace on the page.
+            panel("programme/feuille-liste-limite-douce", width: 600, clock: .injected) { _ in
+                AnyView(listSheetWhole(controller: F.blockingSoftLimit(), listID: F.socialID, now: F.sunday))
+            },
+            page("programme/blocage-sursis", height: 1_500) { F.blockingGraceOffered() },
+            panel("blocking-surfaces/avis-limite-douce", width: 420, clock: .injected) { _ in
+                AnyView(BlockingSoftLimitNotice(listName: "Réseaux sociaux", minutesLeft: 5).padding(20))
+            },
+            panel("blocking-surfaces/voile-quota-sursis", width: 1_100, height: 720, clock: .injected) { _ in
+                let now = F.blockingNow
+                let veil = BlockingVeilPresentation(reason: .quotaUsed("instagram.com", minutes: 20), listName: "Réseaux sociaux",
+                    start: now.addingTimeInterval(-50 * 60), end: now.addingTimeInterval(70 * 60),
+                    lock: .typing, breakMinutes: 5, breaksLeft: 2, graceMinutes: 5)
+                return AnyView(BlockedSiteVeil(presentation: veil, now: now))
+            },
+            panel("blocking-surfaces/voile-sursis-sites", width: 1_100, height: 720, clock: .injected) { _ in
+                let now = F.blockingNow
+                let veil = BlockingVeilPresentation(reason: .quotaUsed("youtube.com", minutes: 20), listName: "Réseaux sociaux",
+                    start: now.addingTimeInterval(-50 * 60), end: now.addingTimeInterval(70 * 60),
+                    lock: .typing, graceSitesOnly: true)
+                return AnyView(BlockedSiteVeil(presentation: veil, now: now))
+            },
+            // T-060 L2b: the named passwords listed in « Protection », and the profile picker in the editors.
+            panel("programme/protection-mots-de-passe-nommes", width: 440, clock: .injected) { _ in
+                AnyView(BlockingProtectionDetails(controller: F.blockingNamedPasswords()).padding(18))
+            },
             panel("programme/protection", width: 440, clock: .injected) { _ in
                 AnyView(BlockingProtectionDetails(controller: F.blockingIdle()).padding(18))
             },

@@ -126,6 +126,24 @@ extension GalleryCatalog {
                 return BlockRuleEditor(subject: .rule(try rule(blocking, red)), blocking: blocking, braise: red,
                                        focus: nil, now: F.sunday, maxHeight: 4_000, sessionDraft: FocusComposerDraft(), onClose: {})
             },
+            // T-060 L2b: a « Mot de passe » rule on a named password, and the picker for a session.
+            sheet("blocages/editeur-regle-mot-de-passe") { _ in
+                let blocking = F.blockingNamedRule()
+                guard let rule = BlockRules.current(blocking: blocking, braise: nil, now: F.sunday).first(where: { $0.lock == .password }) else {
+                    throw CocoaError(.coderValueNotFound)
+                }
+                var draft = BlockRuleDraft(rule)
+                draft.passwordProfileID = blocking.passwordProfiles.first?.id
+                return BlockRuleEditor(subject: .rule(rule), blocking: blocking, braise: nil, focus: nil, now: F.sunday,
+                                       draft: draft, maxHeight: 4_000, sessionDraft: FocusComposerDraft(), onClose: {})
+            },
+            sheet("blocages/editeur-maintenant-mot-de-passe") { _ in
+                var draft = BlockRuleDraft()
+                draft.lock = .password
+                return BlockRuleEditor(subject: .new, blocking: F.blockingNamedPasswords(), braise: nil, focus: nil,
+                                       now: F.sunday, trigger: .session, draft: draft, maxHeight: 4_000,
+                                       sessionDraft: FocusComposerDraft(), onClose: {})
+            },
             // Monday 15:10, inside the hours of a locked rule: the editor says what the protection refuses.
             sheet("blocages/editeur-regle-verrouillee") { _ in
                 var social = F.socialList
