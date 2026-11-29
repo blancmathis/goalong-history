@@ -1022,7 +1022,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                                           ? "Un écran Goalong couvre tout, sauf les apps gardées. Toujours verrouillé."
                                           : "macOS verrouille la session, et la reverrouille à chaque ouverture. Toujours verrouillé.")
             } else {
-                BlockingLockExplainer(lock: stopLevel, text: stopLevel == .locked && draft.pause != nil ? PausePolicy.lockedText : nil)
+                BlockingLockExplainer(lock: stopLevel, text: stopLevel == .locked && draft.pause != nil ? PausePolicy.lockedText : nil,
+                                      passwordName: chosenPasswordName)
             }
             if showsPauses { pauseRows }
             let reasons = BlockLock.ordered.compactMap { lock in lockUnavailable(lock).map { (lock, $0) } }
@@ -1172,7 +1173,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             }
             .fixedSize()
             .accessibilityIdentifier("block-rule-pause-extra")
-            help(PausePolicy.extraHelp)
+            help(PausePolicy.extraHelp(passwordName: chosenPasswordName))
         }
     }
 
@@ -1187,9 +1188,15 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     // MARK: Notes and footer
 
+    /// The named password profile the rule uses (L2); nil = the default password.
+    private var chosenPasswordName: String? {
+        guard stopLevel == .password, let id = draft.passwordProfileID else { return nil }
+        return blocking?.passwordProfileName(id)
+    }
+
     /// The rule in one sentence, with what its stop will ask (S3). « Verrouillé » is said as a warning.
     @ViewBuilder private func sentence(now: Date) -> some View {
-        if let text = BlockRuleSentence.text(trigger: trigger, draft: draft, lists: lists, lock: stopLevel,
+        if let text = BlockRuleSentence.text(trigger: trigger, draft: draft, lists: lists, lock: stopLevel, passwordName: chosenPasswordName,
                                              session: trigger == .session ? sessionWords(now: now) : nil, now: now) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if stopLevel == .locked { Image(systemName: BlockLock.locked.symbol).accessibilityHidden(true) }

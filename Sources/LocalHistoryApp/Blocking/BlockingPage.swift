@@ -982,6 +982,8 @@ struct BlockingWholeMacChip: View {
 struct BlockingLockExplainer: View {
     let lock: BlockLock
     var text: String?
+    /// Name of the chosen password profile (L2); nil = the default one.
+    var passwordName: String?
     var body: some View {
         HStack(spacing: 8) {
             HStack(spacing: 3) {
@@ -1003,7 +1005,8 @@ struct BlockingLockExplainer: View {
         switch lock {
         case .free: return "Vous pouvez arrêter à tout moment."
         case .typing: return "Pour arrêter, recopiez un texte de 120 caractères."
-        case .password: return "Pour arrêter, il faut le mot de passe de blocage. Confiez-le à un proche."
+        case .password:
+            return "Pour arrêter, il faut \(passwordName.map { "le mot de passe « \($0) »" } ?? "le mot de passe de blocage"). Confiez-le à un proche."
         case .locked: return "Goalong ne propose aucun moyen d’arrêter avant la fin."
         }
     }

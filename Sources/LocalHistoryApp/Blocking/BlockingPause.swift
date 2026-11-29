@@ -266,7 +266,9 @@ extension PausePolicy {
     /// Point 8: the words of « Verrouillé » when the rule has pauses.
     static let lockedText = "Goalong ne propose aucun moyen d’arrêter avant la fin. Les pauses du budget restent permises, sans pause en plus."
     static let lockedExtraReason = "Verrouillé : aucune pause en plus."
-    static let extraHelp = "Une pause en plus vient après le budget, avec le mot de passe de blocage."
+    static func extraHelp(passwordName: String? = nil) -> String {
+        "Une pause en plus vient après le budget, avec \(passwordName.map { "le mot de passe « \($0) »" } ?? "le mot de passe de blocage")."
+    }
     static let hardenOnlyReason = "Règle en cours et protégée : les pauses peuvent seulement diminuer."
 
     /// For the steppers' cap: the budget as an optional key path.

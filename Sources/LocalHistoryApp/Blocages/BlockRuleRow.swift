@@ -177,7 +177,7 @@ enum BlockRuleSentence {
 
     /// Nil = nothing chosen yet: the footer already says what is missing.
     static func text(trigger: BlockRuleEditor.Trigger, draft: BlockRuleDraft, lists: [BlockList], lock: BlockLock,
-                     session: Session? = nil, now: Date) -> String? {
+                     passwordName: String? = nil, session: Session? = nil, now: Date) -> String? {
         let what: String
         if session?.wholeMac == true {
             what = "Bloque tout le Mac"
@@ -201,7 +201,7 @@ enum BlockRuleSentence {
         switch lock {
         case .free: stop = "Arrêt libre."
         case .typing: stop = "Pour l’arrêter, il faudra recopier un texte."
-        case .password: stop = "Pour l’arrêter, il faudra le mot de passe."
+        case .password: stop = "Pour l’arrêter, il faudra \(passwordName.map { "le mot de passe « \($0) »" } ?? "le mot de passe")."
         case .locked:
             if trigger == .session, let end = session?.end {
                 stop = "Vous ne pourrez pas l’arrêter avant \(BlockingFormat.deadline(end, now: now))."

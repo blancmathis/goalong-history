@@ -139,6 +139,17 @@ import XCTest
 
     // MARK: Sentence (S3)
 
+    func testTheStopWordsNameTheChosenPasswordProfile() {
+        let game = list("Jeux", [])
+        var draft = BlockRuleDraft(); draft.listIDs = [game.id]
+        let named = BlockRuleSentence.text(trigger: .always, draft: draft, lists: [game], lock: .password, passwordName: "Soirée", now: now)
+        XCTAssertEqual(named?.hasSuffix("Pour l’arrêter, il faudra le mot de passe « Soirée »."), true, named ?? "")
+        let plain = BlockRuleSentence.text(trigger: .always, draft: draft, lists: [game], lock: .password, now: now)
+        XCTAssertEqual(plain?.hasSuffix("Pour l’arrêter, il faudra le mot de passe."), true, plain ?? "")
+        XCTAssertTrue(PausePolicy.extraHelp(passwordName: "Soirée").contains("le mot de passe « Soirée »"))
+        XCTAssertTrue(PausePolicy.extraHelp().contains("le mot de passe de blocage"))
+    }
+
     func testTheSentenceSaysWhatWhenAndTheStop() {
         let game = list("Jeux", [])
         var draft = BlockRuleDraft(); draft.listIDs = [game.id]
