@@ -92,12 +92,13 @@ import LocalHistoryCore
     static var profileName: @MainActor (UUID) -> String? = { BlockingRuntime.shared.controller?.passwordProfileName($0) }
 
     /// Asks the blocking password to end a running « Mot de passe » range first (Mathis, 2026-11-21). Nil = cancelled.
-    static func askPassword(action: String) -> String? {
+    /// `key`: the range's password profile (T-060 L2; nil = the blocking password), named in the alert.
+    static func askPassword(action: String, key: UUID? = nil) -> String? {
         if NSClassFromString("XCTestCase") != nil { return nil }
         NSApplication.shared.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = action
-        alert.informativeText = "Une plage « \(BlockLock.password.title) » de cette règle est en cours. Le mot de passe de blocage l’arrête, puis la règle change."
+        alert.informativeText = "Une plage « \(BlockLock.password.title) » de cette règle est en cours. Entrez \(passwordWords(key)) pour l’arrêter, puis la règle change."
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         alert.accessoryView = field
         alert.addButton(withTitle: "Continuer")
