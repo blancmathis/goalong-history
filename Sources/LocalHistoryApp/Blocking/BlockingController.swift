@@ -1312,6 +1312,11 @@ import LocalHistoryQueryCLI
         guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
         return verifyPassword(password, profile: key)
     }
+    /// T-060 CLI `--password-stdin`: ends a running window with its password, the same check as « Arrêter avec le
+    /// mot de passe… » (`endBlock`: same lock, key, tries and waits).
+    func stopWithPassword(_ id: UUID, password: String) -> BlockingPasswordResult {
+        endBlock(id, typed: nil, password: password)
+    }
     /// The password a block or session needs (T-060 L2; nil = the global password).
     func passwordProfileID(forBlock id: UUID) -> UUID? {
         activeBlocks.first { $0.id == id }?.passwordProfileID ?? document.sessions.first { $0.id == id }?.passwordProfileID

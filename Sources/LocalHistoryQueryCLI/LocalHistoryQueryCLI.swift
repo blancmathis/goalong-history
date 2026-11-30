@@ -644,6 +644,10 @@ public enum GoalongQueryCLI {
             payload.hint = "Goalong did not answer in time and may have applied the request; run `goalong focus status` before retrying"
         } else if let focus = error as? GoalongFocusError, focus == .itemFinished {
             payload.hint = "Une tâche terminée ou abandonnée ne se déplace pas ; rouvrez-la d’abord."
+        } else if let focus = error as? GoalongFocusError, focus == .wrongPassword {
+            payload.hint = "Mot de passe différent : rien n’a changé et l’essai compte, comme dans l’app. Après 5 essais, une attente commence."
+        } else if let focus = error as? GoalongFocusError, focus == .passwordWait {
+            payload.hint = "Trop d’essais de mot de passe : rien n’a changé. Réessayez après l’attente affichée dans Goalong."
         } else if let focus = error as? GoalongFocusError, focus == .conflict {
             payload.hint = "Relisez goalong plan show DAY, puis adaptez la modification à sa revision ; une révision périmée ne doit pas écraser le plan."
         } else if let focus = error as? GoalongFocusError, focus == .requestConflict {
@@ -688,7 +692,8 @@ public enum GoalongQueryCLI {
             FileHandle.standardOutput.write(try statusPayload(rootDirectory: root))
 
         case "focus", "session", "sessions", "plan", "routine", "guide", "review", "limits", "block-lists", "block-list", "passwords", "blocking", "friction", "commitment", "commitments", "braise":
-            let request = try GoalongFocusCLI.parse(command: command, arguments: arguments.values)
+            var request = try GoalongFocusCLI.parse(command: command, arguments: arguments.values)
+            defer { request.wipeSecret() }
             if request.command == "focus watch" {
                 try GoalongFocusCLI.watch(root: root) { data in
                     FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))

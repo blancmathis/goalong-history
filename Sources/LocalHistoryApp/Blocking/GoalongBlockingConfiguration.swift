@@ -5,6 +5,8 @@ import LocalHistoryQueryCLI
 
 /// Agent configuration goes through the same native validation, persistence and locks as the UI.
 /// No password, stop grant, session, clock or enforcement-state field is exposed by this API.
+/// T-060: `--password-stdin` brings the blocking password (never in argv, output or logs). It passes the same stop as
+/// the page, through `verifyProfilePassword` (same PBKDF2, tries and waits), once per distinct password of the list.
 @MainActor enum GoalongBlockingConfiguration {
     static func fingerprint(_ list: BlockList) throws -> String {
         var object = try JSONSerialization.jsonObject(with: FocusJSON.encode(list)) as! [String: Any]
@@ -28,13 +30,15 @@ import LocalHistoryQueryCLI
         ], options: [.sortedKeys])
     }
     static func handle(_ input: GoalongFocusRequest, controller: BlockingController) throws -> Data {
-        let request = try input.validated()
+        var request = try input.validated()
+        defer { request.wipeSecret() }
         controller.refresh(enforceLast: false)
         if request.command == "block-list show" {
             guard let id = request.options["id"].flatMap(UUID.init(uuidString:)), let list = controller.list(id) else { throw GoalongFocusError.notFound }
             return try payload(list, controller: controller)
         }
-        if request.command == "block-list delete" { return try delete(request, controller: controller) }
+        let password = request.secret.flatMap { String(data: $0, encoding: .utf8) }
+        if request.command == "block-list delete" { return try delete(request, password: password, controller: controller) }
         guard request.command == "block-list put", let body = request.body,
               let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
         try GoalongFocusCLI.validateBlockListInput(body)
@@ -53,44 +57,102 @@ import LocalHistoryQueryCLI
         } else {
             guard let current, try fingerprint(current) == expected else { throw GoalongFocusError.conflict }
         }
-        if let current {
-            let protectedList = controller.isStricterOnly(current.id)
-            for old in current.program.ranges where protectedList || old.effectiveLock != .free {
-                // A replacement UUID, or a moved original plus a replacement, can reset a pause pool.
-                // Remote edits keep each protected range's identity and civil geometry. Extra coverage
-                // is added as a new range; reshaping/stopping protected rules remains a native action.
-                guard let kept = value.program.ranges.first(where: { $0.id == old.id }),
-                      kept.weekdays == old.weekdays, kept.startMinute == old.startMinute,
-                      kept.endMinute == old.endMinute else { throw GoalongFocusError.locked }
-            }
-        }
         var candidate = controller.snapshot
         candidate.lists.removeAll { $0.id == value.id }; candidate.lists.append(value)
         guard BlockingRules.validate(candidate) else { throw GoalongFocusError.invalidArgument }
-        // Remote configuration cannot borrow a prior UI password grant or open an authentication dialog.
-        // A weakening that needs a native stop remains a native user action, even outside its active window.
-        guard controller.weakeningStop(value) == nil else { throw GoalongFocusError.locked }
+        // Remote configuration cannot borrow a prior UI password grant or open an authentication dialog: it uses its
+        // own grant, passed here by `--password-stdin` only.
+        var grant: RuleStopGrant?
+        if let current {
+            let protectedList = controller.isStricterOnly(current.id)
+            // A replacement UUID, or a moved original plus a replacement, can reset a pause pool.
+            // Without the password, remote edits keep each protected range's identity and civil geometry. Extra
+            // coverage is added as a new range; reshaping/stopping protected rules remains a native action.
+            let geometryKept = current.program.ranges.filter { protectedList || $0.effectiveLock != .free }.allSatisfy { old in
+                value.program.ranges.contains { $0.id == old.id && $0.weekdays == old.weekdays
+                    && $0.startMinute == old.startMinute && $0.endMinute == old.endMinute }
+            }
+            if let password, !protectedList, !geometryKept || controller.weakeningStop(value) != nil {
+                // T-060: the page's stop for a list that does not run. Only a « Mot de passe » stop takes a password;
+                // the password of every « Mot de passe » range of the list is checked (several: each must pass).
+                guard controller.deletionStop(current.id) == .password else { throw GoalongFocusError.locked }
+                grant = try passwordGrant(password, keys: controller.deletionKeys(current.id), controller: controller)
+            } else if !geometryKept { throw GoalongFocusError.locked }
+        }
+        // A weakening that needs a native stop remains a native user action without `--password-stdin`.
+        guard grant != nil || controller.weakeningStop(value) == nil else { throw GoalongFocusError.locked }
+        let previous = controller.stopGrant
+        if let grant { controller.stopGrant = grant }
+        defer { controller.stopGrant = previous; grant?.revoke() }
         if case .refused = controller.editCheck(value) {
-            throw current.map { controller.isStricterOnly($0.id) } == true ? GoalongFocusError.locked : .invalidArgument
+            throw current.map { controller.isStricterOnly($0.id) } == true || grant != nil ? GoalongFocusError.locked : .invalidArgument
         }
         if controller.save(value) != nil { throw GoalongFocusError.invalidArgument }
         guard let saved = controller.list(value.id) else { throw GoalongFocusError.storageFailed }
         return try payload(saved, controller: controller)
     }
-    /// T-060 L5: delete through the same controller as the page, minus every dialog. A protected list (locked now,
-    /// a non-free range, a scheduled non-free session, the running focus session) is refused: deleting it stays a
-    /// native action with its own stop. A password is never asked nor accepted here.
-    private static func delete(_ request: GoalongFocusRequest, controller: BlockingController) throws -> Data {
+    /// T-060 L5: delete through the same controller as the page, minus every dialog. Without a password, a protected
+    /// list (locked now, a non-free range, a scheduled non-free session, the running focus session) is refused.
+    /// With `--password-stdin` (T-060), the password passes the « Supprimer » stop of a list whose strongest stop is
+    /// « Mot de passe », and first ends its running « Mot de passe » windows like « Arrêter avec le mot de passe… ».
+    /// Still refused: Difficile/Verrouillé, a program lock, a running block other than this list's own password
+    /// windows, a scheduled non-free session, the running focus session.
+    private static func delete(_ request: GoalongFocusRequest, password: String?, controller: BlockingController) throws -> Data {
         guard let id = request.options["id"].flatMap(UUID.init(uuidString:)), let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
         guard let list = controller.list(id) else { throw GoalongFocusError.notFound }
         guard try fingerprint(list) == expected else { throw GoalongFocusError.conflict }
         let now = controller.now
-        guard !controller.isStricterOnly(id), controller.deletionStop(id) == nil, !controller.focusSessionUsesList(id),
+        guard !controller.focusSessionUsesList(id),
               !controller.snapshot.sessions.contains(where: { $0.start > now && $0.lock != .free && $0.listIDs.contains(id) })
         else { throw GoalongFocusError.locked }
+        let need = controller.deletionStop(id)
+        guard let password, need != nil || controller.isStricterOnly(id) else {
+            guard !controller.isStricterOnly(id), need == nil else { throw GoalongFocusError.locked }
+            return try remove(id, controller: controller)
+        }
+        let ranges = Set(list.program.ranges.map(\.id))
+        let running = controller.activeBlocks.filter { $0.lock != .free && $0.listIDs.contains(id) }
+        let ownPasswordWindows = running.allSatisfy { block in
+            guard block.lock == .password, block.listIDs == [id], case .program(let range) = block.origin else { return false }
+            return ranges.contains(range)
+        }
+        guard !list.program.isLocked(at: now), ownPasswordWindows, need == nil || need == .password else { throw GoalongFocusError.locked }
+        var keys = need == nil ? [] : controller.deletionKeys(id)
+        keys.formUnion(running.map(\.passwordProfileID))
+        let grant = try passwordGrant(password, keys: keys, controller: controller)
+        defer { grant.revoke() }
+        for block in running {
+            let answer = controller.stopWithPassword(block.id, password: password)
+            guard answer == .ok else { throw failure(answer) }
+        }
+        controller.refresh(enforceLast: false)
+        let previous = controller.stopGrant
+        controller.stopGrant = grant
+        defer { controller.stopGrant = previous }
+        return try remove(id, controller: controller)
+    }
+    private static func remove(_ id: UUID, controller: BlockingController) throws -> Data {
         controller.delete(id)
         guard controller.list(id) == nil else { throw GoalongFocusError.storageFailed }
         return try JSONSerialization.data(withJSONObject: ["schema": 1, "deleted": id.uuidString], options: [.sortedKeys])
+    }
+    /// A grant of « Mot de passe » for `keys` (nil = the global password), each checked once, global first, through
+    /// the controller's own check. The first refusal stops: nothing was written but that password's try.
+    private static func passwordGrant(_ password: String, keys: Set<UUID?>, controller: BlockingController) throws -> RuleStopGrant {
+        var answer = BlockingPasswordResult.ok
+        let grant = RuleStopGrant(verifyPassword: { answer = controller.verifyProfilePassword($0, profile: nil); return answer },
+                                  verifyProfile: { answer = controller.verifyProfilePassword($0, profile: $1); return answer })
+        for key in (keys.isEmpty ? [nil] : keys).sorted(by: { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") }) {
+            guard grant.pass(.password, proof: .password(password), key: key) == nil else { throw failure(answer) }
+        }
+        return grant
+    }
+    private static func failure(_ answer: BlockingPasswordResult) -> GoalongFocusError {
+        switch answer {
+        case .wrong: return .wrongPassword
+        case .wait: return .passwordWait
+        case .ok, .refused: return .locked
+        }
     }
     private static func validPause(_ value: PausePolicy?) -> Bool {
         guard let value else { return true }

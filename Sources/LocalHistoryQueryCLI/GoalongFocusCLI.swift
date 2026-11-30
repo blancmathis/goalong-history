@@ -10,6 +10,8 @@ public enum GoalongFocusError: String, Error, CustomStringConvertible {
     case conflict, requestConflict
     /// Client side only: the request reached the app but no answer came back in time.
     case outcomeUnknown
+    /// `--password-stdin`: the password does not match (a counted try), or too many tries (wait, nothing counted).
+    case wrongPassword, passwordWait
     public var description: String { rawValue }
 }
 public struct GoalongFocusRequest: Codable, Equatable {
@@ -17,8 +19,14 @@ public struct GoalongFocusRequest: Codable, Equatable {
     public var options: [String: String]
     public var flags: Set<String>
     public var body: Data?
-    public init(command: String, options: [String: String] = [:], flags: Set<String> = [], body: Data? = nil) {
-        self.command = command; self.options = options; self.flags = flags; self.body = body
+    /// T-060: the blocking password read by `--password-stdin` (UTF-8, ≤1 KiB). Never in argv, options or output.
+    public var secret: Data?
+    public init(command: String, options: [String: String] = [:], flags: Set<String> = [], body: Data? = nil, secret: Data? = nil) {
+        self.command = command; self.options = options; self.flags = flags; self.body = body; self.secret = secret
+    }
+    /// Best effort: overwrites the password bytes this value holds (Swift strings made from it cannot be wiped).
+    public mutating func wipeSecret() {
+        if var value = secret { value.resetBytes(in: 0..<value.count); secret = nil }
     }
 }
 extension GoalongFocusRequest {
@@ -37,8 +45,10 @@ extension GoalongFocusRequest {
             else { args += [key, value] }
         }
         args += flags.sorted()
-        if body != nil { args += ["--file", "-"] }
-        let parsed = try GoalongFocusCLI.parse(command: root, arguments: args, readFile: { _ in self.body ?? Data() })
+        // With `--password-stdin` the list came from a file; the path is never read again here.
+        if body != nil { args += ["--file", flags.contains("--password-stdin") ? "list.json" : "-"] }
+        let parsed = try GoalongFocusCLI.parse(command: root, arguments: args, readFile: { _ in self.body ?? Data() },
+                                               readSecret: { self.secret ?? Data() })
         guard parsed == self else { throw GoalongFocusError.invalidArgument }; return parsed
     }
 }
@@ -54,7 +64,9 @@ public enum GoalongFocusCLI {
         if value == "today" || value == "yesterday" || value == "tomorrow" { return true }
         return GoalongDayParser.date(value) != nil
     }
-    public static func parse(command: String, arguments: [String], readFile: (String) throws -> Data = readInput) throws -> GoalongFocusRequest {
+    public static let maximumPasswordBytes = 1024
+    public static func parse(command: String, arguments: [String], readFile: (String) throws -> Data = readInput,
+                             readSecret: () throws -> Data = readPasswordInput) throws -> GoalongFocusRequest {
         guard commands.contains(command), arguments.count <= 420, arguments.allSatisfy({ text($0, max: 4096) }) else { throw GoalongFocusError.invalidArgument }
         if command == "braise" { return try GoalongBraiseCLI.parse(arguments) }
         if command == "blocking" { return try parseBlocking(arguments) }
@@ -66,7 +78,7 @@ public enum GoalongFocusCLI {
         var positional: [String] = [], blocks: [String] = []
         while !args.isEmpty {
             let token = args.removeFirst()
-            if ["--open", "--lock", "--ambiance", "--block-during-breaks"].contains(token) {
+            if ["--open", "--lock", "--ambiance", "--block-during-breaks", "--password-stdin"].contains(token) {
                 guard flags.insert(token).inserted else { throw GoalongFocusError.invalidArgument }; continue
             }
             if token == "--pomodoro" {
@@ -149,12 +161,14 @@ public enum GoalongFocusCLI {
                   UUID(uuidString: positional[0]) != nil else { throw GoalongFocusError.invalidArgument }
             options["id"] = positional[0]
         case "block-list put":
-            guard flags.isEmpty, positional.isEmpty, options.count == 2,
+            // `--password-stdin` takes stdin: the list then comes from a file, never from `-`.
+            guard flags.isSubset(of: ["--password-stdin"]), positional.isEmpty, options.count == 2,
                   let path = options.removeValue(forKey: "--file"), let match = options["--if-match"],
+                  flags.isEmpty || path != "-",
                   match == "new" || (match.count == 64 && match.allSatisfy({ "0123456789abcdef".contains($0) })) else { throw GoalongFocusError.invalidArgument }
             body = try readFile(path); try validateBlockListInput(body!)
         case "block-list delete":
-            guard flags.isEmpty, positional.count == 1, UUID(uuidString: positional[0]) != nil, options.count == 1,
+            guard flags.isSubset(of: ["--password-stdin"]), positional.count == 1, UUID(uuidString: positional[0]) != nil, options.count == 1,
                   let match = options["--if-match"], match.count == 64,
                   match.allSatisfy({ "0123456789abcdef".contains($0) }) else { throw GoalongFocusError.invalidArgument }
             options["id"] = positional[0]
@@ -165,7 +179,9 @@ public enum GoalongFocusCLI {
         default: throw GoalongFocusError.invalidArgument
         }
         guard options["--day"].map(day) ?? true else { throw GoalongFocusError.invalidArgument }
-        return GoalongFocusRequest(command: route, options: options, flags: flags, body: body)
+        var secret: Data?
+        if flags.contains("--password-stdin") { secret = try readSecret(); guard validPassword(secret!) else { throw GoalongFocusError.invalidArgument } }
+        return GoalongFocusRequest(command: route, options: options, flags: flags, body: body, secret: secret)
     }
     /// T-060 L5: `blocking evaluate [--at YYYY-MM-DDTHH:mm|HH:mm] (--bundle ID [--url URL] [--title TEXT] | --now)`.
     /// Read-only: the app answers with its own decision for that target, and never echoes the title.
@@ -314,6 +330,24 @@ public enum GoalongFocusCLI {
             guard let value = raw as? [String: Any], Set(value.keys).isSubset(of: keys) else { throw GoalongFocusError.invalidArgument }
             if key == "triggers" { try rows(value["apps"], keys: ["bundleIdentifier", "name"], maximum: 500) }
         }
+    }
+    /// T-060: a password is 1…1024 bytes of UTF-8 text without control characters (one final newline is removed
+    /// by `readPasswordInput`). An empty one is refused here: it would never be a try.
+    static func validPassword(_ data: Data) -> Bool {
+        guard !data.isEmpty, data.count <= maximumPasswordBytes, let value = String(data: data, encoding: .utf8) else { return false }
+        return !value.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+    /// Reads `--password-stdin` from a pipe or a file, never from a terminal (it would echo). One final `\n` or
+    /// `\r\n` is dropped. More than 1 KiB is refused without keeping the rest.
+    public static func readPasswordInput() throws -> Data {
+        guard isatty(STDIN_FILENO) == 0 else { throw GoalongFocusError.invalidArgument }
+        var data = Data()
+        while let part = try FileHandle.standardInput.read(upToCount: maximumPasswordBytes + 3 - data.count), !part.isEmpty {
+            data.append(part)
+            guard data.count <= maximumPasswordBytes + 2 else { data.resetBytes(in: 0..<data.count); throw GoalongFocusError.invalidArgument }
+        }
+        if data.last == 10 { data.removeLast(); if data.last == 13 { data.removeLast() } }
+        return data
     }
     public static func readInput(_ path: String) throws -> Data {
         let handle: FileHandle

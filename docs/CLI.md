@@ -288,7 +288,8 @@ They warn without refusing a session. Changes are made through the module settin
 `locked` means the list is stricter-only: frozen by a non-free active block (« Difficile », password, locked) or by a program lock.
 `passwords` returns `{schema:1,global:{defined},profiles:[{id,name,defined,ranges,sessions,activeBlocks,braiseRanges,braiseHolds}]}`
 (Blocking module only): the named passwords and how many `password` ranges, coming sessions, active blocks, red-screen ranges and held red-screen windows
-use each. It never prints a password, hash, salt or try count, and no CLI route accepts a password.
+use each. It never prints a password, hash, salt or try count. Only `block-list put|delete --password-stdin`
+accepts a password, on stdin (see below).
 `friction DAY` returns the selected `BlockDayUsage`: `day` and optional per-list `slowDownShown`,
 `renounced`, `continued` counters. UUID-keyed dictionaries use Swift Codable's alternating key/value
 array encoding. Up to 366 historical usage days are retained in Blocking's existing schema-1 store.
@@ -504,10 +505,21 @@ Pause policies use a stable id, budgetMinutes (1…1440), period (day/week/month
 maxPauseMinutes/maxPauses (1…1440), gate (native tagged enum), and extraPerPeriod (0…10 or null).
 The wait gate bounds minutes to 1…1440. Native protection rules still decide whether a change is allowed.
 
-The route cannot provide a password, acquire a stop grant, edit sessions, change the clock or suppress
-enforcement. Protected ranges keep their IDs and exact weekdays/start/end geometry; extra protection
-may be added with another range. Stops, reshaping protected ranges and weakening protected rules stay
-in the native user flow. Even an already granted UI password cannot authorize a remote weakening.
+Without `--password-stdin` the route cannot provide a password, acquire a stop grant, edit sessions,
+change the clock or suppress enforcement. Protected ranges keep their IDs and exact weekdays/start/end
+geometry; extra protection may be added with another range. Stops, reshaping protected ranges and
+weakening protected rules stay in the native user flow. Even an already granted UI password cannot
+authorize a remote weakening.
+
+With the blocking password (only for a list whose strongest stop is « Mot de passe », not running now):
+
+```text
+printf '%s\n' "$PASSWORD" | goalong block-list put --if-match FINGERPRINT --file edited-list.json --password-stdin
+```
+
+The list then comes from a file (`--file -` is refused). The password is checked like « Arrêter avec le mot
+de passe… » (see Deleting a list) and allows the weakening or reshaping for this one write. A running list,
+« Difficile » and « Verrouillé » stay refused (locked).
 Changing the guide does not stop these rules. A quota alone does not activate a list: it needs a session
 or a programmed range. Personal lists and schedules belong in local private configuration, not source.
 
@@ -519,7 +531,22 @@ goalong block-list delete LIST_UUID --if-match FINGERPRINT
 
 It needs the fingerprint of a fresh show and returns {schema:1,deleted:ID}. It is refused (locked) for a
 list with a protected range or a stricter-only state, a list a running or scheduled session uses, and
-a list whose deletion would need a stop. It never asks a password; those deletions stay in the app.
+a list whose deletion would need a stop. Without `--password-stdin` it never asks a password.
+
+```text
+printf '%s\n' "$PASSWORD" | goalong block-list delete LIST_UUID --if-match FINGERPRINT --password-stdin
+```
+
+`--password-stdin` reads the password from stdin: never from argv, never from a terminal (a TTY is refused),
+1…1024 bytes of UTF-8 without control characters, one final newline removed. It is never logged nor
+printed, and Goalong overwrites its bytes after use (best effort: Swift strings made from it cannot be
+wiped). The check is the app's: same PBKDF2, same try counter and wait, for the global password or the
+named password of each « Mot de passe » range of the list; every distinct password of the list must pass
+with this one value (a list mixing two passwords cannot be deleted this way). A wrong password is refused
+(`wrongPassword`) and counts as a try; after 5 tries comes a wait (`passwordWait`). With it, a list whose
+« Mot de passe » range runs now is stopped then deleted, like « Arrêter avec le mot de passe… » then
+« Supprimer ». « Libre » ranges need nothing. Still refused (locked): « Difficile », « Verrouillé », a
+program lock, a running non-password block, and any list a running or scheduled session uses.
 
 #### Explaining a decision: blocking evaluate
 
