@@ -26,6 +26,8 @@ import SwiftUI
                    onGrace: @escaping () -> Void)
     /// T-060 L3: a quiet banner, once a day per list, when its quota nears its end. No activation, no focus.
     func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int)
+    /// T-060 B: a quiet banner a few minutes before a block of `listName` starts (`start` = wall time). No activation, no focus.
+    func upcomingBlockWarning(_ target: BlockingObservation, listName: String, start: Date, minutes: Int)
     func clearSite()
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void)
     func clearSlowDown()
@@ -47,6 +49,7 @@ extension BlockingEnforcementBackend {
         blockSite(target, presentation: presentation, onBreak: onBreak)
     }
     func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int) {}
+    func upcomingBlockWarning(_ target: BlockingObservation, listName: String, start: Date, minutes: Int) {}
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {}
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {}
     func clearCover() {}
@@ -226,16 +229,24 @@ enum BlockingAppQuit {
         noticeClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
     }
     func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int) {
+        showQuietBanner(target, height: BlockingSoftLimitNotice.height,
+                        view: BlockingSoftLimitNotice(listName: listName, minutesLeft: minutesLeft), seconds: 6)
+    }
+    func upcomingBlockWarning(_ target: BlockingObservation, listName: String, start: Date, minutes: Int) {
+        showQuietBanner(target, height: BlockingUpcomingNotice.height,
+                        view: BlockingUpcomingNotice(listName: listName, start: start, minutes: minutes), seconds: 8)
+    }
+    /// A banner at the top of the screen in front; never activates Goalong, never takes the keyboard.
+    private func showQuietBanner<V: View>(_ target: BlockingObservation, height: CGFloat, view: V, seconds: Double) {
         let screen = target.windowFrame.flatMap { frame in NSScreen.screens.first { $0.frame.intersects(Self.appKitFrame(frame)) } } ?? NSScreen.main
         guard let screen else { return }
-        let height = BlockingSoftLimitNotice.height
         let frame = NSRect(x: screen.visibleFrame.midX - 190, y: screen.visibleFrame.maxY - 16 - height, width: 380, height: height)
         let panel = notice ?? makePanel(frame: frame)
-        panel.contentView = host(BlockingSoftLimitNotice(listName: listName, minutesLeft: minutesLeft), frame: frame)
+        panel.contentView = host(view, frame: frame)
         panel.setFrame(frame, display: true); panel.orderFrontRegardless(); notice = panel
         noticeClear?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.notice?.close(); self?.notice = nil; self?.appNoticeFeedback = nil }
-        noticeClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: work)
+        noticeClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
     /// Even an exhausted quota of a slow-down list preserves the member's open work.
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {

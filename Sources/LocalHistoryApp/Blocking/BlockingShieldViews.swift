@@ -232,6 +232,36 @@ struct BlockingSoftLimitNotice: View {
     }
 }
 
+/// T-060 B: a block starts in a few minutes and would block the app or site in front. Non-blocking, shown a few seconds.
+struct BlockingUpcomingNotice: View {
+    let listName: String
+    let start: Date
+    let minutes: Int
+    static let height: CGFloat = 64
+    static func title(minutes: Int) -> String { "Blocage dans \(minutes) \(FrenchCount.word(minutes, "minute", "minutes"))" }
+    static func line(listName: String, start: Date) -> String {
+        "« \(listName) » bloque cette app ou ce site à \(BlockingFormat.time(start))."
+    }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "clock").font(.system(size: 20, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
+                .frame(width: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.title(minutes: minutes)).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                Text(Self.line(listName: listName, start: start))
+                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.85)
+            }
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 16).frame(width: 380, height: Self.height)
+        .background(GoalongSurface(corner: 14, fill: LHTheme.elevatedBackground, highlighted: true))
+        .foregroundStyle(LHTheme.text)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("blocking-upcoming-notice")
+    }
+}
+
 /// The frozen Mac: the time left, the thread of the freeze, and the apps the member kept.
 struct FrozenMacShield: View {
     let freeze: BlockFreeze

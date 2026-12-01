@@ -79,6 +79,9 @@ import LocalHistoryQueryCLI
     private var lastClock: BlockingClockState?
     private var lastSavedAt = Date.distantPast
     private var lastRefresh = Date.distantPast
+    /// T-060 B: blocks already announced (block id + list id + start), and the last look ahead.
+    private var upcomingWarned: Set<String> = []
+    private var lastUpcomingCheck = Date.distantPast
     private var storeFailed = false
     /// Last end written for uninstall.sh; `.none` until the first refresh writes it.
     private var lockMarker: Date?? = .none
@@ -2023,6 +2026,7 @@ import LocalHistoryQueryCLI
         }
         lastObservation = target
         warnSoftLimit(target)
+        warnUpcomingBlock(target)
         enforce(target)
         onTimerInputChanged?()
     }
@@ -2044,6 +2048,31 @@ import LocalHistoryQueryCLI
             guard !storeFailed else { return }
             backend?.softLimitWarning(target, listName: list.name, minutesLeft: Int((left / 60).rounded(.up)))
             return
+        }
+    }
+
+    /// T-060 B: a quiet banner about 5 min before a block starts (any lock), only when the app or site in front
+    /// would be blocked by it. Says what, when and which list. Reads only; never changes a block.
+    static let upcomingWarningLead: TimeInterval = 5 * 60
+    private func warnUpcomingBlock(_ target: BlockingObservation) {
+        guard target.isForeground, target.sessionAvailable, !BlockingRules.exempt(target) else { return }
+        guard target.isActivation || clock().throttleElapsed(since: lastUpcomingCheck) >= 10 else { return }
+        lastUpcomingCheck = clock()
+        let now = target.at, ahead = now.addingTimeInterval(Self.upcomingWarningLead)
+        upcomingWarned = upcomingWarned.filter { key in key.split(separator: "@").last.flatMap { Double($0) }.map { $0 > now.timeIntervalSince1970 } ?? false }
+        let usage = todayUsage()
+        for block in blocks(at: ahead, usage: usage) where block.start > now {
+            for id in block.listIDs {
+                guard let list = list(id), BlockingRules.wouldBlock(target, list: list),
+                      (block.quotaSecondsLeft[id] ?? 0) <= 0,
+                      !activeBlocks.contains(where: { $0.listIDs.contains(id) && $0.start <= now }) else { continue }
+                let key = "\(block.id.uuidString)|\(id.uuidString)@\(block.start.timeIntervalSince1970)"
+                guard !upcomingWarned.contains(key) else { continue }
+                upcomingWarned.insert(key)
+                backend?.upcomingBlockWarning(target, listName: list.name, start: wallFrame(block.start),
+                                               minutes: max(1, Int((block.start.timeIntervalSince(now) / 60).rounded(.up))))
+                return
+            }
         }
     }
 
