@@ -13,6 +13,7 @@
 #                     `perso` if GitHub lacks the commit, and hands the build to Goalong.
 #   GOALONG_PERSO_TEST_FILTER=Regex   with PERSO=1: passed to make check as FILTER.
 # make local runs no tests: make check / make test before, CI on the PR.
+# Goalong closed at install time: it is installed (verified, rollback) but never opened (T-060).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

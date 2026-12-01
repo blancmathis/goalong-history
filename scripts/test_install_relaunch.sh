@@ -37,14 +37,16 @@ wait_for_open() { # LOG_NAME TENTHS: 0 when an open appears
   local i; for (( i = 0; i < $2; i++ )); do [[ -s "$TEST_ROOT/$1/open.log" ]] && return 0; /bin/sleep 0.1; done; return 1
 }
 start_app() { /bin/sleep 300 & APP_PID=$!; APP_PIDS+=("$APP_PID"); }
+# "Goalong" runs until this run sends SIGTERM, then quits.
+RUNNING_THEN_QUITS='/usr/bin/pgrep() { [[ ! -e "$HOME/quit" ]]; }; /usr/bin/pkill() { : >"$HOME/quit"; return 0; }'
 # Replacement in progress: the old app is the backup (marker old), the new one is at the target (marker new).
-REPLACED='/usr/bin/pgrep() { return 1; }; /usr/bin/pkill() { return 0; }
+REPLACED="$RUNNING_THEN_QUITS"'
   quit_running_goalong "Goalong History"
   BACKUP_APP="$TARGET.bak"; INSTALL_STAGE_ROOT="$(dirname "$TARGET")/stage"; /bin/mkdir -p "$INSTALL_STAGE_ROOT" "$BACKUP_APP"
   echo old >"$BACKUP_APP/marker"; ORIGINAL_TARGET_PRESENT=1; REPLACEMENT_ACTIVE=1'
 
 # 1. A step fails after the quit (under set -e): the app is reopened with -g -j, status kept.
-run_case fail_after_quit '/usr/bin/pgrep() { return 1; }; /usr/bin/pkill() { return 0; }
+run_case fail_after_quit "$RUNNING_THEN_QUITS"'
   quit_running_goalong "Goalong History"; false'
 grep -F -- 'open -g -j' <<<"$(opens fail_after_quit)" >/dev/null || fail "no background reopen after a failure post-quit: $(opens fail_after_quit)"
 [[ "$(status_of fail_after_quit)" != 0 ]] || fail "failure status was swallowed"
@@ -194,6 +196,24 @@ run_case perso_stays "$REPLACED; $PERSO; $(perso_open ':'); complete_installatio
 [[ "$(opens perso_stays | wc -l | tr -d ' ')" == 1 ]] || fail "old app opened over the running new one: $(opens perso_stays)"
 grep -F KILLED "$TEST_ROOT/perso_stays/out.log" >/dev/null && fail "refusing new app force-killed"
 kill "$APP_PID"
+
+# T-060: Goalong was closed at the quit step (and no earlier run owes a reopen): nothing ever opens it.
+CLOSED='/usr/bin/pgrep() { return 1; }; /usr/bin/pkill() { echo PKILL; return 0; }
+  quit_running_goalong "Goalong History"; [[ "$WAS_CLOSED" == 1 && "$QUIT_DONE" == 0 ]] || { echo not-closed; exit 9; }
+  BACKUP_APP="$TARGET.bak"; INSTALL_STAGE_ROOT="$(dirname "$TARGET")/stage"; /bin/mkdir -p "$INSTALL_STAGE_ROOT" "$BACKUP_APP"
+  echo old >"$BACKUP_APP/marker"; ORIGINAL_TARGET_PRESENT=1; REPLACEMENT_ACTIVE=1'
+# 18. Success: installed, backup removed, no open, no health wait even for a perso build, no SIGTERM sent.
+run_case closed_success "$CLOSED; $PERSO"'; /usr/bin/pgrep() { return 1; }; complete_installation'
+[[ "$(status_of closed_success)" == 0 ]] || fail "closed install failed: $(cat "$TEST_ROOT/closed_success/out.log")"
+[[ -z "$(opens closed_success)" ]] || fail "closed Goalong was opened: $(opens closed_success)"
+[[ "$(marker_of closed_success)" == new && ! -d "$TEST_ROOT/closed_success/Applications/Goalong History.app.bak" ]] || fail "closed install not finalized"
+grep -F PKILL "$TEST_ROOT/closed_success/out.log" >/dev/null && fail "SIGTERM sent although Goalong was closed"
+# 19. A failure after the replacement: the old app is put back, still closed.
+run_case closed_rollback "$CLOSED"'; false'
+[[ "$(status_of closed_rollback)" != 0 && "$(marker_of closed_rollback)" == old ]] || fail "closed rollback: $(cat "$TEST_ROOT/closed_rollback/out.log")"
+[[ -z "$(opens closed_rollback)" ]] || fail "closed Goalong opened after a rollback: $(opens closed_rollback)"
+# 20. The owner's final message says Goalong stays closed.
+grep -F "Goalong était fermé : il n'a pas été ouvert." "$SCRIPT_DIR/install_from_source.sh" >/dev/null || fail "no closed message"
 
 # 9. No plain `open` left in the installer.
 grep -nE '/usr/bin/open( |$)' "$SCRIPT_DIR/install_from_source.sh" | grep -v -- '-g -j' && fail "foreground open in installer"
