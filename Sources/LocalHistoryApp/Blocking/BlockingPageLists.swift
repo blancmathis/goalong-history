@@ -749,7 +749,7 @@ struct BlockingModePicture: View {
 struct BlockingActionPicture: View {
     let list: BlockList
     /// An app is asked to quit, never force-quit: one that asks to save is hidden instead.
-    static let blockText = "Bloqué tout de suite : le site est couvert, l’app est priée de quitter. Si elle demande d’enregistrer, elle est masquée, jamais forcée : rien n’est perdu."
+    static let blockText = "Bloqué tout de suite : le site est couvert, l’app est recouverte ou masquée. Goalong ne la ferme jamais seul : rien n’est perdu."
     /// T-060 L1: nothing closes, nothing hides; Goalong covers the app and takes the keyboard.
     static let coverText = "Recouvert tout de suite : Goalong couvre l’app et prend le clavier, le site est voilé. Rien n’est fermé ni masqué : l’app et l’onglet restent ouverts."
     var body: some View {

@@ -63,7 +63,7 @@ import XCTest
         XCTAssertEqual(app.hides, 1)
         let enforcement = try source("Sources/LocalHistoryApp/Blocking/BlockingEnforcement.swift")
         XCTAssertFalse(enforcement.contains("forceTerminate"))
-        XCTAssertTrue(BlockingActionPicture.blockText.contains("jamais forcée"))
+        XCTAssertTrue(BlockingActionPicture.blockText.contains("ne la ferme jamais"))
         XCTAssertTrue(BlockingActionPicture.blockText.contains("rien n’est perdu"))
         XCTAssertTrue(BlockedAppNotice.heldLine.contains("travail"))
         XCTAssertGreaterThan(BlockedAppNotice.height(nil, held: true), BlockedAppNotice.height(nil))
@@ -135,6 +135,7 @@ import XCTest
 
 private final class H32App: BlockingQuittableApp {
     var isTerminated = false
+    var isHidden = false
     var hides = 0
     func terminate() -> Bool { true }
     func hide() -> Bool { hides += 1; return true }

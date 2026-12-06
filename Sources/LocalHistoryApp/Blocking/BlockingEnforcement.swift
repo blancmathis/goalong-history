@@ -15,6 +15,9 @@ import SwiftUI
     func observeBrowser(_ target: BlockingObservation)
     func updateProtection(locked: Bool) -> BlockingProtectionState
     func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String)
+    /// T-061: Goalong never quits a blocked app by itself. The app in front is covered; a background one,
+    /// or one Goalong cannot cover, is hidden. Only the member's click on « Quitter » asks it to quit.
+    func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?)
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String)
     /// T-060 L1: a Goalong panel over the app in front, with the keyboard. Never terminate, hide or kill.
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?)
@@ -51,6 +54,9 @@ extension BlockingEnforcementBackend {
     func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int) {}
     func upcomingBlockWarning(_ target: BlockingObservation, listName: String, start: Date, minutes: Int) {}
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {}
+    func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
+        blockApp(target, app: app, block: block, listName: listName)
+    }
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {}
     func clearCover() {}
     var coveredTarget: BlockingObservation? { nil }
@@ -72,12 +78,35 @@ private final class BlockingFreezePanel: NSPanel {
 /// What a blocked app is asked to do. No force-quit here on purpose: unsaved work is never lost.
 protocol BlockingQuittableApp: AnyObject {
     var isTerminated: Bool { get }
+    var isHidden: Bool { get }
     func terminate() -> Bool
     func hide() -> Bool
 }
 extension NSRunningApplication: BlockingQuittableApp {}
 
+/// T-061 (2026-12-06: a list quit T3 Code and its running agents): what Goalong does to a blocked app by itself.
+enum BlockingAppAction: Equatable {
+    /// The Goalong cover goes over the app in front, with the keyboard.
+    case cover
+    /// The app was hidden: it keeps running and keeps its work.
+    case hide
+    /// Already hidden: nothing to do.
+    case none
+}
+
 enum BlockingAppQuit {
+    /// Never terminates: this is the only decision Goalong takes alone for a blocked app.
+    static func enforce(_ app: BlockingQuittableApp, foreground: Bool, canCover: Bool) -> BlockingAppAction {
+        if foreground, canCover { return .cover }
+        guard !app.isTerminated, !app.isHidden else { return .none }
+        _ = app.hide()
+        return .hide
+    }
+    /// The one polite quit request, sent only from the member's click on « Quitter » in the cover.
+    static func quitOnClick(_ app: BlockingQuittableApp) {
+        guard !app.isTerminated else { return }
+        _ = app.terminate()
+    }
     /// After the polite quit request: an app still open (for example a save dialog) is hidden, never killed.
     /// Returns true when the app was hidden, so the notice stays on screen.
     @discardableResult static func followUp(_ app: BlockingQuittableApp, stillBlocked: Bool) -> Bool {
@@ -195,23 +224,24 @@ enum BlockingAppQuit {
         return result
     }
     func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {
+        blockApp(target, app: app, block: block, listName: listName, returnTo: nil)
+    }
+    func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
         guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
               running.activationPolicy == .regular, running.bundleIdentifier == target.bundleIdentifier else { return }
-        if terminations[target.pid] == nil {
-            _ = running.terminate()
-            let work = DispatchWorkItem { [weak self, running] in
-                // Retain and revalidate the original object, never a potentially recycled PID.
-                let stillBlocked = running.activationPolicy == .regular && running.bundleIdentifier == target.bundleIdentifier
-                    && self?.appStillBlocked?(target) == true
-                if BlockingAppQuit.followUp(running, stillBlocked: stillBlocked) {
-                    self?.showAppNotice(target, app: app, block: block, listName: listName, held: true)
-                }
-                self?.terminations[target.pid] = nil
-            }
-            terminations[target.pid] = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+        // The covered app stays visible behind its cover, even when Goalong took the keyboard.
+        if coverTarget?.pid == target.pid, !coverPanels.isEmpty, !target.isForeground { return }
+        switch BlockingAppQuit.enforce(running, foreground: target.isForeground, canCover: !NSScreen.screens.isEmpty) {
+        case .cover:
+            coverApp(target, app: app, block: block, listName: listName, returnTo: returnTo)
+            guard coverPanels.isEmpty else { return }
+            // No cover could be shown: hide, never quit.
+            if !running.isHidden { _ = running.hide(); showAppNotice(target, app: app, block: block, listName: listName, held: true) }
+        case .hide:
+            showAppNotice(target, app: app, block: block, listName: listName, held: true)
+        case .none:
+            break
         }
-        showAppNotice(target, app: app, block: block, listName: listName)
     }
     private func showAppNotice(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String,
                                held: Bool = false) {
@@ -263,12 +293,13 @@ enum BlockingAppQuit {
     private var coverPresentation: CoveredAppPresentation?
     private var coverReturn: BlockingCoverReturn?
     private var coverTokens: [NSObjectProtocol] = []
+    private var coverInputs: (app: BlockAppRule, block: BlockingActiveBlock, listName: String)?
     var coveredTarget: BlockingObservation? { coverTarget }
 
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
         guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
               running.bundleIdentifier == target.bundleIdentifier, running.activationPolicy == .regular else { return }
-        terminations[target.pid]?.cancel(); terminations[target.pid] = nil
+        coverInputs = (app, block, listName)
         if let id = block.feedback?.listID { _ = onBlockPresented?(target, id) }
         // Only a still-running app is offered: the cover never launches anything.
         let back = returnTo.flatMap { value -> BlockingCoverReturn? in
@@ -303,7 +334,9 @@ enum BlockingAppQuit {
             configure(panel)
             // Above the Dock and every app window, under the menu bar: Goalong's menu stays reachable.
             panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
-            panel.contentView = host(CoveredAppShield(presentation: presentation, onReturn: { [weak self] in self?.returnFromCover() }), frame: screen.frame)
+            panel.contentView = host(CoveredAppShield(presentation: presentation, onReturn: { [weak self] in self?.returnFromCover() },
+                                                         onHide: { [weak self] in self?.hideFromCover() },
+                                                         onQuit: { [weak self] in self?.quitFromCover() }), frame: screen.frame)
             panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless(); coverPanels.append(panel)
         }
     }
@@ -315,12 +348,42 @@ enum BlockingAppQuit {
         running.activate(options: [.activateIgnoringOtherApps])
         // The activation of that app lifts the cover through `enforce`.
     }
+    /// « Masquer » (default): the app keeps running, hidden; the cover lifts. Back to the last allowed app if any.
+    private func hideFromCover() {
+        guard let target = coverTarget else { return }
+        let back = coverReturn
+        if let running = NSRunningApplication(processIdentifier: target.pid), running.bundleIdentifier == target.bundleIdentifier,
+           !running.isTerminated { _ = running.hide() }
+        clearCover()
+        if let back, let other = NSRunningApplication(processIdentifier: back.pid), other.bundleIdentifier == back.bundleIdentifier,
+           !other.isTerminated { other.activate(options: [.activateIgnoringOtherApps]) }
+    }
+    /// « Quitter » : a polite quit request, only on this click. An app that stays (a save dialog) is hidden, never killed.
+    private func quitFromCover() {
+        guard let target = coverTarget, let running = NSRunningApplication(processIdentifier: target.pid),
+              running.bundleIdentifier == target.bundleIdentifier, !running.isTerminated else { return }
+        let inputs = coverInputs
+        BlockingAppQuit.quitOnClick(running)
+        terminations[target.pid]?.cancel()
+        let work = DispatchWorkItem { [weak self, running] in
+            guard let self else { return }
+            self.terminations[target.pid] = nil
+            // Retain and revalidate the original object, never a potentially recycled PID.
+            let stillBlocked = running.activationPolicy == .regular && running.bundleIdentifier == target.bundleIdentifier
+                && self.appStillBlocked?(target) == true
+            guard BlockingAppQuit.followUp(running, stillBlocked: stillBlocked) else { return }
+            if self.coverTarget?.pid == target.pid { self.clearCover() }
+            if let inputs { self.showAppNotice(target, app: inputs.app, block: inputs.block, listName: inputs.listName, held: true) }
+        }
+        terminations[target.pid] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
     func clearCover() {
         guard coverTarget != nil || !coverPanels.isEmpty else { return }
         for panel in coverPanels { panel.close() }; coverPanels.removeAll()
         for token in coverTokens { NotificationCenter.default.removeObserver(token); NSWorkspace.shared.notificationCenter.removeObserver(token) }
         coverTokens.removeAll()
-        coverTarget = nil; coverPresentation = nil; coverReturn = nil
+        coverTarget = nil; coverPresentation = nil; coverReturn = nil; coverInputs = nil
     }
 
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void) {

@@ -2203,9 +2203,11 @@ import LocalHistoryQueryCLI
                     backend.coverApp(target, app: app, block: presentationBlock, listName: list.name, returnTo: lastAllowedApp)
                     return
                 }
-                backend.clearCover()
-                if list.effectiveAction == .slowDown { backend.blockSlowDownApp(target, app: app, block: presentationBlock, listName: list.name) }
-                else { backend.blockApp(target, app: app, block: presentationBlock, listName: list.name) }
+                // T-061: a block list covers or hides the app, never quits it; the backend keeps a cover already shown.
+                if list.effectiveAction == .slowDown {
+                    backend.clearCover()
+                    backend.blockSlowDownApp(target, app: app, block: presentationBlock, listName: list.name)
+                } else { backend.blockApp(target, app: app, block: presentationBlock, listName: list.name, returnTo: lastAllowedApp) }
             } else {
                 if target.isForeground { backend.clearCover() }
                 let reason = special ?? list.quotaMinutesPerDay.map { BlockingVeilPresentation.Reason.quotaUsed(target.url ?? "", minutes: $0) } ?? .site(target.url ?? "")
@@ -2239,7 +2241,7 @@ import LocalHistoryQueryCLI
         else if let current = friction, !activeBlocks.contains(where: { $0.listIDs.contains(current.listID) }) { clearFriction() }
     }
 
-    /// T-060 L1: true while the strongest list that would act on `target` now is a cover list. The cover stays
+    /// T-060 L1: true while the strongest list that would act on `target` now is a cover or block list. The cover stays
     /// while Goalong is in front; it falls when its range ends, a pause starts or a stronger rule takes over.
     func coverStillRequired(_ target: BlockingObservation) -> Bool {
         guard target.sessionAvailable, !BlockingRules.exempt(target), freeze == nil else { return false }
@@ -2249,7 +2251,8 @@ import LocalHistoryQueryCLI
                   BlockingRules.wouldBlock(target, list: list) else { continue }
             let quotaLeft = BlockingRules.quotaAllows(target, list: list, usage: usage, at: clock())
             if quotaLeft, list.quotaMinutesPerDay != nil || list.effectiveAction == .slowDown { continue }
-            return list.effectiveAction == .cover
+            // T-061: a block list covers its app too (it never quits it).
+            return list.effectiveAction != .slowDown
         }
         return false
     }

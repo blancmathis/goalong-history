@@ -23,9 +23,15 @@ struct CoveredAppPresentation: Equatable {
 struct CoveredAppShield: View {
     let presentation: CoveredAppPresentation
     var onReturn: () -> Void = {}
+    /// T-061: hide the app (default action). It keeps running and keeps its work.
+    var onHide: () -> Void = {}
+    /// T-061: the only way Goalong asks a blocked app to quit, on this click alone.
+    var onQuit: () -> Void = {}
 
     static let keptLine = "L’app reste ouverte : rien n’est fermé, votre travail est gardé."
     static let switchLine = "Passez à une autre app avec ⌘⇥."
+    static func hideLabel(_ value: CoveredAppPresentation) -> String { "Masquer \(value.appName)" }
+    static func quitLabel(_ value: CoveredAppPresentation) -> String { "Quitter \(value.appName)" }
 
     static func title(_ value: CoveredAppPresentation) -> String { "\(value.appName) est recouverte" }
     static func untilLine(_ value: CoveredAppPresentation) -> String {
@@ -45,13 +51,21 @@ struct CoveredAppShield: View {
                         .font(.system(size: 15, weight: .medium))
                 }
                 Text(Self.keptLine).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
-                if let name = presentation.returnName {
-                    Button { onReturn() } label: { Text("Revenir à \(name)").frame(minWidth: 180) }
+                VStack(spacing: 10) {
+                    Button { onHide() } label: { Text(Self.hideLabel(presentation)).frame(minWidth: 180) }
                         .buttonStyle(LHPrimaryButtonStyle())
                         .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("blocking-cover-hide")
+                    Button { onQuit() } label: { Text(Self.quitLabel(presentation)).frame(minWidth: 180) }
+                        .buttonStyle(LHSecondaryButtonStyle())
+                        .accessibilityIdentifier("blocking-cover-quit")
+                }
+                if let name = presentation.returnName {
+                    Button { onReturn() } label: { Text("Revenir à \(name)") }
+                        .buttonStyle(.plain).foregroundStyle(LHTheme.secondaryText)
                         .accessibilityIdentifier("blocking-cover-return")
                 } else {
-                    Text(Self.switchLine).font(.system(size: 13, weight: .medium))
+                    Text(Self.switchLine).font(.system(size: 13, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
                 }
             }
             .padding(40)
