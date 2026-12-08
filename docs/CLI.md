@@ -531,6 +531,28 @@ de passe… » (see Deleting a list) and allows the weakening or reshaping for t
 Changing the guide does not stop these rules. A quota alone does not activate a list: it needs a session
 or a programmed range. Personal lists and schedules belong in local private configuration, not source.
 
+Asking Mathis instead (`--ask`, put or delete, never with `--password-stdin`):
+
+```text
+goalong block-list put --if-match FINGERPRINT --file edited-list.json --ask [--ask-timeout 120]
+goalong block-list delete LIST_UUID --if-match FINGERPRINT --ask
+```
+
+`--ask` gives exactly the power of `--password-stdin`, nothing more, and the agent never sees a password.
+A change no stop protects is applied at once (same answer as without `--ask`). A change only the password
+can allow opens « Demande de modification » in Goalong: the list, the change in French, what becomes weaker,
+a password field, « Refuser » and « Accepter ». Over a full-screen app Goalong does not activate: a discreet
+banner shows first, the window opens on « Voir ». « Accepter » runs the same check as `--password-stdin`
+(a wrong password counts as a try; the window stays open). What is accepted is exactly what is shown: the
+request keeps its `--if-match` fingerprint, and a list changed meanwhile answers `conflict`.
+
+The CLI waits `--ask-timeout` seconds (10…600, default 120), polling once per second, then answers the
+applied payload (same shape as put/delete) or an error: `declined` (Refuser), `askTimeout` (time out;
+the window closes), `busy` (another ask is open, or a 60 s pause after a refusal or a time out),
+`askLimit` (6 windows per hour), `locked` (at once, no window: every case `--password-stdin` refuses,
+such as « Difficile », « Verrouillé », sessions, other running blocks, put on a running list) or
+`conflict`. If the CLI dies, Goalong cancels the ask within 10 s and closes the window.
+
 Deleting a list:
 
 ```text

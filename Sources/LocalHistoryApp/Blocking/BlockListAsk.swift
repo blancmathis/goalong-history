@@ -1,0 +1,289 @@
+#if os(macOS)
+import AppKit
+import Foundation
+import LocalHistoryCore
+import LocalHistoryQueryCLI
+
+/// The password-dependent point of a guarded write, reached in probe mode: nothing was tried nor written.
+enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
+
+/// T-cli-ask: `block-list put|delete --ask`. An agent asks; Mathis accepts in Goalong with his password.
+/// No new power: the request runs the very path of `--password-stdin` (same checks, tries and waits); only the
+/// password source changes, and the password never leaves the app. Before a window opens:
+/// 1. the request runs without a password: an unprotected change is applied at once;
+/// 2. a probe runs the `--password-stdin` path up to its password check: any other refusal (typing, Verrouillé,
+///    sessions, running blocks, a running list, conflict) is returned at once, without a window.
+/// One ask at a time (`busy`), a pause after a refusal, an expiry or a cancel (`busy`), at most `perHour` windows
+/// per rolling hour (`askLimit`). The CLI polls; without a poll for `leaseSeconds` the ask is cancelled.
+@MainActor final class BlockListAsk {
+    static let shared = BlockListAsk()
+    static let defaultTimeout = 120
+    static let timeoutRange = 10...600
+    static let leaseSeconds: TimeInterval = 10
+    static let pauseSeconds: TimeInterval = 60
+    static let perHour = 6
+
+    struct Prompt: Equatable {
+        var listName: String
+        var lines: [String]
+        var weaker: String
+        var passwordWords: String
+        var text: String {
+            (["Un agent demande de modifier la liste « \(listName) ».", lines.map { "• " + $0 }.joined(separator: "\n"),
+              "Plus faible : " + weaker,
+              "Entrez \(passwordWords) pour accepter. « Refuser » ne change rien."]).joined(separator: "\n\n")
+        }
+    }
+    private enum Outcome { case applied(Data), failed(GoalongFocusError) }
+    private final class Pending {
+        let id: UUID
+        let request: GoalongFocusRequest
+        weak var controller: BlockingController?
+        let prompt: Prompt
+        let deadline: TimeInterval
+        var lastSeen: TimeInterval
+        var outcome: Outcome?
+        var presenter: BlockListAskPresenting?
+        init(id: UUID, request: GoalongFocusRequest, controller: BlockingController, prompt: Prompt, deadline: TimeInterval, now: TimeInterval) {
+            self.id = id; self.request = request; self.controller = controller; self.prompt = prompt
+            self.deadline = deadline; self.lastSeen = now
+        }
+    }
+
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    /// Opens the window (or the banner over a full-screen app). Tests replace it: they never show a window.
+    var present: @MainActor (Prompt, _ accept: @escaping @MainActor (String) -> Void, _ decline: @escaping @MainActor () -> Void) -> BlockListAskPresenting? = { prompt, accept, decline in
+        if NSClassFromString("XCTestCase") != nil { return nil }
+        let window = BlockListAskWindow(prompt: prompt, onAccept: accept, onDecline: decline)
+        window.present()
+        return window
+    }
+    var runsTimer = NSClassFromString("XCTestCase") == nil
+    private var pending: Pending?
+    private var shown: [TimeInterval] = []
+    private var pauseUntil: TimeInterval = -.infinity
+    private var timer: Timer?
+
+    /// The open ask's prompt (tests and diagnostics; never the password).
+    var currentPrompt: Prompt? { pending?.outcome == nil ? pending?.prompt : nil }
+
+    func start(_ request: GoalongFocusRequest, controller: BlockingController) throws -> Data {
+        let timeout = request.options["--ask-timeout"].flatMap(Int.init) ?? Self.defaultTimeout
+        guard Self.timeoutRange.contains(timeout) else { throw GoalongFocusError.invalidArgument }
+        var plain = request
+        plain.flags.remove("--ask"); plain.options["--ask-timeout"] = nil; plain.wipeSecret()
+        // 1. A change no stop protects: applied now, as without --ask.
+        do { return try GoalongBlockingConfiguration.handle(plain, controller: controller) }
+        catch GoalongFocusError.locked {}
+        // 2. What `--password-stdin` could do, without trying a password.
+        let keys: Set<UUID?>
+        do {
+            _ = try GoalongBlockingConfiguration.handle(plain, controller: controller, probe: true)
+            throw GoalongFocusError.locked
+        } catch BlockListAskProbe.needsPassword(let value) { keys = value }
+        expire()
+        let now = uptime()
+        guard pending == nil, now >= pauseUntil else { throw GoalongFocusError.busy }
+        shown.removeAll { now - $0 >= 3_600 }
+        guard shown.count < Self.perHour else { throw GoalongFocusError.askLimit }
+        let id = request.options["id"].flatMap(UUID.init(uuidString:))
+        let current = id.flatMap(controller.list) ?? Self.envelopeList(plain.body).flatMap { controller.list($0.id) }
+        guard let current else { throw GoalongFocusError.locked }
+        let next = plain.command == "block-list delete" ? nil : Self.envelopeList(plain.body)
+        let prompt = Self.prompt(current: current, next: next, keys: keys, profileName: controller.passwordProfileName)
+        let ask = Pending(id: UUID(), request: plain, controller: controller, prompt: prompt, deadline: now + Double(timeout), now: now)
+        pending = ask; shown.append(now)
+        let askID = ask.id
+        ask.presenter = present(prompt, { [weak self] in self?.accept(askID, password: $0) }, { [weak self] in self?.decline(askID) })
+        if runsTimer, timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { BlockListAsk.shared.expire() } }
+        }
+        return try Self.pendingPayload(ask, now: now)
+    }
+
+    /// `block-list ask-status ID`: pending, or the final answer once (then the ask is gone).
+    func status(_ id: UUID) throws -> Data {
+        expire()
+        guard let ask = pending, ask.id == id else { throw GoalongFocusError.notFound }
+        let now = uptime()
+        ask.lastSeen = now
+        guard let outcome = ask.outcome else { return try Self.pendingPayload(ask, now: now) }
+        pending = nil; stopTimerIfIdle()
+        switch outcome {
+        case .applied(let data): return data
+        case .failed(let error): throw error
+        }
+    }
+
+    /// `block-list ask-cancel ID`: the CLI gave up (its own time limit). The window closes; nothing changes.
+    func cancel(_ id: UUID) throws -> Data {
+        if let ask = pending, ask.id == id {
+            if ask.outcome == nil { finish(ask, .failed(.askTimeout), pause: true) }
+            pending = nil; stopTimerIfIdle()
+        }
+        return try JSONSerialization.data(withJSONObject: ["schema": 1, "ask": id.uuidString, "state": "cancelled"], options: [.sortedKeys])
+    }
+
+    /// « Accepter »: the `--password-stdin` path with the typed password. Nil = done (window closed); else the
+    /// line the window shows (wrong password = a counted try, as in the app).
+    @discardableResult func accept(_ id: UUID, password: String) -> String? {
+        expire()
+        guard let ask = pending, ask.id == id, ask.outcome == nil else { return nil }
+        guard let controller = ask.controller else { finish(ask, .failed(.storageFailed), pause: false); return nil }
+        guard !password.isEmpty else { return show(ask, "Entrez le mot de passe.") }
+        var request = ask.request
+        request.flags.insert("--password-stdin"); request.secret = Data(password.utf8)
+        defer { request.wipeSecret() }
+        do {
+            finish(ask, .applied(try GoalongBlockingConfiguration.handle(request, controller: controller)), pause: false)
+            return nil
+        } catch GoalongFocusError.wrongPassword {
+            return show(ask, "Mot de passe différent : rien n’a changé. L’essai compte, comme dans l’app.")
+        } catch GoalongFocusError.passwordWait {
+            return show(ask, "Trop d’essais : rien n’a changé. Réessayez après l’attente, ou refusez.")
+        } catch {
+            finish(ask, .failed(error as? GoalongFocusError ?? .storageFailed), pause: false)
+            return nil
+        }
+    }
+
+    func decline(_ id: UUID) {
+        guard let ask = pending, ask.id == id, ask.outcome == nil else { return }
+        finish(ask, .failed(.declined), pause: true)
+    }
+
+    /// Ends an ask past its deadline (`askTimeout`) or without a poll for `leaseSeconds` (the CLI died), and
+    /// forgets an answer nobody came to read.
+    func expire() {
+        guard let ask = pending else { stopTimerIfIdle(); return }
+        let now = uptime()
+        if ask.outcome == nil, now >= ask.deadline || now - ask.lastSeen >= Self.leaseSeconds {
+            finish(ask, .failed(.askTimeout), pause: true)
+        }
+        if ask.outcome != nil, now - ask.lastSeen >= Self.leaseSeconds { pending = nil }
+        stopTimerIfIdle()
+    }
+
+    /// Tests: a fresh state.
+    func resetForTesting() {
+        pending?.presenter?.close(); pending = nil; shown = []; pauseUntil = -.infinity
+        timer?.invalidate(); timer = nil
+    }
+
+    private func show(_ ask: Pending, _ line: String) -> String { ask.presenter?.show(message: line); return line }
+    private func finish(_ ask: Pending, _ outcome: Outcome, pause: Bool) {
+        ask.outcome = outcome
+        ask.presenter?.close(); ask.presenter = nil
+        if pause { pauseUntil = uptime() + Self.pauseSeconds }
+    }
+    private func stopTimerIfIdle() {
+        if pending == nil { timer?.invalidate(); timer = nil }
+    }
+    private static func pendingPayload(_ ask: Pending, now: TimeInterval) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["schema": 1, "ask": ask.id.uuidString, "state": "pending",
+                                                    "secondsLeft": max(0, Int((ask.deadline - now).rounded(.up)))], options: [.sortedKeys])
+    }
+    private static func envelopeList(_ body: Data?) -> BlockList? {
+        struct Envelope: Decodable { var list: BlockList }
+        return body.flatMap { try? FocusJSON.decode(Envelope.self, from: $0).list }
+    }
+
+    // MARK: What the window says
+
+    static func rangeText(_ range: BlockProgramRange) -> String {
+        "Plage \(BlockingFormat.range(range)), \(BlockingFormat.weekdays(range.weekdays).lowercased()), « \(range.effectiveLock.title) »"
+    }
+
+    /// The change in plain French, computed by the app from its own list and the exact requested one.
+    static func prompt(current: BlockList, next: BlockList?, keys: Set<UUID?>, profileName: (UUID) -> String?) -> Prompt {
+        let words = (keys.isEmpty ? [nil] : keys).sorted { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") }.map { key -> String in
+            guard let key else { return "le mot de passe de blocage" }
+            return profileName(key).map { "le mot de passe « \($0) »" } ?? "le mot de passe de cette règle"
+        }.joined(separator: " et ")
+        guard let next else {
+            let count = current.program.ranges.count
+            return Prompt(listName: current.name,
+                          lines: ["Liste supprimée, avec \(FrenchCount.count(count, "plage", "plages")) :"]
+                            + current.program.ranges.map { rangeText($0) + " : supprimée" },
+                          weaker: "plus aucun blocage de cette liste.", passwordWords: words)
+        }
+        var lines: [String] = []
+        if next.name != current.name { lines.append("Nom : « \(current.name) » → « \(next.name) »") }
+        for old in current.program.ranges {
+            guard let new = next.program.ranges.first(where: { $0.id == old.id }) else { lines.append(rangeText(old) + " : supprimée"); continue }
+            if new.weekdays != old.weekdays || new.startMinute != old.startMinute || new.endMinute != old.endMinute
+                || new.effectiveLock != old.effectiveLock || new.passwordProfileID != old.passwordProfileID {
+                lines.append(rangeText(old) + " : devient " + String(rangeText(new).dropFirst("Plage ".count)))
+            } else if new.pause != old.pause { lines.append(rangeText(old) + " : pauses changées") }
+        }
+        for new in next.program.ranges where !current.program.ranges.contains(where: { $0.id == new.id }) {
+            lines.append(rangeText(new) + " : ajoutée")
+        }
+        let oldSites = Set(current.sites.map(\.pattern)), newSites = Set(next.sites.map(\.pattern))
+        lines += named("Site retiré", oldSites.subtracting(newSites)) + named("Site ajouté", newSites.subtracting(oldSites))
+        let oldApps = Dictionary(current.apps.map { ($0.bundleIdentifier, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let newApps = Dictionary(next.apps.map { ($0.bundleIdentifier, $0.name) }, uniquingKeysWith: { a, _ in a })
+        lines += named("App retirée", Set(oldApps.filter { newApps[$0.key] == nil }.values))
+            + named("App ajoutée", Set(newApps.filter { oldApps[$0.key] == nil }.values))
+        lines += settingLines(current, next)
+        if lines.isEmpty { lines.append("Aucun changement visible.") }
+        let weaker = BlockingController.programWeakening(current.program, next.program, rangeLock: { $0.effectiveLock })
+            ?? "le contenu ou les réglages de la liste."
+        return Prompt(listName: current.name, lines: lines, weaker: weaker, passwordWords: words)
+    }
+    /// Names shown one per line before « N autres ».
+    static let namedLimit = 12
+    private static func named(_ label: String, _ values: Set<String>) -> [String] {
+        let sorted = values.sorted()
+        var lines = sorted.prefix(namedLimit).map { "\(label) : \($0)" }
+        if sorted.count > namedLimit { lines.append("\(label) : \(FrenchCount.count(sorted.count - namedLimit, "autre", "autres"))") }
+        return lines
+    }
+    static func quotaText(_ minutes: Int?) -> String { minutes.map { "\($0) min" } ?? "sans quota" }
+    static func modeText(_ mode: BlockList.Mode) -> String {
+        switch mode { case .block: return "bloquer les sites et apps de la liste"; case .allowOnly: return "tout bloquer sauf la liste" }
+    }
+    static func actionText(_ action: BlockList.Action) -> String {
+        switch action { case .block: return "Bloquer"; case .cover: return "Recouvrir sans fermer"; case .slowDown: return "Ralentir" }
+    }
+    /// One explicit line per changed setting: never a vague « other settings changed ».
+    static func settingLines(_ current: BlockList, _ next: BlockList) -> [String] {
+        var lines: [String] = []
+        let oldExceptions = Set((current.exceptions ?? []).map(\.pattern)), newExceptions = Set((next.exceptions ?? []).map(\.pattern))
+        lines += named("Exception ajoutée", newExceptions.subtracting(oldExceptions)) + named("Exception retirée", oldExceptions.subtracting(newExceptions))
+        let oldWords = Set(current.keywords ?? []), newWords = Set(next.keywords ?? [])
+        lines += named("Mot-clé retiré", oldWords.subtracting(newWords)) + named("Mot-clé ajouté", newWords.subtracting(oldWords))
+        if current.quotaMinutesPerDay != next.quotaMinutesPerDay {
+            lines.append("Quota par jour : \(quotaText(current.quotaMinutesPerDay)) → \(quotaText(next.quotaMinutesPerDay))")
+        }
+        if current.mode != next.mode { lines.append("Mode : \(modeText(current.mode)) → \(modeText(next.mode))") }
+        if current.effectiveAction != next.effectiveAction {
+            lines.append("Action : \(actionText(current.effectiveAction)) → \(actionText(next.effectiveAction))")
+        }
+        if current.delaySeconds != next.delaySeconds {
+            lines.append("Ralentir : \(current.delaySeconds) s → \(next.delaySeconds) s")
+        }
+        if current.allowanceMinutes != next.allowanceMinutes { lines.append("Continuer : \(current.allowanceMinutes) min → \(next.allowanceMinutes) min") }
+        for label in otherSettings(current, next) { lines.append("Réglage « \(label) » : modifié") }
+        return lines
+    }
+    private static let labels = ["reason": "raison", "triggers": "déclencheurs", "earn": "pauses gagnées",
+                                 "breaks": "pauses", "softLimit": "limite souple", "program": "verrou du programme"]
+    /// Settings without a line of their own above.
+    private static let explicitKeys: Set<String> = ["id", "name", "sites", "apps", "exceptions", "keywords", "quotaMinutesPerDay", "mode",
+                                                    "action", "cover", "slowDownSeconds", "continueMinutes"]
+    private static func otherSettings(_ current: BlockList, _ next: BlockList) -> [String] {
+        func object(_ list: BlockList) -> [String: Any] {
+            var value = list; value.program.ranges = []
+            return ((try? FocusJSON.encode(value)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+        }
+        let a = object(current), b = object(next)
+        var names: [String] = []
+        for key in Set(a.keys).union(b.keys).sorted() where !explicitKeys.contains(key) {
+            let left = a[key].map { "\($0)" }, right = b[key].map { "\($0)" }
+            if left != right, let label = labels[key] ?? Optional(key), !names.contains(label) { names.append(label) }
+        }
+        return names
+    }
+}
+#endif

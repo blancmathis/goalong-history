@@ -32,6 +32,8 @@ enum SupportSourceAllowlist {
         "BackgroundContinuityPolicy.swift",
         "BackgroundContinuitySettings.swift",
         "BlocagesPage.swift",
+        "BlockListAsk.swift",
+        "BlockListAskWindow.swift",
         "BlockRule.swift",
         "BlockRuleEditor.swift",
         "BlockRulePlan.swift",

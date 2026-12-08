@@ -29,7 +29,9 @@ import LocalHistoryQueryCLI
             "hasPassword": controller.hasPassword,
         ], options: [.sortedKeys])
     }
-    static func handle(_ input: GoalongFocusRequest, controller: BlockingController) throws -> Data {
+    /// `probe` (T-cli-ask): runs the `--password-stdin` path up to its password check, then throws
+    /// `BlockListAskProbe.needsPassword` instead of trying a password; it never writes.
+    static func handle(_ input: GoalongFocusRequest, controller: BlockingController, probe: Bool = false) throws -> Data {
         var request = try input.validated()
         defer { request.wipeSecret() }
         controller.refresh(enforceLast: false)
@@ -37,8 +39,9 @@ import LocalHistoryQueryCLI
             guard let id = request.options["id"].flatMap(UUID.init(uuidString:)), let list = controller.list(id) else { throw GoalongFocusError.notFound }
             return try payload(list, controller: controller)
         }
-        let password = request.secret.flatMap { String(data: $0, encoding: .utf8) }
-        if request.command == "block-list delete" { return try delete(request, password: password, controller: controller) }
+        if let ask = try askRoute(request, controller: controller, probe: probe) { return ask }
+        let password = probe ? "" : request.secret.flatMap { String(data: $0, encoding: .utf8) }
+        if request.command == "block-list delete" { return try delete(request, password: password, controller: controller, probe: probe) }
         guard request.command == "block-list put", let body = request.body,
               let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
         try GoalongFocusCLI.validateBlockListInput(body)
@@ -76,11 +79,12 @@ import LocalHistoryQueryCLI
                 // T-060: the page's stop for a list that does not run. Only a « Mot de passe » stop takes a password;
                 // the password of every « Mot de passe » range of the list is checked (several: each must pass).
                 guard controller.deletionStop(current.id) == .password else { throw GoalongFocusError.locked }
-                grant = try passwordGrant(password, keys: controller.deletionKeys(current.id), controller: controller)
+                grant = try passwordGrant(password, keys: controller.deletionKeys(current.id), controller: controller, probe: probe)
             } else if !geometryKept { throw GoalongFocusError.locked }
         }
         // A weakening that needs a native stop remains a native user action without `--password-stdin`.
         guard grant != nil || controller.weakeningStop(value) == nil else { throw GoalongFocusError.locked }
+        if probe { throw GoalongFocusError.locked }
         let previous = controller.stopGrant
         if let grant { controller.stopGrant = grant }
         defer { controller.stopGrant = previous; grant?.revoke() }
@@ -97,7 +101,7 @@ import LocalHistoryQueryCLI
     /// « Mot de passe », and first ends its running « Mot de passe » windows like « Arrêter avec le mot de passe… ».
     /// Still refused: Difficile/Verrouillé, a program lock, a running block other than this list's own password
     /// windows, a scheduled non-free session, the running focus session.
-    private static func delete(_ request: GoalongFocusRequest, password: String?, controller: BlockingController) throws -> Data {
+    private static func delete(_ request: GoalongFocusRequest, password: String?, controller: BlockingController, probe: Bool = false) throws -> Data {
         guard let id = request.options["id"].flatMap(UUID.init(uuidString:)), let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
         guard let list = controller.list(id) else { throw GoalongFocusError.notFound }
         guard try fingerprint(list) == expected else { throw GoalongFocusError.conflict }
@@ -107,7 +111,7 @@ import LocalHistoryQueryCLI
         else { throw GoalongFocusError.locked }
         let need = controller.deletionStop(id)
         guard let password, need != nil || controller.isStricterOnly(id) else {
-            guard !controller.isStricterOnly(id), need == nil else { throw GoalongFocusError.locked }
+            guard !controller.isStricterOnly(id), need == nil, !probe else { throw GoalongFocusError.locked }
             return try remove(id, controller: controller)
         }
         let ranges = Set(list.program.ranges.map(\.id))
@@ -119,7 +123,7 @@ import LocalHistoryQueryCLI
         guard !list.program.isLocked(at: now), ownPasswordWindows, need == nil || need == .password else { throw GoalongFocusError.locked }
         var keys = need == nil ? [] : controller.deletionKeys(id)
         keys.formUnion(running.map(\.passwordProfileID))
-        let grant = try passwordGrant(password, keys: keys, controller: controller)
+        let grant = try passwordGrant(password, keys: keys, controller: controller, probe: probe)
         defer { grant.revoke() }
         for block in running {
             let answer = controller.stopWithPassword(block.id, password: password)
@@ -138,7 +142,8 @@ import LocalHistoryQueryCLI
     }
     /// A grant of « Mot de passe » for `keys` (nil = the global password), each checked once, global first, through
     /// the controller's own check. The first refusal stops: nothing was written but that password's try.
-    private static func passwordGrant(_ password: String, keys: Set<UUID?>, controller: BlockingController) throws -> RuleStopGrant {
+    private static func passwordGrant(_ password: String, keys: Set<UUID?>, controller: BlockingController, probe: Bool = false) throws -> RuleStopGrant {
+        if probe { throw BlockListAskProbe.needsPassword(keys.isEmpty ? [nil] : keys) }
         var answer = BlockingPasswordResult.ok
         let grant = RuleStopGrant(verifyPassword: { answer = controller.verifyProfilePassword($0, profile: nil); return answer },
                                   verifyProfile: { answer = controller.verifyProfilePassword($0, profile: $1); return answer })
@@ -146,6 +151,16 @@ import LocalHistoryQueryCLI
             guard grant.pass(.password, proof: .password(password), key: key) == nil else { throw failure(answer) }
         }
         return grant
+    }
+    /// T-cli-ask: `--ask` and its two polling routes. Nil = not an ask route.
+    private static func askRoute(_ request: GoalongFocusRequest, controller: BlockingController, probe: Bool) throws -> Data? {
+        let ask = request.flags.contains("--ask")
+        let poll = request.command == "block-list ask-status" || request.command == "block-list ask-cancel"
+        guard ask || poll else { return nil }
+        guard !probe else { throw GoalongFocusError.invalidArgument }
+        if ask { return try BlockListAsk.shared.start(request, controller: controller) }
+        guard let id = request.options["id"].flatMap(UUID.init(uuidString:)) else { throw GoalongFocusError.invalidArgument }
+        return request.command == "block-list ask-status" ? try BlockListAsk.shared.status(id) : try BlockListAsk.shared.cancel(id)
     }
     private static func failure(_ answer: BlockingPasswordResult) -> GoalongFocusError {
         switch answer {

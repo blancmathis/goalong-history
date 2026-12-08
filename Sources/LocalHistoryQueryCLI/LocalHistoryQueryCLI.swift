@@ -648,6 +648,14 @@ public enum GoalongQueryCLI {
             payload.hint = "Mot de passe différent : rien n’a changé et l’essai compte, comme dans l’app. Après 5 essais, une attente commence."
         } else if let focus = error as? GoalongFocusError, focus == .passwordWait {
             payload.hint = "Trop d’essais de mot de passe : rien n’a changé. Réessayez après l’attente affichée dans Goalong."
+        } else if let focus = error as? GoalongFocusError, focus == .declined {
+            payload.hint = "Demande refusée dans Goalong : rien n’a changé. Ne redemandez pas tout de suite (pause d’une minute)."
+        } else if let focus = error as? GoalongFocusError, focus == .askTimeout {
+            payload.hint = "Pas de réponse dans le délai : la demande est annulée et rien n’a changé."
+        } else if let focus = error as? GoalongFocusError, focus == .busy {
+            payload.hint = "Une demande est déjà ouverte, ou la pause d’une minute après un refus ou un délai court encore : rien n’a changé."
+        } else if let focus = error as? GoalongFocusError, focus == .askLimit {
+            payload.hint = "Plafond de 6 demandes par heure atteint : rien n’a changé. Réessayez plus tard."
         } else if let focus = error as? GoalongFocusError, focus == .conflict {
             payload.hint = "Relisez goalong plan show DAY, puis adaptez la modification à sa revision ; une révision périmée ne doit pas écraser le plan."
         } else if let focus = error as? GoalongFocusError, focus == .requestConflict {
@@ -698,6 +706,9 @@ public enum GoalongQueryCLI {
                 try GoalongFocusCLI.watch(root: root) { data in
                     FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))
                 }
+            } else if request.flags.contains("--ask") {
+                FileHandle.standardOutput.write(try GoalongBlockListAskCLI.run(request, send: { try GoalongFocusCLI.execute($0, root: root) }))
+                FileHandle.standardOutput.write(Data([10]))
             } else {
                 FileHandle.standardOutput.write(try GoalongFocusCLI.execute(request, root: root))
                 FileHandle.standardOutput.write(Data([10]))
