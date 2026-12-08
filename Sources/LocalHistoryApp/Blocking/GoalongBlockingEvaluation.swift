@@ -18,6 +18,7 @@ import LocalHistoryQueryCLI
     static func handle(_ input: GoalongFocusRequest, controller: BlockingController,
                        frontmost: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication }) throws -> Data {
         let request = try input.validated()
+        if request.command == "blocking quota-usage" { return try quotaUsage(request, controller: controller) }
         guard request.command == "blocking evaluate" else { throw GoalongFocusError.invalidArgument }
         controller.refresh(enforceLast: false)
         let now = controller.now
@@ -34,6 +35,28 @@ import LocalHistoryQueryCLI
             target = synthetic(request, controller: controller, at: at)
         }
         return try JSONSerialization.data(withJSONObject: evaluate(target, controller: controller, at: at, live: at == now), options: [.sortedKeys])
+    }
+
+    /// r59: `goalong blocking quota-usage [--day D] --json`. Per quota list, the day's seconds on this Mac and on each
+    /// imported device. `usedSecondsTotal` is their sum; `countedSecondsTotal` is what the quota counts (it never goes
+    /// down within a day, so it can be above the sum after a smaller re-import). Reads only; writes nothing new.
+    static func quotaUsage(_ request: GoalongFocusRequest, controller: BlockingController) throws -> Data {
+        controller.refreshOtherDevices()
+        let today = controller.todayUsage().day
+        let day = request.options["--day"] ?? today
+        let usage = controller.usage(forDay: day)
+        let devices = controller.deviceUsageDays(day, force: true)
+        let lists: [[String: Any]] = controller.lists.compactMap { list in
+            guard let minutes = list.quotaMinutesPerDay else { return nil }
+            var byDevice: [String: Int] = ["mac": Int((usage.quotaSecondsUsed[list.id] ?? 0).rounded())]
+            for device in devices {
+                if let item = device.listUsage.first(where: { $0.listId == list.id }) { byDevice[device.device.id] = Int(item.seconds.rounded()) }
+            }
+            return ["listId": list.id.uuidString, "name": list.name, "quotaMinutes": minutes, "usedSecondsByDevice": byDevice,
+                    "usedSecondsTotal": byDevice.values.reduce(0, +),
+                    "countedSecondsTotal": Int(BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage).rounded())]
+        }
+        return try JSONSerialization.data(withJSONObject: ["schema": 1, "day": day, "lists": lists] as [String: Any], options: [.sortedKeys])
     }
 
     /// The target the CLI names: a regular app in front, read in steady state (its 3 s windows have passed).
@@ -107,7 +130,7 @@ import LocalHistoryQueryCLI
         }
         func quotaJSON(_ list: BlockList) -> Any {
             guard let seconds = BlockingRules.effectiveQuotaSeconds(list, usage: usage) else { return NSNull() }
-            let used = usage.quotaSecondsUsed[list.id] ?? 0
+            let used = BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage)
             var quota: [String: Any] = ["minutesPerDay": Int((seconds / 60).rounded()), "usedMinutes": Int((used / 60).rounded(.down)),
                     "leftMinutes": Int((max(0, seconds - used) / 60).rounded(.down)), "exhausted": used >= seconds]
             if let warn = list.softLimit?.warnMinutes { quota["warnMinutes"] = warn; quota["warnedToday"] = usage.softWarned?.contains(list.id) == true }

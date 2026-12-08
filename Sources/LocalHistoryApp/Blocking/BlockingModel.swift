@@ -211,6 +211,9 @@ struct BlockDayUsage: Codable, Hashable {
     /// T-060 L3: when each list's daily grace started (one per local day), and the lists already warned today.
     var graceStarts: [UUID: Date]?
     var softWarned: [UUID]?
+    /// r59: quota seconds of the same day counted on other devices (imported by `goalong device-usage import`),
+    /// summed per list. Only ever raised within a day: a smaller import never hands quota back.
+    var otherDevicesSeconds: [UUID: Double]?
 }
 
 /// T-057 F2 (bugs-temps-02): the usage day kept across a zone change, with its absolute bounds (wall frame). Saved, so

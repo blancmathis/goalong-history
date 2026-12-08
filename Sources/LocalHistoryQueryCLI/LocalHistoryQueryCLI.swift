@@ -1068,6 +1068,29 @@ public enum GoalongQueryCLI {
             if command == "import-health" { try GoalongHealthArchive.save(result, root: root) }
             FileHandle.standardOutput.write(result.payload)
 
+        case "device-usage":
+            let action = arguments.popFirst()
+            switch action {
+            case "import":
+                guard let path = arguments.removeOption("--file"), arguments.values.isEmpty else {
+                    throw CLIError.usage("Use device-usage import --file PATH.")
+                }
+                let value = try GoalongDeviceUsageFile.read(file: expandedFileURL(path))
+                let count = try GoalongDeviceUsageStore.save(value, root: root)
+                try printJSON(GoalongDeviceUsageImportResult(ok: true, device: value.device.id, days: count))
+            case "show":
+                let raw = arguments.popFirst() ?? "today"
+                guard arguments.values.isEmpty else { throw CLIError.usage("Use device-usage show [today|yesterday|YYYY-MM-DD].") }
+                let dayString = GoalongDeviceUsageFile.dayString(try day(raw))
+                let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+                let days = GoalongDeviceUsageStore.days(on: dayString, root: root)
+                let body = try JSONSerialization.jsonObject(with: encoder.encode(days))
+                FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: ["schema": 1, "day": dayString, "devices": body], options: [.sortedKeys]))
+                FileHandle.standardOutput.write(Data([10]))
+            default:
+                throw CLIError.usage("Use device-usage import --file PATH, or device-usage show [DAY].")
+            }
+
         case "health":
             let raw = arguments.popFirst() ?? "yesterday"
             guard arguments.values.isEmpty else { throw CLIError.usage("Use health [today|yesterday|YYYY-MM-DD].") }

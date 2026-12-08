@@ -11,6 +11,7 @@ public enum GoalongCLIEffect: String, Codable, Sendable {
     case writesExplicitOutputFile
     case sendsExplicitSiteImport
     case writesExplicitHealthArchive
+    case writesExplicitDeviceUsageArchive
     case writesExplicitFocusState
     case writesExplicitBlockingState
     case writesExplicitBraiseState
@@ -80,7 +81,7 @@ public enum GoalongCLIContract {
         .init(name: "block-lists", syntax: "block-lists", summary: "Read the member’s Blocking list IDs, mode, action and current locks."),
         .init(name: "passwords", syntax: "passwords", summary: "Read the Blocking password profiles: ID, name, whether a password is set and how many list ranges, sessions and blocks use each. Never prints or accepts a password, hash or salt."),
         .init(name: "block-list", syntax: "block-list show ID | put --if-match new|SHA256 (--file PATH|- | --file PATH --password-stdin) | delete ID --if-match SHA256 [--password-stdin]", summary: "Read a complete local list or explicitly create/update/delete it through the native guarded controller. Input is {list: object}; a stable ID and matching fingerprint are required. Without --password-stdin, a protected list or a protected weakening is refused (locked) and no dialog opens. With --password-stdin (password on stdin, ≤1 KiB, never in argv or output), the blocking password of each « Mot de passe » range passes the same stop as the app, with the same tries and waits: delete may also end the list's running « Mot de passe » ranges first; put may weaken a list that does not run. Wrong password: wrongPassword (a counted try); too many tries: passwordWait. Typing, Verrouillé, sessions and running blocks of other kinds stay locked. Never writes passwords, sessions or enforcement state; input ≤64 KiB.", effect: .writesExplicitBlockingState),
-        .init(name: "blocking", syntax: "blocking evaluate [--at YYYY-MM-DDTHH:mm|HH:mm] (--bundle ID [--url URL] [--title TEXT] | --now)", summary: "Explain what Blocking would do for an app, page or window title, now or at another time, through the same decision path as the app: verdict allow|pending|slowDown|veil|cover|block|exempt|freezeShield, list, block, quota and reason. --now reads the app in front without showing anything. Changes nothing; the answer never contains a window title."),
+        .init(name: "blocking", syntax: "blocking evaluate [--at YYYY-MM-DDTHH:mm|HH:mm] (--bundle ID [--url URL] [--title TEXT] | --now) | blocking quota-usage [--day YYYY-MM-DD] [--json]", summary: "quota-usage: per quota list, the day's use by device (mac = this Mac, plus each imported device) and its total, the figure the Mac blocks on. evaluate: Explain what Blocking would do for an app, page or window title, now or at another time, through the same decision path as the app: verdict allow|pending|slowDown|veil|cover|block|exempt|freezeShield, list, block, quota and reason. --now reads the app in front without showing anything. Changes nothing; the answer never contains a window title."),
         .init(name: "friction", syntax: "friction [DAY]", summary: "Read daily Ralentir shown, renounced and continued counts per list."),
         .init(name: "analysis-evidence", syntax: "analysis-evidence --start-utc ISO-8601Z --end-utc ISO-8601Z [--include-rich-context] [--include-conversations --conversations-from YYYY-MM-DD] [--conversations-only]", summary: "Export selected timestamped local evidence for the universal analysis CLI. No agent or website send."),
         .init(name: "analysis-prompt", syntax: "analysis-prompt --request FILE", summary: "Render the fixed analysis prompt from a private prepared request.", outputFormat: .text),
@@ -156,6 +157,12 @@ public enum GoalongCLIContract {
             effect: .writesExplicitHealthArchive
         ),
         .init(
+            name: "device-usage",
+            syntax: "device-usage import --file PATH | device-usage show [today|yesterday|YYYY-MM-DD]",
+            summary: "import: validate a schema-1 usage file of another device (Android) and replace those device days in Goalong's local archive; an invalid file writes nothing. show: the stored days of every device for one day.",
+            effect: .writesExplicitDeviceUsageArchive
+        ),
+        .init(
             name: "websites",
             syntax: "websites [today|yesterday|YYYY-MM-DD] [--limit N] [--offset N]",
             summary: "Return a bounded domain-only breakdown of observed browser time."
@@ -220,7 +227,7 @@ public enum GoalongCLIContract {
             dataCommandOutput: "sorted JSON on stdout",
             helpOutput: "human text on stdout; `help --json` returns this JSON contract",
             errorOutput: "sorted JSON on stderr with a nonzero exit status",
-            sourceMutationPolicy: "Focus/session/plan/routine/review/commitment edits explicitly write only local module data through the already-running app; an explicit commitment stake can start or release its own locked Blocking block. Concentration data is never exported. Original Computer History, Apple and provider sources are read-only. Active-day Screen Time may replace Goalong's one compact daily record. Only export-proof writes a user-requested output file. import-health explicitly writes selected compact Apple Health days to the local archive; its source XML stays read-only. Only send-site sends an explicitly requested unverified website import; configured website sharing rules apply.",
+            sourceMutationPolicy: "Focus/session/plan/routine/review/commitment edits explicitly write only local module data through the already-running app; an explicit commitment stake can start or release its own locked Blocking block. Concentration data is never exported. Original Computer History, Apple and provider sources are read-only. Active-day Screen Time may replace Goalong's one compact daily record. Only export-proof writes a user-requested output file. import-health explicitly writes selected compact Apple Health days to the local archive; its source XML stays read-only. device-usage import explicitly writes the imported days of another device to the local archive. Only send-site sends an explicitly requested unverified website import; configured website sharing rules apply.",
             commands: commands
         )
     }

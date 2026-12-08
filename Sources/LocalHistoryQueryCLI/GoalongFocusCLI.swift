@@ -187,7 +187,10 @@ public enum GoalongFocusCLI {
     /// Read-only: the app answers with its own decision for that target, and never echoes the title.
     private static func parseBlocking(_ arguments: [String]) throws -> GoalongFocusRequest {
         var args = arguments
-        guard !args.isEmpty, args.removeFirst() == "evaluate" else { throw GoalongFocusError.invalidArgument }
+        guard !args.isEmpty else { throw GoalongFocusError.invalidArgument }
+        let action = args.removeFirst()
+        if action == "quota-usage" { return try parseQuotaUsage(args) }
+        guard action == "evaluate" else { throw GoalongFocusError.invalidArgument }
         var options: [String: String] = [:], flags = Set<String>()
         while !args.isEmpty {
             let token = args.removeFirst()
@@ -205,6 +208,17 @@ public enum GoalongFocusCLI {
         guard options["--url"].map({ text($0, max: 2048) }) ?? true, options["--title"].map({ text($0, max: 1024) }) ?? true,
               options["--at"].map({ evaluationInstant($0) != nil }) ?? true else { throw GoalongFocusError.invalidArgument }
         return GoalongFocusRequest(command: "blocking evaluate", options: options, flags: flags)
+    }
+    /// r59: `blocking quota-usage [--day YYYY-MM-DD|today|yesterday] [--json]`. Read-only; the answer is always JSON.
+    private static func parseQuotaUsage(_ arguments: [String]) throws -> GoalongFocusRequest {
+        var args = arguments, options: [String: String] = [:], flags = Set<String>()
+        while !args.isEmpty {
+            let token = args.removeFirst()
+            if token == "--json" { guard flags.insert(token).inserted else { throw GoalongFocusError.invalidArgument }; continue }
+            guard token == "--day", options[token] == nil, !args.isEmpty, day(args[0]) else { throw GoalongFocusError.invalidArgument }
+            options[token] = args.removeFirst()
+        }
+        return GoalongFocusRequest(command: "blocking quota-usage", options: options, flags: flags)
     }
     /// `HH:mm` (today) or `YYYY-MM-DDTHH:mm`, civil time of the Mac.
     public static func evaluationInstant(_ value: String, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> Date? {

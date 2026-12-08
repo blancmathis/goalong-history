@@ -179,6 +179,7 @@ enum SupportSourceAllowlist {
         "GoalongMotionModel.swift",
         "GoalongMotionSettings.swift",
         "GoalongMotionView.swift",
+        "GoalongPhoneUsageSection.swift",
         "GoalongPresentationRequests.swift",
         "GoalongProfileStudio.swift",
         "GoalongReadableSharePreview.swift",

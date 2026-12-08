@@ -153,13 +153,19 @@ extension BlockingRules {
     static func graceAvailable(_ list: BlockList, usage: BlockDayUsage) -> Bool {
         guard list.softLimit?.graceMinutes != nil, usage.graceStarts?[list.id] == nil,
               let quota = effectiveQuotaSeconds(list, usage: usage) else { return false }
-        return (usage.quotaSecondsUsed[list.id] ?? 0) >= quota
+        return quotaSecondsUsedTotal(list.id, usage: usage) >= quota
     }
+    /// r59: the day's quota use of a list on every device: this Mac plus the other devices imported.
+    static func quotaSecondsUsedTotal(_ id: UUID, usage: BlockDayUsage) -> Double {
+        (usage.quotaSecondsUsed[id] ?? 0) + (usage.otherDevicesSeconds?[id] ?? 0)
+    }
+    /// Bound of `otherDevicesSeconds` per list (also checked when the file is read).
+    static let otherDevicesSecondsCap: Double = 24 * 3600
     /// The quota (or its running grace) still lets `target` through list `list`. A list without quota: true.
     /// During a grace with sites, only an address that matches them passes; everything else of the list is blocked.
     static func quotaAllows(_ target: BlockingObservation, list: BlockList, usage: BlockDayUsage, at date: Date) -> Bool {
         guard let quota = effectiveQuotaSeconds(list, usage: usage) else { return true }
-        if (usage.quotaSecondsUsed[list.id] ?? 0) < quota { return true }
+        if quotaSecondsUsedTotal(list.id, usage: usage) < quota { return true }
         guard graceRunning(list, usage: usage, at: date) else { return false }
         let sites = list.softLimit?.graceSites ?? []
         return sites.isEmpty || (target.isBrowser && target.url.map { url in sites.contains { matches($0, url: url) } } == true)
@@ -169,6 +175,7 @@ extension BlockingRules {
             && (usage.earnedSeconds?.values.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 240 * 60 } ?? true)
             && (usage.earnedSessionIDs.map { $0.count <= 4096 && Set($0).count == $0.count } ?? true)
             && (usage.softWarned.map { $0.count <= 4096 && Set($0).count == $0.count } ?? true)
+            && (usage.otherDevicesSeconds?.values.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= otherDevicesSecondsCap } ?? true)
     }
     /// Work-phase elapsed time, excluding breaks and skipped work; no inferred work/AI score.
     static func earnedWorkSeconds(_ session: FocusSession) -> Double {

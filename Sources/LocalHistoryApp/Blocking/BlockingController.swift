@@ -1710,14 +1710,15 @@ import LocalHistoryQueryCLI
         // Publish only real changes: the page must not redraw on every sample.
         if lists != document.lists { lists = document.lists }
         if freeze != document.freeze { freeze = document.freeze }
-        let usage = todayUsage()
+        var usage = todayUsage()
+        mergeOtherDevices(into: &usage)
         if frictionUsage != usage { frictionUsage = usage }
         if attemptsToday != usage.blocked ?? [:] { attemptsToday = usage.blocked ?? [:] }
         let earned = (usage.earnedSeconds ?? [:]).mapValues { $0 / 60 }
         if earnedMinutesToday != earned { earnedMinutesToday = earned }
         document.usage = document.usage == nil && usage.quotaSecondsUsed.isEmpty && usage.breaksTaken.isEmpty && usage.slowDownShown == nil
             && usage.blocked == nil && usage.earnedSeconds == nil && usage.earnedSessionIDs == nil
-            && usage.graceStarts == nil && usage.softWarned == nil ? nil : usage
+            && usage.graceStarts == nil && usage.softWarned == nil && usage.otherDevicesSeconds == nil ? nil : usage
         let blocks = blocks(at: now, usage: usage)
         if activeBlocks != blocks { activeBlocks = blocks }
         let scheduled = document.sessions.filter { $0.start > now && $0.end > now }.sorted { $0.start < $1.start }
@@ -2039,7 +2040,7 @@ import LocalHistoryQueryCLI
         for list in lists {
             guard let warn = list.softLimit?.warnMinutes, !(usage.softWarned ?? []).contains(list.id),
                   let quota = BlockingRules.effectiveQuotaSeconds(list, usage: usage) else { continue }
-            let left = quota - (usage.quotaSecondsUsed[list.id] ?? 0)
+            let left = quota - BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage)
             guard left > 0, left <= Double(warn * 60), BlockingRules.wouldBlock(target, list: list),
                   activeBlocks.contains(where: { $0.listIDs.contains(list.id) && $0.start <= target.at }),
                   pauseEnd(of: list.id, at: target.at) == nil else { continue }
@@ -2374,7 +2375,7 @@ import LocalHistoryQueryCLI
         for index in blocks.indices {
             for id in blocks[index].listIDs {
                 guard let list = list(id), let quota = BlockingRules.effectiveQuotaSeconds(list, usage: usage) else { continue }
-                blocks[index].quotaSecondsLeft[id] = max(0, quota - (usage.quotaSecondsUsed[id] ?? 0))
+                blocks[index].quotaSecondsLeft[id] = max(0, quota - BlockingRules.quotaSecondsUsedTotal(id, usage: usage))
             }
         }
         if blocks != activeBlocks { activeBlocks = blocks }
@@ -2421,7 +2422,7 @@ import LocalHistoryQueryCLI
                 guard let list = list(id) else { continue }
                 applyPause(pausePolicy(origin: session.origin, session: session, listID: id, lock: lock), to: &block, listID: id, usage: usage, now: now)
                 if let quota = BlockingRules.effectiveQuotaSeconds(list, usage: usage) {
-                    block.quotaSecondsLeft[id] = max(0, quota - (usage.quotaSecondsUsed[id] ?? 0))
+                    block.quotaSecondsLeft[id] = max(0, quota - BlockingRules.quotaSecondsUsedTotal(id, usage: usage))
                 }
             }
             return block
@@ -2436,6 +2437,62 @@ import LocalHistoryQueryCLI
     }
     /// The unreadable-address and unreadable-title clocks `enforce` keeps for `pid`.
     func pendingClocks(pid: Int32) -> (address: Date?, title: Date?) { (unreadableSince[pid], titleUnreadableSince[pid]) }
+
+    // MARK: r59 — quota shared with other devices
+
+    /// One device's part of a list's quota today, for the page.
+    struct QuotaDeviceShare: Equatable { var deviceID: String; var name: String; var seconds: Double }
+    /// Reads the imported days of the other devices for a local day (`goalong device-usage import` writes them).
+    /// Nil (tests, default): this Mac only.
+    var deviceUsageReader: ((String) -> [GoalongDeviceUsageDay])? { didSet { lastDeviceRead = .distantPast } }
+    private var lastDeviceRead = Date.distantPast
+    private var deviceDays: (day: String, days: [GoalongDeviceUsageDay]) = ("", [])
+    /// Per quota list, the other devices' seconds today, as last read.
+    @Published private(set) var otherDeviceShares: [UUID: [QuotaDeviceShare]] = [:]
+
+    /// The imported days of `day`, read again at most every 15 s (or at once with `force`).
+    func deviceUsageDays(_ day: String, force: Bool = false) -> [GoalongDeviceUsageDay] {
+        guard let reader = deviceUsageReader else { return [] }
+        let now = clock()
+        if force || deviceDays.day != day || now.throttleElapsed(since: lastDeviceRead) >= 15 {
+            deviceDays = (day, reader(day)); lastDeviceRead = now
+        }
+        return deviceDays.days
+    }
+
+    /// Adds the other devices' use of each quota list to the day. Only raises: a smaller or missing import keeps the
+    /// highest value seen today, so the shared quota can only get stricter (never hands time back during a block).
+    private func mergeOtherDevices(into usage: inout BlockDayUsage, force: Bool = false) {
+        guard deviceUsageReader != nil else { return }
+        var shares: [UUID: [QuotaDeviceShare]] = [:], totals: [UUID: Double] = [:]
+        for day in deviceUsageDays(usage.day, force: force) {
+            for item in day.listUsage where list(item.listId)?.quotaMinutesPerDay != nil {
+                totals[item.listId, default: 0] += item.seconds
+                shares[item.listId, default: []].append(.init(deviceID: day.device.id, name: day.device.name, seconds: item.seconds))
+            }
+        }
+        var merged = usage.otherDevicesSeconds ?? [:]
+        for (id, seconds) in totals { merged[id] = max(merged[id] ?? 0, min(BlockingRules.otherDevicesSecondsCap, seconds)) }
+        if !merged.isEmpty, merged != (usage.otherDevicesSeconds ?? [:]) { usage.otherDevicesSeconds = merged }
+        if otherDeviceShares != shares { otherDeviceShares = shares }
+    }
+
+    /// Reads the other devices now (not in 15 s), then refreshes as usual.
+    func refreshOtherDevices() { lastDeviceRead = .distantPast; refresh(enforceLast: false) }
+
+    /// The saved usage of a local day: today's live one, else the history (empty when unknown).
+    func usage(forDay day: String) -> BlockDayUsage {
+        let today = todayUsage()
+        return day == today.day ? today : (document.usageHistory?[day] ?? BlockDayUsage(day: day))
+    }
+
+    /// « Ce Mac 20 min · Pixel 11 15 min » under a quota line; nil while no other device counted this list today.
+    func quotaSplitLine(listID: UUID) -> String? {
+        guard let shares = otherDeviceShares[listID], !shares.isEmpty else { return nil }
+        let mac = todayUsage().quotaSecondsUsed[listID] ?? 0
+        let parts = [("Ce Mac", mac)] + shares.map { ($0.name, $0.seconds) }
+        return parts.map { "\($0.0) \(BlockingFormat.duration(minutes: Int(($0.1 / 60).rounded(.down))))" }.joined(separator: " · ")
+    }
 
     func todayUsage() -> BlockDayUsage {
         let day = usageDay(at: clock())
@@ -2471,7 +2528,7 @@ import LocalHistoryQueryCLI
             if block.lock == .password { block.passwordProfileID = range?.passwordProfileID }
             applyPause(list.program.ranges.first { $0.id == window.rangeID }?.pause, to: &block, listID: list.id, usage: usage, now: now)
             if let quota = BlockingRules.effectiveQuotaSeconds(list, usage: usage) {
-                block.quotaSecondsLeft[list.id] = max(0, quota - (usage.quotaSecondsUsed[list.id] ?? 0))
+                block.quotaSecondsLeft[list.id] = max(0, quota - BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage))
             }
             return block
             }
@@ -2634,6 +2691,7 @@ import LocalHistoryQueryCLI
             // From now on this process may lower or remove `guard-until` (an installed copy only).
             if guardClient != nil { GoalongGuardFiles.reportHealth() }
             controller = value
+            value.deviceUsageReader = { GoalongDeviceUsageStore.days(on: $0, root: AppPaths.applicationSupportDirectory) }
             value.askStop = { RuleStopGrant.confirm($0) }
             value.askProfileStop = { RuleStopGrant.confirm($0, keys: $1) }
             value.onOpen = { [weak self] in self?.onOpen?() }

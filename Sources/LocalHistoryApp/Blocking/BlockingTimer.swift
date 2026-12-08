@@ -89,7 +89,7 @@ enum BlockingTimerSelection {
         let pauseEnds = input.pauseEnds ?? usage.breakEnds
         func onBreak(_ id: UUID, at date: Date) -> Bool { pauseEnds[id].map { $0 > date } == true }
         func quotaLeft(_ list: BlockList) -> Double? {
-            BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { $0 - (usage.quotaSecondsUsed[list.id] ?? 0) }
+            BlockingRules.effectiveQuotaSeconds(list, usage: usage).map { $0 - BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage) }
         }
         /// Same order as `BlockingController.enforce`: a used quota veils for both actions unless its grace lets
         /// the target through (T-060 L3), a block or cover list without quota always veils.

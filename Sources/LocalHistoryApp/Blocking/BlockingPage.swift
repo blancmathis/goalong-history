@@ -375,7 +375,13 @@ struct BlockingStopRequest: Identifiable {
             } else if let left = block.quotaSecondsLeft[list.id], let quota = list.quotaMinutesPerDay {
                 let earned = Int(controller.earnedMinutesToday[list.id] ?? 0)
                 Image(systemName: "hourglass").foregroundStyle(LHTheme.secondaryText).frame(width: 16)
-                Text(BlockingFormat.quotaGaugeLine(name: list.name, secondsLeft: left, quotaMinutes: quota, earnedMinutes: earned))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(BlockingFormat.quotaGaugeLine(name: list.name, secondsLeft: left, quotaMinutes: quota, earnedMinutes: earned))
+                    // r59: the quota is shared with the imported devices (« Ce Mac 20 min · Pixel 11 15 min »).
+                    if let split = controller.quotaSplitLine(listID: list.id) {
+                        Text(split).foregroundStyle(LHTheme.secondaryText).accessibilityIdentifier("blocking-quota-split")
+                    }
+                }
                 Spacer(minLength: 8)
                 if let minutes = controller.graceOffer(listID: list.id) {
                     // T-060 L3: the day's one grace, here too (the veil may already have closed the page).

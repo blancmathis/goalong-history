@@ -61,10 +61,14 @@ struct GoalongScreenTimePage: View {
                     if (screenTime.summary?.deviceSummaries.count ?? 0) > 1 {
                         deviceUsageCard
                     }
+                    GoalongPhoneUsageSection(day: navigationStore.selectedDay, refreshToken: screenTime.lastRefreshAt)
                     GoalongDisclosureGroup("Source, confidentialité et export") {
                         sourceDetails.padding(.top, 14)
                     }.font(.system(size: 13))
-                } else { emptyState }
+                } else {
+                    emptyState
+                    GoalongPhoneUsageSection(day: navigationStore.selectedDay, refreshToken: nil)
+                }
             }
             .frame(maxWidth: 1100)
             .padding(.horizontal, LHTheme.pageInset).padding(.top, showsHeader ? 28 : 20)
