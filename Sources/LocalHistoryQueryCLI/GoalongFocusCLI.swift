@@ -12,6 +12,8 @@ public enum GoalongFocusError: String, Error, CustomStringConvertible {
     case outcomeUnknown
     /// `--password-stdin`: the password does not match (a counted try), or too many tries (wait, nothing counted).
     case wrongPassword, passwordWait
+    /// `--ask` (T-cli-ask): refused in the app, no answer in time, another ask open or in its pause, hourly cap.
+    case declined, askTimeout, busy, askLimit
     public var description: String { rawValue }
 }
 public struct GoalongFocusRequest: Codable, Equatable {
@@ -78,7 +80,7 @@ public enum GoalongFocusCLI {
         var positional: [String] = [], blocks: [String] = []
         while !args.isEmpty {
             let token = args.removeFirst()
-            if ["--open", "--lock", "--ambiance", "--block-during-breaks", "--password-stdin"].contains(token) {
+            if ["--open", "--lock", "--ambiance", "--block-during-breaks", "--password-stdin", "--ask"].contains(token) {
                 guard flags.insert(token).inserted else { throw GoalongFocusError.invalidArgument }; continue
             }
             if token == "--pomodoro" {
@@ -86,7 +88,7 @@ public enum GoalongFocusCLI {
                 options[token] = !args.isEmpty && !args[0].hasPrefix("--") ? args.removeFirst() : "25/5/15/4"; continue
             }
             if token.hasPrefix("--") {
-                guard ["--intent", "--minutes", "--cycles", "--block", "--plan-item", "--outcome", "--note", "--day", "--project", "--estimate", "--to", "--file", "--if-revision", "--request-id", "--if-match"].contains(token),
+                guard ["--intent", "--minutes", "--cycles", "--block", "--plan-item", "--outcome", "--note", "--day", "--project", "--estimate", "--to", "--file", "--if-revision", "--request-id", "--if-match", "--ask-timeout"].contains(token),
                       !args.isEmpty, !args[0].hasPrefix("--") else { throw GoalongFocusError.invalidArgument }
                 let value = args.removeFirst()
                 if token == "--block" { blocks.append(value) }
@@ -162,15 +164,20 @@ public enum GoalongFocusCLI {
             options["id"] = positional[0]
         case "block-list put":
             // `--password-stdin` takes stdin: the list then comes from a file, never from `-`.
-            guard flags.isSubset(of: ["--password-stdin"]), positional.isEmpty, options.count == 2,
+            let extra = try GoalongBlockListAskCLI.checkFlags(flags, options)
+            guard positional.isEmpty, options.count == 2 + extra,
                   let path = options.removeValue(forKey: "--file"), let match = options["--if-match"],
-                  flags.isEmpty || path != "-",
+                  !flags.contains("--password-stdin") || path != "-",
                   match == "new" || (match.count == 64 && match.allSatisfy({ "0123456789abcdef".contains($0) })) else { throw GoalongFocusError.invalidArgument }
             body = try readFile(path); try validateBlockListInput(body!)
         case "block-list delete":
-            guard flags.isSubset(of: ["--password-stdin"]), positional.count == 1, UUID(uuidString: positional[0]) != nil, options.count == 1,
+            let extra = try GoalongBlockListAskCLI.checkFlags(flags, options)
+            guard positional.count == 1, UUID(uuidString: positional[0]) != nil, options.count == 1 + extra,
                   let match = options["--if-match"], match.count == 64,
                   match.allSatisfy({ "0123456789abcdef".contains($0) }) else { throw GoalongFocusError.invalidArgument }
+            options["id"] = positional[0]
+        case "block-list ask-status", "block-list ask-cancel":
+            guard flags.isEmpty, options.isEmpty, positional.count == 1, UUID(uuidString: positional[0]) != nil else { throw GoalongFocusError.invalidArgument }
             options["id"] = positional[0]
         case "plan set", "review set":
             guard flags.isEmpty, positional.isEmpty, options.keys.allSatisfy({ ["--day", "--file"].contains($0) }), let path = options.removeValue(forKey: "--file") else { throw GoalongFocusError.invalidArgument }
