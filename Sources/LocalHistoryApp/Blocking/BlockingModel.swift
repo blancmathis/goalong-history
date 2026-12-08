@@ -21,6 +21,8 @@ struct BlockList: Codable, Identifiable, Equatable, Hashable {
     var breaks: BlockBreaks?
     /// T-060 L3: warning before the quota ends, and one daily grace once it is used. Nil = neither.
     var softLimit: BlockSoftLimit?
+    /// T-063 point 2: buttons of the block screen (cover and site veil) that open an app or an address, on a click only.
+    var openActions: [BlockOpenAction]?
     /// T-060 L1: `cover` lays a Goalong panel over the app (or a veil over the page) and never closes it.
     /// Strength: `slowDown < cover < block`; under a lock only a stronger action is accepted.
     enum Action: String, Codable { case block, slowDown, cover
@@ -55,7 +57,7 @@ struct BlockList: Codable, Identifiable, Equatable, Hashable {
 extension BlockList {
     private enum CodingKeys: String, CodingKey {
         case id, name, mode, sites, exceptions, keywords, reason, triggers, earn, apps, program
-        case quotaMinutesPerDay, breaks, action, slowDownSeconds, continueMinutes, cover, softLimit
+        case quotaMinutesPerDay, breaks, action, slowDownSeconds, continueMinutes, cover, softLimit, openActions
     }
 
     init(from decoder: Decoder) throws {
@@ -77,6 +79,9 @@ extension BlockList {
         slowDownSeconds = try c.decodeIfPresent(Int.self, forKey: .slowDownSeconds)
         continueMinutes = try c.decodeIfPresent(Int.self, forKey: .continueMinutes)
         softLimit = try c.decodeIfPresent(BlockSoftLimit.self, forKey: .softLimit)
+        // A button is never a protection: an unreadable one is dropped, never the whole file.
+        openActions = (try? c.decodeIfPresent([BlockingLenient<BlockOpenAction>].self, forKey: .openActions))
+            .flatMap { $0 }.map { $0.compactMap(\.value) }
         if try c.decodeIfPresent(Bool.self, forKey: .cover) == true {
             // Only a block (or absent action) carries the flag; a slow-down list with it is not a document this code wrote.
             guard action == nil || action == .block || action == .cover else {
@@ -102,7 +107,64 @@ extension BlockList {
         }
         try c.encodeIfPresent(slowDownSeconds, forKey: .slowDownSeconds); try c.encodeIfPresent(continueMinutes, forKey: .continueMinutes)
         try c.encodeIfPresent(softLimit, forKey: .softLimit)
+        if let openActions, !openActions.isEmpty { try c.encode(openActions, forKey: .openActions) }
     }
+}
+
+/// T-063 point 2: « Ouvrir Context Room » on the block screen. Opens one app (by bundle id) or one address
+/// (https, or http on loopback), only when the member clicks. An app or a site still blocked stays blocked.
+struct BlockOpenAction: Codable, Hashable, Identifiable, Sendable {
+    var id: UUID
+    var title: String
+    var bundleIdentifier: String?
+    var url: String?
+
+    init(id: UUID = UUID(), title: String, bundleIdentifier: String? = nil, url: String? = nil) {
+        self.id = id; self.title = title; self.bundleIdentifier = bundleIdentifier; self.url = url
+    }
+    private enum CodingKeys: String, CodingKey { case id, title, bundleIdentifier, url }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        bundleIdentifier = try c.decodeIfPresent(String.self, forKey: .bundleIdentifier)
+        url = try c.decodeIfPresent(String.self, forKey: .url)
+    }
+
+    static let maxCount = 4
+    /// Exactly one target. An address is https, or http on 127.0.0.1/localhost/[::1], without user or password.
+    var validationError: String? {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty || name.count > 40 { return "Un bouton d’ouverture a besoin d’un titre de 1 à 40 caractères." }
+        let app = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmptyOpenAction
+        let address = url?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmptyOpenAction
+        switch (app, address) {
+        case (nil, nil), (.some, .some): return "« \(name) » ouvre soit une app, soit une adresse."
+        case (let id?, nil):
+            return id.contains(".") && !id.contains(" ") ? nil : "« \(name) » : identifiant d’app invalide."
+        case (nil, let value?):
+            return Self.openableURL(value) == nil ? "« \(name) » : adresse https, ou http locale (127.0.0.1)." : nil
+        }
+    }
+    static func openableURL(_ value: String) -> URL? {
+        guard let parts = URLComponents(string: value), parts.user == nil, parts.password == nil,
+              let host = parts.host?.lowercased(), !host.isEmpty, let url = parts.url else { return nil }
+        switch parts.scheme?.lowercased() {
+        case "https": return parts.port == nil || parts.port == 443 ? url : nil
+        case "http": return ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host) ? url : nil
+        default: return nil
+        }
+    }
+}
+
+private extension String { var nilIfEmptyOpenAction: String? { isEmpty ? nil : self } }
+
+/// Presentation only (never stored, never compared with `activeBlocks`): what the block screen offers.
+struct BlockScreenOffer: Hashable {
+    var listID: UUID?
+    /// The block's password can give « 5 min », « 15 min » or « Arrêter cette fois » here.
+    var codeRelease = false
+    var openActions: [BlockOpenAction] = []
 }
 
 /// A normalized `host[/path]` or explicit loopback `host:port[/path]`. Domain rules include
@@ -252,6 +314,9 @@ struct BlockingDocument: Codable, Equatable {
     var pauseMigration: Int?
     /// Nil outside a zone change, and in a file of an older build.
     var usageDayCarry: BlockUsageDayCarry?
+    /// T-063: short passes opened with the block's password on the block screen (« 5 min », « 15 min »), by block id.
+    /// Each value is the pass's end. An older build ignores them (stricter). Nil when there is none.
+    var passwordPasses: [UUID: Date]?
     /// Top-level keys this build does not know (a newer build wrote them), written back unchanged (T-057
     /// bugs-donnees-04): after a rollback to an older build, the next build still finds its pauses used and its migrations
     /// done. Nil when there is none.
@@ -259,7 +324,7 @@ struct BlockingDocument: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case version, lists, sessions, usage, freeze, clock, programSkips, heldPrograms, usageHistory, passwordLock
-        case pauses, pauseMigration, usageDayCarry, passwordProfiles
+        case pauses, pauseMigration, usageDayCarry, passwordProfiles, passwordPasses
     }
     init(version: Int = currentVersion, lists: [BlockList] = [], sessions: [BlockSession] = [],
          usage: BlockDayUsage? = nil, freeze: BlockFreeze? = nil, clock: BlockingClockState? = nil,
@@ -288,6 +353,8 @@ struct BlockingDocument: Codable, Equatable {
         pauses = try c.decodeIfPresent([UUID: PauseUsage].self, forKey: .pauses)
         pauseMigration = try c.decodeIfPresent(Int.self, forKey: .pauseMigration)
         usageDayCarry = try? c.decodeIfPresent(BlockUsageDayCarry.self, forKey: .usageDayCarry)
+        // An unreadable pass is dropped: the block simply stays on (never weaker).
+        passwordPasses = (try? c.decodeIfPresent([UUID: Date].self, forKey: .passwordPasses)) ?? nil
         let all = try decoder.container(keyedBy: BlockingJSONKey.self)
         var unknown: [String: BlockingJSONValue] = [:]
         for key in all.allKeys where CodingKeys(stringValue: key.stringValue) == nil {
@@ -312,6 +379,7 @@ struct BlockingDocument: Codable, Equatable {
         try c.encodeIfPresent(pauses, forKey: key(.pauses))
         try c.encodeIfPresent(pauseMigration, forKey: key(.pauseMigration))
         try c.encodeIfPresent(usageDayCarry, forKey: key(.usageDayCarry))
+        try c.encodeIfPresent(passwordPasses, forKey: key(.passwordPasses))
         // A known key always wins: an unknown value never replaces what this build writes.
         for (name, value) in unknownKeys ?? [:] where CodingKeys(stringValue: name) == nil {
             try c.encode(value, forKey: BlockingJSONKey(name))
@@ -373,6 +441,8 @@ struct BlockingActiveBlock: Identifiable, Hashable {
     var feedback: BlockingListFeedback?
     /// T-060 L2: the password that stops it (« Mot de passe ») or opens its password pause. Nil = the global one.
     var passwordProfileID: UUID?
+    /// T-063: set by `enforce` on the copy shown on the block screen only.
+    var screen: BlockScreenOffer?
 }
 
 /// Decodes one array element, or nil when it is unreadable.

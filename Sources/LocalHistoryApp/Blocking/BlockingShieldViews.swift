@@ -10,6 +10,9 @@ struct BlockedSiteVeil: View {
     var now: Date?
     var onBreak: () -> Void = {}
     var onGrace: () -> Void = {}
+    /// T-063: open buttons, and « Saisir le code… » (the veil cannot take the keyboard: a small panel asks).
+    var onOpen: (BlockOpenAction) -> Void = { _ in }
+    var onCode: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -78,6 +81,12 @@ struct BlockedSiteVeil: View {
                     Text(Self.breakNote(presentation))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .accessibilityIdentifier("blocking-veil-no-break")
+                }
+                BlockingOpenActionsRow(actions: presentation.screen.openActions, onOpen: onOpen)
+                if presentation.screen.codeRelease {
+                    Button(action: onCode) { Label(BlockingCodeReleaseView.openLabel, systemImage: "key") }
+                        .buttonStyle(.plain).foregroundStyle(LHTheme.secondaryText)
+                        .accessibilityIdentifier("blocking-veil-code")
                 }
             }
             .padding(32)

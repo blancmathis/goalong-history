@@ -139,6 +139,28 @@ extension GalleryCatalog {
                                                    attemptsToday: 3, earnedMinutesToday: 0))
                 return AnyView(BlockedSiteVeil(presentation: veil, now: now))
             },
+            // T-063: buttons set on the list, and the block's code typed on the veil and the cover (« Mot de passe »).
+            panel("blocking-surfaces/voile-code-boutons", width: 1_100, height: 720, clock: .injected) { _ in
+                let now = F.blockingNow
+                var veil = BlockingVeilPresentation(reason: .site("youtube.com"), listName: "Sas de nuit",
+                    start: now.addingTimeInterval(-50 * 60), end: now.addingTimeInterval(70 * 60), lock: .password)
+                veil.screen = BlockScreenOffer(listID: F.socialID, codeRelease: true, openActions: [
+                    BlockOpenAction(title: "Ouvrir Context Room", bundleIdentifier: "com.t3tools.t3code"),
+                    BlockOpenAction(title: "Notes du soir", url: "https://example.com/notes")])
+                return AnyView(BlockedSiteVeil(presentation: veil, now: now))
+            },
+            panel("blocking-surfaces/couverture-code-saisie", width: 1_100, height: 720, clock: .injected) { _ in
+                let now = F.blockingNow
+                var cover = CoveredAppPresentation(appName: "T3 Code", bundleIdentifier: "com.t3tools.t3code", listName: "Sas de nuit",
+                    end: now.addingTimeInterval(70 * 60), lock: .password, returnName: "Notes")
+                cover.screen = BlockScreenOffer(listID: F.socialID, codeRelease: true, openActions: [
+                    BlockOpenAction(title: "Ouvrir Context Room", bundleIdentifier: "com.t3tools.t3code")])
+                return AnyView(CoveredAppShield(presentation: cover, release: { _, _ in .ok }, startsWithCode: true))
+            },
+            panel("blocking-surfaces/code-mot-de-passe-faux", width: 440, clock: .injected) { _ in
+                AnyView(BlockingCodeReleaseView(release: { _, _ in .ok }, onCancel: {}, onDone: {},
+                    initialMessage: BlockingCodeReleaseView.message(.wrong(remaining: 3))).padding(20))
+            },
             panel("blocking-surfaces/avis-app", width: 420, clock: .injected) { _ in
                 let now = F.blockingNow
                 return AnyView(BlockedAppNotice(app: BlockAppRule(bundleIdentifier: "com.apple.Music", name: "Musique"),

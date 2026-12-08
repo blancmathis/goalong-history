@@ -16,6 +16,8 @@ struct CoveredAppPresentation: Equatable {
     var lock: BlockLock
     /// Nil = no allowed app seen yet: the cover points to ⌘⇥.
     var returnName: String?
+    /// T-063: the code field and the open buttons of the list.
+    var screen = BlockScreenOffer()
 }
 
 /// T-060 L1 « Recouvrir sans fermer »: the app stays open and keeps its work; Goalong covers it and takes the
@@ -27,6 +29,13 @@ struct CoveredAppShield: View {
     var onHide: () -> Void = {}
     /// T-061: the only way Goalong asks a blocked app to quit, on this click alone.
     var onQuit: () -> Void = {}
+    /// T-063 point 2: one of the list's open buttons was clicked.
+    var onOpen: (BlockOpenAction) -> Void = { _ in }
+    /// T-063 point 3: the block's password for « 5 min », « 15 min » or « Arrêter cette fois ». Nil = no field.
+    var release: BlockingCodeReleaseView.Release?
+    /// Renders only: the code field already open.
+    var startsWithCode = false
+    @State private var codeOpen = false
 
     static let keptLine = "L’app reste ouverte : rien n’est fermé, votre travail est gardé."
     static let switchLine = "Passez à une autre app avec ⌘⇥."
@@ -54,7 +63,8 @@ struct CoveredAppShield: View {
                 VStack(spacing: 10) {
                     Button { onHide() } label: { Text(Self.hideLabel(presentation)).frame(minWidth: 180) }
                         .buttonStyle(LHPrimaryButtonStyle())
-                        .keyboardShortcut(.defaultAction)
+                        // With the code field open, Enter never hides the app by surprise.
+                        .keyboardShortcut(showsCode ? nil : .defaultAction)
                         .accessibilityIdentifier("blocking-cover-hide")
                     Button { onQuit() } label: { Text(Self.quitLabel(presentation)).frame(minWidth: 180) }
                         .buttonStyle(LHSecondaryButtonStyle())
@@ -67,12 +77,116 @@ struct CoveredAppShield: View {
                 } else {
                     Text(Self.switchLine).font(.system(size: 13, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
                 }
+                BlockingOpenActionsRow(actions: presentation.screen.openActions, onOpen: onOpen)
+                if presentation.screen.codeRelease, let release {
+                    if showsCode {
+                        BlockingCodeReleaseView(release: release, onCancel: { codeOpen = false })
+                    } else {
+                        Button { codeOpen = true } label: { Label(BlockingCodeReleaseView.openLabel, systemImage: "key") }
+                            .buttonStyle(.plain).foregroundStyle(LHTheme.secondaryText)
+                            .accessibilityIdentifier("blocking-cover-code")
+                    }
+                }
             }
             .padding(40)
             .frame(maxWidth: 520)
         }
         .foregroundStyle(LHTheme.text)
         .accessibilityElement(children: .contain)
+    }
+
+    private var showsCode: Bool { codeOpen || startsWithCode }
+}
+
+/// T-063 point 2: the list's open buttons (« Ouvrir Context Room »). A click opens the app or the address; a target
+/// still blocked by a rule stays blocked.
+struct BlockingOpenActionsRow: View {
+    let actions: [BlockOpenAction]
+    var onOpen: (BlockOpenAction) -> Void
+
+    var body: some View {
+        if !actions.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(actions) { action in
+                    Button { onOpen(action) } label: {
+                        Label(action.title, systemImage: action.url == nil ? "app" : "link").lineLimit(1)
+                    }
+                    .buttonStyle(LHSecondaryButtonStyle())
+                    .accessibilityIdentifier("blocking-open-action")
+                }
+            }
+        }
+    }
+}
+
+/// T-063 point 3: the block's password typed on the block screen itself, like Screen Time's code. Same check as
+/// « Arrêter avec le mot de passe… » (same tries, same waits). Enter sends nothing: the member picks what to lift.
+@MainActor struct BlockingCodeReleaseView: View {
+    typealias Release = (String, BlockingController.CodeRelease) async -> BlockingPasswordResult
+    let release: Release
+    var onCancel: () -> Void = {}
+    var onDone: () -> Void = {}
+    /// Renders only.
+    var initialMessage: String?
+    @State private var password = ""
+    @State private var message: String?
+    @State private var busy = false
+    @FocusState private var focused: Bool
+
+    static let openLabel = "Saisir le code…"
+    static let stopLabel = "Arrêter cette fois"
+    static func minutesLabel(_ minutes: Int) -> String { "\(minutes) min" }
+
+    /// Nil = done. Same words as the password sheet.
+    static func message(_ result: BlockingPasswordResult) -> String? {
+        switch result {
+        case .ok: return nil
+        case .wrong(let remaining): return BlockingPasswordSheet.wrongMessage(remaining: remaining, purpose: .create)
+        case .wait(let until): return "Trop d’essais. Réessayez \(BlockingFormat.moment(until))."
+        case .refused(let reason): return reason
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            SecureField("Mot de passe de blocage", text: $password)
+                .textFieldStyle(GoalongFieldStyle()).focused($focused).frame(width: 280)
+                .accessibilityLabel("Mot de passe de blocage")
+                .accessibilityIdentifier("blocking-code-field")
+            HStack(spacing: 8) {
+                ForEach(BlockingController.codeReleaseMinutes, id: \.self) { minutes in
+                    Button(Self.minutesLabel(minutes)) { send(.minutes(minutes)) }
+                        .buttonStyle(LHSecondaryButtonStyle())
+                        .accessibilityIdentifier("blocking-code-minutes-\(minutes)")
+                }
+                Button(Self.stopLabel) { send(.stop) }
+                    .buttonStyle(LHSecondaryButtonStyle())
+                    .accessibilityIdentifier("blocking-code-stop")
+            }
+            .disabled(password.isEmpty || busy)
+            if let words = message ?? initialMessage {
+                GoalongNote(words, tone: .warning).frame(maxWidth: 360).accessibilityIdentifier("blocking-code-message")
+            }
+            Button("Annuler") { password = ""; message = nil; onCancel() }
+                .buttonStyle(.plain).foregroundStyle(LHTheme.secondaryText)
+                .keyboardShortcut(.cancelAction)
+        }
+        .font(.system(size: 13))
+        .onAppearWhenShown { focused = true }
+    }
+
+    private func send(_ what: BlockingController.CodeRelease) {
+        guard !busy else { return }
+        let typed = password
+        password = ""
+        // An empty field is never sent (no try counted).
+        guard !typed.isEmpty else { message = BlockingController.emptyPasswordText; return }
+        busy = true
+        Task { @MainActor in
+            let result = await release(typed, what)
+            busy = false
+            if let words = Self.message(result) { message = words; focused = true } else { message = nil; onDone() }
+        }
     }
 }
 #endif

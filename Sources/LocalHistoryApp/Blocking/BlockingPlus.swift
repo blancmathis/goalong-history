@@ -118,6 +118,8 @@ struct BlockingVeilPresentation: Equatable {
     var graceMinutes: Int?
     /// T-060 L3: a grace runs, but only for some sites; this page is not one of them.
     var graceSitesOnly = false
+    /// T-063: the list shown, its code field and its open buttons.
+    var screen = BlockScreenOffer()
 }
 
 extension BlockingRules {

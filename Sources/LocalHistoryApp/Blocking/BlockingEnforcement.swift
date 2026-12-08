@@ -10,6 +10,8 @@ import SwiftUI
     var browsers: [BlockingBrowserSupport] { get }
     var appStillBlocked: ((BlockingObservation) -> Bool)? { get set }
     var siteActionStillRequired: ((BlockingObservation) -> Bool)? { get set }
+    /// T-063 point 3: the block screen's code (list id, then what to lift). Set by the controller.
+    var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)? { get set }
     var siteActionDeadline: ((BlockingObservation) -> Date?)? { get set }
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get set }
     func observeBrowser(_ target: BlockingObservation)
@@ -44,6 +46,7 @@ import SwiftUI
 
 extension BlockingEnforcementBackend {
     var siteActionStillRequired: ((BlockingObservation) -> Bool)? { get { nil } set {} }
+    var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)? { get { nil } set {} }
     var siteActionDeadline: ((BlockingObservation) -> Date?)? { get { nil } set {} }
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get { nil } set {} }
     func invalidateSiteActions() {}
@@ -122,6 +125,8 @@ enum BlockingAppQuit {
     var canLockScreen: Bool { accessibilityAvailable }
     var appStillBlocked: ((BlockingObservation) -> Bool)?
     var siteActionStillRequired: ((BlockingObservation) -> Bool)?
+    var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)?
+    private var codePanel: NSPanel?
     var siteActionDeadline: ((BlockingObservation) -> Date?)?
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)?
     private(set) var appNoticeFeedback: BlockingListFeedback?
@@ -310,7 +315,8 @@ enum BlockingAppQuit {
         }
         let returnName = back.flatMap { value in NSRunningApplication(processIdentifier: value.pid).map { $0.localizedName ?? value.bundleIdentifier } }
         let presentation = CoveredAppPresentation(appName: running.localizedName ?? app.name, bundleIdentifier: target.bundleIdentifier,
-                                                  listName: listName, end: block.end, lock: block.lock, returnName: returnName)
+                                                  listName: listName, end: block.end, lock: block.lock, returnName: returnName,
+                                                  screen: block.screen ?? BlockScreenOffer())
         coverTarget = target; coverReturn = back
         if coverPresentation != presentation || coverPanels.isEmpty { coverPresentation = presentation; rebuildCover() }
         if coverTokens.isEmpty {
@@ -336,10 +342,55 @@ enum BlockingAppQuit {
             panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
             panel.contentView = host(CoveredAppShield(presentation: presentation, onReturn: { [weak self] in self?.returnFromCover() },
                                                          onHide: { [weak self] in self?.hideFromCover() },
-                                                         onQuit: { [weak self] in self?.quitFromCover() }), frame: screen.frame)
+                                                         onQuit: { [weak self] in self?.quitFromCover() },
+                                                         onOpen: { [weak self] in self?.openFromBlockScreen($0) },
+                                                         release: codeReleaseAction(presentation.screen)), frame: screen.frame)
             panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless(); coverPanels.append(panel)
         }
     }
+    /// T-063 point 3: the code closure for one list's screen, nil when the screen offers no code.
+    private func codeReleaseAction(_ offer: BlockScreenOffer) -> BlockingCodeReleaseView.Release? {
+        guard offer.codeRelease, let listID = offer.listID, codeRelease != nil else { return nil }
+        return { [weak self] typed, what in
+            guard let release = self?.codeRelease else { return .refused(reason: "Goalong ne peut pas vérifier le code maintenant.") }
+            return await release(typed, listID, what)
+        }
+    }
+    /// T-063 point 2: a member's click on an open button. An app already running comes forward; otherwise it opens
+    /// through the reviewed LaunchServices policy (a local app bundle, or an https / loopback address). Never automatic.
+    private func openFromBlockScreen(_ action: BlockOpenAction) {
+        guard action.validationError == nil else { return }
+        if let id = action.bundleIdentifier {
+            if let running = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { !$0.isTerminated }) {
+                running.unhide(); running.activate(options: [.activateIgnoringOtherApps])
+            } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                GoalongWorkspaceOpenPolicy.open(url, purpose: .localFile)
+            }
+        } else if let value = action.url, let url = BlockOpenAction.openableURL(value) {
+            GoalongWorkspaceOpenPolicy.open(url, purpose: .plannedContext)
+        }
+    }
+    /// T-063 point 3: the veil never takes the keyboard; « Saisir le code… » opens this small key panel over it.
+    private func showCodePanel(_ offer: BlockScreenOffer) {
+        guard let release = codeReleaseAction(offer) else { return }
+        closeCodePanel()
+        let size = CGSize(width: 440, height: 230)
+        let anchor = veil?.frame ?? NSScreen.main?.frame ?? .zero
+        let frame = CGRect(x: anchor.midX - size.width / 2, y: anchor.midY - size.height / 2, width: size.width, height: size.height)
+        let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        configure(panel); panel.hasShadow = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
+        let card = BlockingCodeReleaseView(release: release, onCancel: { [weak self] in self?.closeCodePanel() },
+                                           onDone: { [weak self] in self?.closeCodePanel() })
+            .padding(24).frame(width: size.width, height: size.height)
+            .background(LHTheme.pageBackground).foregroundStyle(LHTheme.text)
+        panel.contentView = host(card, frame: frame)
+        panel.setFrame(frame, display: true)
+        codePanel = panel
+        // The member asked to type: Goalong takes the keyboard for this field only.
+        NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
+    }
+    private func closeCodePanel() { codePanel?.close(); codePanel = nil }
     private func returnFromCover() {
         guard let back = coverReturn else { return }
         // Activation only, never a launch (privacy audit: one reviewed launcher in this file).
@@ -398,7 +449,10 @@ enum BlockingAppQuit {
         let panel = veil ?? makePanel(frame: frame)
         // One hosting view per veil; rebuild its content only when what it says changes.
         if veilHost == nil || veilPresentation != presentation {
-            let content = AnyView(BlockedSiteVeil(presentation: presentation, onBreak: onBreak, onGrace: onGrace)
+            let offer = presentation.screen
+            let content = AnyView(BlockedSiteVeil(presentation: presentation, onBreak: onBreak, onGrace: onGrace,
+                                                  onOpen: { [weak self] in self?.openFromBlockScreen($0) },
+                                                  onCode: { [weak self] in self?.showCodePanel(offer) })
                 .tint(LHTheme.accent).goalongControls())
             if let veilHost { veilHost.rootView = content } else {
                 let host = NSHostingView(rootView: content)
@@ -427,6 +481,7 @@ enum BlockingAppQuit {
                 context.duration = GoalongMotionPreference.reduced() ? 0 : 0.2; panel?.animator().alphaValue = 0
             } completionHandler: { panel?.close() }
             self.veil = nil; self.veilHost = nil; self.veilPresentation = nil; self.veilTarget = nil; self.veilClear = nil
+            self.closeCodePanel()
         }
         veilClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }

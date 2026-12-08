@@ -281,7 +281,7 @@ public enum GoalongFocusCLI {
         guard data.count <= maximumInputBytes,
               let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(object.keys) == ["list"], let list = object["list"] as? [String: Any],
-              Set(list.keys).isSubset(of: ["id", "name", "mode", "sites", "exceptions", "keywords", "reason", "triggers", "earn", "apps", "program", "quotaMinutesPerDay", "breaks", "action", "cover", "slowDownSeconds", "continueMinutes", "softLimit"]),
+              Set(list.keys).isSubset(of: ["id", "name", "mode", "sites", "exceptions", "keywords", "reason", "triggers", "earn", "apps", "program", "quotaMinutesPerDay", "breaks", "action", "cover", "slowDownSeconds", "continueMinutes", "softLimit", "openActions"]),
               (list["id"] as? String).flatMap(UUID.init(uuidString:)) != nil else { throw GoalongFocusError.invalidArgument }
         func rows(_ raw: Any?, keys: Set<String>, maximum: Int) throws {
             guard let raw, !(raw is NSNull) else { return }
@@ -298,6 +298,8 @@ public enum GoalongFocusCLI {
         try rows(list["sites"], keys: ["pattern"], maximum: 2000)
         try rows(list["exceptions"], keys: ["pattern"], maximum: 2000)
         try rows(list["apps"], keys: ["bundleIdentifier", "name", "windowTitle"], maximum: 500)
+        // T-063: block-screen buttons; Goalong checks titles and targets (one app or one https/loopback address).
+        try rows(list["openActions"], keys: ["id", "title", "bundleIdentifier", "url"], maximum: 4)
         // T-060 L4: {match: prefix|contains|regex, pattern ≤ 256}; Goalong itself compiles and checks the regex.
         for app in (list["apps"] as? [[String: Any]]) ?? [] {
             guard let raw = app["windowTitle"], !(raw is NSNull) else { continue }

@@ -190,6 +190,10 @@ import LocalHistoryQueryCLI
         }
         guardClient?.onChange = { [weak self] in self?.refresh(enforceLast: false) }
         backend?.siteActionStillRequired = { [weak self] in self?.siteActionStillRequired($0) == true }
+        backend?.codeRelease = { [weak self] typed, listID, what in
+            guard let self else { return .refused(reason: "Goalong ne peut pas vérifier le code maintenant.") }
+            return await self.releaseWithPasswordPrepared(typed, listID: listID, what)
+        }
         backend?.siteActionDeadline = { [weak self] target in self.flatMap { c in c.siteActionDeadline(target).map(c.wallFrame) } }
         backend?.onBlockPresented = { [weak self] target, id in self?.recordBlockedPresentation(target, listID: id) }
         if runsTimers {
@@ -632,6 +636,19 @@ import LocalHistoryQueryCLI
         // T-060 L2: a password profile only means something on a « Mot de passe » range.
         for index in next.program.ranges.indices where next.program.ranges[index].effectiveLock != .password {
             next.program.ranges[index].passwordProfileID = nil
+        }
+        // T-063 point 2: open buttons are trimmed and checked here (never in `validate`: a bad button must not set the file aside).
+        if let actions = next.openActions {
+            let cleaned = actions.map { action -> BlockOpenAction in
+                var action = action
+                action.title = action.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                action.bundleIdentifier = action.bundleIdentifier.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+                action.url = action.url.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+                return action
+            }
+            guard cleaned.count <= BlockOpenAction.maxCount else { return refuse("Au plus \(BlockOpenAction.maxCount) boutons d’ouverture par liste.") }
+            if let reason = cleaned.lazy.compactMap(\.validationError).first { return refuse(reason) }
+            next.openActions = cleaned.isEmpty ? nil : cleaned
         }
         if let reason = next.reason {
             let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1161,6 +1178,70 @@ import LocalHistoryQueryCLI
             ?? document.sessions.first(where: { $0.id == blockID }).map { effectiveLock($0) }
         guard lock == .password else { return refusePassword("Ce blocage ne peut pas être arrêté par mot de passe.") }
         return endBlock(blockID, typed: nil, password: password)
+    }
+
+    // MARK: Code on the block screen (T-063 point 3)
+    /// What the member asks for with the block's password, on the cover or the site veil.
+    enum CodeRelease: Equatable, Sendable { case minutes(Int), stop }
+    nonisolated static let codeReleaseMinutes = [5, 15]
+
+    /// The blocks the code can lift over `listID`: every running block over the list is « Mot de passe » with the same
+    /// password, outside a freeze and outside a commitment. Else nil: « Verrouillé », « Texte », « Libre » or a mix never
+    /// show the field (another rule would keep the screen anyway).
+    private func codeBlocks(listID: UUID) -> [BlockingActiveBlock]? {
+        guard freeze == nil else { return nil }
+        let over = activeBlocks.filter { $0.listIDs.contains(listID) }
+        guard let first = over.first,
+              over.allSatisfy({ $0.lock == .password && $0.passwordProfileID == first.passwordProfileID }),
+              !over.contains(where: { if case .commitment = $0.origin { return true } else { return false } }),
+              passwordAvailable(first.passwordProfileID) else { return nil }
+        return over
+    }
+    func offersCodeRelease(listID: UUID) -> Bool { codeBlocks(listID: listID) != nil }
+
+    /// Same control as « Arrêter avec le mot de passe… » (same tries and waits). `.stop` ends these blocks this time;
+    /// `.minutes` opens a pass over them until `min(block end, now + minutes)`.
+    @discardableResult
+    func releaseWithPassword(_ password: String, listID: UUID, _ release: CodeRelease) -> BlockingPasswordResult {
+        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard let blocks = codeBlocks(listID: listID) else { return refusePassword("Ce blocage ne peut pas être levé par mot de passe.") }
+        if case .minutes(let minutes) = release, !Self.codeReleaseMinutes.contains(minutes) { return refusePassword("Durée inconnue.") }
+        let result = verifyPassword(password, profile: blocks[0].passwordProfileID)
+        guard result == .ok else { return result }
+        switch release {
+        case .stop:
+            // The password just passed: each stop checks it again (a match never counts as a try).
+            for block in blocks {
+                let stopped = endBlock(block.id, typed: nil, password: password)
+                guard stopped == .ok else { return stopped }
+            }
+            return .ok
+        case .minutes(let minutes):
+            let now = clock()
+            var passes = (document.passwordPasses ?? [:]).filter { $0.value > now }
+            for block in blocks { passes[block.id] = min(block.end, now.addingTimeInterval(TimeInterval(minutes * 60))) }
+            document.passwordPasses = passes
+            commit()
+            return storeFailed ? refusePassword("La pause n’a pas pu être enregistrée.") : .ok
+        }
+    }
+
+    /// The block screen's entry: the key derivation runs off the main actor, then the unchanged check (T-057 C4).
+    func releaseWithPasswordPrepared(_ password: String, listID: UUID, _ release: CodeRelease) async -> BlockingPasswordResult {
+        let key = codeBlocks(listID: listID)?.first?.passwordProfileID
+        return await withPreparedPassword(password, profile: key) { releaseWithPassword(password, listID: listID, release) }
+    }
+
+    /// A pass written by `releaseWithPassword` counts as a running pause of the block, only while it is still
+    /// a « Mot de passe » block (a program that turned « Verrouillé » ignores it).
+    private func applyPasswordPasses(_ blocks: [BlockingActiveBlock], now: Date) -> [BlockingActiveBlock] {
+        guard let passes = document.passwordPasses, !passes.isEmpty else { return blocks }
+        return blocks.map { block in
+            guard block.lock == .password, let end = passes[block.id], end > now else { return block }
+            var block = block
+            for id in block.listIDs { block.breakEnds[id] = max(block.breakEnds[id] ?? end, end) }
+            return block
+        }
     }
 
     /// T-060 L2: the passwords « Quitter » needs now, the global password first. Empty = none.
@@ -1944,6 +2025,7 @@ import LocalHistoryQueryCLI
         // A break keeps its real length too: one in progress must not outlive a reboot behind (C7-02), and a
         // finished one, moved back with the clock, must not run again (r2).
         for (id, end) in document.usage?.breakEnds ?? [:] where jump < 0 || end > oldWall { document.usage?.breakEnds[id] = end.addingTimeInterval(jump) }
+        for (id, end) in document.passwordPasses ?? [:] where jump < 0 || end > oldWall { document.passwordPasses?[id] = end.addingTimeInterval(jump) }
         for (id, pool) in document.pauses ?? [:] {
             var moved = pool
             if let end = pool.end, jump < 0 || end > oldWall { moved.end = end.addingTimeInterval(jump); moved.start = pool.start?.addingTimeInterval(jump) }
@@ -2172,6 +2254,11 @@ import LocalHistoryQueryCLI
         return decision
     }
 
+    /// T-063: what the block screen offers for `list` (code field, open buttons).
+    private func screenOffer(_ list: BlockList) -> BlockScreenOffer {
+        BlockScreenOffer(listID: list.id, codeRelease: offersCodeRelease(listID: list.id), openActions: list.openActions ?? [])
+    }
+
     private func enforce(_ target: BlockingObservation) {
         guard let backend else { return }
         let decision = decide(target, blocks: activeBlocks, usage: todayUsage(), freeze: freeze,
@@ -2199,6 +2286,7 @@ import LocalHistoryQueryCLI
                 let app = list.apps.first { $0.bundleIdentifier == target.bundleIdentifier }
                     ?? BlockAppRule(bundleIdentifier: target.bundleIdentifier, name: target.bundleIdentifier)
                 var presentationBlock = block; presentationBlock.feedback = feedback(for: list.id)
+                presentationBlock.screen = screenOffer(list)
                 presentationBlock.start = wallFrame(block.start); presentationBlock.end = wallFrame(block.end)
                 if list.effectiveAction == .cover {
                     backend.coverApp(target, app: app, block: presentationBlock, listName: list.name, returnTo: lastAllowedApp)
@@ -2217,6 +2305,7 @@ import LocalHistoryQueryCLI
                     feedback: feedback(for: list.id), extraBreak: offersExtraBreak(listID: list.id),
                     pauseBudget: pauseBudget(listID: list.id), heldBy: pauseHolder(listID: list.id))
                 presentation.keepsTab = list.effectiveAction == .cover
+                presentation.screen = screenOffer(list)
                 if special == nil, list.quotaMinutesPerDay != nil {
                     presentation.graceMinutes = graceOffer(listID: list.id)
                     presentation.graceSitesOnly = graceRunningEnd(listID: list.id) != nil
@@ -2411,7 +2500,7 @@ import LocalHistoryQueryCLI
     /// `goalong blocking evaluate --at` reads the same list for another instant of the day.
     func blocks(at now: Date, usage: BlockDayUsage) -> [BlockingActiveBlock] {
         let held = (document.heldPrograms ?? []).filter { document.programSkips?[$0.id].map { $0 > now } != true }
-        return (document.sessions + held).filter { $0.start <= now && $0.end > now }.map { session in
+        let sessionBlocks = (document.sessions + held).filter { $0.start <= now && $0.end > now }.map { session in
             // A held window keeps the strictest of its own lock and its program's current lock (C10-01).
             var lock = effectiveLock(session)
             if case .program = session.origin, session.listIDs.contains(where: { list($0)?.program.isLocked(at: now) == true }) { lock = .locked }
@@ -2426,7 +2515,8 @@ import LocalHistoryQueryCLI
                 }
             }
             return block
-        } + programBlocks(at: now, usage: usage)
+        }
+        return applyPasswordPasses(sessionBlocks + programBlocks(at: now, usage: usage), now: now)
     }
 
     /// T-060 L5: the frozen civil calendar of the controller, and the usage of the day holding `date` (empty for another day).

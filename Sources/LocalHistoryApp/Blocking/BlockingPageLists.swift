@@ -144,6 +144,8 @@ import SwiftUI
     @State private var addingKeyword = false
     @State private var ruleError: String?
     @State private var graceSitesText = ""
+    @State private var openTitle = ""
+    @State private var openTarget = ""
     @State private var reasonDraft: String
     @State private var nameDraft: String
     @State private var nameError: String?
@@ -326,6 +328,7 @@ import SwiftUI
                         .accessibilityIdentifier("blocking-list-earn")
                         softLimitRows
                     }
+                    openActionRows
                     if let breaks = list.breaks {
                         // D1b: pauses belong to rules and sessions now. The former list line stays readable; it can
                         // only be removed (stricter), never turned on or raised here.
@@ -507,6 +510,55 @@ import SwiftUI
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
         }
+    }
+    /// T-063 point 2: buttons shown on this list's block screen. Never a protection: free even under a lock.
+    @ViewBuilder private var openActionRows: some View {
+        let actions = list.openActions ?? []
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Boutons de l’écran de blocage").font(.system(size: 13, weight: .medium))
+                Text("Ouvrent une app ou une adresse au clic. Une cible bloquée reste bloquée.")
+                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(actions) { action in
+                HStack(spacing: 8) {
+                    Label(action.title, systemImage: action.url == nil ? "app" : "link").font(.system(size: 13))
+                    Text(action.bundleIdentifier ?? action.url ?? "").font(.system(size: 12))
+                        .foregroundStyle(LHTheme.secondaryText).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Button("Retirer") {
+                        var next = list; next.openActions = actions.filter { $0.id != action.id }; ruleError = controller.save(next)
+                    }
+                    .buttonStyle(LHQuietButtonStyle())
+                }
+            }
+            if actions.count < BlockOpenAction.maxCount {
+                HStack(spacing: 8) {
+                    TextField("Titre, ex. Ouvrir Context Room", text: $openTitle).textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("blocking-list-open-title")
+                    TextField("App (com.exemple.app) ou adresse", text: $openTarget).textFieldStyle(.roundedBorder)
+                        .onSubmit(addOpenAction)
+                        .accessibilityIdentifier("blocking-list-open-target")
+                    Button("Ajouter", action: addOpenAction)
+                        .disabled(openTitle.trimmingCharacters(in: .whitespaces).isEmpty || openTarget.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .accessibilityIdentifier("blocking-list-open-actions")
+    }
+    private func addOpenAction() {
+        guard let action = Self.openAction(title: openTitle, target: openTarget) else { return }
+        var next = list; next.openActions = (list.openActions ?? []) + [action]
+        ruleError = controller.save(next)
+        if ruleError == nil { openTitle = ""; openTarget = "" }
+    }
+    /// « https://… » or « http://127.0.0.1:… » = an address; anything else = an app identifier.
+    nonisolated static func openAction(title: String, target: String) -> BlockOpenAction? {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !value.isEmpty else { return nil }
+        return value.contains("://") ? BlockOpenAction(title: name, url: value) : BlockOpenAction(title: name, bundleIdentifier: value)
     }
     private func saveSoft(_ change: (inout BlockSoftLimit) -> Void) {
         var next = list; var soft = list.softLimit ?? BlockSoftLimit(); change(&soft); next.softLimit = soft
