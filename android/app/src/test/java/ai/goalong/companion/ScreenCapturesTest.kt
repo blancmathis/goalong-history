@@ -1,6 +1,8 @@
 package ai.goalong.companion
 
+import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongJson
+import ai.goalong.companion.data.LinkGate
 import ai.goalong.companion.data.LinkedDevice
 import ai.goalong.companion.data.MacStatus
 import ai.goalong.companion.data.PairLink
@@ -12,13 +14,18 @@ import ai.goalong.companion.ui.GoalongTheme
 import ai.goalong.companion.ui.RequestDialog
 import ai.goalong.companion.ui.Tab
 import ai.goalong.companion.ui.UiState
+import ai.goalong.companion.ui.UnpairPanel
 import android.app.Application
 import android.graphics.Bitmap
 import ai.goalong.companion.ui.RequestPasswordPanel
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
@@ -88,8 +95,8 @@ class ScreenCapturesTest {
              {"id":"s1","title":"Travail profond : liaison","start":"09:00","end":"11:00","state":"done","fixed":false},
              {"id":"s2","title":"Relire le diff Android","start":"14:00","end":"15:30","state":"active","fixed":false},
              {"id":"s3","title":"Sport","start":"18:00","end":"19:00","state":"planned","fixed":true}],
-           "processes":[{"id":"p1","title":"Lot A : liaison Mac","agent":"Claude","project":"Goalong","status":"running"},
-                        {"id":"p2","title":"Lot B : app Android","agent":"Claude","project":"Goalong","status":"waitingForYou","question":"Installer l'APK sur le Pixel ?"}]}
+           "processes":[{"id":"p1","title":"Lot A : liaison Mac","project":"Goalong","status":"running"},
+                        {"id":"p2","title":"Lot B : app Android","project":"Goalong","status":"waitingForYou","question":"Installer l'APK sur le Pixel ?"}]}
         """))
         return UiState(
             pairing = pairing,
@@ -126,7 +133,28 @@ class ScreenCapturesTest {
         save(name, bitmap)
     }
 
-    @Test fun relier() { render(UiState()); shot("01-relier") }
+    private fun text(value: String) = compose.onNodeWithText(value, substring = true).assertExists()
+
+    private fun panel(base: UiState, dialog: RequestDialog, password: String, dark: Boolean = false) {
+        // Compte à rebours : l'horloge de test n'avance pas toute seule (sinon l'attente ne finit pas).
+        compose.mainClock.autoAdvance = dialog.retryAtMillis == null
+        compose.setContent {
+            GoalongTheme(dark = dark) {
+                Box {
+                    GoalongContent(base, vm, onScan = {})
+                    RequestPasswordPanel(dialog, vm, initialPassword = password)
+                }
+            }
+        }
+    }
+
+    @Test fun relier() {
+        render(UiState())
+        text("Exemple : 100.x.y.z")
+        text("Si Tailscale est coupé, rien ne part de ce téléphone")
+        compose.onNodeWithText("47731", substring = true).assertDoesNotExist()
+        shot("01-relier")
+    }
 
     @Test fun relierConfirmer() {
         render(UiState(pendingLink = PairLink("100.111.37.125", 47731, "K7MQ4XRT", "MacBook de Mathis")))
@@ -134,44 +162,174 @@ class ScreenCapturesTest {
     }
 
     @Test fun relierErreur() {
-        render(UiState(pairError = "Code refusé : il est faux ou a expiré (10 min). Crée un nouveau code sur le Mac."))
+        // Cas réel (journal du contrat) : 401 notPaired + essais restants.
+        render(UiState(pairError = GoalongJson.defaultMessage("notPaired") + " Essais restants : 4."))
         shot("03-relier-erreur")
     }
 
-    @Test fun aujourdhui() { render(linkedState(Tab.TODAY)); shot("04-aujourdhui") }
+    @Test fun aujourdhui() { render(linkedState(Tab.TODAY)); text("Mis à jour il y a 1 min"); shot("04-aujourdhui") }
 
-    @Test fun limites() { render(linkedState(Tab.LIMITS)); shot("05-limites") }
+    @Test fun limites() {
+        render(linkedState(Tab.LIMITS))
+        // La protection a sa ligne ; « verrouillée » n'est écrit qu'une fois par limite.
+        text("Autorise seulement quelques apps et sites")
+        text("Bloque tous les sites")
+        compose.onNodeWithText("tous les sites").assertDoesNotExist()
+        assertTrue(compose.onAllNodesWithText("· verrouillée", substring = true).fetchSemanticsNodes().isEmpty())
+        shot("05-limites")
+    }
 
     @Test fun pauseMotDePasse() {
         val base = linkedState(Tab.LIMITS)
-        val list = base.today!!.lists.first()
-        val dialog = RequestDialog(list, RequestKind.PAUSE_15, error = "Mot de passe faux. Attention aux majuscules. Encore 4 essais.")
-        compose.setContent {
-            GoalongTheme {
-                Box {
-                    GoalongContent(base, vm, onScan = {})
-                    RequestPasswordPanel(dialog, vm, initialPassword = "Test123")
-                }
-            }
-        }
+        val dialog = RequestDialog(base.today!!.lists.first(), RequestKind.PAUSE_15, error = "Mot de passe incorrect. Essais restants : 4.")
+        panel(base, dialog, "Test123")
+        text("Mot de passe incorrect. Essais restants : 4.")
+        // Un seul message d'erreur : l'aide sur les majuscules se tait quand le Mac a répondu.
+        compose.onNodeWithText("majuscules", substring = true).assertDoesNotExist()
         shot("06-pause-mot-de-passe")
     }
 
-    @Test fun aFaire() { render(linkedState(Tab.PLAN)); shot("07-a-faire") }
+    @Test fun aFaire() { render(linkedState(Tab.PLAN)); text("Lecture seule."); text("1 fait sur 4"); shot("07-a-faire") }
 
-    @Test fun reglages() { render(linkedState(Tab.SETTINGS)); shot("08-reglages") }
+    @Test fun reglages() { render(linkedState(Tab.SETTINGS)); text("Dernier contact"); shot("08-reglages") }
 
     @Test fun retireSurLeMac() {
-        render(linkedState(Tab.TODAY).copy(revoked = true))
+        render(linkedState(Tab.TODAY).copy(revoked = true, error = GoalongJson.defaultMessage("unauthorized"), errorCode = "unauthorized"))
+        // Une seule étape, et les anciennes données ne sont plus montrées comme actuelles.
+        compose.onNodeWithText("Relier à nouveau").assertHasClickAction()
+        compose.onNodeWithText("Par appareil").assertDoesNotExist()
         shot("09-retire-sur-le-mac")
     }
 
     @Test fun macInjoignable() {
-        render(linkedState(Tab.TODAY).copy(error = "Mac injoignable. Vérifie Tailscale sur ce téléphone, que le Mac est allumé et que « Liaison téléphone » est activée dans Goalong."))
+        render(linkedState(Tab.TODAY).copy(error = "Mac injoignable.", errorCode = "unreachable"))
+        text("Mac injoignable. Dernières données : il y a 1 min.")
+        compose.onNodeWithText("Pourquoi ?").assertHasClickAction()
+        compose.onNodeWithText("Réessayer").assertHasClickAction()
         shot("10-mac-injoignable")
     }
 
     @Test fun limitesSombre() { render(linkedState(Tab.LIMITS), dark = true); shot("11-limites-sombre") }
 
     @Test fun aujourdhuiSombre() { render(linkedState(Tab.TODAY), dark = true); shot("12-aujourdhui-sombre") }
+
+    @Test fun liaisonCoupeeSurLeMac503() {
+        render(linkedState(Tab.LIMITS).copy(error = GoalongJson.defaultMessage("disabled"), errorCode = "disabled"))
+        text("La liaison téléphone est coupée sur le Mac.")
+        shot("13-liaison-coupee-503")
+    }
+
+    @Test fun tropDEssais429() {
+        val base = linkedState(Tab.LIMITS)
+        val dialog = RequestDialog(
+            base.today!!.lists.first(), RequestKind.PAUSE_5,
+            error = GoalongJson.defaultMessage("throttled"), retryAtMillis = System.currentTimeMillis() + 42_000,
+        )
+        panel(base, dialog, "test123")
+        text("Réessaie dans 4")
+        text("\u00A0s.")
+        compose.onNodeWithText("Valider").assertIsNotEnabled()
+        shot("14-trop-d-essais-429")
+    }
+
+    @Test fun planAbsent() {
+        render(linkedState(Tab.PLAN).copy(plan = null, planLoaded = true))
+        text("Pas de plan pour aujourd'hui")
+        shot("15-plan-absent")
+    }
+
+    @Test fun accesUsageNonDonne() {
+        render(linkedState(Tab.SETTINGS).copy(usageAccess = false, lastUploadMillis = 0))
+        text("Rien n'est envoyé pour l'instant")
+        compose.onNodeWithText("Donner l'accès").assertHasClickAction()
+        shot("16-acces-usage-non-donne")
+    }
+
+    @Test fun aucunAppareil() {
+        val base = linkedState(Tab.TODAY)
+        render(base.copy(today = base.today!!.copy(devices = emptyList(), totalActiveSeconds = 0)))
+        text("Aucun usage de téléphone reçu aujourd'hui")
+        shot("17-aucun-appareil")
+    }
+
+    @Test fun tailscaleCoupe() {
+        render(linkedState(Tab.TODAY).copy(error = LinkGate.VPN_OFF_MESSAGE, errorCode = LinkGate.VPN_OFF))
+        text("Tailscale est coupé sur ce téléphone.")
+        shot("18-tailscale-coupe")
+    }
+
+    @Test fun tropDeDemandes429() {
+        compose.mainClock.autoAdvance = false
+        render(
+            linkedState(Tab.TODAY).copy(
+                error = GoalongJson.defaultMessage("throttled"), errorCode = "throttled",
+                errorRetryAtMillis = System.currentTimeMillis() + 30_000,
+            ),
+        )
+        text("Réessaie dans ")
+        compose.onNodeWithText("Réessayer").assertIsNotEnabled()
+        shot("19-trop-de-demandes-429")
+    }
+
+    @Test fun relierSombre() { render(UiState(), dark = true); shot("20-relier-sombre") }
+
+    @Test fun aFaireSombre() { render(linkedState(Tab.PLAN), dark = true); shot("21-a-faire-sombre") }
+
+    @Test fun reglagesSombre() { render(linkedState(Tab.SETTINGS), dark = true); shot("22-reglages-sombre") }
+
+    @Test fun pauseMotDePasseSombre() {
+        val base = linkedState(Tab.LIMITS)
+        panel(base, RequestDialog(base.today!!.lists.first(), RequestKind.PAUSE_15), "", dark = true)
+        text("Attention aux majuscules")
+        shot("23-pause-mot-de-passe-sombre")
+    }
+
+    @Test fun cinqMotsDePasseFaux24h() {
+        // Journal 05:26Z : 5 mots de passe faux par 24 h et par appareil, puis attente jusqu'à 24 h.
+        val base = linkedState(Tab.LIMITS)
+        val retryAt = System.currentTimeMillis() + 86_280_000L
+        val dialog = RequestDialog(base.today!!.lists.first(), RequestKind.PAUSE_15, error = AppViewModel.THROTTLED_TEXT, retryAtMillis = retryAt)
+        panel(base.copy(requestRetryAtMillis = retryAt), dialog, "test123")
+        text("Même le bon mot de passe doit attendre.")
+        // L'attente est écrite dans le dialogue et sur la liste derrière lui.
+        assertTrue(compose.onAllNodesWithText("Réessaie dans 23\u00A0h\u00A058 (demain ", substring = true).fetchSemanticsNodes().size >= 2)
+        compose.onNodeWithText("Valider").assertIsNotEnabled()
+        shot("25-cinq-mots-de-passe-faux-24h")
+    }
+
+    @Test fun limitesEnAttente() {
+        compose.mainClock.autoAdvance = false
+        render(linkedState(Tab.LIMITS).copy(requestRetryAtMillis = System.currentTimeMillis() + 86_280_000L))
+        text("Trop de mots de passe faux. Réessaie dans 23\u00A0h\u00A058 (demain ")
+        compose.onNodeWithText("Pause 5 min").assertIsNotEnabled()
+        compose.onNodeWithText("Arrêter cette fois").assertIsNotEnabled()
+        shot("26-limites-en-attente")
+    }
+
+    @Test fun retirerLaLiaison() {
+        val base = linkedState(Tab.SETTINGS)
+        compose.setContent { GoalongTheme { Box { GoalongContent(base, vm, onScan = {}); UnpairPanel(base.pairing!!.macName) } } }
+        text("Retirer la liaison ?")
+        text("Retire-le aussi sur le Mac")
+        shot("27-retirer-la-liaison")
+    }
+
+    @Test fun retirerLaLiaisonSombre() {
+        val base = linkedState(Tab.SETTINGS)
+        compose.setContent { GoalongTheme(dark = true) { Box { GoalongContent(base, vm, onScan = {}); UnpairPanel(base.pairing!!.macName) } } }
+        text("Retirer la liaison ?")
+        shot("28-retirer-la-liaison-sombre")
+    }
+
+    @Test fun macOccupe503() {
+        render(linkedState(Tab.TODAY).copy(error = GoalongJson.defaultMessage(GoalongApi.BUSY), errorCode = GoalongApi.BUSY))
+        text("Le Mac n'a pas répondu à temps. Dernières données : il y a 1 min.")
+        compose.onNodeWithText("Réessayer").assertHasClickAction()
+        shot("29-mac-occupe-503")
+    }
+
+    @Test fun relierTailscaleCoupe() {
+        render(UiState(pairError = LinkGate.VPN_OFF_MESSAGE))
+        shot("24-relier-tailscale-coupe")
+    }
 }

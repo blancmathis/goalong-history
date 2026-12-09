@@ -27,14 +27,16 @@ data class Pairing(
  * Liaison enregistrée sur le téléphone. Le jeton est chiffré par une clé AES du Keystore Android
  * (jamais exportable) ; rien n'est sauvegardé dans le cloud (allowBackup=false).
  */
-class PairingStore(context: Context) {
+class PairingStore(context: Context, private val sealer: TokenSealer = TokenCipher) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("goalong_link", Context.MODE_PRIVATE)
 
     /** Identifiant stable de ce téléphone pour le Mac (UUID minuscule : accepté par device-usage). */
     val deviceId: String
-        get() = prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().lowercase().also {
-            prefs.edit().putString(KEY_DEVICE_ID, it).apply()
+        get() = synchronized(ID_LOCK) {
+            prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().lowercase().also {
+                prefs.edit().putString(KEY_DEVICE_ID, it).commit()
+            }
         }
 
     val deviceName: String
@@ -44,7 +46,7 @@ class PairingStore(context: Context) {
     fun load(): Pairing? {
         val host = prefs.getString("host", null) ?: return null
         val sealed = prefs.getString("token", null) ?: return null
-        val token = TokenCipher.decrypt(sealed) ?: return null
+        val token = sealer.open(sealed) ?: return null
         return Pairing(
             host = host,
             port = prefs.getInt("port", PairLinks.DEFAULT_PORT),
@@ -56,17 +58,21 @@ class PairingStore(context: Context) {
         )
     }
 
+    /** Peut lever (Keystore en panne) : rien n'est alors écrit. */
     fun save(p: Pairing) {
+        val sealed = sealer.seal(p.token)
         prefs.edit()
             .putString("host", p.host)
             .putInt("port", p.port)
-            .putString("token", TokenCipher.encrypt(p.token))
+            .putString("token", sealed)
             .putString("macId", p.macId)
             .putString("macName", p.macName)
             .putString("goalongVersion", p.goalongVersion)
             .putLong("pairedAt", p.pairedAtMillis)
             .putBoolean("revoked", false)
             .remove("lastUpload").remove("lastUploadError")
+            // Relier de nouveau remet à zéro, sur le Mac, le compteur de mots de passe faux de ce téléphone.
+            .remove(KEY_REQUEST_RETRY_AT)
             .apply()
     }
 
@@ -74,7 +80,7 @@ class PairingStore(context: Context) {
         prefs.edit()
             .remove("host").remove("port").remove("token").remove("macId").remove("macName")
             .remove("goalongVersion").remove("pairedAt").remove("revoked")
-            .remove("lastUpload").remove("lastUploadError")
+            .remove("lastUpload").remove("lastUploadError").remove(KEY_REQUEST_RETRY_AT)
             .apply()
     }
 
@@ -82,6 +88,19 @@ class PairingStore(context: Context) {
     var revoked: Boolean
         get() = prefs.getBoolean("revoked", false)
         set(value) = prefs.edit().putBoolean("revoked", value).apply()
+
+    /**
+     * Après « trop d'essais » sur une pause (429) : pas de nouvel essai avant cette heure, même avec le
+     * bon mot de passe. Le Mac peut demander jusqu'à 24 h (5 mots de passe faux par 24 h et par appareil).
+     * 0 = aucune attente. Gardé ici pour que l'attente reste affichée après un redémarrage de l'app.
+     */
+    var requestRetryAtMillis: Long
+        get() = prefs.getLong(KEY_REQUEST_RETRY_AT, 0)
+        set(value) {
+            val e = prefs.edit()
+            if (value > 0) e.putLong(KEY_REQUEST_RETRY_AT, value) else e.remove(KEY_REQUEST_RETRY_AT)
+            e.apply()
+        }
 
     var usageEnabled: Boolean
         get() = prefs.getBoolean("usageEnabled", true)
@@ -98,11 +117,22 @@ class PairingStore(context: Context) {
 
     private companion object {
         const val KEY_DEVICE_ID = "deviceId"
+        const val KEY_REQUEST_RETRY_AT = "requestRetryAt"
+        val ID_LOCK = Any()
     }
 }
 
+/** Chiffre le jeton avant de l'écrire dans les préférences. */
+interface TokenSealer {
+    fun seal(plain: String): String
+    fun open(sealed: String): String?
+}
+
 /** AES-256-GCM avec une clé du Keystore Android. */
-internal object TokenCipher {
+internal object TokenCipher : TokenSealer {
+    override fun seal(plain: String) = encrypt(plain)
+    override fun open(sealed: String) = decrypt(sealed)
+
     private const val ALIAS = "goalong-device-token-v1"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
 

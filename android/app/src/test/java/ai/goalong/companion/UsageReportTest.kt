@@ -138,4 +138,36 @@ class UsageReportTest {
         )
         assertEquals(0, day(r, "2026-12-09").getJSONArray("apps").length())
     }
+
+    @Test fun rebootWithoutShutdownDoesNotCountTheTimeOff() {
+        val r = build(
+            coverage,
+            ev(at(2026, 12, 9, 9, 0), T.SCREEN_INTERACTIVE),
+            ev(at(2026, 12, 9, 9, 0, 5), T.ACTIVITY_RESUMED, "com.a"),
+            // Dernier évènement avant la panne : com.b au premier plan, écran allumé. Pas de DEVICE_SHUTDOWN.
+            ev(at(2026, 12, 9, 9, 10, 5), T.ACTIVITY_RESUMED, "com.b"),
+            ev(at(2026, 12, 9, 13, 0), T.DEVICE_STARTUP),
+            ev(at(2026, 12, 9, 13, 1), T.SCREEN_INTERACTIVE),
+            ev(at(2026, 12, 9, 13, 1, 10), T.ACTIVITY_RESUMED, "com.a"),
+            ev(at(2026, 12, 9, 13, 6, 10), T.ACTIVITY_PAUSED, "com.a"),
+            ev(at(2026, 12, 9, 13, 7), T.SCREEN_NON_INTERACTIVE),
+        )
+        val d = day(r, "2026-12-09")
+        assertEquals(600L + 300L, appSeconds(d, "com.a"))
+        assertEquals(0L, appSeconds(d, "com.b"))
+        // Écran : 09:00 → 09:10:05 (dernier évènement connu), puis 13:01 → 13:07. Pas les 4 h éteint.
+        assertEquals(605L + 360L, d.getLong("screenOnSeconds"))
+    }
+
+    @Test fun theDaysSentStayInsideTheWindowTheMacAccepts() {
+        // Contrat (journal 05:26Z) : le Mac accepte de aujourd'hui − 62 à aujourd'hui + 1, et 31 jours au plus.
+        val days = build(coverage).getJSONArray("days")
+        assertEquals(8, days.length())
+        val sent = (0 until days.length()).map { java.time.LocalDate.parse(days.getJSONObject(it).getString("day")) }
+        val today = java.time.LocalDate.of(2026, 12, 9)
+        assertEquals(today, sent.max())
+        assertEquals(today.minusDays(7), sent.min())
+        assertTrue(sent.all { it >= today.minusDays(UsageReportBuilder.MAC_PAST_DAYS.toLong()) && it <= today.plusDays(1) })
+        assertTrue(runCatching { UsageReportBuilder(zone, now, dayCount = 64) }.isFailure)
+    }
 }

@@ -7,9 +7,20 @@ plugins {
 
 // Clé de signature hors dépôt (même clé à chaque version, sinon Android refuse la mise à jour).
 // GOALONG_COMPANION_SIGNING = chemin absolu d'un fichier properties : storeFile, storePassword, keyAlias, keyPassword.
-// Sans cette variable : clé debug ordinaire (build de test seulement).
+// Sans cette variable : le debug prend la clé debug ordinaire, et l'APK release n'est pas produit (échec voulu).
 val signingFile = providers.environmentVariable("GOALONG_COMPANION_SIGNING").orNull?.let(::File)?.takeIf { it.isFile }
 val signingProps = signingFile?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+
+// Une release signée par la clé debug ne pourrait pas mettre à jour l'app installée : mieux vaut un échec net.
+tasks.matching { it.name == "packageRelease" }.configureEach {
+    // Valeur locale : l'action ne garde aucune référence au script (cache de configuration).
+    val hasCompanionKey = signingProps != null
+    doFirst {
+        if (!hasCompanionKey) {
+            throw GradleException("Release sans clé : donne GOALONG_COMPANION_SIGNING (voir android/README.md). Aucun APK release n'est produit.")
+        }
+    }
+}
 
 android {
     namespace = "ai.goalong.companion"

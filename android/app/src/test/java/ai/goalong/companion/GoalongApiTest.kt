@@ -12,6 +12,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 class GoalongApiTest {
     private var reply: (TinyHttpServer.Request) -> Response = { Response(200, "{}") }
@@ -19,7 +21,7 @@ class GoalongApiTest {
 
     @After fun close() = server.close()
 
-    private fun api(token: String? = "jeton-de-test") = GoalongApi("127.0.0.1", server.port, token)
+    private fun api(token: String? = "jeton-de-test") = GoalongApi("127.0.0.1", server.port, token, TestGates.direct)
 
     private fun expectError(block: () -> Unit): GoalongApiException {
         try { block() } catch (e: GoalongApiException) { return e }
@@ -150,10 +152,102 @@ class GoalongApiTest {
         assertEquals("badResponse", expectError { api().status() }.code)
     }
 
+    // ---- Journal du contrat, 2026-12-09 05:15Z et 05:26Z ----
+
+    @Test fun everyRequestCarriesTheExactHostJsonTypeAndNeverAnOrigin() {
+        reply = { Response(200, """{"deviceToken":"abc","accepted":true,"status":"applied"}""") }
+        api().status()
+        api().sendUsage(JSONObject().put("schema", 1))
+        api().request(RequestKind.PAUSE_5, "l", "test123")
+        api(token = null).pair("ABCDEFGH", "d", "Pixel", "0.1.0")
+        assertEquals(4, server.requests.size)
+        server.requests.forEach { r ->
+            assertEquals("Host = hôte:port du QR", "127.0.0.1:" + server.port, r.headers["host"])
+            assertNull("jamais d'Origin", r.headers["origin"])
+            assertEquals("une requête par connexion", "close", r.headers["connection"]?.lowercase())
+            assertNull(r.headers["transfer-encoding"])
+            if (r.method == "POST") assertEquals("application/json", r.headers["content-type"])
+        }
+    }
+
+    @Test fun tooLargeAnswerFromTheMacIsRead() {
+        reply = { Response(413, """{"error":"tooLarge","message":"Corps trop grand (8 Ko au plus)."}""") }
+        val e = expectError { api().request(RequestKind.PAUSE_5, "l", "x") }
+        assertEquals("tooLarge", e.code)
+        assertEquals(413, e.httpStatus)
+        reply = { Response(413, "") }
+        assertEquals("tooLarge", expectError { api().status() }.code)
+    }
+
+    @Test fun aBodyOver8KoNeverLeavesThePhone() {
+        val e = expectError { api(token = null).pair("ABCDEFGH", "d", "x".repeat(9_000), "0.1.0") }
+        assertEquals("tooLarge", e.code)
+        assertEquals(0, e.httpStatus)
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test fun aPasswordOver4096BytesNeverLeavesThePhone() {
+        // 2049 « é » = 4098 octets UTF-8.
+        val e = expectError { api().request(RequestKind.PAUSE_5, "l", "é".repeat(2049)) }
+        assertEquals("badRequest", e.code)
+        assertTrue(server.requests.isEmpty())
+        // 4096 octets passent ; si l'échappement JSON dépasse 8 Ko, le corps ne part pas non plus.
+        reply = { Response(200, """{"status":"applied"}""") }
+        api().request(RequestKind.STOP_ONCE, "l", "a".repeat(4096))
+        assertEquals(1, server.requests.size)
+        assertEquals("tooLarge", expectError { api().request(RequestKind.STOP_ONCE, "l", "\"".repeat(4096)) }.code)
+        assertEquals(1, server.requests.size)
+    }
+
+    @Test fun usageMayGoUpTo2Mo() {
+        reply = { Response(200, """{"accepted":true,"quotas":[]}""") }
+        api().sendUsage(JSONObject().put("schema", 1).put("pad", "x".repeat(100_000)))
+        assertEquals(1, server.requests.size)
+        val e = expectError { api().sendUsage(JSONObject().put("schema", 1).put("pad", "x".repeat(GoalongApi.MAX_USAGE_BYTES))) }
+        assertEquals("tooLarge", e.code)
+        assertEquals(1, server.requests.size)
+    }
+
+    @Test fun neverMoreThanTwoConnectionsAtOnce() {
+        val live = AtomicInteger()
+        val most = AtomicInteger()
+        reply = {
+            most.accumulateAndGet(live.incrementAndGet()) { a, b -> maxOf(a, b) }
+            Thread.sleep(150)
+            live.decrementAndGet()
+            Response(200, "{}")
+        }
+        // Écran (3 lectures), envoi de fond et demande de pause en même temps : le Mac ferme la 5e connexion.
+        val calls = (1..7).map { thread { api().status() } }
+        calls.forEach { it.join(20_000) }
+        assertEquals(7, server.requests.size)
+        assertTrue("au plus ${GoalongApi.MAX_CONNECTIONS} connexions, vu ${most.get()}", most.get() <= GoalongApi.MAX_CONNECTIONS)
+        assertTrue(GoalongApi.MAX_CONNECTIONS < 4)
+    }
+
+    @Test fun aLate503MeansTheMacGaveUpAndNothingWasApplied() {
+        reply = { Thread.sleep(400); Response(503, """{"error":"disabled","message":"Délai dépassé."}""") }
+        val api = GoalongApi("127.0.0.1", server.port, "jeton-de-test", TestGates.direct, busyAfterMs = 200)
+        val late = expectError { api.request(RequestKind.PAUSE_5, "l", "test123") }
+        assertEquals("busy", late.code)
+        assertEquals(503, late.httpStatus)
+        assertTrue(late.message.contains("Rien n'a été appliqué"))
+        // La demande n'est partie qu'une fois : aucun renvoi caché.
+        assertEquals(1, server.requests.size)
+        // Un 503 immédiat reste « liaison coupée ».
+        reply = { Response(503, """{"error":"disabled","message":"Liaison coupée."}""") }
+        assertEquals("disabled", expectError { api.status() }.code)
+    }
+
+    @Test fun thePhoneWaitsLongerThanTheMac() {
+        // Le Mac abandonne à 10 s. Si le téléphone abandonnait avant, un nouvel essai pourrait doubler une pause.
+        assertTrue(GoalongApi.READ_TIMEOUT_MS >= 11_000)
+    }
+
     @Test fun closedPortIsUnreachable() {
         val port = server.port
         server.close()
-        val e = expectError { GoalongApi("127.0.0.1", port, "t", connectTimeoutMs = 1000).status() }
+        val e = expectError { GoalongApi("127.0.0.1", port, "t", TestGates.direct, connectTimeoutMs = 1000).status() }
         assertEquals("unreachable", e.code)
         assertEquals(0, e.httpStatus)
     }

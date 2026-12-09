@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,7 +39,6 @@ fun PlanScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues) 
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
-        item { Banners(state, vm) }
         if (plan == null || plan.isEmpty) {
             item {
                 if (!state.planLoaded) LoadingOrEmpty(state)
@@ -48,6 +48,17 @@ fun PlanScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues) 
                 }
             }
             return@LazyColumn
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Icon(Icons.Filled.Lock, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Lecture seule. Ton plan se modifie dans Goalong sur le Mac.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
         }
         plan.intention?.takeIf { it.isNotBlank() }?.let { intention ->
             item {
@@ -63,20 +74,12 @@ fun PlanScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues) 
         }
         if (plan.items.isNotEmpty()) {
             val done = plan.items.count { it.status == "done" }
-            item { SectionTitle("À faire · $done sur " + plan.items.size) }
+            item { SectionTitle("À faire · $done fait" + (if (done > 1) "s" else "") + " sur " + plan.items.size) }
             item { SectionCard { plan.items.forEach { ItemRow(it) } } }
         }
         if (plan.processes.isNotEmpty()) {
             item { SectionTitle("Agents en parallèle") }
             item { SectionCard { plan.processes.forEach { ProcessRow(it) } } }
-        }
-        item {
-            Text(
-                "Lecture seule : modifie ton plan dans Goalong sur le Mac.",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
         }
         item { Spacer(Modifier.height(8.dp)) }
     }
@@ -118,15 +121,15 @@ private fun ItemRow(i: PlanItem) {
     val done = i.status == "done"
     val gone = i.status == "dropped" || i.status == "moved"
     Row(verticalAlignment = Alignment.Top) {
-        val box = Modifier.padding(top = 2.dp).size(22.dp).clip(CircleShape)
-        if (done) {
-            Box(box.background(scheme.primary), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Check, contentDescription = "Fait", tint = scheme.onPrimary, modifier = Modifier.size(16.dp))
+        // Une puce, pas une case : rien ne se coche ici (lecture seule).
+        Box(Modifier.padding(top = 3.dp).size(18.dp), contentAlignment = Alignment.Center) {
+            when {
+                done -> Icon(Icons.Filled.Check, contentDescription = "Fait", tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                gone -> Box(Modifier.size(7.dp).border(1.5.dp, scheme.outlineVariant, CircleShape))
+                else -> Box(Modifier.size(7.dp).clip(CircleShape).background(scheme.onSurface))
             }
-        } else {
-            Box(box.border(2.dp, if (gone) scheme.outlineVariant else scheme.outline, CircleShape))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 i.title,
@@ -141,7 +144,7 @@ private fun ItemRow(i: PlanItem) {
             )
             if (meta.isNotEmpty()) Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             i.nextAction?.takeIf { !done && it.isNotBlank() }?.let {
-                Text("Prochaine action : $it", style = MaterialTheme.typography.bodySmall, color = scheme.primary)
+                Text("Prochaine action : $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
         }
     }
@@ -160,6 +163,7 @@ private fun ProcessRow(p: PlanProcess) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(p.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             if (needsYou) StatusPill(processStatus(p.status), scheme.secondaryContainer, scheme.onSecondaryContainer)
+            else if (p.status == "running") StatusPill(processStatus(p.status), scheme.primary, scheme.onPrimary)
             else StatusPill(processStatus(p.status), scheme.surfaceContainerHigh, scheme.onSurfaceVariant)
         }
         val meta = listOfNotNull(p.agent, p.project)

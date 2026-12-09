@@ -58,4 +58,21 @@ class PairLinksTest {
         assertTrue(PairLinks.manual("8.8.8.8", "ABCDEFGH").isFailure)
         assertEquals("ABCD-EFGH", PairLinks.displayCode("ABCDEFGH"))
     }
+
+    @Test fun manualPortMustBeInRange() {
+        for (address in listOf("100.64.0.1:99999", "100.64.0.1:0", "100.64.0.1:-1", "100.64.0.1:abc")) {
+            val result = PairLinks.manual(address, "ABCD-EFGH")
+            assertEquals(address, "Port invalide.", result.exceptionOrNull()?.message)
+        }
+        assertEquals(47732, PairLinks.manual("100.64.0.1:47732", "ABCD-EFGH").getOrThrow().port)
+    }
+
+    @Test fun hostOctetsAreAsciiDigitsWithoutLeadingZero() {
+        assertEquals(true, HostPolicy.isAllowed("100.64.0.1", false))
+        assertEquals(false, HostPolicy.isAllowed("100.064.0.1", false))
+        assertEquals(false, HostPolicy.isAllowed("100.٦٤.0.1", false))
+        assertEquals(false, HostPolicy.isAllowed("0100.64.0.1", false))
+        assertEquals(true, HostPolicy.isTailscale("100.127.255.255"))
+        assertEquals(false, HostPolicy.isTailscale("127.0.0.1"))
+    }
 }

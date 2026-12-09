@@ -53,6 +53,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.delay
 
 @Composable
@@ -62,15 +64,16 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
     val byId = state.blockLists.associateBy { it.id }
     val known = todayLists.map { it.id }.toSet()
     val others = state.blockLists.filter { it.id !in known }
+    // Après « trop d'essais » : l'attente est écrite sur chaque liste, les demandes sont bloquées.
+    val waitSeconds = rememberWaitSeconds(state.requestRetryAtMillis)
     LazyColumn(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
-        item { Banners(state, vm) }
         item {
             Text(
-                "Lever une limite demande ton mot de passe Goalong, comme sur le Mac. Une liste verrouillée ne se lève pas.",
+                "Lever une limite demande ton mot de passe Goalong, comme sur le Mac. Une limite verrouillée ne se lève pas.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -79,13 +82,13 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
         if (todayLists.isEmpty() && others.isEmpty()) {
             item {
                 if (state.today == null) LoadingOrEmpty(state)
-                else SectionCard { Text("Aucune liste de blocage sur le Mac.", style = MaterialTheme.typography.bodyLarge) }
+                else SectionCard { Text("Aucune limite sur le Mac.", style = MaterialTheme.typography.bodyLarge) }
             }
         }
         val ordered = todayLists.sortedWith(compareByDescending<ListToday> { it.blockingNow }.thenByDescending { it.pausedUntil != null }.thenBy { it.name })
-        items(ordered, key = { it.id }) { list -> ListCard(list, byId[list.id], vm) }
+        items(ordered, key = { it.id }) { list -> ListCard(list, byId[list.id], vm, waitSeconds, state.requestRetryAtMillis) }
         if (others.isNotEmpty()) {
-            item { SectionTitle("Autres listes") }
+            item { SectionTitle("Autres limites") }
             items(others, key = { "o-" + it.id }) { b -> OtherListCard(b) }
         }
         item { Spacer(Modifier.height(8.dp)) }
@@ -93,9 +96,10 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
 }
 
 fun listStatusLine(l: ListToday): String {
-    Format.clock(l.pausedUntil)?.let { return "En pause jusqu'à $it" }
+    // L'état (« Active », « En pause ») est déjà dans la pastille : ici, seulement l'heure.
+    Format.clock(l.pausedUntil)?.let { return "Reprend à $it" }
     if (l.quotaReached && !l.activeNow) return "Quota du jour atteint"
-    if (l.activeNow) return Format.clock(l.activeUntil)?.let { "Active jusqu'à $it" } ?: "Active"
+    if (l.activeNow) return Format.clock(l.activeUntil)?.let { "Jusqu'à $it" } ?: "Sans heure de fin"
     l.nextRange?.let { r ->
         val start = Format.clock(r.start); val end = Format.clock(r.end)?.substringAfterLast(' ')
         if (start != null) return "Prochaine plage : " + start + (end?.let { "–$it" } ?: "")
@@ -114,21 +118,53 @@ fun ListStatusPill(l: ListToday) {
     }
 }
 
-private fun modeText(mode: String) = if (mode == ListMode.ALLOW_ONLY) "Autorise seulement certaines apps" else "Bloque des apps et des sites"
-private fun protectionText(p: String) = when (p) {
-    Protection.PASSWORD -> "mot de passe"
-    Protection.LOCKED -> "verrouillée"
-    else -> "sans protection"
+/** Ce que fait la limite, d'après son contenu quand il est connu : « Bloque un site », « Bloque des apps »… */
+internal fun modeText(mode: String, apps: Int? = null, sites: Int? = null, allSites: Boolean = false): String {
+    val hasApps = apps == null || apps > 0
+    val hasSites = sites == null || sites > 0
+    // Motif « * » : tous les sites (ce n'est pas « un site »).
+    if (allSites && mode != ListMode.ALLOW_ONLY) return if (apps != null && apps > 0) "Bloque des apps et tous les sites" else "Bloque tous les sites"
+    if (mode == ListMode.ALLOW_ONLY) {
+        return when {
+            hasApps && hasSites -> "Autorise seulement quelques apps et sites"
+            hasSites -> "Autorise seulement quelques sites"
+            else -> "Autorise seulement quelques apps"
+        }
+    }
+    return when {
+        hasApps && hasSites -> "Bloque des apps et des sites"
+        hasSites -> if (sites == 1) "Bloque un site" else "Bloque des sites"
+        hasApps -> if (apps == 1) "Bloque une app" else "Bloque des apps"
+        else -> "Ne bloque rien pour le moment"
+    }
+}
+
+private fun modeText(mode: String, details: BlockList?) =
+    modeText(mode, details?.apps?.size, details?.sites?.size, allSites = details?.sites?.contains("*") == true)
+
+/** La protection, sur sa propre ligne. */
+internal fun protectionText(p: String) = when (p) {
+    Protection.PASSWORD -> "Se lève avec le mot de passe"
+    Protection.LOCKED -> "Verrouillée"
+    else -> "Sans protection"
+}
+
+/** Deux petites lignes sous le nom : ce que fait la limite, puis sa protection. */
+@Composable
+private fun ModeAndProtection(mode: String, protection: String, details: BlockList?) {
+    val scheme = MaterialTheme.colorScheme
+    Text(modeText(mode, details), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+    Text(protectionText(protection), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
 }
 
 @Composable
-private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel) {
+private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel, waitSeconds: Long, retryAtMillis: Long?) {
     val scheme = MaterialTheme.colorScheme
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(l.name, style = MaterialTheme.typography.titleLarge)
-                Text(modeText(l.mode) + " · " + protectionText(l.protection), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                ModeAndProtection(l.mode, l.protection, details)
             }
             ListStatusPill(l)
         }
@@ -153,7 +189,7 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel) {
             }
         }
 
-        details?.let { RangesText(it) }
+        details?.let { RangesText(it, l.protection) }
 
         when {
             l.pausedUntil != null -> {}
@@ -164,11 +200,19 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel) {
                 Text("Verrouillée : elle ne se lève pas avant la fin.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
             l.isPassword -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val canAsk = waitSeconds == 0L
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_5) }, modifier = Modifier.weight(1f)) { Text("Pause 5 min") }
-                    FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_15) }, modifier = Modifier.weight(1f)) { Text("Pause 15 min") }
+                    FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_5) }, enabled = canAsk, modifier = Modifier.weight(1f)) { Text("Pause 5 min") }
+                    FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_15) }, enabled = canAsk, modifier = Modifier.weight(1f)) { Text("Pause 15 min") }
                 }
-                OutlinedButton(onClick = { vm.openRequest(l, RequestKind.STOP_ONCE) }, modifier = Modifier.fillMaxWidth()) { Text("Arrêter cette fois") }
+                OutlinedButton(onClick = { vm.openRequest(l, RequestKind.STOP_ONCE) }, enabled = canAsk, modifier = Modifier.fillMaxWidth()) { Text("Arrêter cette fois") }
+                if (!canAsk) {
+                    Text(
+                        "Trop de mots de passe faux. " + Format.retryIn(waitSeconds, retryAtMillis),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
             }
             else -> Text("Sans mot de passe : modifie-la sur le Mac.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
@@ -176,11 +220,13 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel) {
 }
 
 @Composable
-private fun RangesText(b: BlockList) {
+private fun RangesText(b: BlockList, shownProtection: String) {
     val scheme = MaterialTheme.colorScheme
     val lines = b.ranges.take(4).map { r ->
+        // La protection d'une plage n'est écrite que si elle diffère de celle déjà affichée sous le nom.
+        val own = r.protection?.takeIf { it != shownProtection }
         Format.weekdays(r.weekdays) + " · " + r.start + "–" + r.end + (if (r.overnight) " le lendemain" else "") +
-            (if (r.protection == Protection.LOCKED) " · verrouillée" else if (r.protection == Protection.PASSWORD) " · mot de passe" else "")
+            (if (own == Protection.LOCKED) " · verrouillée" else if (own == Protection.PASSWORD) " · mot de passe" else if (own == Protection.NONE) " · sans protection" else "")
     }
     val extra = b.ranges.size - lines.size
     if (lines.isEmpty() && b.quotaSecondsPerDay == null) return
@@ -189,7 +235,8 @@ private fun RangesText(b: BlockList) {
         if (extra > 0) Text("et $extra autre(s) plage(s)", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         val content = listOfNotNull(
             b.apps.size.takeIf { it > 0 }?.let { "$it app" + if (it > 1) "s" else "" },
-            b.sites.size.takeIf { it > 0 }?.let { "$it site" + if (it > 1) "s" else "" },
+            // « * » : « Bloque tous les sites » est déjà écrit sous le nom.
+            if ("*" in b.sites) null else b.sites.size.takeIf { it > 0 }?.let { "$it site" + if (it > 1) "s" else "" },
         )
         if (content.isNotEmpty()) Text(content.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }
@@ -199,8 +246,8 @@ private fun RangesText(b: BlockList) {
 private fun OtherListCard(b: BlockList) {
     SectionCard {
         Text(b.name, style = MaterialTheme.typography.titleMedium)
-        Text(modeText(b.mode) + " · " + protectionText(b.protection), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        RangesText(b)
+        ModeAndProtection(b.mode, b.protection, b)
+        RangesText(b, b.protection)
     }
 }
 
@@ -218,7 +265,7 @@ private fun requestTitle(kind: RequestKind) = when (kind) {
 
 /** Secondes d'attente restantes après « trop d'essais » (0 si on peut réessayer). */
 @Composable
-private fun rememberWaitSeconds(retryAt: Long?): Long {
+internal fun rememberWaitSeconds(retryAt: Long?): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(retryAt) {
         while (retryAt != null && System.currentTimeMillis() < retryAt) {
@@ -236,6 +283,15 @@ private fun RequestBody(dialog: RequestDialog, form: RequestFormState, canSubmit
         RequestKind.STOP_ONCE -> "« " + dialog.list.name + " » s'arrête pour la plage en cours. Elle reviendra à la prochaine."
         else -> "« " + dialog.list.name + " » reprend toute seule après la pause."
     }
+    // Une réponse du Mac est affichée : elle seule parle (un seul message d'erreur).
+    val help: (@Composable () -> Unit)? = if (dialog.error != null) null else {
+        {
+            Text(
+                if (form.password.any { it.isUpperCase() }) "Ce que tu as tapé contient des majuscules : vérifie-les."
+                else "Attention aux majuscules : « Test123 » et « test123 » sont différents.",
+            )
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(explain, style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(
@@ -247,17 +303,12 @@ private fun RequestBody(dialog: RequestDialog, form: RequestFormState, canSubmit
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onDone = { if (canSubmit) vm.submitRequest(form.password) }),
             trailingIcon = { TextButton(onClick = { form.visible = !form.visible }) { Text(if (form.visible) "Masquer" else "Afficher") } },
-            supportingText = {
-                Text(
-                    if (form.password.any { it.isUpperCase() }) "Ce que tu as tapé contient des majuscules : vérifie-les."
-                    else "Attention aux majuscules : « Test123 » et « test123 » sont différents.",
-                )
-            },
+            supportingText = help,
             isError = dialog.error != null,
             modifier = Modifier.fillMaxWidth(),
         )
         dialog.error?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodyMedium) }
-        if (waitSeconds > 0) Text("Réessaie dans $waitSeconds s.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        if (waitSeconds > 0) Text(Format.retryIn(waitSeconds, dialog.retryAtMillis), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
     }
 }
 
@@ -284,6 +335,8 @@ fun RequestPasswordDialog(dialog: RequestDialog, vm: AppViewModel) {
         text = { RequestBody(dialog, form, canSubmit, waitSeconds, vm) },
         confirmButton = { ConfirmButton(dialog, form, canSubmit, vm) },
         dismissButton = { TextButton(onClick = vm::dismissRequest, enabled = !dialog.busy) { Text("Annuler") } },
+        // Le mot de passe peut être affiché en clair : pas de capture d'écran ni d'aperçu de cette fenêtre.
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
     )
 }
 

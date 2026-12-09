@@ -23,6 +23,7 @@ object UsageEventType {
     const val KEYGUARD_HIDDEN = 18
     const val ACTIVITY_STOPPED = 23
     const val DEVICE_SHUTDOWN = 26
+    const val DEVICE_STARTUP = 27
 }
 
 data class DeviceIdentity(val id: String, val name: String, val platform: String = "android")
@@ -34,6 +35,11 @@ data class DeviceIdentity(val id: String, val name: String, val platform: String
  * du téléphone est compté par Folio (appareil « pixel-11 ») ; le compter ici le doublerait.
  */
 class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, private val dayCount: Int = 8) {
+    init {
+        // Le Mac refuse tout l'envoi (400) si un jour sort de sa fenêtre : aujourd'hui − 62 à aujourd'hui + 1.
+        require(dayCount in 1..MAC_PAST_DAYS + 1) { "dayCount hors de la fenêtre du Mac" }
+    }
+
     private val today: LocalDate = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val windowStartMillis: Long = today.minusDays((dayCount - 1).toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
 
@@ -74,8 +80,11 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
             screenOnSince = null
         }
 
+        var lastEventTime: Long? = null
         for (e in sorted) {
             val t = e.timeMillis
+            val previous = lastEventTime ?: t
+            lastEventTime = t
             when (e.type) {
                 UsageEventType.ACTIVITY_RESUMED -> {
                     val p = e.pkg ?: continue
@@ -96,6 +105,13 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
                     screenKnown = true
                     closeScreen(t)
                     closeApp(t); lastPkg = null
+                }
+                UsageEventType.DEVICE_STARTUP -> {
+                    // Redémarrage sans DEVICE_SHUTDOWN (panne, batterie vide) : l'app et l'écran restés « ouverts »
+                    // se ferment au dernier évènement connu. Le temps éteint n'est pas compté.
+                    closeApp(previous); lastPkg = null
+                    closeScreen(previous)
+                    screenKnown = true
                 }
                 UsageEventType.KEYGUARD_SHOWN -> { closeApp(t); lastPkg = null }
                 UsageEventType.KEYGUARD_HIDDEN -> dayOf(t)?.let { days[it] }?.let { it.unlocks++ }
@@ -170,6 +186,9 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
     }
 
     companion object {
+        /** Le Mac accepte les jours de aujourd'hui − 62 à aujourd'hui + 1 (contrat, journal 05:26Z). */
+        const val MAC_PAST_DAYS = 62
+
         const val MAX_DAY_SECONDS = 90_000L
         private val ISO_SECONDS = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")
         private val PACKAGE = Regex("""^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$""")

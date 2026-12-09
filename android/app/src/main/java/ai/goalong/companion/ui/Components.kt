@@ -73,12 +73,31 @@ fun Monogram(text: String, container: Color, content: Color) {
     }
 }
 
-/** Bandeau d'information ou d'alerte. */
+/** Ton d'un bandeau : information (bleu), état normal à connaître (gris), alerte (rouge). */
+enum class NoticeTone { INFO, NEUTRAL, WARNING }
+
+/** Bandeau d'information ou d'alerte. `detail` : second niveau, en petit sous le texte. */
 @Composable
-fun Notice(text: String, modifier: Modifier = Modifier, warning: Boolean = false, icon: ImageVector? = null, action: (@Composable () -> Unit)? = null) {
+fun Notice(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: NoticeTone = NoticeTone.INFO,
+    icon: ImageVector? = null,
+    detail: String? = null,
+    action: (@Composable () -> Unit)? = null,
+) {
     val scheme = MaterialTheme.colorScheme
-    val container = if (warning) scheme.errorContainer else scheme.tertiaryContainer
-    val content = if (warning) scheme.onErrorContainer else scheme.onTertiaryContainer
+    val warning = tone == NoticeTone.WARNING
+    val container = when (tone) {
+        NoticeTone.WARNING -> scheme.errorContainer
+        NoticeTone.NEUTRAL -> scheme.surfaceContainerHighest
+        NoticeTone.INFO -> scheme.tertiaryContainer
+    }
+    val content = when (tone) {
+        NoticeTone.WARNING -> scheme.onErrorContainer
+        NoticeTone.NEUTRAL -> scheme.onSurface
+        NoticeTone.INFO -> scheme.onTertiaryContainer
+    }
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -88,7 +107,10 @@ fun Notice(text: String, modifier: Modifier = Modifier, warning: Boolean = false
             Row(verticalAlignment = Alignment.Top) {
                 Icon(icon ?: if (warning) Icons.Filled.Warning else Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
-                Text(text, style = MaterialTheme.typography.bodyMedium)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium)
+                    if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall)
+                }
             }
             if (action != null) {
                 Spacer(Modifier.size(8.dp))

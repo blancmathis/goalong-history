@@ -8,6 +8,6 @@ class GoalongApp : Application() {
     override fun onCreate() {
         super.onCreate()
         val store = PairingStore(this)
-        if (store.load() != null && store.usageEnabled) UsageUploadWorker.schedule(this)
+        if (store.load() != null && store.usageEnabled && !store.revoked) UsageUploadWorker.schedule(this)
     }
 }

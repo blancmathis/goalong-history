@@ -1,13 +1,17 @@
 package ai.goalong.companion.ui
 
 import ai.goalong.companion.BuildConfig
+import ai.goalong.companion.data.PairLinks
 import ai.goalong.companion.work.UsageAccess
 import android.content.ActivityNotFoundException
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,12 +19,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
@@ -49,12 +56,11 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
-        item { Banners(state, vm) }
         item { SectionTitle("Mac relié") }
         item {
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Monogram("M", scheme.tertiaryContainer, scheme.onTertiaryContainer)
+                    Monogram("M", scheme.secondaryContainer, scheme.onSecondaryContainer)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(state.status?.macName ?: pairing.macName, style = MaterialTheme.typography.titleLarge)
@@ -63,11 +69,11 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
                     }
                 }
                 HorizontalDivider(color = scheme.outlineVariant)
-                InfoLine("Adresse", pairing.host + ":" + pairing.port)
+                InfoLine("Adresse", pairing.host + (if (pairing.port != PairLinks.DEFAULT_PORT) ":" + pairing.port else ""))
                 InfoLine("Relié le", DateFormat.getDateInstance(DateFormat.LONG, Locale.FRENCH).format(Date(pairing.pairedAtMillis)))
                 state.status?.device?.let { d ->
                     if (d.name.isNotBlank()) InfoLine("Nom sur le Mac", d.name)
-                    Format.clock(d.lastSeen)?.let { InfoLine("Vu par le Mac", it) }
+                    Format.clock(d.lastSeen)?.let { InfoLine("Dernier contact", it) }
                 }
                 state.lastRefreshMillis?.let { InfoLine("Dernière mise à jour", Format.ago(it)) }
             }
@@ -91,7 +97,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
                 if (state.usageEnabled) {
                     if (!state.usageAccess) {
                         Notice(
-                            "Android doit autoriser Goalong à lire l'usage des apps : Réglages → Accès aux données d'utilisation → Goalong.",
+                            "Rien n'est envoyé pour l'instant : Android doit d'abord autoriser Goalong à lire l'usage des apps (Réglages → Accès aux données d'utilisation → Goalong).",
                             action = {
                                 TextButton(onClick = {
                                     try { context.startActivity(UsageAccess.settingsIntent(context)) }
@@ -118,9 +124,9 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
         item { SectionTitle("Sécurité") }
         item {
             SectionCard {
-                Text("La liaison passe seulement par Tailscale : elle est chiffrée de bout en bout.", style = MaterialTheme.typography.bodyMedium)
+                Text("Les échanges avec le Mac passent seulement par Tailscale, qui les chiffre. Si Tailscale est coupé sur ce téléphone, rien ne part.", style = MaterialTheme.typography.bodyMedium)
                 Text("Ton mot de passe Goalong n'est jamais gardé sur ce téléphone. Il sert une fois, pour la demande en cours.", style = MaterialTheme.typography.bodyMedium)
-                Text("Les listes se modifient sur le Mac. Ici, on les lit et on peut demander une pause.", style = MaterialTheme.typography.bodyMedium)
+                Text("Les limites se modifient sur le Mac. Ici, on les lit et on peut demander une pause.", style = MaterialTheme.typography.bodyMedium)
             }
         }
 
@@ -145,21 +151,50 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
     if (confirmUnpair) {
         AlertDialog(
             onDismissRequest = { confirmUnpair = false },
-            title = { Text("Retirer la liaison ?") },
-            text = {
-                Text(
-                    "Ce téléphone oubliera « " + pairing.macName + " » et n'enverra plus son usage. " +
-                        "Retire-le aussi sur le Mac : Goalong → Téléphone → appareils reliés.",
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = { confirmUnpair = false; vm.unpair() },
-                    colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
-                ) { Text("Retirer") }
-            },
+            title = { Text(UNPAIR_TITLE) },
+            text = { Text(unpairText(pairing.macName)) },
+            confirmButton = { UnpairButton { confirmUnpair = false; vm.unpair() } },
             dismissButton = { TextButton(onClick = { confirmUnpair = false }) { Text("Annuler") } },
         )
+    }
+}
+
+private const val UNPAIR_TITLE = "Retirer la liaison ?"
+
+private fun unpairText(macName: String) =
+    "Ce téléphone oubliera « $macName » et n'enverra plus son usage. " +
+        "Retire-le aussi sur le Mac : Goalong → Téléphone → appareils reliés."
+
+@Composable
+private fun UnpairButton(onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Button(onClick = onClick, colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)) { Text("Retirer") }
+}
+
+/**
+ * Le dialogue « Retirer la liaison ? » dessiné dans l'écran, sur un voile. Sert aux captures : Robolectric
+ * ne rend pas les fenêtres de dialogue. Même titre, même texte, mêmes boutons, mêmes formes M3.
+ */
+@Composable
+fun UnpairPanel(macName: String) {
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)), contentAlignment = Alignment.Center) {
+        Surface(
+            shape = AlertDialogDefaults.shape,
+            color = AlertDialogDefaults.containerColor,
+            tonalElevation = AlertDialogDefaults.TonalElevation,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        ) {
+            Column(Modifier.padding(24.dp)) {
+                Text(UNPAIR_TITLE, style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(16.dp))
+                Text(unpairText(macName), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(24.dp))
+                Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {}) { Text("Annuler") }
+                    UnpairButton {}
+                }
+            }
+        }
     }
 }
 
