@@ -135,11 +135,13 @@ import LocalHistoryQueryCLI
     // MARK: Requests
 
     func handle(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
-        // Waited too long for the main thread: the server has cut the connection, the phone saw a failure. Nothing is
-        // done (no pause applied behind its back, no try counted).
+        // Waited too long for the main thread: nothing is done (no pause applied behind the phone's back, no try
+        // counted) and the phone reads `timedOut`. The server may have said so already (`fate`).
         if let deadline = request.deadline, ContinuousClock.now >= deadline {
-            return .error(.disabled, "Le Mac a répondu trop tard. Réessayez.")
+            _ = request.fate?.expire()
+            return .timedOut
         }
+        if let fate = request.fate, !fate.begin() { return .timedOut }
         switch (request.method, request.path) {
         case ("POST", "/v1/pair"): return pair(request)
         case (_, "/v1/pair"): return .error(.notFound, "Route inconnue.")

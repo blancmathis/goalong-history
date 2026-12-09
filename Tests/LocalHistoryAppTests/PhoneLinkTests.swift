@@ -768,10 +768,50 @@ import XCTest
         late.deadline = ContinuousClock.now - .seconds(1)
         let response = await service.handle(late)
         XCTAssertEqual(response.status, 503)
+        XCTAssertEqual(try object(response)["error"] as? String, "timedOut", "its own code, not the switched-off link's")
         XCTAssertNil(blocking.pauseEnd(of: night.id, at: clock.now), "no pause behind the phone's back")
+        // The server said « timedOut » first: the handler, late by a hair, does nothing either.
         late.deadline = ContinuousClock.now + .seconds(10)
+        let expired = PhoneLinkRequestFate()
+        XCTAssertTrue(expired.expire())
+        late.fate = expired
+        let afterTheAnswer = await service.handle(late)
+        XCTAssertEqual(try object(afterTheAnswer)["error"] as? String, "timedOut")
+        XCTAssertNil(blocking.pauseEnd(of: night.id, at: clock.now))
+        late.fate = PhoneLinkRequestFate()
         let inTime = await service.handle(late)
         XCTAssertEqual(inTime.status, 200)
+        XCTAssertFalse(try XCTUnwrap(late.fate).expire(), "begun: the deadline can no longer say « nothing applied »")
+    }
+
+    /// Lot G: at 10 s the phone reads `timedOut` (not a cut connection) when the handler has not begun, and the real
+    /// answer when it has.
+    func testTheServerAnswersTimedOutOnlyForARequestNotBegun() async throws {
+        func serve(begins: Bool) async throws -> String {
+            let server = PhoneLinkServer(host: "127.0.0.1", port: 0) { request, _ in
+                if begins { XCTAssertEqual(request.fate?.begin(), true) }
+                try? await Task.sleep(nanoseconds: 750_000_000)
+                return request.fate?.begin() == true ? .json(["status": "applied"]) : .timedOut
+            }
+            server.readTimeout = 0.5
+            let ready = expectation(description: "listening")
+            final class Box: @unchecked Sendable { var port: UInt16 = 0 }
+            let box = Box()
+            server.onState = { state in if case .ready(let port) = state, box.port == 0 { box.port = port; ready.fulfill() } }
+            try server.start()
+            defer { server.stop() }
+            await fulfillment(of: [ready], timeout: 5)
+            let port = box.port
+            let socket = try Self.connect(port)
+            defer { close(socket) }
+            return await Task.detached { Self.exchange(socket, "GET /v1/status HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\n") }.value
+        }
+        let waiting = try await serve(begins: false)
+        XCTAssertTrue(waiting.hasPrefix("HTTP/1.1 503 "), waiting)
+        XCTAssertTrue(waiting.contains(#""error":"timedOut""#), waiting)
+        let begun = try await serve(begins: true)
+        XCTAssertTrue(begun.hasPrefix("HTTP/1.1 200 OK\r\n"), begun)
+        XCTAssertTrue(begun.contains(#""status":"applied""#), begun)
     }
 
     func testUsageDaysFarFromTodayAreRefused() async throws {
