@@ -32,6 +32,14 @@ final class PhoneLinkServer: @unchecked Sendable {
     /// The port in use once ready (the asked one, or the system's pick for port 0).
     private var boundPort: UInt16?
     var onState: (@Sendable (State) -> Void)?
+    /// T-c1 J: `<name>.ts.net:<port>` when the member chose HTTPS (`tailscale serve`), else nil. Set from the main
+    /// thread, read on the server's queue.
+    var httpsHost: String? {
+        get { httpsLock.lock(); defer { httpsLock.unlock() }; return httpsStorage }
+        set { httpsLock.lock(); httpsStorage = newValue?.lowercased(); httpsLock.unlock() }
+    }
+    private let httpsLock = NSLock()
+    private var httpsStorage: String?
 
     init(host: String, port: UInt16, handler: @escaping Handler) {
         self.host = host; self.requestedPort = port; self.handler = handler
@@ -83,8 +91,10 @@ final class PhoneLinkServer: @unchecked Sendable {
     }
 
     /// Room for one more connection of `peer`, given the peers of the open ones.
-    static func mayAccept(peer: String, open: [String]) -> Bool {
-        open.count < maximumConnections && open.filter { $0 == peer }.count < maximumConnectionsPerPeer
+    /// `proxy`: the peer is this Mac's own Tailscale address, i.e. `tailscale serve` (T-c1 J) carrying every
+    /// browser of the HTTPS page: it may hold all the connections.
+    static func mayAccept(peer: String, open: [String], proxy: Bool = false) -> Bool {
+        open.count < maximumConnections && (proxy || open.filter { $0 == peer }.count < maximumConnectionsPerPeer)
     }
 
     /// Review T-c1 D, 4: a web page open on the Mac or in the tailnet must never reach the link (5 fake codes from a
@@ -95,11 +105,20 @@ final class PhoneLinkServer: @unchecked Sendable {
     /// `http://<host>:<port>` of this listener; any other `Origin` (another site, another port of the Mac, « null »,
     /// https, a name instead of the address) stays refused. Where the browser says how the request was made
     /// (`Sec-Fetch-Site`), a `/v1/` request that is not `same-origin` is refused too.
-    static func refusal(_ request: PhoneLinkRequest, host: String, port: UInt16) -> PhoneLinkResponse? {
-        if let origin = request.headers["origin"], origin != PhoneLinkWeb.origin(host: host, port: port) {
+    /// T-c1 J: with `https` (`<name>.ts.net:<port>`, the member chose HTTPS), `tailscale serve` brings the page's
+    /// requests with that `Host` (kept by the proxy) and the `Origin` `https://<name>.ts.net:<port>`; the plain
+    /// page's `Origin` is then refused (no browser speaks over plain HTTP any more). The app sends no `Origin` and
+    /// keeps the address of the QR code.
+    static func refusal(_ request: PhoneLinkRequest, host: String, port: UInt16, https: String? = nil) -> PhoneLinkResponse? {
+        let plain = "\(host):\(port)"
+        let named = request.headers["host"]?.lowercased()
+        let viaHTTPS = https != nil && named == https?.lowercased()
+        let pageOrigin = viaHTTPS ? https.map { PhoneLinkWeb.httpsOrigin($0.lowercased()) }
+            : (https == nil ? PhoneLinkWeb.origin(host: host, port: port) : nil)
+        if let origin = request.headers["origin"], origin != pageOrigin {
             return .error(.badRequest, "Requête venue d’une autre page web : refusée.")
         }
-        guard request.headers["host"] == "\(host):\(port)" else {
+        guard request.headers["host"] == plain || viaHTTPS else {
             return .error(.badRequest, "En-tête Host inattendu : utilisez l’adresse et le port du QR code.")
         }
         if request.path.hasPrefix("/v1/"), let site = request.headers["sec-fetch-site"], site != "same-origin" {
@@ -128,7 +147,7 @@ final class PhoneLinkServer: @unchecked Sendable {
 
     private func accept(_ connection: NWConnection) {
         guard let peer = Self.peerAddress(connection.endpoint), Self.serves(peer: peer, host: host),
-              Self.mayAccept(peer: peer, open: connections.values.map(\.peer)) else {
+              Self.mayAccept(peer: peer, open: connections.values.map(\.peer), proxy: httpsHost != nil && peer == host && PhoneLinkAddress.isTailscale(host)) else {
             connection.cancel(); return
         }
         let key = ObjectIdentifier(connection)
@@ -169,7 +188,7 @@ final class PhoneLinkServer: @unchecked Sendable {
                     self.send(.error(.throttled, "Trop de requêtes : réessayez dans une minute.", retryAfter: 60), on: connection)
                     return
                 }
-                if let refusal = Self.refusal(request, host: self.host, port: self.boundPort ?? self.requestedPort) {
+                if let refusal = Self.refusal(request, host: self.host, port: self.boundPort ?? self.requestedPort, https: self.httpsHost) {
                     self.send(refusal, on: connection)
                     return
                 }

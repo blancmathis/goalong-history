@@ -14,6 +14,11 @@ import LocalHistoryQueryCLI
     static let enabledKey = "goalong.phoneLink.enabled"
     static let releasePort: UInt16 = 47731
     static let developmentPort: UInt16 = 47732
+    /// T-c1 J: the HTTPS port of the web page in `tailscale serve` (443 and others may be the member's own).
+    static let releaseHTTPSPort: UInt16 = 47733
+    static let developmentHTTPSPort: UInt16 = 47734
+    /// `<name>.ts.net:<port>` once the member chose HTTPS and `tailscale serve` said yes.
+    static let httpsHostKey = "goalong.phoneLink.httpsHost"
 
     enum Status: Equatable {
         case off
@@ -30,8 +35,15 @@ import LocalHistoryQueryCLI
     @Published private(set) var revision = 0
     /// The member's switch, read once from the preferences (the views never read them).
     @Published private(set) var isEnabled: Bool
+    /// T-c1 J: `<name>.ts.net:<port>` of the HTTPS page, nil = plain address only.
+    @Published private(set) var httpsHost: String?
+    @Published private(set) var httpsBusy = false
+    /// The last HTTPS step's result, for the page (nil = nothing to say).
+    @Published private(set) var httpsMessage: String?
 
     let port: UInt16
+    let httpsPort: UInt16
+    private let tailscaleServe: PhoneLinkTailscaleServe
     /// Goalong Dev and tests only.
     let listensOnLoopback: Bool
     private let defaults: UserDefaults
@@ -49,9 +61,13 @@ import LocalHistoryQueryCLI
 
     init(defaults: UserDefaults = GoalongDefaults.standard, port: UInt16? = nil, loopback: Bool? = nil,
          interfaces: @escaping () -> [PhoneLinkAddress.Interface] = PhoneLinkAddress.interfaces,
-         makeService: @escaping @MainActor () -> PhoneLinkService = { PhoneLinkService() }) {
+         makeService: @escaping @MainActor () -> PhoneLinkService = { PhoneLinkService() },
+         httpsPort: UInt16? = nil, tailscaleServe: PhoneLinkTailscaleServe = PhoneLinkTailscaleServe()) {
         self.defaults = defaults
         self.port = port ?? (GoalongBuildChannel.current.isDevelopment ? Self.developmentPort : Self.releasePort)
+        self.httpsPort = httpsPort ?? (GoalongBuildChannel.current.isDevelopment ? Self.developmentHTTPSPort : Self.releaseHTTPSPort)
+        self.tailscaleServe = tailscaleServe
+        httpsHost = defaults.string(forKey: Self.httpsHostKey).flatMap { PhoneLinkTailscaleServe.isHostPort($0) ? $0 : nil }
         listensOnLoopback = loopback ?? GoalongBuildChannel.current.isDevelopment
         self.interfaces = interfaces
         self.makeService = makeService
@@ -92,6 +108,54 @@ import LocalHistoryQueryCLI
     var pairingURL: String? {
         guard case .listening(let address) = status else { return nil }
         return service.pairingURL(host: address, port: port)
+    }
+
+    // MARK: HTTPS (T-c1 J)
+
+    /// The target `tailscale serve` proxies to: this listener, on the Tailscale address.
+    var httpsTarget: String? {
+        guard case .listening(let address) = status else { return nil }
+        return "http://\(address):\(port)"
+    }
+
+    /// « Activer l’adresse HTTPS »: `tailscale serve` on `httpsPort`, tailnet only. On success the plain address
+    /// stops serving browsers, and the browsers linked over plain HTTP are removed (their token sits in the plain
+    /// origin's storage, which another machine could read under the same address).
+    func enableHTTPS() async {
+        guard let target = httpsTarget, !httpsBusy else { return }
+        httpsBusy = true; httpsMessage = nil
+        defer { httpsBusy = false; revision += 1 }
+        switch await tailscaleServe.enable(httpsPort: httpsPort, target: target) {
+        case .success(let hostPort):
+            setHTTPSHost(hostPort)
+            let web = service.devices.filter { $0.platform == "web" }
+            for device in web { service.removeDevice(device.id) }
+            retryUnsavedRemoval()
+            httpsMessage = web.isEmpty ? nil : (web.count == 1
+                ? "Le navigateur relié en HTTP a été retiré : reliez-le de nouveau à l’adresse HTTPS."
+                : "\(web.count) navigateurs reliés en HTTP ont été retirés : reliez-les de nouveau à l’adresse HTTPS.")
+        case .failure(let failure):
+            httpsMessage = failure.message
+        }
+    }
+
+    /// « Retirer l’adresse HTTPS »: removes Goalong's entry only; the plain address serves browsers again.
+    func disableHTTPS() async {
+        guard let hostPort = httpsHost, !httpsBusy else { return }
+        httpsBusy = true; httpsMessage = nil
+        defer { httpsBusy = false; revision += 1 }
+        let target = httpsTarget ?? tailscaleAddress.map { "http://\($0):\(port)" } ?? ""
+        switch await tailscaleServe.disable(httpsPort: httpsPort, hostPort: hostPort, target: target) {
+        case .success: setHTTPSHost(nil)
+        case .failure(let failure): httpsMessage = failure.message
+        }
+    }
+
+    private func setHTTPSHost(_ value: String?) {
+        if let value { defaults.set(value, forKey: Self.httpsHostKey) } else { defaults.removeObject(forKey: Self.httpsHostKey) }
+        httpsHost = value
+        tailscaleServer?.httpsHost = value
+        loopbackServer?.httpsHost = value
     }
 
     // MARK: Page
@@ -207,6 +271,7 @@ import LocalHistoryQueryCLI
             guard let self else { return .error(.disabled, "Liaison coupée.") }
             return await self.answer(request)
         }
+        server.httpsHost = httpsHost
         server.onState = { [weak self, weak server] state in
             Task { @MainActor in
                 guard let self, let server else { return }
@@ -238,8 +303,18 @@ import LocalHistoryQueryCLI
         updateStatus()
     }
 
+    /// T-c1 J: with HTTPS chosen, the page asked at the plain address (`Host` other than the HTTPS name) is the
+    /// moved page; its files and every `/v1/` route stay (the app, and `refusal` already turned browsers away).
+    static func movedPage(_ request: PhoneLinkRequest, https: String?) -> PhoneLinkResponse? {
+        guard let https, request.method == "GET", request.path == "/", request.headers["host"]?.lowercased() != https.lowercased() else {
+            return nil
+        }
+        return PhoneLinkWeb.movedResponse(to: https.lowercased())
+    }
+
     private func answer(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
         guard isEnabled else { return .error(.disabled, "La liaison téléphone est coupée sur le Mac.") }
+        if let moved = Self.movedPage(request, https: httpsHost) { return moved }
         let response = await service.handle(request)
         retryUnsavedRemoval()
         return response

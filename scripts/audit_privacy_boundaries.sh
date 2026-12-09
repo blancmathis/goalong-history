@@ -23,6 +23,7 @@ SHELL_EXECUTION_FORBIDDEN='NSAppleScript|osascript|NSTask|/bin/sh|/bin/bash'
 CODEX_BRIDGE="$ROOT_DIR/Sources/LocalHistoryApp/ChatGPT/CodexAppServerClient.swift"
 BRAISE_GAMMA="$ROOT_DIR/Sources/LocalHistoryApp/Braise/BraiseGammaController.swift"
 PERSO_SELF_UPDATE="$ROOT_DIR/Sources/LocalHistoryApp/PersoSelfUpdate.swift"
+PHONE_LINK_TAILSCALE="$ROOT_DIR/Sources/LocalHistoryApp/PhoneLink/PhoneLinkTailscaleServe.swift"
 BRAISE_RUNTIME="$ROOT_DIR/Sources/LocalHistoryApp/Braise/BraiseRuntime.swift"
 CLIPBOARD_WRITER="$ROOT_DIR/Sources/LocalHistoryApp/GoalongClipboardWriter.swift"
 CLI_CONTRACT="$ROOT_DIR/Sources/LocalHistoryQueryCLI/GoalongCLIContract.swift"
@@ -154,7 +155,7 @@ fi
 # argument. No shell, arbitrary command, or user-provided argument vector is allowed.
 while IFS= read -r match; do
   file="${match%%:*}"
-  if [[ "$file" != "$BRAISE_GAMMA" && "$file" != "$CODEX_BRIDGE" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/PermissionRecovery.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/PermissionRepair.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/Blocking/GoalongGuardClient.swift" && "$file" != "$PERSO_SELF_UPDATE" ]]; then
+  if [[ "$file" != "$BRAISE_GAMMA" && "$file" != "$CODEX_BRIDGE" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/PermissionRecovery.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/PermissionRepair.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/Blocking/GoalongGuardClient.swift" && "$file" != "$PERSO_SELF_UPDATE" && "$file" != "$PHONE_LINK_TAILSCALE" ]]; then
     echo "Unexpected Process API outside the fixed Codex, self-relaunch, Braise restoration guardian and user-confirmed TCC reset boundaries: $match" >&2
     failed=true
   fi
@@ -518,6 +519,19 @@ if [[ -f "$PERSO_SELF_UPDATE" ]]; then
     || ! grep -Fq '#if GOALONG_PERSO' "$PERSO_SELF_UPDATE" \
     || grep -nE 'URLSession|NSWorkspace|openApplication|/bin/' "$PERSO_SELF_UPDATE"; then
     echo "The perso self-update may only start the verified staged relauncher, in perso builds." >&2; failed=true
+  fi
+fi
+if [[ -f "$PHONE_LINK_TAILSCALE" ]]; then
+  # T-c1 J: one Process, the Tailscale app's own CLI, four fixed argument lists (status, serve status, serve --bg
+  # --https=<port> <link>, serve --https=<port> off), only on the member's click. Never Funnel, never a shell.
+  if [[ "$(grep -c 'Process()' "$PHONE_LINK_TAILSCALE")" != 1 ]] \
+    || ! grep -Fq 'static let executable = "/Applications/Tailscale.app/Contents/MacOS/tailscale"' "$PHONE_LINK_TAILSCALE" \
+    || ! grep -Fq 'process.executableURL = URL(fileURLWithPath: executable)' "$PHONE_LINK_TAILSCALE" \
+    || ! grep -Fq '["serve", "--bg", "--https=\(httpsPort)", target]' "$PHONE_LINK_TAILSCALE" \
+    || ! grep -Fq '["serve", "--https=\(httpsPort)", "off"]' "$PHONE_LINK_TAILSCALE" \
+    || grep -nE '"funnel|"reset|"set-config|"advertise|"clear|run\(\[|URLSession|NSWorkspace' "$PHONE_LINK_TAILSCALE" \
+    || [[ "$(grep -cE 'await run\(Self\.(statusArguments|serveStatusArguments|enableArguments|disableArguments)' "$PHONE_LINK_TAILSCALE")" != "$(grep -cE 'await run\(' "$PHONE_LINK_TAILSCALE")" ]]; then
+    echo "The phone link may only run the Tailscale CLI's fixed serve commands (tailnet HTTPS, never Funnel)." >&2; failed=true
   fi
 fi
 if grep -R -nE 'Process\(|URLSession|AppPaths|NSApplication\.shared|capability-consent' "$ROOT_DIR/Sources/GoalongRelauncher"; then
