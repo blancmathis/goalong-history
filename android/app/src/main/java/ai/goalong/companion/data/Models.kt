@@ -79,15 +79,24 @@ data class PlanItem(
     val estimateMinutes: Int?,
     val status: String,
     val nextAction: String?,
+    /** « Fini quand… » : ce qui dit que l'action est faite. */
+    val doneWhen: String? = null,
 )
 
-data class AgendaSlot(val id: String, val title: String, val startMinute: Int, val endMinute: Int, val state: String)
+/** Plage de l'agenda. itemId : l'action du plan que cette plage sert (absent pour un repère comme « Sport »). */
+data class AgendaSlot(
+    val id: String,
+    val title: String,
+    val startMinute: Int,
+    val endMinute: Int,
+    val state: String,
+    val itemId: String? = null,
+)
 
 data class PlanProcess(
     val id: String,
     val title: String,
     val project: String?,
-    val agent: String?,
     val status: String,
     val question: String?,
 )

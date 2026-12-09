@@ -141,7 +141,7 @@ def sample_plan(day):
         "day": day, "revision": 3, "intention": "Finir la liaison téléphone",
         "items": [
             {"id": "a1", "title": "Relire le diff Android", "project": "Goalong", "estimateMinutes": 45, "status": "open",
-             "nextAction": "Ouvrir les captures"},
+             "nextAction": "Ouvrir les captures", "doneWhen": "Revue écrite"},
             {"id": "a2", "title": "Répondre à Florent", "estimateMinutes": 15, "status": "done"},
             {"id": "a3", "title": "Préparer la démo", "project": "Goalong", "estimateMinutes": 60, "status": "open"},
             {"id": "a4", "title": "Ranger les reçus", "status": "moved", "toDay": "2026-12-10"},

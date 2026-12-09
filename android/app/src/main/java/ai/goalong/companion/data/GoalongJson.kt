@@ -102,6 +102,7 @@ object GoalongJson {
                 startMinute = s.int("startMinute") ?: minuteOf(s.str("start")) ?: 0,
                 endMinute = s.int("endMinute") ?: minuteOf(s.str("end")) ?: 0,
                 state = s.str("state") ?: "planned",
+                itemId = s.str("itemId")?.takeIf { it.isNotBlank() },
             )
         }.sortedBy { it.startMinute }
         return DayPlan(
@@ -115,6 +116,7 @@ object GoalongJson {
                     estimateMinutes = i.int("estimateMinutes"),
                     status = i.str("status") ?: "open",
                     nextAction = i.str("nextAction"),
+                    doneWhen = i.str("doneWhen"),
                 )
             },
             agenda = slots,
@@ -123,7 +125,6 @@ object GoalongJson {
                     id = p.str("id") ?: "",
                     title = p.str("title") ?: "",
                     project = p.str("project"),
-                    agent = p.str("agent"),
                     status = p.str("status") ?: "queued",
                     question = p.str("question"),
                 )

@@ -22,6 +22,10 @@ import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -87,13 +91,13 @@ class ScreenCapturesTest {
         """))
         val plan = GoalongJson.plan(JSONObject("""
           {"schema":1,"day":"$day","intention":"Finir la liaison téléphone",
-           "items":[{"id":"a1","title":"Relire le diff Android","project":"Goalong","estimateMinutes":45,"status":"open","nextAction":"Ouvrir les captures"},
+           "items":[{"id":"a1","title":"Relire le diff Android","project":"Goalong","estimateMinutes":45,"status":"open","nextAction":"Ouvrir les captures","doneWhen":"Revue écrite"},
                     {"id":"a2","title":"Répondre à Florent","estimateMinutes":15,"status":"done"},
                     {"id":"a3","title":"Préparer la démo","project":"Goalong","estimateMinutes":60,"status":"open"},
                     {"id":"a4","title":"Ranger les reçus","status":"moved","toDay":"2026-12-10"}],
            "agenda":[
              {"id":"s1","title":"Travail profond : liaison","start":"09:00","end":"11:00","state":"done","fixed":false},
-             {"id":"s2","title":"Relire le diff Android","start":"14:00","end":"15:30","state":"active","fixed":false},
+             {"id":"s2","title":"Relire le diff Android","start":"14:00","end":"15:30","state":"active","fixed":false,"itemId":"a1"},
              {"id":"s3","title":"Sport","start":"18:00","end":"19:00","state":"planned","fixed":true}],
            "processes":[{"id":"p1","title":"Lot A : liaison Mac","project":"Goalong","status":"running"},
                         {"id":"p2","title":"Lot B : app Android","project":"Goalong","status":"waitingForYou","question":"Installer l'APK sur le Pixel ?"}]}
@@ -189,7 +193,67 @@ class ScreenCapturesTest {
         shot("06-pause-mot-de-passe")
     }
 
-    @Test fun aFaire() { render(linkedState(Tab.PLAN)); text("Lecture seule."); text("1 fait sur 4"); shot("07-a-faire") }
+    @Test fun aFaire() {
+        render(linkedState(Tab.PLAN))
+        text("Lecture seule")
+        // Reportée : hors du compte. La plage active et son action : une seule ligne, dans « En cours ».
+        text("1 action faite sur 3")
+        text("En cours · 3")
+        text("Aujourd’hui · 2")
+        assertTrue(compose.onAllNodesWithText("Relire le diff Android").fetchSemanticsNodes().size == 1)
+        text("Attend votre réponse")
+        shot("07-a-faire")
+        // Rien ne se coche ni ne s'ouvre : aucune ligne du plan n'est cliquable.
+        compose.onNodeWithText("Relire le diff Android").assertHasNoClickAction()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Le plan se modifie dans Goalong sur le Mac", substring = true))
+        text("Faites · 2")
+        text("Reportées ou abandonnées · 1")
+        shot("30-a-faire-suite")
+    }
+
+    @Test fun aFaireMacInjoignable() {
+        // Le plan lu avant reste affiché, grisé ; le bandeau dit de quand il date.
+        render(linkedState(Tab.PLAN).copy(error = "Mac injoignable.", errorCode = "unreachable"))
+        text("Mac injoignable. Dernières données : il y a 1 min.")
+        text("En cours · 3")
+        shot("31-a-faire-mac-injoignable")
+    }
+
+    @Test fun aFaireMacInjoignableSansDonnees() {
+        // Premier lancement sans réponse du Mac : rien à montrer, et on le dit.
+        render(UiState(pairing = pairing, tab = Tab.PLAN, error = "Mac injoignable.", errorCode = "unreachable"))
+        text("Mac injoignable.")
+        text("Les données arriveront dès que le Mac répondra")
+        compose.onNodeWithText("Pas de plan", substring = true).assertDoesNotExist()
+        shot("32-a-faire-mac-injoignable-sans-donnees")
+    }
+
+    @Test fun aFaireToutEstFait() {
+        val plan = GoalongJson.plan(JSONObject("""
+          {"day":"$day","intention":"Finir la liaison téléphone",
+           "items":[{"id":"a1","title":"Relire le diff Android","project":"Goalong","estimateMinutes":45,"status":"done"},
+                    {"id":"a2","title":"Répondre à Florent","estimateMinutes":15,"status":"done"}],
+           "agenda":[{"id":"s1","title":"Travail profond","start":"09:00","end":"11:00","state":"done","fixed":false,"itemId":"a1"}],
+           "processes":[]}
+        """))
+        render(linkedState(Tab.PLAN).copy(plan = plan))
+        text("2 actions faites sur 2")
+        text("Tout est fait pour aujourd’hui.")
+        shot("33-a-faire-tout-est-fait")
+    }
+
+    @Test fun aFairePlanIllisible() {
+        // Le reste a été lu, pas le plan : pas de bandeau commun, le message est dans l'onglet.
+        render(linkedState(Tab.PLAN).copy(planError = "Réponse illisible du Mac."))
+        text("Le plan n’a pas pu être lu.")
+        text("Ce qui suit date de la lecture d’avant.")
+        shot("34-a-faire-plan-illisible")
+    }
+
+    @Test fun planAbsentSombre() {
+        render(linkedState(Tab.PLAN).copy(plan = null, planLoaded = true), dark = true)
+        shot("35-plan-absent-sombre")
+    }
 
     @Test fun reglages() { render(linkedState(Tab.SETTINGS)); text("Dernier contact"); shot("08-reglages") }
 
@@ -234,7 +298,8 @@ class ScreenCapturesTest {
 
     @Test fun planAbsent() {
         render(linkedState(Tab.PLAN).copy(plan = null, planLoaded = true))
-        text("Pas de plan pour aujourd'hui")
+        text("Pas de plan pour aujourd’hui")
+        text("rien ne se crée depuis le téléphone")
         shot("15-plan-absent")
     }
 

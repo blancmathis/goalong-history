@@ -135,8 +135,13 @@ private fun isMacDevice(d: DeviceToday) = d.platform == "mac" || d.platform == "
 @Composable
 fun LoadingOrEmpty(state: UiState) {
     SectionCard {
-        if (state.refreshing) Text("Chargement depuis le Mac…", style = MaterialTheme.typography.bodyLarge)
-        else Text("Pas encore de données. Tire vers le bas pour actualiser.", style = MaterialTheme.typography.bodyLarge)
+        val text = when {
+            state.refreshing -> "Lecture des données du Mac…"
+            // Le bandeau du dessus dit pourquoi ; ici, ce qui va se passer.
+            state.error != null -> "Rien à afficher pour l’instant. Les données arriveront dès que le Mac répondra."
+            else -> "Pas encore de données. Tirez vers le bas pour actualiser."
+        }
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

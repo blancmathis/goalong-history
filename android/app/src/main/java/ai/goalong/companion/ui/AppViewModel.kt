@@ -54,6 +54,8 @@ data class UiState(
     val blockLists: List<BlockList> = emptyList(),
     val plan: DayPlan? = null,
     val planLoaded: Boolean = false,
+    /** Le plan seul n'a pas pu être lu (le reste oui) : message à montrer dans « À faire ». */
+    val planError: String? = null,
     val refreshing: Boolean = false,
     val error: String? = null,
     /** Code de la dernière erreur de lecture : « unreachable », « vpnOff », « disabled », « throttled »… */
@@ -242,6 +244,7 @@ class AppViewModel @JvmOverloads constructor(
                         blockLists = loaded.lists ?: it.blockLists,
                         plan = loaded.plan.getOrNull() ?: if (loaded.plan.isSuccess) null else it.plan,
                         planLoaded = loaded.plan.isSuccess || it.planLoaded,
+                        planError = loaded.plan.exceptionOrNull()?.let { e -> (e as? GoalongApiException)?.message ?: "Réponse illisible du Mac." },
                         lastRefreshMillis = System.currentTimeMillis(),
                     )
                 }
