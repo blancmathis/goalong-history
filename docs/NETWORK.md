@@ -130,9 +130,10 @@ or expired claim is not retried.
 
 « Liaison téléphone » lets the member's own phone read the day and send its screen time. It is off by
 default and listens only after the member switches it on in the page **Téléphone**. Then
-`PhoneLinkServer.swift` binds two exact addresses, never `0.0.0.0` and never the local Wi-Fi: the Mac's
-Tailscale IPv4 (100.64.0.0/10 on a `utun` interface) and `127.0.0.1`, port 47731 (47732 for Goalong
-Dev). A peer outside 100.64.0.0/10 or loopback is closed without an answer. Encryption comes from
+`PhoneLinkServer.swift` binds one exact address, never `0.0.0.0` and never the local Wi-Fi: the Mac's
+Tailscale IPv4 (100.64.0.0/10 on a `utun` interface), port 47731. Without Tailscale nothing listens.
+Goalong Dev (port 47732) and the tests also bind `127.0.0.1`; a release never does, so no local page or
+other account reaches the link through loopback. A peer outside 100.64.0.0/10 is closed without an answer. Encryption comes from
 Tailscale's WireGuard tunnel; Goalong never uses Tailscale Funnel or a public `tailscale serve`. The
 macOS firewall may ask once whether Goalong may accept incoming connections.
 

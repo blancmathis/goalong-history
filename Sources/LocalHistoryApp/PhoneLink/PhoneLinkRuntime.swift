@@ -6,7 +6,9 @@ import LocalHistoryCore
 import LocalHistoryQueryCLI
 
 /// T-c1: the « Liaison téléphone » switch (off by default) and its listeners. On: Goalong listens on its Tailscale
-/// address and on 127.0.0.1, port 47731 (47732 for Goalong Dev, so both can run). Off: nothing listens.
+/// address only, port 47731 (47732 for Goalong Dev, so both can run). Off: nothing listens.
+/// 127.0.0.1 listens too in Goalong Dev and in tests, never in a release (review T-c1 D, 13): any local process,
+/// any other macOS account and any browser of the Mac would reach `/v1/pair` there.
 @MainActor final class PhoneLinkRuntime: ObservableObject {
     static let shared = PhoneLinkRuntime()
     static let enabledKey = "goalong.phoneLink.enabled"
@@ -17,7 +19,7 @@ import LocalHistoryQueryCLI
         case off
         /// On: the Tailscale listener is starting.
         case starting
-        /// On, but no Tailscale address on this Mac: only 127.0.0.1 listens.
+        /// On, but no Tailscale address on this Mac: nothing the phone can reach (in a release, nothing listens).
         case noTailscale
         case listening(address: String)
         case failed(String)
@@ -30,6 +32,8 @@ import LocalHistoryQueryCLI
     @Published private(set) var isEnabled: Bool
 
     let port: UInt16
+    /// Goalong Dev and tests only.
+    let listensOnLoopback: Bool
     private let defaults: UserDefaults
     private let interfaces: () -> [PhoneLinkAddress.Interface]
     private let makeService: @MainActor () -> PhoneLinkService
@@ -43,11 +47,12 @@ import LocalHistoryQueryCLI
     private var tailscaleState: PhoneLinkServer.State?
     private var loopbackState: PhoneLinkServer.State?
 
-    init(defaults: UserDefaults = GoalongDefaults.standard, port: UInt16? = nil,
+    init(defaults: UserDefaults = GoalongDefaults.standard, port: UInt16? = nil, loopback: Bool? = nil,
          interfaces: @escaping () -> [PhoneLinkAddress.Interface] = PhoneLinkAddress.interfaces,
          makeService: @escaping @MainActor () -> PhoneLinkService = { PhoneLinkService() }) {
         self.defaults = defaults
         self.port = port ?? (GoalongBuildChannel.current.isDevelopment ? Self.developmentPort : Self.releasePort)
+        listensOnLoopback = loopback ?? GoalongBuildChannel.current.isDevelopment
         self.interfaces = interfaces
         self.makeService = makeService
         isEnabled = defaults.bool(forKey: Self.enabledKey)
@@ -76,6 +81,9 @@ import LocalHistoryQueryCLI
     }
 
     func shutdown() { end(); retrySave(); saveRetryTimer?.invalidate(); saveRetryTimer = nil; started = false }
+
+    /// The addresses with a listener now (tests, diagnostics).
+    var listenerHosts: [String] { [tailscaleServer, loopbackServer].compactMap { $0?.host } }
 
     /// The Tailscale address the phone should use, when there is one.
     var tailscaleAddress: String? { PhoneLinkAddress.tailscaleIPv4(interfaces()) }
@@ -158,7 +166,7 @@ import LocalHistoryQueryCLI
     /// changed Tailscale address gets its own listener.
     private func syncTailscale() {
         guard isEnabled else { return }
-        if loopbackServer == nil {
+        if listensOnLoopback, loopbackServer == nil {
             loopbackState = nil
             loopbackServer = makeServer(host: "127.0.0.1", tailscale: false)
         }

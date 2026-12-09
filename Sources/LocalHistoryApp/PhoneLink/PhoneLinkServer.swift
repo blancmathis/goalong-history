@@ -2,9 +2,10 @@
 import Foundation
 import Network
 
-/// T-c1: the phone link's TCP listeners. One per exact address (Tailscale IPv4, 127.0.0.1), never a wildcard.
+/// T-c1: the phone link's TCP listeners. One per exact address (the Tailscale IPv4; 127.0.0.1 in Goalong Dev and
+/// tests only, see PhoneLinkRuntime), never a wildcard.
 /// A connection carries one request: read until complete (10 s at most), answer, close.
-/// Only peers in 100.64.0.0/10 or on loopback are served; others are closed without a word.
+/// Only peers in 100.64.0.0/10 are served (loopback peers on the loopback listener only); others are closed without a word.
 final class PhoneLinkServer: @unchecked Sendable {
     typealias Handler = @Sendable (PhoneLinkRequest, String) async -> PhoneLinkResponse
     /// `waiting`: Network will retry by itself (no network yet); `failed`: this listener is over.
@@ -65,6 +66,11 @@ final class PhoneLinkServer: @unchecked Sendable {
         return "Écoute impossible (\(error.localizedDescription))."
     }
 
+    /// Tailscale peers on every listener; a loopback peer only on the loopback listener (Goalong Dev, tests).
+    static func serves(peer: String, host: String) -> Bool {
+        PhoneLinkAddress.isTailscale(peer) || (PhoneLinkAddress.isLoopback(host) && PhoneLinkAddress.isLoopback(peer))
+    }
+
     /// The peer's IPv4, or nil.
     static func peerAddress(_ endpoint: NWEndpoint) -> String? {
         guard case .hostPort(let host, _) = endpoint else { return nil }
@@ -81,7 +87,7 @@ final class PhoneLinkServer: @unchecked Sendable {
     private func accept(_ connection: NWConnection) {
         guard connections.count < Self.maximumConnections,
               let peer = Self.peerAddress(connection.endpoint),
-              PhoneLinkAddress.isTailscale(peer) || PhoneLinkAddress.isLoopback(peer) else {
+              Self.serves(peer: peer, host: host) else {
             connection.cancel(); return
         }
         let key = ObjectIdentifier(connection)

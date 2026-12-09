@@ -593,16 +593,40 @@ import XCTest
         let suite = "phone-link-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let runtime = PhoneLinkRuntime(defaults: defaults, port: 0, interfaces: { [] }, makeService: { self.service() })
+        let runtime = PhoneLinkRuntime(defaults: defaults, port: 0, loopback: true, interfaces: { [] }, makeService: { self.service() })
         runtime.start()
         XCTAssertFalse(runtime.isEnabled)
         XCTAssertEqual(runtime.status, .off)
+        XCTAssertEqual(runtime.listenerHosts, [])
         runtime.setEnabled(true)
         XCTAssertTrue(runtime.isEnabled)
+        XCTAssertEqual(runtime.listenerHosts, ["127.0.0.1"], "Goalong Dev and tests: loopback too")
         XCTAssertNil(runtime.pairingURL, "no QR without a Tailscale address")
         runtime.setEnabled(false)
         XCTAssertEqual(runtime.status, .off)
+        XCTAssertEqual(runtime.listenerHosts, [])
         runtime.shutdown()
+    }
+
+    /// Review T-c1 D, 13 (decided): a release listens on the Tailscale address only, never on 127.0.0.1.
+    func testAReleaseNeverListensOnLoopback() throws {
+        let suite = "phone-link-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // The test process is not Goalong Dev: the default is the release's.
+        let release = PhoneLinkRuntime(defaults: defaults, port: 0, interfaces: { [] }, makeService: { self.service() })
+        XCTAssertFalse(release.listensOnLoopback)
+        release.start()
+        release.setEnabled(true)
+        XCTAssertEqual(release.listenerHosts, [], "no Tailscale: nothing listens")
+        XCTAssertEqual(release.status, .noTailscale)
+        release.shutdown()
+        // A loopback peer is served by the loopback listener only; a LAN or public peer never.
+        XCTAssertTrue(PhoneLinkServer.serves(peer: "100.111.37.125", host: "100.64.0.1"))
+        XCTAssertFalse(PhoneLinkServer.serves(peer: "127.0.0.1", host: "100.64.0.1"))
+        XCTAssertTrue(PhoneLinkServer.serves(peer: "127.0.0.1", host: "127.0.0.1"))
+        XCTAssertFalse(PhoneLinkServer.serves(peer: "192.168.1.20", host: "127.0.0.1"))
+        XCTAssertFalse(PhoneLinkServer.serves(peer: "8.8.8.8", host: "100.64.0.1"))
     }
 }
 #endif

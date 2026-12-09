@@ -228,7 +228,8 @@ class CapabilityManifestTests(unittest.TestCase):
             with self.subTest(field=key):
                 self.fails(lambda value: value["network"]["phoneLink"].pop(key))
         for key, replacement in [("defaultEnabled", True), ("wildcardBind", True), ("localWiFi", True),
-                                 ("listEdits", True), ("outboundRequests", True)]:
+                                 ("listEdits", True), ("outboundRequests", True),
+                                 ("bindAddresses", ["tailscale-ipv4-100.64.0.0/10-on-utun", "127.0.0.1"])]:
             with self.subTest(field=key):
                 self.fails(lambda value: value["network"]["phoneLink"].update({key: replacement}))
         self.fails(lambda value: value["dataAccess"]["newInstallDefaults"].update(phoneLink=True))
