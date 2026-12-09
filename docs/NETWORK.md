@@ -134,9 +134,11 @@ default and listens only after the member switches it on in the page **Télépho
 Tailscale IPv4 (100.64.0.0/10 on a `utun` interface), port 47731. Without Tailscale nothing listens.
 Goalong Dev (port 47732) and the tests also bind `127.0.0.1`; a release never does, so no local page or
 other account reaches the link through loopback. A peer outside 100.64.0.0/10 is closed without an answer.
-A web page never reaches it either: a request with an `Origin` header, a `Host` other than the listener's
-own `<address>:<port>`, or a `POST` that is not `application/json` is refused before anything is read
-from it, and no CORS header is ever sent. Encryption comes from
+A foreign web page never reaches it either: a request whose `Origin` header is not exactly the origin
+of the link's own page (`http://<address>:<port>` of the listener; see « Web page » below), a `Host`
+other than the listener's own `<address>:<port>`, a `/v1/` request the browser marks as not
+`same-origin` (`Sec-Fetch-Site`), or a `POST` that is not `application/json` is refused before anything
+is read from it, and no CORS header is ever sent. Encryption comes from
 Tailscale's WireGuard tunnel; Goalong never uses Tailscale Funnel or a public `tailscale serve`. The
 macOS firewall may ask once whether Goalong may accept incoming connections.
 
@@ -148,7 +150,42 @@ token. The Mac keeps only its SHA-256, in `PhoneLink/devices.json` (folder `0700
 Removing a device on the Mac revokes it at once. Each peer is limited to 120 requests a minute. Goalong
 Dev never receives the linked devices: `make dev` does not clone `PhoneLink/`.
 
-Routes: `POST /v1/pair`, `GET /v1/status`, `GET /v1/today` (devices' active time, lists, quotas,
+Web page. For a phone without the app (iPhone, any browser), the same listener serves one page:
+`GET /` (HTML with its style sheet and its script inline), `GET /manifest.webmanifest`, `GET /icon.svg`
+and `GET /apple-touch-icon.png`. These four files hold no data and need no token; every `/v1/` route
+still asks for the device token. The page loads nothing from another host: its
+`Content-Security-Policy` is `default-src 'none'` plus the SHA-256 of its one script and its one style
+sheet, `img-src`, `connect-src` and `manifest-src` limited to `'self'`, and `frame-ancestors 'none'`
+(no frame, no inline handler, no `eval`). The sources are in `Sources/LocalHistoryApp/PhoneLink/Web/`;
+`scripts/generate_phone_link_web.py` joins them into `PhoneLinkWebAssets.swift`, and
+`PhoneLinkWebTests` fails when the two differ. The page pairs with the same 8-symbol code
+(`platform: "web"`), reads the same routes, and can remove its own link (`POST /v1/unpair`).
+
+What the page keeps, and the risk. After pairing, the page keeps the device token and a random device
+id in the browser's `localStorage` for the origin `http://<address>:<port>`. It uses no cookie (a
+cookie would go to every port of the Mac) and no service worker. The password typed for a pause is never
+kept: the page sends it once in `POST /v1/requests` and empties the field before the answer; the browser
+may still offer to save it, which the member should decline. Consequences the member should know:
+- Anyone who holds the unlocked phone can open the page and read the day, the lists and the plan. They
+  cannot lift a block without the password. « Retirer » on the Mac, or « Retirer la liaison » on the
+  phone, ends it at once.
+- `localStorage` is not encrypted by the page. A script running in the page's origin could read the
+  token; the policy above, and the page writing every text of the Mac with `textContent`, are the
+  defence. Clearing the browser's site data removes the token (the Mac then still lists the device until
+  it is removed there).
+- The origin is an address and a port, over plain HTTP inside the tunnel. A browser cannot check that
+  Tailscale is connected. With Tailscale off on the phone, 100.64.0.0/10 is also the range of mobile
+  operators (CGNAT): a request of an open page (the token, or a typed password) could then leave in
+  clear towards another machine at that address, and that machine could serve its own page under the
+  same origin. The page is never cached (`no-store`), so it does not open without the Mac; the member
+  should use it with Tailscale connected only. The Android app refuses to speak without the VPN; a web
+  page has no such check. Serving the page over HTTPS on the tailnet name would close this risk and is
+  not done in v1.
+- On an iPhone, the page added to the home screen has its own storage: it is paired on its own, and
+  shows as a second device on the Mac.
+
+Routes: `GET /`, `GET /manifest.webmanifest`, `GET /icon.svg`, `GET /apple-touch-icon.png` (the page,
+no data), `POST /v1/unpair` (the device removes itself), `POST /v1/pair`, `GET /v1/status`, `GET /v1/today` (devices' active time, lists, quotas,
 pauses), `GET /v1/block-lists` (read-only lists), `GET /v1/plan` (the day's items, agenda and agent
 processes, without links or instructions) and `POST /v1/device-usage` (the phone's own days, stored as
 `goalong device-usage import` would; a phone cannot write another device's file). `POST /v1/requests`

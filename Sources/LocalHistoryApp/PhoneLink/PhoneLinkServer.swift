@@ -91,10 +91,19 @@ final class PhoneLinkServer: @unchecked Sendable {
     /// page cancelled the pairing code). A browser adds `Origin` to every cross-site POST, cannot send
     /// `application/json` without a preflight (never granted: no CORS header here), and after a DNS rebinding names
     /// its own host. The phone's app names `<ip>:<port>` from the QR code and sends JSON. Nil = served.
+    /// T-c1 H: one page may speak, the one this listener serves itself (`PhoneLinkWeb`). Its `Origin` is exactly
+    /// `http://<host>:<port>` of this listener; any other `Origin` (another site, another port of the Mac, « null »,
+    /// https, a name instead of the address) stays refused. Where the browser says how the request was made
+    /// (`Sec-Fetch-Site`), a `/v1/` request that is not `same-origin` is refused too.
     static func refusal(_ request: PhoneLinkRequest, host: String, port: UInt16) -> PhoneLinkResponse? {
-        guard request.headers["origin"] == nil else { return .error(.badRequest, "Requête venue d’une page web : refusée.") }
+        if let origin = request.headers["origin"], origin != PhoneLinkWeb.origin(host: host, port: port) {
+            return .error(.badRequest, "Requête venue d’une autre page web : refusée.")
+        }
         guard request.headers["host"] == "\(host):\(port)" else {
             return .error(.badRequest, "En-tête Host inattendu : utilisez l’adresse et le port du QR code.")
+        }
+        if request.path.hasPrefix("/v1/"), let site = request.headers["sec-fetch-site"], site != "same-origin" {
+            return .error(.badRequest, "Requête venue d’une autre page web : refusée.")
         }
         if request.method == "POST" {
             let type = (request.headers["content-type"] ?? "").split(separator: ";").first

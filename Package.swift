@@ -25,6 +25,8 @@ let appExcludes: [String] = [
     "CommitmentUploader.swift",
     "LocalOnlySoftwareUpdateManager.swift",
     "LocalOnlyCodexAppServerClient.swift",
+    // T-c1 H: sources of the phone link's web page, joined into PhoneLinkWebAssets.swift by scripts/generate_phone_link_web.py.
+    "PhoneLink/Web",
 ]
 let appSwiftSettings: [SwiftSetting] = [.define("GOALONG_UNIFIED_APP")]
 let appTestExcludes: [String] = [

@@ -124,6 +124,11 @@ struct PhoneLinkPage: View {
                 }
                 Text("Scannez le QR code avec l’app Goalong du téléphone, ou tapez le code.")
                     .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                if let address = Self.webAddress(runtime.status, port: runtime.port) {
+                    Text("iPhone ou autre navigateur : ouvrez \(address) dans Safari, puis tapez le code.")
+                        .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled).accessibilityIdentifier("phone-link-web-address")
+                }
                 Button("Annuler") { runtime.cancelPairing() }.buttonStyle(LHSecondaryButtonStyle())
             }
         }
@@ -180,6 +185,13 @@ struct PhoneLinkPage: View {
             parts.append("écran aujourd’hui : \(DashboardFormatters.duration(minutes: screenSeconds / 60))")
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// The address of the web page (T-c1 H), when the link listens. The address itself, never a name: the listener
+    /// refuses any other `Host`.
+    static func webAddress(_ status: PhoneLinkRuntime.Status, port: UInt16) -> String? {
+        guard case .listening(let address) = status else { return nil }
+        return PhoneLinkWeb.origin(host: address, port: port)
     }
 
     static func platformName(_ platform: String) -> String {

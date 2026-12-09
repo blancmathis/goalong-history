@@ -27,7 +27,9 @@ FORBIDDEN_LOCAL_ENTITLEMENTS = {
     "com.apple.security.get-task-allow",
 }
 PHONE_LINK_ROUTES = ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
-                     "POST /v1/requests", "GET /v1/plan"]
+                     "POST /v1/requests", "GET /v1/plan", "POST /v1/unpair"]
+# T-c1 H: the web page the link serves itself (no data, no token).
+PHONE_LINK_WEB_FILES = ["GET /", "GET /manifest.webmanifest", "GET /icon.svg", "GET /apple-touch-icon.png"]
 TRANSPORT_MARKERS = {
     "codexAppServer": b"app-server",
     "managedOAuth": b"account/login/start",
@@ -430,7 +432,17 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
                 "requestBodyMaximumBytes": 2 * 1024 * 1024,
                 "smallRequestBodyMaximumBytes": 8 * 1024,
                 "connections": "16-open-4-per-address-10-seconds",
-                "browserRequests": "refused-origin-header-foreign-host-or-non-json-post-no-cors",
+                "browserRequests": "refused-unless-origin-is-exactly-the-listeners-own-page-foreign-host-or-non-json-post-no-cors",
+                "webPage": {
+                    "files": PHONE_LINK_WEB_FILES,
+                    "tokenRequired": False,
+                    "holdsData": False,
+                    "externalResources": False,
+                    "contentSecurityPolicy": "default-src-none-inline-script-and-style-by-sha256-self-images-fetch-manifest-no-frames",
+                    "clientTokenStorage": "browser-localStorage-of-the-page-origin-no-cookie-no-service-worker",
+                    "passwordStorage": "never-sent-once-field-emptied",
+                    "transportCheckedByPage": False,
+                },
                 "wrongPasswordsPerDevicePerDay": 5,
                 "routes": PHONE_LINK_ROUTES,
                 "writes": "own-device-usage-days-and-password-checked-releases",

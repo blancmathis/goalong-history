@@ -62,6 +62,10 @@ enum PhoneLinkErrorCode: String {
 struct PhoneLinkResponse: Equatable {
     var status: Int
     var body: Data
+    /// JSON for every `/v1/` route; the web page and its files name their own type (`PhoneLinkWeb`).
+    var contentType = "application/json; charset=utf-8"
+    /// More header lines (« Name: value »), for the web page: its Content-Security-Policy.
+    var headers: [String] = []
 
     /// A JSON object answer (sorted keys: stable for tests and diffs).
     static func json(_ object: [String: Any], status: Int = 200) -> PhoneLinkResponse {
@@ -106,9 +110,13 @@ struct PhoneLinkResponse: Equatable {
     /// The bytes on the wire. `Connection: close`: the server ends the connection after each answer.
     func serialized() -> Data {
         var head = "HTTP/1.1 \(status) \(Self.reason(status))\r\n"
-        head += "Content-Type: application/json; charset=utf-8\r\n"
+        head += "Content-Type: \(contentType)\r\n"
         head += "Content-Length: \(body.count)\r\n"
         head += "Cache-Control: no-store\r\n"
+        // Never read as another type, never embedded by a page of another origin. No CORS header, ever.
+        head += "X-Content-Type-Options: nosniff\r\n"
+        head += "Cross-Origin-Resource-Policy: same-origin\r\n"
+        for line in headers { head += line + "\r\n" }
         if let retry = retryAfterSeconds { head += "Retry-After: \(retry)\r\n" }
         head += "Connection: close\r\n\r\n"
         return Data(head.utf8) + body
@@ -159,8 +167,8 @@ enum PhoneLinkHTTPParser {
             guard !name.isEmpty, name.allSatisfy({ $0.isASCII && !$0.isWhitespace }) else {
                 return .invalid(.error(.badRequest, "En-tête invalide."))
             }
-            // A repeated Content-Length or Authorization is ambiguous: refused, never guessed.
-            if headers[name] != nil, ["content-length", "authorization", "host", "transfer-encoding"].contains(name) {
+            // A repeated Content-Length, Authorization, Host or Origin is ambiguous: refused, never guessed.
+            if headers[name] != nil, ["content-length", "authorization", "host", "transfer-encoding", "origin"].contains(name) {
                 return .invalid(.error(.badRequest, "En-tête en double."))
             }
             headers[name] = value
