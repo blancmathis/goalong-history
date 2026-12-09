@@ -67,7 +67,6 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
-        item { Banners(state, vm) }
         item {
             Text(
                 "Lever une limite demande ton mot de passe Goalong, comme sur le Mac. Une liste verrouillée ne se lève pas.",
@@ -93,9 +92,10 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
 }
 
 fun listStatusLine(l: ListToday): String {
-    Format.clock(l.pausedUntil)?.let { return "En pause jusqu'à $it" }
+    // L'état (« Active », « En pause ») est déjà dans la pastille : ici, seulement l'heure.
+    Format.clock(l.pausedUntil)?.let { return "Reprend à $it" }
     if (l.quotaReached && !l.activeNow) return "Quota du jour atteint"
-    if (l.activeNow) return Format.clock(l.activeUntil)?.let { "Active jusqu'à $it" } ?: "Active"
+    if (l.activeNow) return Format.clock(l.activeUntil)?.let { "Jusqu'à $it" } ?: "Sans heure de fin"
     l.nextRange?.let { r ->
         val start = Format.clock(r.start); val end = Format.clock(r.end)?.substringAfterLast(' ')
         if (start != null) return "Prochaine plage : " + start + (end?.let { "–$it" } ?: "")
@@ -218,7 +218,7 @@ private fun requestTitle(kind: RequestKind) = when (kind) {
 
 /** Secondes d'attente restantes après « trop d'essais » (0 si on peut réessayer). */
 @Composable
-private fun rememberWaitSeconds(retryAt: Long?): Long {
+internal fun rememberWaitSeconds(retryAt: Long?): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(retryAt) {
         while (retryAt != null && System.currentTimeMillis() < retryAt) {
@@ -236,6 +236,15 @@ private fun RequestBody(dialog: RequestDialog, form: RequestFormState, canSubmit
         RequestKind.STOP_ONCE -> "« " + dialog.list.name + " » s'arrête pour la plage en cours. Elle reviendra à la prochaine."
         else -> "« " + dialog.list.name + " » reprend toute seule après la pause."
     }
+    // Une réponse du Mac est affichée : elle seule parle (un seul message d'erreur).
+    val help: (@Composable () -> Unit)? = if (dialog.error != null) null else {
+        {
+            Text(
+                if (form.password.any { it.isUpperCase() }) "Ce que tu as tapé contient des majuscules : vérifie-les."
+                else "Attention aux majuscules : « Test123 » et « test123 » sont différents.",
+            )
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(explain, style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(
@@ -247,12 +256,7 @@ private fun RequestBody(dialog: RequestDialog, form: RequestFormState, canSubmit
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onDone = { if (canSubmit) vm.submitRequest(form.password) }),
             trailingIcon = { TextButton(onClick = { form.visible = !form.visible }) { Text(if (form.visible) "Masquer" else "Afficher") } },
-            supportingText = {
-                Text(
-                    if (form.password.any { it.isUpperCase() }) "Ce que tu as tapé contient des majuscules : vérifie-les."
-                    else "Attention aux majuscules : « Test123 » et « test123 » sont différents.",
-                )
-            },
+            supportingText = help,
             isError = dialog.error != null,
             modifier = Modifier.fillMaxWidth(),
         )

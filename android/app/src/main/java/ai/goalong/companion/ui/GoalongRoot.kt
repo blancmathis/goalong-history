@@ -1,6 +1,7 @@
 package ai.goalong.companion.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -122,11 +124,21 @@ fun GoalongContent(state: UiState, vm: AppViewModel, onScan: () -> Unit) {
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
             val inner = PaddingValues(top = 4.dp, bottom = 16.dp)
-            when (state.tab) {
-                Tab.TODAY -> TodayScreen(state, vm, inner)
-                Tab.LIMITS -> LimitsScreen(state, vm, inner)
-                Tab.PLAN -> PlanScreen(state, vm, inner)
-                Tab.SETTINGS -> SettingsScreen(state, vm, inner)
+            val dataTab = state.tab != Tab.SETTINGS
+            Column(Modifier.fillMaxSize()) {
+                Banners(state, vm, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
+                // Appareil retiré : les données d'une liaison morte ne sont plus montrées comme actuelles.
+                if (!(state.revoked && dataTab)) {
+                    // Dernière lecture en échec : ce qui reste à l'écran est grisé (le bandeau dit de quand il date).
+                    Box(Modifier.weight(1f).alpha(if (state.stale && dataTab) 0.55f else 1f)) {
+                        when (state.tab) {
+                            Tab.TODAY -> TodayScreen(state, vm, inner)
+                            Tab.LIMITS -> LimitsScreen(state, vm, inner)
+                            Tab.PLAN -> PlanScreen(state, vm, inner)
+                            Tab.SETTINGS -> SettingsScreen(state, vm, inner)
+                        }
+                    }
+                }
             }
         }
     }

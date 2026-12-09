@@ -72,25 +72,30 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
         ) {
             Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(72.dp))
         }
-        Text("Relie ton téléphone à ton Mac", style = MaterialTheme.typography.headlineMedium)
+        Text("Relie ce téléphone à ton Mac", style = MaterialTheme.typography.headlineSmall)
         Text(
             "Goalong sur ce téléphone montre ta journée, tes limites et ton plan. Il envoie aussi le temps d'écran du téléphone à Goalong sur ton Mac.",
             style = MaterialTheme.typography.bodyLarge,
             color = scheme.onSurfaceVariant,
         )
-        state.pairError?.let { Notice(it, warning = true) }
-
-        SectionCard {
-            Step(1, "Tailscale est actif sur ce téléphone et sur le Mac.")
-            Step(2, "Sur le Mac : Goalong → Téléphone → Relier un téléphone.")
-            Step(3, "Scanne le QR code, ou tape l'adresse et le code affichés.")
-        }
+        state.pairError?.let { Notice(it, tone = NoticeTone.WARNING) }
 
         val pending = state.pendingLink
+        // QR lu : les trois étapes sont faites, il reste à confirmer.
+        if (pending == null) {
+            SectionCard {
+                Step(1, "Active Tailscale sur ce téléphone et sur le Mac.")
+                Step(2, "Sur le Mac : Goalong → Téléphone → Relier un téléphone.")
+                Step(3, "Scanne le QR code, ou tape l'adresse et le code affichés.")
+            }
+        }
         if (pending != null) {
             SectionCard(container = scheme.primaryContainer) {
                 Text("Relier à « " + (pending.macName ?: "ce Mac") + " » ?", style = MaterialTheme.typography.titleLarge, color = scheme.onPrimaryContainer)
-                Text("Adresse : " + pending.host + ":" + pending.port, color = scheme.onPrimaryContainer)
+                Text(
+                    "Adresse : " + pending.host + (if (pending.port != PairLinks.DEFAULT_PORT) ":" + pending.port else ""),
+                    color = scheme.onPrimaryContainer,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Code : ", color = scheme.onPrimaryContainer)
                     Text(
@@ -132,8 +137,8 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
                 value = address,
                 onValueChange = { address = it.filter { c -> c.isDigit() || c == '.' || c == ':' }.take(21) },
                 label = { Text("Adresse Tailscale du Mac") },
-                placeholder = { Text("100.111.37.125") },
-                supportingText = { Text("Port 47731 par défaut ; ajoute « :47732 » pour Goalong Dev.") },
+                placeholder = { Text("100.x.y.z") },
+                supportingText = { Text("Exemple : 100.x.y.z. Le Mac l'affiche avec le QR code.") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
@@ -169,7 +174,7 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
         }
 
         Text(
-            "La liaison passe seulement par Tailscale (chiffré). Ton mot de passe Goalong n'est jamais gardé sur le téléphone.",
+            "Les échanges avec le Mac passent seulement par Tailscale, qui les chiffre. Si Tailscale est coupé, rien ne part de ce téléphone. Ton mot de passe Goalong n'est jamais gardé ici.",
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
         )

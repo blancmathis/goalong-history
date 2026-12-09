@@ -49,7 +49,6 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
-        item { Banners(state, vm) }
         item { SectionTitle("Mac relié") }
         item {
             SectionCard {
@@ -67,7 +66,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
                 InfoLine("Relié le", DateFormat.getDateInstance(DateFormat.LONG, Locale.FRENCH).format(Date(pairing.pairedAtMillis)))
                 state.status?.device?.let { d ->
                     if (d.name.isNotBlank()) InfoLine("Nom sur le Mac", d.name)
-                    Format.clock(d.lastSeen)?.let { InfoLine("Vu par le Mac", it) }
+                    Format.clock(d.lastSeen)?.let { InfoLine("Dernier contact", it) }
                 }
                 state.lastRefreshMillis?.let { InfoLine("Dernière mise à jour", Format.ago(it)) }
             }
@@ -91,7 +90,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
                 if (state.usageEnabled) {
                     if (!state.usageAccess) {
                         Notice(
-                            "Android doit autoriser Goalong à lire l'usage des apps : Réglages → Accès aux données d'utilisation → Goalong.",
+                            "Rien n'est envoyé pour l'instant : Android doit d'abord autoriser Goalong à lire l'usage des apps (Réglages → Accès aux données d'utilisation → Goalong).",
                             action = {
                                 TextButton(onClick = {
                                     try { context.startActivity(UsageAccess.settingsIntent(context)) }
@@ -118,7 +117,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
         item { SectionTitle("Sécurité") }
         item {
             SectionCard {
-                Text("La liaison passe seulement par Tailscale : elle est chiffrée de bout en bout.", style = MaterialTheme.typography.bodyMedium)
+                Text("Les échanges avec le Mac passent seulement par Tailscale, qui les chiffre. Si Tailscale est coupé sur ce téléphone, rien ne part.", style = MaterialTheme.typography.bodyMedium)
                 Text("Ton mot de passe Goalong n'est jamais gardé sur ce téléphone. Il sert une fois, pour la demande en cours.", style = MaterialTheme.typography.bodyMedium)
                 Text("Les listes se modifient sur le Mac. Ici, on les lit et on peut demander une pause.", style = MaterialTheme.typography.bodyMedium)
             }

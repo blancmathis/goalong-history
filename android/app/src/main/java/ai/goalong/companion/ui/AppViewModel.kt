@@ -69,7 +69,10 @@ data class UiState(
     val uploadBusy: Boolean = false,
     val dialog: RequestDialog? = null,
     val message: String? = null,
-)
+) {
+    /** La dernière lecture a échoué : ce qui est affiché date de la lecture d'avant. */
+    val stale: Boolean get() = error != null && !revoked && today != null
+}
 
 class AppViewModel @JvmOverloads constructor(
     app: Application,
