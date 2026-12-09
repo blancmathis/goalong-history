@@ -24,7 +24,7 @@ import java.time.ZoneId
 
 /**
  * Parcours complet du client contre le faux Mac (android/tools/mock_mac.py), comme sur le téléphone :
- * lien du QR → appairage → lecture → pause (mot de passe faux puis juste) → envoi d'usage → appareil retiré.
+ * lien du QR → appairage → lecture → pause (mot de passe faux puis juste) → envoi d’usage → appareil retiré.
  * Ignoré si python3 manque.
  */
 class MockMacIntegrationTest {
@@ -48,7 +48,7 @@ class MockMacIntegrationTest {
             if (runCatching { Socket("127.0.0.1", port).close() }.isSuccess) return
             Thread.sleep(100)
         }
-        throw AssertionError("le faux Mac n'a pas démarré")
+        throw AssertionError("le faux Mac n’a pas démarré")
     }
 
     @After fun stop() { process?.destroy() }
@@ -59,7 +59,7 @@ class MockMacIntegrationTest {
 
     private fun error(block: () -> Unit) = runCatching(block).exceptionOrNull() as GoalongApiException
 
-    /** Requête écrite à la main : pour les en-têtes qu'un vrai client n'envoie pas. Rend toute la réponse (« » si la connexion est fermée sans réponse). */
+    /** Requête écrite à la main : pour les en-têtes qu’un vrai client n’envoie pas. Rend toute la réponse (« » si la connexion est fermée sans réponse). */
     private fun raw(method: String, path: String, body: String = "", headers: Map<String, String> = emptyMap()): String {
         val bytes = body.toByteArray(Charsets.UTF_8)
         val all = LinkedHashMap<String, String>()
@@ -107,7 +107,7 @@ class MockMacIntegrationTest {
         assertEquals(400, statusOf(raw("GET", "/v1/status", headers = mapOf("Origin" to "null"))))
         // « ; charset=utf-8 » est accepté : ce code faux, lui, compte.
         assertEquals(401, statusOf(raw("POST", "/v1/pair", wrongCode, mapOf("Content-Type" to "application/json; charset=utf-8"))))
-        // Un seul code faux compté jusqu'ici : il reste 3 essais après celui-ci, et le bon code passe encore.
+        // Un seul code faux compté jusqu’ici : il reste 3 essais après celui-ci, et le bon code passe encore.
         assertEquals(3, error { api().pair("YYYYYYYY", deviceId, "Pixel", "0.1.0") }.remainingAttempts)
         assertNotNull(pair().status().device)
     }
@@ -121,7 +121,7 @@ class MockMacIntegrationTest {
         assertEquals(413, statusOf(raw("GET", "/v1/status", headers = mapOf("X-Pad" to "x".repeat(17_000)))))
         // Ces refus ne comptent pas comme un code faux.
         assertEquals(4, error { api().pair("YYYYYYYY", deviceId, "Pixel", "0.1.0") }.remainingAttempts)
-        // L'usage, lui, peut dépasser 8 Ko (2 Mo au plus).
+        // L’usage, lui, peut dépasser 8 Ko (2 Mo au plus).
         val paired = pair()
         val report = usageReport(System.currentTimeMillis()).put("pad", "x".repeat(50_000))
         assertTrue(paired.sendUsage(report).accepted)
@@ -135,7 +135,7 @@ class MockMacIntegrationTest {
         val old = error { paired.sendUsage(usageReport(now - 80 * day)) }
         assertEquals("badRequest", old.code)
         assertTrue(old.message, old.message.startsWith("Fichier d’usage invalide"))
-        // En avance de 3 jours : des jours après « aujourd'hui + 1 ».
+        // En avance de 3 jours : des jours après « aujourd’hui + 1 ».
         assertEquals("badRequest", error { paired.sendUsage(usageReport(now + 3 * day)) }.code)
         assertEquals("{}", raw("GET", "/__mock/usage").substringAfter("\r\n\r\n").trim())
         assertTrue(paired.sendUsage(usageReport(now)).accepted)
@@ -153,8 +153,8 @@ class MockMacIntegrationTest {
         val fifth = error { paired.request(RequestKind.PAUSE_5, list.id, "Test123") }
         assertEquals("throttled", fifth.code)
         assertEquals(429, fifth.httpStatus)
-        assertTrue("jusqu'à 24 h", fifth.retryAfterSeconds!! in 86_000..86_400)
-        // Même le bon mot de passe attend, et rien n'est appliqué.
+        assertTrue("jusqu’à 24 h", fifth.retryAfterSeconds!! in 86_000..86_400)
+        // Même le bon mot de passe attend, et rien n’est appliqué.
         val good = error { paired.request(RequestKind.PAUSE_5, list.id, "test123") }
         assertEquals("throttled", good.code)
         assertTrue(good.retryAfterSeconds!! in 86_000..86_400)
@@ -213,7 +213,7 @@ class MockMacIntegrationTest {
     }
 
     @Test fun fullPhoneFlow() {
-        // Le QR du Mac donne l'adresse Tailscale ; ici le faux Mac écoute en boucle locale (build debug).
+        // Le QR du Mac donne l’adresse Tailscale ; ici le faux Mac écoute en boucle locale (build debug).
         val link = PairLinks.parse("goalong-link://pair?v=1&host=127.0.0.1&port=$port&code=abcd-efgh&mac=MacBook%20de%20test", allowDevHosts = true)
         assertNotNull(link)
         val deviceId = "4f1c2a8e-0000-4000-8000-00000000abcd"

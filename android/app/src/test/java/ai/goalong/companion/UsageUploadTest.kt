@@ -23,7 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** I5 (plus d'envoi après un 401), I6 (envoyé / rien envoyé / erreur) et B1 dans le travail de fond. */
+/** I5 (plus d’envoi après un 401), I6 (envoyé / rien envoyé / erreur) et B1 dans le travail de fond. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class UsageUploadTest {
@@ -72,7 +72,7 @@ class UsageUploadTest {
         val usage = today.getJSONArray("listUsage")
         assertEquals(1, usage.length())
         assertEquals("6f1d2c1e-1111-4a6b-9c3e-0a0000000004", usage.getJSONObject(0).getString("listId"))
-        // Aucun évènement d'usage dans ce test : 0 s, mais la liste est bien nommée.
+        // Aucun évènement d’usage dans ce test : 0 s, mais la liste est bien nommée.
         assertEquals(0L, usage.getJSONObject(0).getLong("seconds"))
     }
 
@@ -107,12 +107,12 @@ class UsageUploadTest {
     }
 
     @Test fun aTooLargeRefusalIsRetriedOnceWithFewerApps() {
-        // 413 : le Mac n'a rien écrit. Un second envoi part, réduit ; pas de boucle.
+        // 413 : le Mac n’a rien écrit. Un second envoi part, réduit ; pas de boucle.
         reply = { if (usageRequests.size == 1) Response(413, """{"error":"tooLarge","message":"Corps trop grand."}""") else Response(200, """{"accepted":true,"quotas":[]}""") }
         assertEquals(UploadOutcome.Sent, upload())
         assertEquals(2, usageRequests.size)
         assertTrue(usageRequests.all { it.headers["content-type"] == "application/json" })
-        // L'envoi réduit garde « listUsage ».
+        // L’envoi réduit garde « listUsage ».
         assertTrue(usageRequests.all { it.body.contains("6f1d2c1e-1111-4a6b-9c3e-0a0000000004") })
 
         server.requests.clear()
@@ -123,7 +123,7 @@ class UsageUploadTest {
     }
 
     @Test fun aDayOutsideTheMacWindowShowsTheMacMessageAndIsNotRetried() {
-        // Horloge du téléphone fausse : le Mac refuse les jours hors de « aujourd'hui − 62 à aujourd'hui + 1 » (400).
+        // Horloge du téléphone fausse : le Mac refuse les jours hors de « aujourd’hui − 62 à aujourd’hui + 1 » (400).
         val refusal = "Fichier d’usage invalide : jour hors de la fenêtre acceptée."
         reply = { Response(400, JSONObject().put("error", "badRequest").put("message", refusal).toString()) }
         val outcome = upload()
@@ -134,8 +134,8 @@ class UsageUploadTest {
     }
 
     @Test fun aWriteErrorOnTheMacIsShownAndTheNextRunSendsAgain() {
-        reply = { Response(503, """{"error":"disabled","message":"Le Mac n'a pas pu enregistrer l'usage. Réessaie plus tard."}""") }
-        assertEquals(UploadOutcome.Failed("Le Mac n'a pas pu enregistrer l'usage. Réessaie plus tard."), upload())
+        reply = { Response(503, """{"error":"disabled","message":"Le Mac n’a pas pu enregistrer l’usage. Réessayez plus tard."}""") }
+        assertEquals(UploadOutcome.Failed("Le Mac n’a pas pu enregistrer l’usage. Réessayez plus tard."), upload())
         reply = { Response(200, """{"accepted":true,"quotas":[]}""") }
         assertEquals(UploadOutcome.Sent, upload())
         assertEquals(null, store.lastUploadError)

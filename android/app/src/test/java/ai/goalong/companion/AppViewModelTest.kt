@@ -25,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** I2, I3, I4 de la revue : l'appairage ne plante pas et dit toujours ce qui s'est passé. */
+/** I2, I3, I4 de la revue : l’appairage ne plante pas et dit toujours ce qui s’est passé. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AppViewModelTest {
@@ -38,7 +38,7 @@ class AppViewModelTest {
 
     @After fun close() = server.close()
 
-    /** Fait tourner le fil principal jusqu'à la fin de l'appel réseau. */
+    /** Fait tourner le fil principal jusqu’à la fin de l’appel réseau. */
     private fun await(done: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 15_000
         while (!done()) {
@@ -55,12 +55,12 @@ class AppViewModelTest {
         val vm = AppViewModel(app, PairingStore(app, BrokenSealer), gate)
         vm.confirmPair(link())
         await { server.requests.isNotEmpty() && !vm.state.value.pairBusy }
-        assertEquals("Enregistrement impossible. Crée un nouveau code sur le Mac.", vm.state.value.pairError)
+        assertEquals("Enregistrement impossible. Créez un nouveau code sur le Mac.", vm.state.value.pairError)
         assertNull(vm.state.value.pairing)
         assertEquals("/v1/pair", server.requests.single().path)
-        // Rien n'est écrit : au prochain lancement, le téléphone n'est pas relié.
+        // Rien n’est écrit : au prochain lancement, le téléphone n’est pas relié.
         assertNull(PairingStore(app, PlainSealer).load())
-        // L'écran reste utilisable : un nouvel essai repart.
+        // L’écran reste utilisable : un nouvel essai repart.
         vm.confirmPair(link())
         await { server.requests.size == 2 && !vm.state.value.pairBusy }
     }
@@ -76,11 +76,11 @@ class AppViewModelTest {
     }
 
     @Test fun badRequestShowsTheMacMessage() {
-        reply = { Response(400, """{"error":"badRequest","message":"Nom d'appareil trop long."}""") }
+        reply = { Response(400, """{"error":"badRequest","message":"Nom d’appareil trop long."}""") }
         val vm = AppViewModel(app, PairingStore(app, PlainSealer), gate)
         vm.confirmPair(link())
         await { server.requests.isNotEmpty() && !vm.state.value.pairBusy }
-        assertEquals("Nom d'appareil trop long.", vm.state.value.pairError)
+        assertEquals("Nom d’appareil trop long.", vm.state.value.pairError)
     }
 
     private val socials = ListToday("l1", "Réseaux sociaux", "block", "password", true, null, null, null, null)
@@ -92,8 +92,8 @@ class AppViewModelTest {
     private fun requestsSent() = server.requests.count { it.path == "/v1/requests" }
 
     @Test fun fiveWrongPasswordsShowTheWaitAndNothingLeavesBeforeItsEnd() {
-        // Journal 05:26Z : 5 mots de passe faux par 24 h et par appareil, puis 429 jusqu'à 24 h.
-        reply = { Response(429, """{"error":"throttled","message":"Trop d'essais. Réessaie dans 86400 s.","retryAfterSeconds":86400}""") }
+        // Journal 05:26Z : 5 mots de passe faux par 24 h et par appareil, puis 429 jusqu’à 24 h.
+        reply = { Response(429, """{"error":"throttled","message":"Trop d’essais. Réessayez dans 86400 s.","retryAfterSeconds":86400}""") }
         val store = linkedStore()
         val vm = AppViewModel(app, store, gate)
         vm.openRequest(socials, RequestKind.PAUSE_5)
@@ -102,14 +102,14 @@ class AppViewModelTest {
 
         val dialog = vm.state.value.dialog!!
         val retryAt = dialog.retryAtMillis!!
-        assertTrue("attente d'environ 24 h", retryAt - System.currentTimeMillis() in 86_000_000L..86_400_000L)
-        // Le message du Mac porte une durée figée : l'app écrit la sienne, tenue à jour.
+        assertTrue("attente d’environ 24 h", retryAt - System.currentTimeMillis() in 86_000_000L..86_400_000L)
+        // Le message du Mac porte une durée figée : l’app écrit la sienne, tenue à jour.
         assertEquals(AppViewModel.THROTTLED_TEXT, dialog.error)
         assertEquals(retryAt, vm.state.value.requestRetryAtMillis)
         assertEquals(retryAt, store.requestRetryAtMillis)
         assertEquals(1, requestsSent())
 
-        // Même le bon mot de passe attend : rien ne part, ni de ce dialogue, ni d'un autre.
+        // Même le bon mot de passe attend : rien ne part, ni de ce dialogue, ni d’un autre.
         vm.submitRequest("test123")
         vm.dismissRequest()
         vm.openRequest(socials, RequestKind.STOP_ONCE)
@@ -120,17 +120,17 @@ class AppViewModelTest {
         Thread.sleep(200)
         assertEquals(1, requestsSent())
 
-        // L'app relancée connaît encore l'attente.
+        // L’app relancée connaît encore l’attente.
         assertEquals(retryAt, AppViewModel(app, store, gate).state.value.requestRetryAtMillis)
 
-        // Relier de nouveau le téléphone remet le compteur à zéro sur le Mac : l'attente tombe.
+        // Relier de nouveau le téléphone remet le compteur à zéro sur le Mac : l’attente tombe.
         store.save(store.load()!!)
         assertEquals(0L, store.requestRetryAtMillis)
         assertNull(AppViewModel(app, store, gate).state.value.requestRetryAtMillis)
     }
 
     @Test fun anAbsurdWaitIsCutTo24Hours() {
-        reply = { Response(429, """{"error":"throttled","message":"Trop d'essais.","retryAfterSeconds":999999999}""") }
+        reply = { Response(429, """{"error":"throttled","message":"Trop d’essais.","retryAfterSeconds":999999999}""") }
         val vm = AppViewModel(app, linkedStore(), gate)
         vm.openRequest(socials, RequestKind.PAUSE_15)
         vm.submitRequest("x")
@@ -163,9 +163,9 @@ class AppViewModelTest {
         val vm = AppViewModel(app, store, gate)
         assertEquals("Ancien Mac", vm.state.value.pairing?.macName)
 
-        vm.onLink("ceci n'est pas un lien")
+        vm.onLink("ceci n’est pas un lien")
         assertNull(vm.state.value.pairError)
-        assertNotNull("le refus s'affiche en bas de l'écran", vm.state.value.message)
+        assertNotNull("le refus s’affiche en bas de l’écran", vm.state.value.message)
         vm.consumeMessage()
 
         vm.onLink("goalong-link://pair?v=1&host=127.0.0.1&port=${server.port}&code=ABCDEFGH&mac=Autre%20Mac")
@@ -174,7 +174,7 @@ class AppViewModelTest {
         vm.confirmPair(pending!!)
         await { server.requests.isNotEmpty() && !vm.state.value.pairBusy }
         assertEquals("Code faux. Essais restants : 3.", vm.state.value.pairError)
-        assertNotNull("le dialogue reste ouvert avec l'erreur", vm.state.value.pendingLink)
+        assertNotNull("le dialogue reste ouvert avec l’erreur", vm.state.value.pendingLink)
         assertEquals("ancien-jeton", store.load()?.token)
         assertEquals("Ancien Mac", vm.state.value.pairing?.macName)
     }

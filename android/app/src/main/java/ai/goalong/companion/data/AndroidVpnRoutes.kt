@@ -9,7 +9,7 @@ import android.os.Build
 import java.net.Proxy
 
 /**
- * Cherche le réseau VPN du téléphone (Tailscale) dont les routes mènent à l'hôte.
+ * Cherche le réseau VPN du téléphone (Tailscale) dont les routes mènent à l’hôte.
  * La connexion rendue est liée à ce réseau (Network.openConnection) : si le VPN tombe, elle échoue,
  * elle ne repasse jamais par le Wi-Fi ou le réseau mobile.
  */
@@ -34,7 +34,7 @@ class AndroidVpnRoutes(context: Context) : VpnRoutes {
     }
 
     private fun ipv4(route: RouteInfo): Ipv4Route? {
-        // Android 13+ : une route « exclue » du VPN (type throw / unreachable) ne mène pas à l'hôte.
+        // Android 13+ : une route « exclue » du VPN (type throw / unreachable) ne mène pas à l’hôte.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && route.type != RouteInfo.RTN_UNICAST) return null
         val prefix = route.destination
         val bytes = prefix.address?.address ?: return null
@@ -42,5 +42,5 @@ class AndroidVpnRoutes(context: Context) : VpnRoutes {
     }
 }
 
-/** Porte de l'app : hôtes de test en debug seulement, VPN du téléphone pour tout le reste. */
+/** Porte de l’app : hôtes de test en debug seulement, VPN du téléphone pour tout le reste. */
 fun LinkGate.Companion.forApp(context: Context) = LinkGate(allowDevHosts = BuildConfig.DEBUG, vpn = AndroidVpnRoutes(context))

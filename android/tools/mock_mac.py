@@ -141,7 +141,7 @@ def sample_plan(day):
         "day": day, "revision": 3, "intention": "Finir la liaison téléphone",
         "items": [
             {"id": "a1", "title": "Relire le diff Android", "project": "Goalong", "estimateMinutes": 45, "status": "open",
-             "nextAction": "Ouvrir les captures"},
+             "nextAction": "Ouvrir les captures", "doneWhen": "Revue écrite"},
             {"id": "a2", "title": "Répondre à Florent", "estimateMinutes": 15, "status": "done"},
             {"id": "a3", "title": "Préparer la démo", "project": "Goalong", "estimateMinutes": 60, "status": "open"},
             {"id": "a4", "title": "Ranger les reçus", "status": "moved", "toDay": "2026-12-10"},
@@ -437,7 +437,7 @@ def make_handler(state):
                 # Rien n'est écrit.
                 return self.error(400, "badRequest", "Fichier d’usage invalide : " + ", ".join(sorted(set(problems))) + ".")
             if state.args.usage_write_fails:
-                return self.error(503, "disabled", "Le Mac n'a pas pu enregistrer l'usage. Réessaie plus tard.")
+                return self.error(503, "disabled", "Le Mac n'a pas pu enregistrer l'usage. Réessayez plus tard.")
             state.usage = p
             today = next((x for x in days if x["day"] == now().date().isoformat()), None)
             print(f"[mock-mac] usage reçu : {len(days)} jour(s), aujourd'hui {today and today.get('screenOnSeconds')} s, "
@@ -467,22 +467,22 @@ def make_handler(state):
             d["wrongPasswords"] = wrong
             if len(wrong) >= DEVICE_WRONG_PASSWORDS:
                 wait = max(1, int((wrong[0] + day_ - t).total_seconds()))
-                return self.error(429, "throttled", "Trop de mots de passe faux depuis ce téléphone. Réessaie dans %d s." % wait, retry=wait)
+                return self.error(429, "throttled", "Trop de mots de passe faux depuis ce téléphone. Réessayez dans %d s." % wait, retry=wait)
             if state.locked_until and t < state.locked_until:
                 wait = int((state.locked_until - t).total_seconds()) + 1
-                return self.error(429, "throttled", "Trop d'essais. Réessaie dans %d s." % wait, retry=wait)
+                return self.error(429, "throttled", "Trop d'essais. Réessayez dans %d s." % wait, retry=wait)
             if not secrets.compare_digest(str(p.get("password", "")), state.args.password):
                 wrong.append(t)
                 if len(wrong) >= DEVICE_WRONG_PASSWORDS:
                     state.password_failures = 0
                     wait = int(day_.total_seconds())
-                    return self.error(429, "throttled", "Trop de mots de passe faux depuis ce téléphone. Réessaie dans %d s." % wait, retry=wait)
+                    return self.error(429, "throttled", "Trop de mots de passe faux depuis ce téléphone. Réessayez dans %d s." % wait, retry=wait)
                 state.password_failures += 1
                 left = 5 - state.password_failures
                 if left <= 0:
                     state.password_failures = 0
                     state.locked_until = t + dt.timedelta(seconds=60)
-                    return self.error(429, "throttled", "Trop d'essais. Réessaie dans 60 s.", retry=60)
+                    return self.error(429, "throttled", "Trop d'essais. Réessayez dans 60 s.", retry=60)
                 left = min(left, DEVICE_WRONG_PASSWORDS - len(wrong))
                 return self.error(403, "wrongPassword", "Mot de passe faux. Attention aux majuscules. Encore %d essai(s)." % left,
                                   remainingAttempts=left)

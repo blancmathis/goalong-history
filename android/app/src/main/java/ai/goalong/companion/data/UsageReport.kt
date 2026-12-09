@@ -10,10 +10,10 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-/** Un évènement d'UsageStatsManager, réduit à ce qu'il faut (testable sur la JVM). */
+/** Un évènement d’UsageStatsManager, réduit à ce qu’il faut (testable sur la JVM). */
 data class UsageEvent(val timeMillis: Long, val type: Int, val pkg: String?)
 
-/** Types d'évènements d'android.app.usage.UsageEvents.Event (valeurs publiques stables). */
+/** Types d’évènements d’android.app.usage.UsageEvents.Event (valeurs publiques stables). */
 object UsageEventType {
     const val ACTIVITY_RESUMED = 1
     const val ACTIVITY_PAUSED = 2
@@ -36,8 +36,8 @@ data class ListPackages(val listId: String, val packages: Set<String>) {
         /**
          * Les listes dont ce téléphone compte le temps : mode « block », un quota par jour, et au moins un
          * paquet Android (`androidPackages` de GET /v1/block-lists). Une liste « autoriser seulement »
-         * n'est pas comptée : son temps n'est pas la somme de quelques apps. Le Mac refuse tout l'envoi pour
-         * un `listId` qui n'est pas un uuid, ou donné deux fois : ils sont écartés ici.
+         * n’est pas comptée : son temps n’est pas la somme de quelques apps. Le Mac refuse tout l’envoi pour
+         * un `listId` qui n’est pas un uuid, ou donné deux fois : ils sont écartés ici.
          */
         fun from(lists: List<BlockList>): List<ListPackages> = lists
             .filter { it.mode == ListMode.BLOCK && it.quotaSecondsPerDay != null && it.androidPackages.isNotEmpty() && UUID.matches(it.id) }
@@ -48,23 +48,23 @@ data class ListPackages(val listId: String, val packages: Set<String>) {
 }
 
 /**
- * Construit le fichier d'usage (contrat 1 de r59, schéma 1) : aujourd'hui et les 7 jours d'avant,
- * jour local du téléphone. Temps d'écran, déverrouillages, heures, apps au premier plan.
+ * Construit le fichier d’usage (contrat 1 de r59, schéma 1) : aujourd’hui et les 7 jours d’avant,
+ * jour local du téléphone. Temps d’écran, déverrouillages, heures, apps au premier plan.
  * « sites » et « notifications » restent vides (non lus). « listUsage » du jour (journal du contrat,
- * 10:55Z) : par liste à quota, la somme du temps au premier plan de ses paquets Android. Le temps d'un site
- * dans le navigateur n'y est pas. Le Mac compte ce téléphone une seule fois, même s'il est aussi lu par
- * Folio (adb) : même nom d'appareil = même téléphone, la plus haute des deux valeurs compte.
+ * 10:55Z) : par liste à quota, la somme du temps au premier plan de ses paquets Android. Le temps d’un site
+ * dans le navigateur n’y est pas. Le Mac compte ce téléphone une seule fois, même s’il est aussi lu par
+ * Folio (adb) : même nom d’appareil = même téléphone, la plus haute des deux valeurs compte.
  */
 class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, private val dayCount: Int = 8) {
     init {
-        // Le Mac refuse tout l'envoi (400) si un jour sort de sa fenêtre : aujourd'hui − 62 à aujourd'hui + 1.
+        // Le Mac refuse tout l’envoi (400) si un jour sort de sa fenêtre : aujourd’hui − 62 à aujourd’hui + 1.
         require(dayCount in 1..MAC_PAST_DAYS + 1) { "dayCount hors de la fenêtre du Mac" }
     }
 
     private val today: LocalDate = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
     val windowStartMillis: Long = today.minusDays((dayCount - 1).toLong()).atStartOfDay(zone).toInstant().toEpochMilli()
 
-    /** Début de la lecture : 6 h avant la fenêtre, pour connaître l'état (écran, app) à son début. */
+    /** Début de la lecture : 6 h avant la fenêtre, pour connaître l’état (écran, app) à son début. */
     val queryStartMillis: Long get() = windowStartMillis - 6 * 3600_000L
 
     private class Day {
@@ -134,8 +134,8 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
                     closeApp(t); lastPkg = null
                 }
                 UsageEventType.DEVICE_STARTUP -> {
-                    // Redémarrage sans DEVICE_SHUTDOWN (panne, batterie vide) : l'app et l'écran restés « ouverts »
-                    // se ferment au dernier évènement connu. Le temps éteint n'est pas compté.
+                    // Redémarrage sans DEVICE_SHUTDOWN (panne, batterie vide) : l’app et l’écran restés « ouverts »
+                    // se ferment au dernier évènement connu. Le temps éteint n’est pas compté.
                     closeApp(previous); lastPkg = null
                     closeScreen(previous)
                     screenKnown = true
@@ -148,7 +148,7 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
         closeScreen(nowMillis)
 
         // Jours couverts : si les évènements ne remontent pas avant la fenêtre, un jour antérieur au premier
-        // évènement serait faux (et remplacerait un bon jour sur le Mac) : il n'est pas envoyé.
+        // évènement serait faux (et remplacerait un bon jour sur le Mac) : il n’est pas envoyé.
         val earliest = sorted.firstOrNull()?.timeMillis
         val anyUnlock = days.values.any { it.unlocks > 0 }
         val anyScreen = days.values.any { it.screen > 0 }
@@ -209,7 +209,7 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
 
     private fun dayOf(t: Long): LocalDate? = Instant.ofEpochMilli(t).atZone(zone).toLocalDate().takeIf { t >= windowStartMillis }
 
-    /** Coupe [start, end) aux limites d'heure locales ; rappelle avec (jour, heure, secondes). */
+    /** Coupe [start, end) aux limites d’heure locales ; rappelle avec (jour, heure, secondes). */
     private inline fun split(start: Long, end: Long, add: (LocalDate, Int, Double) -> Unit) {
         var from = maxOf(start, windowStartMillis)
         val to = minOf(end, nowMillis)
@@ -223,7 +223,7 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
     }
 
     companion object {
-        /** Le Mac accepte les jours de aujourd'hui − 62 à aujourd'hui + 1 (contrat, journal 05:26Z). */
+        /** Le Mac accepte les jours de aujourd’hui − 62 à aujourd’hui + 1 (contrat, journal 05:26Z). */
         const val MAC_PAST_DAYS = 62
 
         const val MAX_DAY_SECONDS = 90_000L

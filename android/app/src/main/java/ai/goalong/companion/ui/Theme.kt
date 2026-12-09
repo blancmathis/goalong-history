@@ -57,7 +57,7 @@ private val Dark = darkColorScheme(
     onPrimaryContainer = Color(0xFFCDEBDD),
     secondary = Color(0xFFF2C06B),
     onSecondary = Color(0xFF452B00),
-    // Ambre sourd : les boutons « Pause » ne dominent pas l'écran sombre (revue, détail 11).
+    // Ambre sourd : les boutons « Pause » ne dominent pas l’écran sombre (revue, détail 11).
     secondaryContainer = Color(0xFF4A3A1C),
     onSecondaryContainer = Color(0xFFFFE1B0),
     tertiary = Color(0xFFAAC7FF),
@@ -69,7 +69,7 @@ private val Dark = darkColorScheme(
     onSurface = Color(0xFFE1E3E0),
     surfaceVariant = Color(0xFF414945),
     onSurfaceVariant = Color(0xFFC1C9C4),
-    // Couleur des cartes : plus claire que le fond, comme en clair (pas d'élévation inversée).
+    // Couleur des cartes : plus claire que le fond, comme en clair (pas d’élévation inversée).
     surfaceContainerLowest = Color(0xFF1A1E1C),
     surfaceContainerLow = Color(0xFF191C1B),
     surfaceContainer = Color(0xFF1D201F),

@@ -54,6 +54,8 @@ data class UiState(
     val blockLists: List<BlockList> = emptyList(),
     val plan: DayPlan? = null,
     val planLoaded: Boolean = false,
+    /** Le plan seul n’a pas pu être lu (le reste oui) : message à montrer dans « À faire ». */
+    val planError: String? = null,
     val refreshing: Boolean = false,
     val error: String? = null,
     /** Code de la dernière erreur de lecture : « unreachable », « vpnOff », « disabled », « throttled »… */
@@ -68,11 +70,11 @@ data class UiState(
     val lastUploadError: String? = null,
     val uploadBusy: Boolean = false,
     val dialog: RequestDialog? = null,
-    /** Après « trop d'essais » (429) sur une pause : aucun nouvel essai avant cette heure, pour toutes les listes. */
+    /** Après « trop d’essais » (429) sur une pause : aucun nouvel essai avant cette heure, pour toutes les listes. */
     val requestRetryAtMillis: Long? = null,
     val message: String? = null,
 ) {
-    /** La dernière lecture a échoué : ce qui est affiché date de la lecture d'avant. */
+    /** La dernière lecture a échoué : ce qui est affiché date de la lecture d’avant. */
     val stale: Boolean get() = error != null && !revoked && today != null
 }
 
@@ -94,7 +96,7 @@ class AppViewModel @JvmOverloads constructor(
         readLocal()
         if (_state.value.pairing == null) return
         refresh()
-        // Accès à l'usage tout juste donné, ou dernier envoi ancien : envoyer sans attendre les 15 min.
+        // Accès à l’usage tout juste donné, ou dernier envoi ancien : envoyer sans attendre les 15 min.
         val s = _state.value
         if (s.usageEnabled && s.usageAccess && System.currentTimeMillis() - s.lastUploadMillis > 5 * 60_000L) {
             UsageUploadWorker.runSoon(getApplication())
@@ -112,7 +114,7 @@ class AppViewModel @JvmOverloads constructor(
         )
     }
 
-    /** Heure du prochain essai permis après un 429 de /v1/requests, ou null si rien n'est à attendre. */
+    /** Heure du prochain essai permis après un 429 de /v1/requests, ou null si rien n’est à attendre. */
     private fun requestWait(): Long? = store.requestRetryAtMillis.takeIf { it > System.currentTimeMillis() }
 
     fun selectTab(tab: Tab) = _state.update { it.copy(tab = tab) }
@@ -121,11 +123,11 @@ class AppViewModel @JvmOverloads constructor(
     // ---------- Relier ----------
     fun onLink(raw: String) {
         val link = PairLinks.parse(raw, allowDevHosts = BuildConfig.DEBUG)
-        val invalid = "Ce QR code n'est pas un lien Goalong valide (il faut l'adresse Tailscale du Mac)."
+        val invalid = "Ce QR code n’est pas un lien Goalong valide (il faut l’adresse Tailscale du Mac)."
         _state.update {
             when {
                 link != null -> it.copy(pendingLink = link, pairError = null)
-                // Déjà relié : l'écran « Relier » n'est pas affiché, le message passe en bas de l'écran.
+                // Déjà relié : l’écran « Relier » n’est pas affiché, le message passe en bas de l’écran.
                 it.pairing != null -> it.copy(message = invalid)
                 else -> it.copy(pairError = invalid)
             }
@@ -133,11 +135,11 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     fun onScanError(detail: String?) = _state.update {
-        it.copy(pairError = "Le scanner n'a pas pu s'ouvrir. Tape l'adresse et le code à la main." + (detail?.let { d -> " ($d)" } ?: ""))
+        it.copy(pairError = "Le scanner n’a pas pu s’ouvrir. Tapez l’adresse et le code à la main." + (detail?.let { d -> " ($d)" } ?: ""))
     }
 
     fun onPasteMissing() = _state.update {
-        it.copy(pairError = "Aucun lien Goalong copié. Copie le lien affiché sous le QR sur le Mac, ou tape l'adresse et le code.")
+        it.copy(pairError = "Aucun lien Goalong copié. Copiez le lien affiché sous le QR sur le Mac, ou tapez l’adresse et le code.")
     }
 
     fun cancelLink() = _state.update { it.copy(pendingLink = null, pairError = null) }
@@ -173,8 +175,8 @@ class AppViewModel @JvmOverloads constructor(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // Le Mac a accepté, mais le jeton n'a pas pu être rangé (Keystore) : le code est déjà consommé.
-                    _state.update { it.copy(pairBusy = false, pairError = "Enregistrement impossible. Crée un nouveau code sur le Mac.") }
+                    // Le Mac a accepté, mais le jeton n’a pas pu être rangé (Keystore) : le code est déjà consommé.
+                    _state.update { it.copy(pairBusy = false, pairError = "Enregistrement impossible. Créez un nouveau code sur le Mac.") }
                     return@launch
                 }
                 _state.update {
@@ -188,11 +190,11 @@ class AppViewModel @JvmOverloads constructor(
                 refresh()
             } catch (e: GoalongApiException) {
                 val text = when (e.code) {
-                    "notPaired" -> e.message + (e.remainingAttempts?.let { " Essais restants : $it." } ?: " Crée un nouveau code sur le Mac si besoin.")
+                    "notPaired" -> e.message + (e.remainingAttempts?.let { " Essais restants : $it." } ?: " Créez un nouveau code sur le Mac si besoin.")
                     // Pas encore de jeton : un 401 sans détail veut dire « code refusé », pas « appareil retiré ».
-                    "unauthorized" -> "Code refusé : il est faux ou a expiré (10 min). Crée un nouveau code sur le Mac."
-                    "notFound" -> "Ce Mac ne connaît pas la liaison téléphone. Mets Goalong à jour sur le Mac."
-                    "unreachable" -> e.message + " Vérifie que le Mac est allumé et que « Liaison téléphone » est activée dans Goalong."
+                    "unauthorized" -> "Code refusé : il est faux ou a expiré (10 min). Créez un nouveau code sur le Mac."
+                    "notFound" -> "Ce Mac ne connaît pas la liaison téléphone. Mettez Goalong à jour sur le Mac."
+                    "unreachable" -> e.message + " Vérifiez que le Mac est allumé et que « Liaison téléphone » est activée dans Goalong."
                     // badRequest et le reste : le message du Mac dit ce qui ne va pas.
                     else -> e.message
                 }
@@ -200,7 +202,7 @@ class AppViewModel @JvmOverloads constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { it.copy(pairBusy = false, pairError = "Réponse illisible du Mac. Réessaie.") }
+                _state.update { it.copy(pairBusy = false, pairError = "Réponse illisible du Mac. Réessayez.") }
             }
         }
     }
@@ -208,9 +210,9 @@ class AppViewModel @JvmOverloads constructor(
     // ---------- Données ----------
     fun refresh() {
         val pairing = _state.value.pairing ?: return
-        // Déjà en cours : on relira une fois à la fin (une pause vient peut-être d'être acceptée).
+        // Déjà en cours : on relira une fois à la fin (une pause vient peut-être d’être acceptée).
         if (_state.value.refreshing) { refreshAgain = true; return }
-        // Après « trop de demandes » (429), on attend l'heure donnée par le Mac.
+        // Après « trop de demandes » (429), on attend l’heure donnée par le Mac.
         _state.value.errorRetryAtMillis?.let { if (System.currentTimeMillis() < it) return }
         _state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
@@ -242,6 +244,7 @@ class AppViewModel @JvmOverloads constructor(
                         blockLists = loaded.lists ?: it.blockLists,
                         plan = loaded.plan.getOrNull() ?: if (loaded.plan.isSuccess) null else it.plan,
                         planLoaded = loaded.plan.isSuccess || it.planLoaded,
+                        planError = loaded.plan.exceptionOrNull()?.let { e -> (e as? GoalongApiException)?.message ?: "Réponse illisible du Mac." },
                         lastRefreshMillis = System.currentTimeMillis(),
                     )
                 }
@@ -264,7 +267,7 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    /** 401 : le Mac a retiré ce téléphone. Plus aucun envoi d'usage avec ce jeton. */
+    /** 401 : le Mac a retiré ce téléphone. Plus aucun envoi d’usage avec ce jeton. */
     private fun markRevoked() {
         store.revoked = true
         runCatching { UsageUploadWorker.cancel(getApplication()) }
@@ -274,7 +277,7 @@ class AppViewModel @JvmOverloads constructor(
 
     // ---------- Pause / Arrêter cette fois ----------
     fun openRequest(list: ListToday, kind: RequestKind) {
-        // Attente en cours : le dialogue s'ouvre sur l'attente, « Valider » reste bloqué.
+        // Attente en cours : le dialogue s’ouvre sur l’attente, « Valider » reste bloqué.
         val wait = requestWait()
         _state.update {
             it.copy(
@@ -289,7 +292,7 @@ class AppViewModel @JvmOverloads constructor(
         val pairing = _state.value.pairing ?: return
         val dialog = _state.value.dialog ?: return
         if (dialog.busy || password.isEmpty()) return
-        // Le Mac refuserait (429), même avec le bon mot de passe : rien ne part avant l'heure donnée.
+        // Le Mac refuserait (429), même avec le bon mot de passe : rien ne part avant l’heure donnée.
         if (requestWait() != null) return
         _state.update { it.copy(dialog = dialog.copy(busy = true, error = null)) }
         viewModelScope.launch {
@@ -298,7 +301,7 @@ class AppViewModel @JvmOverloads constructor(
                 val until = Format.clock(result.pausedUntil)
                 val text = when (dialog.kind) {
                     RequestKind.STOP_ONCE -> "« " + dialog.list.name + " » est levée pour cette fois."
-                    else -> "« " + dialog.list.name + " » en pause" + (until?.let { " jusqu'à $it" } ?: "") + "."
+                    else -> "« " + dialog.list.name + " » en pause" + (until?.let { " jusqu’à $it" } ?: "") + "."
                 }
                 store.requestRetryAtMillis = 0
                 _state.update { it.copy(dialog = null, message = text, requestRetryAtMillis = null) }
@@ -307,11 +310,11 @@ class AppViewModel @JvmOverloads constructor(
                 throw e
             } catch (e: Exception) {
                 if (e !is GoalongApiException) {
-                    _state.update { it.copy(dialog = it.dialog?.copy(busy = false, error = "Réponse illisible du Mac. Réessaie.")) }
+                    _state.update { it.copy(dialog = it.dialog?.copy(busy = false, error = "Réponse illisible du Mac. Réessayez.")) }
                     return@launch
                 }
                 if (e.code == "unauthorized") markRevoked()
-                // Contrat : l'attente va jusqu'à 24 h (5 mots de passe faux par 24 h et par appareil).
+                // Contrat : l’attente va jusqu’à 24 h (5 mots de passe faux par 24 h et par appareil).
                 val retryAt = e.retryAfterSeconds?.takeIf { it > 0 }
                     ?.let { System.currentTimeMillis() + it.coerceAtMost(MAX_WAIT_SECONDS) * 1000L }
                 val throttled = e.code == "throttled" && retryAt != null
@@ -319,7 +322,7 @@ class AppViewModel @JvmOverloads constructor(
                 val text = when {
                     e.code == "wrongPassword" && e.remainingAttempts != null && !e.message.contains("essai") ->
                         e.message + " Essais restants : " + e.remainingAttempts + "."
-                    // Le message du Mac porte sa propre durée, vite fausse : l'attente est écrite en dessous, à jour.
+                    // Le message du Mac porte sa propre durée, vite fausse : l’attente est écrite en dessous, à jour.
                     throttled -> THROTTLED_TEXT
                     else -> e.message
                 }
@@ -337,7 +340,7 @@ class AppViewModel @JvmOverloads constructor(
     }
 
     companion object {
-        const val THROTTLED_TEXT = "Trop d'essais. Même le bon mot de passe doit attendre."
+        const val THROTTLED_TEXT = "Trop d’essais. Même le bon mot de passe doit attendre."
         private const val MAX_WAIT_SECONDS = 24 * 3600
     }
 
@@ -348,7 +351,7 @@ class AppViewModel @JvmOverloads constructor(
         readLocal()
     }
 
-    /** Appareil retiré sur le Mac : une seule étape, on oublie l'ancienne liaison et l'écran « Relier » s'ouvre. */
+    /** Appareil retiré sur le Mac : une seule étape, on oublie l’ancienne liaison et l’écran « Relier » s’ouvre. */
     fun relink() {
         forget()
         _state.value = UiState()

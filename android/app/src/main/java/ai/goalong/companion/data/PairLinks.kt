@@ -3,14 +3,14 @@ package ai.goalong.companion.data
 import java.net.URI
 import java.net.URLDecoder
 
-/** Lecture du lien d'appairage et des saisies à la main. Pur Kotlin : testé sur la JVM. */
+/** Lecture du lien d’appairage et des saisies à la main. Pur Kotlin : testé sur la JVM. */
 object PairLinks {
     const val SCHEME = "goalong-link"
     const val DEFAULT_PORT = 47731
     /** Base32 sans 0/O/1/I (contrat v1). */
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-    /** « abcd-efgh », « ABCD EFGH » → « ABCDEFGH », ou null si le code n'a pas 8 signes valides. */
+    /** « abcd-efgh », « ABCD EFGH » → « ABCDEFGH », ou null si le code n’a pas 8 signes valides. */
     fun normalizeCode(raw: String): String? {
         val code = raw.uppercase().filter { !it.isWhitespace() && it != '-' }
         return code.takeIf { it.length == 8 && it.all { c -> c in ALPHABET } }
@@ -19,7 +19,7 @@ object PairLinks {
     /** « ABCDEFGH » → « ABCD-EFGH » (affichage). */
     fun displayCode(code: String): String = if (code.length == 8) code.substring(0, 4) + "-" + code.substring(4) else code
 
-    /** Lien complet du QR. Retourne null si le lien n'est pas un lien Goalong valide. */
+    /** Lien complet du QR. Retourne null si le lien n’est pas un lien Goalong valide. */
     fun parse(link: String, allowDevHosts: Boolean = false): PairLink? {
         val uri = runCatching { URI(link.trim()) }.getOrNull() ?: return null
         if (!uri.scheme.equals(SCHEME, ignoreCase = true)) return null
@@ -51,7 +51,7 @@ object PairLinks {
             port = DEFAULT_PORT
         }
         if (!HostPolicy.isAllowed(host, allowDevHosts)) {
-            return Result.failure(IllegalArgumentException("Adresse invalide : il faut l'adresse Tailscale du Mac (100.x.y.z)."))
+            return Result.failure(IllegalArgumentException("Adresse invalide : il faut l’adresse Tailscale du Mac (100.x.y.z)."))
         }
         val normalized = normalizeCode(code)
             ?: return Result.failure(IllegalArgumentException("Le code a 8 signes, par exemple ABCD-EFGH."))
@@ -68,7 +68,7 @@ object PairLinks {
     }.toMap()
 }
 
-/** Le téléphone ne parle qu'à une adresse Tailscale (100.64.0.0/10). En debug : aussi l'émulateur et la boucle locale. */
+/** Le téléphone ne parle qu’à une adresse Tailscale (100.64.0.0/10). En debug : aussi l’émulateur et la boucle locale. */
 object HostPolicy {
     fun isAllowed(host: String, allowDevHosts: Boolean): Boolean {
         if (isTailscale(host)) return true

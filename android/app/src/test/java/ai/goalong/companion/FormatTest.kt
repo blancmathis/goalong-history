@@ -31,7 +31,7 @@ class FormatTest {
         assertEquals("14:45", Format.clock("2026-12-09T14:45:00+01:00", zone, now))
         assertEquals("14:45", Format.clock("2026-12-09T13:45:00Z", zone, now))
         assertEquals("demain 07:00", Format.clock("2026-12-10T07:00:00+01:00", zone, now))
-        assertEquals(null, Format.clock("n'importe quoi", zone, now))
+        assertEquals(null, Format.clock("n’importe quoi", zone, now))
     }
 
     @Test fun waits() {
@@ -47,18 +47,18 @@ class FormatTest {
     @Test fun retryInSaysWhenForLongWaits() {
         val zone = ZoneId.of("Europe/Paris")
         val now = ZonedDateTime.of(2026, 12, 9, 14, 34, 0, 0, zone)
-        assertEquals("Réessaie dans 42\u00A0s.", Format.retryIn(42, now.plusSeconds(42).toInstant().toEpochMilli(), zone, now))
-        assertEquals("Réessaie dans 12\u00A0min.", Format.retryIn(720, null, zone, now))
-        // 5 mots de passe faux : jusqu'à 24 h d'attente.
+        assertEquals("Réessayez dans 42\u00A0s.", Format.retryIn(42, now.plusSeconds(42).toInstant().toEpochMilli(), zone, now))
+        assertEquals("Réessayez dans 12\u00A0min.", Format.retryIn(720, null, zone, now))
+        // 5 mots de passe faux : jusqu’à 24 h d’attente.
         assertEquals(
-            "Réessaie dans 23\u00A0h\u00A058 (demain 14:32).",
+            "Réessayez dans 23\u00A0h\u00A058 (demain 14:32).",
             Format.retryIn(86_280, now.plusSeconds(86_280).toInstant().toEpochMilli(), zone, now),
         )
-        assertEquals("Réessaie dans 2\u00A0h (16:34).", Format.retryIn(7200, now.plusSeconds(7200).toInstant().toEpochMilli(), zone, now))
+        assertEquals("Réessayez dans 2\u00A0h (16:34).", Format.retryIn(7200, now.plusSeconds(7200).toInstant().toEpochMilli(), zone, now))
     }
 
     @Test fun limitDescriptionsFollowTheContent() {
-        // Revue (détail 05, 11) : pas de « Bloque des apps et des sites » pour une limite d'un seul site.
+        // Revue (détail 05, 11) : pas de « Bloque des apps et des sites » pour une limite d’un seul site.
         assertEquals("Bloque un site", modeText("block", apps = 0, sites = 1))
         assertEquals("Bloque des sites", modeText("block", apps = 0, sites = 2))
         assertEquals("Bloque une app", modeText("block", apps = 1, sites = 0))

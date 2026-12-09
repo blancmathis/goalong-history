@@ -25,7 +25,7 @@ data class Pairing(
 
 /**
  * Liaison enregistrée sur le téléphone. Le jeton est chiffré par une clé AES du Keystore Android
- * (jamais exportable) ; rien n'est sauvegardé dans le cloud (allowBackup=false).
+ * (jamais exportable) ; rien n’est sauvegardé dans le cloud (allowBackup=false).
  */
 class PairingStore(context: Context, private val sealer: TokenSealer = TokenCipher) {
     private val appContext = context.applicationContext
@@ -58,7 +58,7 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
         )
     }
 
-    /** Peut lever (Keystore en panne) : rien n'est alors écrit. */
+    /** Peut lever (Keystore en panne) : rien n’est alors écrit. */
     fun save(p: Pairing) {
         val sealed = sealer.seal(p.token)
         prefs.edit()
@@ -90,9 +90,9 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
         set(value) = prefs.edit().putBoolean("revoked", value).apply()
 
     /**
-     * Après « trop d'essais » sur une pause (429) : pas de nouvel essai avant cette heure, même avec le
-     * bon mot de passe. Le Mac peut demander jusqu'à 24 h (5 mots de passe faux par 24 h et par appareil).
-     * 0 = aucune attente. Gardé ici pour que l'attente reste affichée après un redémarrage de l'app.
+     * Après « trop d’essais » sur une pause (429) : pas de nouvel essai avant cette heure, même avec le
+     * bon mot de passe. Le Mac peut demander jusqu’à 24 h (5 mots de passe faux par 24 h et par appareil).
+     * 0 = aucune attente. Gardé ici pour que l’attente reste affichée après un redémarrage de l’app.
      */
     var requestRetryAtMillis: Long
         get() = prefs.getLong(KEY_REQUEST_RETRY_AT, 0)
@@ -122,7 +122,7 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
     }
 }
 
-/** Chiffre le jeton avant de l'écrire dans les préférences. */
+/** Chiffre le jeton avant de l’écrire dans les préférences. */
 interface TokenSealer {
     fun seal(plain: String): String
     fun open(sealed: String): String?

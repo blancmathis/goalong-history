@@ -64,7 +64,7 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
     val byId = state.blockLists.associateBy { it.id }
     val known = todayLists.map { it.id }.toSet()
     val others = state.blockLists.filter { it.id !in known }
-    // Après « trop d'essais » : l'attente est écrite sur chaque liste, les demandes sont bloquées.
+    // Après « trop d’essais » : l’attente est écrite sur chaque liste, les demandes sont bloquées.
     val waitSeconds = rememberWaitSeconds(state.requestRetryAtMillis)
     LazyColumn(
         contentPadding = contentPadding,
@@ -73,7 +73,7 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
     ) {
         item {
             Text(
-                "Lever une limite demande ton mot de passe Goalong, comme sur le Mac. Une limite verrouillée ne se lève pas.",
+                "Lever une limite demande votre mot de passe Goalong, comme sur le Mac. Une limite verrouillée ne se lève pas.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -96,10 +96,10 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
 }
 
 fun listStatusLine(l: ListToday): String {
-    // L'état (« Active », « En pause ») est déjà dans la pastille : ici, seulement l'heure.
+    // L’état (« Active », « En pause ») est déjà dans la pastille : ici, seulement l’heure.
     Format.clock(l.pausedUntil)?.let { return "Reprend à $it" }
     if (l.quotaReached && !l.activeNow) return "Quota du jour atteint"
-    if (l.activeNow) return Format.clock(l.activeUntil)?.let { "Jusqu'à $it" } ?: "Sans heure de fin"
+    if (l.activeNow) return Format.clock(l.activeUntil)?.let { "Jusqu’à $it" } ?: "Sans heure de fin"
     l.nextRange?.let { r ->
         val start = Format.clock(r.start); val end = Format.clock(r.end)?.substringAfterLast(' ')
         if (start != null) return "Prochaine plage : " + start + (end?.let { "–$it" } ?: "")
@@ -118,11 +118,11 @@ fun ListStatusPill(l: ListToday) {
     }
 }
 
-/** Ce que fait la limite, d'après son contenu quand il est connu : « Bloque un site », « Bloque des apps »… */
+/** Ce que fait la limite, d’après son contenu quand il est connu : « Bloque un site », « Bloque des apps »… */
 internal fun modeText(mode: String, apps: Int? = null, sites: Int? = null, allSites: Boolean = false): String {
     val hasApps = apps == null || apps > 0
     val hasSites = sites == null || sites > 0
-    // Motif « * » : tous les sites (ce n'est pas « un site »).
+    // Motif « * » : tous les sites (ce n’est pas « un site »).
     if (allSites && mode != ListMode.ALLOW_ONLY) return if (apps != null && apps > 0) "Bloque des apps et tous les sites" else "Bloque tous les sites"
     if (mode == ListMode.ALLOW_ONLY) {
         return when {
@@ -214,7 +214,7 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel, waitSe
                     )
                 }
             }
-            else -> Text("Sans mot de passe : modifie-la sur le Mac.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            else -> Text("Sans mot de passe : modifiez-la sur le Mac.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
     }
 }
@@ -223,7 +223,7 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel, waitSe
 private fun RangesText(b: BlockList, shownProtection: String) {
     val scheme = MaterialTheme.colorScheme
     val lines = b.ranges.take(4).map { r ->
-        // La protection d'une plage n'est écrite que si elle diffère de celle déjà affichée sous le nom.
+        // La protection d’une plage n’est écrite que si elle diffère de celle déjà affichée sous le nom.
         val own = r.protection?.takeIf { it != shownProtection }
         Format.weekdays(r.weekdays) + " · " + r.start + "–" + r.end + (if (r.overnight) " le lendemain" else "") +
             (if (own == Protection.LOCKED) " · verrouillée" else if (own == Protection.PASSWORD) " · mot de passe" else if (own == Protection.NONE) " · sans protection" else "")
@@ -263,7 +263,7 @@ private fun requestTitle(kind: RequestKind) = when (kind) {
     RequestKind.STOP_ONCE -> "Arrêter cette fois"
 }
 
-/** Secondes d'attente restantes après « trop d'essais » (0 si on peut réessayer). */
+/** Secondes d’attente restantes après « trop d’essais » (0 si on peut réessayer). */
 @Composable
 internal fun rememberWaitSeconds(retryAt: Long?): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -280,14 +280,14 @@ internal fun rememberWaitSeconds(retryAt: Long?): Long {
 private fun RequestBody(dialog: RequestDialog, form: RequestFormState, canSubmit: Boolean, waitSeconds: Long, vm: AppViewModel) {
     val scheme = MaterialTheme.colorScheme
     val explain = when (dialog.kind) {
-        RequestKind.STOP_ONCE -> "« " + dialog.list.name + " » s'arrête pour la plage en cours. Elle reviendra à la prochaine."
+        RequestKind.STOP_ONCE -> "« " + dialog.list.name + " » s’arrête pour la plage en cours. Elle reviendra à la prochaine."
         else -> "« " + dialog.list.name + " » reprend toute seule après la pause."
     }
-    // Une réponse du Mac est affichée : elle seule parle (un seul message d'erreur).
+    // Une réponse du Mac est affichée : elle seule parle (un seul message d’erreur).
     val help: (@Composable () -> Unit)? = if (dialog.error != null) null else {
         {
             Text(
-                if (form.password.any { it.isUpperCase() }) "Ce que tu as tapé contient des majuscules : vérifie-les."
+                if (form.password.any { it.isUpperCase() }) "Ce que vous avez tapé contient des majuscules : vérifiez-les."
                 else "Attention aux majuscules : « Test123 » et « test123 » sont différents.",
             )
         }
@@ -323,7 +323,7 @@ private fun ConfirmButton(dialog: RequestDialog, form: RequestFormState, canSubm
     }
 }
 
-/** Mot de passe pour une pause ou « Arrêter cette fois ». Le mot de passe n'est jamais gardé. */
+/** Mot de passe pour une pause ou « Arrêter cette fois ». Le mot de passe n’est jamais gardé. */
 @Composable
 fun RequestPasswordDialog(dialog: RequestDialog, vm: AppViewModel) {
     val form = remember(dialog.list.id, dialog.kind) { RequestFormState() }
@@ -335,13 +335,13 @@ fun RequestPasswordDialog(dialog: RequestDialog, vm: AppViewModel) {
         text = { RequestBody(dialog, form, canSubmit, waitSeconds, vm) },
         confirmButton = { ConfirmButton(dialog, form, canSubmit, vm) },
         dismissButton = { TextButton(onClick = vm::dismissRequest, enabled = !dialog.busy) { Text("Annuler") } },
-        // Le mot de passe peut être affiché en clair : pas de capture d'écran ni d'aperçu de cette fenêtre.
+        // Le mot de passe peut être affiché en clair : pas de capture d’écran ni d’aperçu de cette fenêtre.
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
     )
 }
 
 /**
- * Le même dialogue dessiné dans l'écran, sur un voile. Sert aux captures : Robolectric ne rend pas
+ * Le même dialogue dessiné dans l’écran, sur un voile. Sert aux captures : Robolectric ne rend pas
  * les fenêtres de dialogue. Même titre, même contenu, mêmes boutons, mêmes formes M3.
  */
 @Composable

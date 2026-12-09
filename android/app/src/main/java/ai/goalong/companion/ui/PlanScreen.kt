@@ -1,8 +1,6 @@
 package ai.goalong.companion.ui
 
-import ai.goalong.companion.data.AgendaSlot
-import ai.goalong.companion.data.PlanItem
-import ai.goalong.companion.data.PlanProcess
+import ai.goalong.companion.data.DayPlan
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -11,165 +9,198 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 
+/** Place de la ligne : elle fixe la couleur de l’heure, la puce et le gris du texte. */
+private enum class RowTone { NOW, TODAY, DONE, ASIDE }
+
+private val LEAD_WIDTH = 60.dp
+
+/**
+ * « À faire » : le plan du jour du Mac, en lecture seule. Trois sections par état (en cours, aujourd’hui, faites),
+ * puis ce qui est reporté ou abandonné. Rien ne se coche ni ne s’ouvre ici.
+ */
 @Composable
 fun PlanScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues) {
     val scheme = MaterialTheme.colorScheme
     val plan = state.plan
+    val sections = remember(plan) { plan?.let(PlanLayout::sections) }
     LazyColumn(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
-        if (plan == null || plan.isEmpty) {
+        // Le reste a été lu, pas le plan : on le dit ici (le bandeau commun ne parle que d’une lecture entière en échec).
+        state.planError?.let { error ->
             item {
-                if (!state.planLoaded) LoadingOrEmpty(state)
-                else SectionCard {
-                    Text("Pas de plan pour aujourd'hui", style = MaterialTheme.typography.titleLarge)
-                    Text("Prépare ta journée dans Goalong sur le Mac (Concentration → Plan du jour). Elle apparaîtra ici.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                Notice(
+                    "Le plan n’a pas pu être lu.",
+                    tone = NoticeTone.NEUTRAL,
+                    detail = error + (if (plan != null) " Ce qui suit date de la lecture d’avant." else ""),
+                )
+            }
+        }
+        if (plan == null || sections == null || sections.isEmpty && plan.intention.isNullOrBlank()) {
+            item {
+                when {
+                    state.planError != null -> {}
+                    !state.planLoaded -> LoadingOrEmpty(state)
+                    else -> EmptyPlan()
                 }
             }
             return@LazyColumn
         }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
-                Icon(Icons.Filled.Lock, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Lecture seule. Ton plan se modifie dans Goalong sur le Mac.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-        }
-        plan.intention?.takeIf { it.isNotBlank() }?.let { intention ->
+        item { PlanHeader(plan, sections) }
+        section("En cours", sections.now, RowTone.NOW)
+        if (sections.today.isNotEmpty()) {
+            section("Aujourd’hui", sections.today, RowTone.TODAY)
+        } else if (sections.now.isEmpty() && sections.done.isNotEmpty()) {
+            item { SectionTitle("Aujourd’hui") }
             item {
-                SectionCard(container = scheme.primaryContainer) {
-                    Text("Intention du jour", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer)
-                    Text(intention, style = MaterialTheme.typography.titleLarge, color = scheme.onPrimaryContainer)
+                SectionCard {
+                    Text("Tout est fait pour aujourd’hui.", style = MaterialTheme.typography.bodyLarge)
                 }
             }
         }
-        if (plan.agenda.isNotEmpty()) {
-            item { SectionTitle("Agenda") }
-            item { SectionCard { plan.agenda.forEach { SlotRow(it) } } }
-        }
-        if (plan.items.isNotEmpty()) {
-            val done = plan.items.count { it.status == "done" }
-            item { SectionTitle("À faire · $done fait" + (if (done > 1) "s" else "") + " sur " + plan.items.size) }
-            item { SectionCard { plan.items.forEach { ItemRow(it) } } }
-        }
-        if (plan.processes.isNotEmpty()) {
-            item { SectionTitle("Agents en parallèle") }
-            item { SectionCard { plan.processes.forEach { ProcessRow(it) } } }
+        section("Faites", sections.done, RowTone.DONE)
+        section("Reportées ou abandonnées", sections.aside, RowTone.ASIDE)
+        item {
+            Text(
+                "Le plan se modifie dans Goalong sur le Mac. Ici, il se lit seulement.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            )
         }
         item { Spacer(Modifier.height(8.dp)) }
     }
 }
 
-private fun slotState(s: String) = when (s) {
-    "active" -> "En cours"; "done" -> "Fait"; "skipped" -> "Reporté"; "unscheduled" -> "À replacer"; else -> "Prévu"
-}
-
-@Composable
-private fun SlotRow(s: AgendaSlot) {
-    val scheme = MaterialTheme.colorScheme
-    val active = s.state == "active"
-    val finished = s.state == "done" || s.state == "skipped"
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.width(64.dp)) {
-            Text(Format.minuteOfDay(s.startMinute), style = MaterialTheme.typography.titleMedium, color = if (active) scheme.primary else scheme.onSurface)
-            Text(Format.minuteOfDay(s.endMinute), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
-        Box(Modifier.width(3.dp).height(36.dp).clip(CircleShape).background(if (active) scheme.primary else scheme.outlineVariant))
-        Spacer(Modifier.width(12.dp))
-        Text(
-            s.title,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-            color = if (finished) scheme.onSurfaceVariant else scheme.onSurface,
-            textDecoration = if (s.state == "done") TextDecoration.LineThrough else null,
-        )
-        when {
-            active -> StatusPill("En cours", scheme.primary, scheme.onPrimary)
-            s.state != "planned" -> StatusPill(slotState(s.state), scheme.surfaceContainerHigh, scheme.onSurfaceVariant)
+private fun LazyListScope.section(title: String, rows: List<PlanRow>, tone: RowTone) {
+    if (rows.isEmpty()) return
+    item(key = "t-$title") { SectionTitle(title + " · " + rows.size) }
+    item(key = "c-$title") {
+        SectionCard {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { rows.forEach { PlanRowView(it, tone) } }
         }
     }
 }
 
+/** Le jour, l’intention et l’avancement. La pastille dit tout de suite que rien ne se modifie ici. */
 @Composable
-private fun ItemRow(i: PlanItem) {
+private fun PlanHeader(plan: DayPlan, sections: PlanSections) {
     val scheme = MaterialTheme.colorScheme
-    val done = i.status == "done"
-    val gone = i.status == "dropped" || i.status == "moved"
-    Row(verticalAlignment = Alignment.Top) {
-        // Une puce, pas une case : rien ne se coche ici (lecture seule).
-        Box(Modifier.padding(top = 3.dp).size(18.dp), contentAlignment = Alignment.Center) {
-            when {
-                done -> Icon(Icons.Filled.Check, contentDescription = "Fait", tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                gone -> Box(Modifier.size(7.dp).border(1.5.dp, scheme.outlineVariant, CircleShape))
-                else -> Box(Modifier.size(7.dp).clip(CircleShape).background(scheme.onSurface))
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                i.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (done || gone) scheme.onSurfaceVariant else scheme.onSurface,
-                textDecoration = if (done || i.status == "dropped") TextDecoration.LineThrough else null,
-            )
-            val meta = listOfNotNull(
-                i.project,
-                i.estimateMinutes?.let { Format.duration(it * 60L) },
-                when (i.status) { "moved" -> "déplacée"; "dropped" -> "abandonnée"; else -> null },
-            )
-            if (meta.isNotEmpty()) Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            i.nextAction?.takeIf { !done && it.isNotBlank() }?.let {
-                Text("Prochaine action : $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-private fun processStatus(s: String) = when (s) {
-    "queued" -> "À lancer"; "running" -> "En cours"; "waitingForYou" -> "Attend ta réponse"; "readyForReview" -> "À relire"
-    "done" -> "Terminé"; "failed" -> "À débloquer"; "cancelled" -> "Annulé"; else -> s
-}
-
-@Composable
-private fun ProcessRow(p: PlanProcess) {
-    val scheme = MaterialTheme.colorScheme
-    val needsYou = p.status == "waitingForYou" || p.status == "readyForReview" || p.status == "failed"
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val on = scheme.onPrimaryContainer
+    SectionCard(container = scheme.primaryContainer) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(p.title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            if (needsYou) StatusPill(processStatus(p.status), scheme.secondaryContainer, scheme.onSecondaryContainer)
-            else if (p.status == "running") StatusPill(processStatus(p.status), scheme.primary, scheme.onPrimary)
-            else StatusPill(processStatus(p.status), scheme.surfaceContainerHigh, scheme.onSurfaceVariant)
+            Text(Format.dayTitle(plan.day), style = MaterialTheme.typography.labelLarge, color = on, modifier = Modifier.weight(1f))
+            StatusPill("Lecture seule", on.copy(alpha = 0.10f), on)
         }
-        val meta = listOfNotNull(p.agent, p.project)
-        if (meta.isNotEmpty()) Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        p.question?.takeIf { p.status == "waitingForYou" && it.isNotBlank() }?.let {
-            Text("Question : $it", style = MaterialTheme.typography.bodySmall, color = scheme.secondary)
+        val intention = plan.intention?.takeIf { it.isNotBlank() }
+        Column {
+            if (intention != null) Text("Intention du jour", style = MaterialTheme.typography.bodySmall, color = on)
+            Text(intention ?: "Plan du jour", style = MaterialTheme.typography.titleLarge, color = on)
+        }
+        if (sections.countedItems > 0) {
+            Column {
+                Text(PlanLayout.progressText(sections.doneItems, sections.countedItems), style = MaterialTheme.typography.bodyMedium, color = on)
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { sections.doneItems.toFloat() / sections.countedItems },
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                    color = scheme.primary,
+                    trackColor = on.copy(alpha = 0.12f),
+                    strokeCap = StrokeCap.Round,
+                    drawStopIndicator = {},
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyPlan() {
+    val scheme = MaterialTheme.colorScheme
+    SectionCard {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(scheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.DateRange, contentDescription = null, tint = scheme.onPrimaryContainer)
+        }
+        Text("Pas de plan pour aujourd’hui", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Préparez votre journée dans Goalong sur le Mac : Concentration › Plan du jour. Elle s’affichera ici.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+        )
+        Text(
+            "Cet écran se lit seulement : rien ne se crée depuis le téléphone.",
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun PlanRowView(r: PlanRow, tone: RowTone) {
+    val scheme = MaterialTheme.colorScheme
+    val muted = tone == RowTone.DONE || tone == RowTone.ASIDE
+    Row(verticalAlignment = Alignment.Top) {
+        Box(Modifier.width(LEAD_WIDTH)) {
+            if (r.startMinute != null && r.endMinute != null) {
+                Column {
+                    Text(
+                        Format.minuteOfDay(r.startMinute),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = when { tone == RowTone.NOW -> scheme.primary; muted -> scheme.onSurfaceVariant; else -> scheme.onSurface },
+                    )
+                    Text(Format.minuteOfDay(r.endMinute), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+            } else {
+                // Une puce, pas une case : rien ne se coche ici (lecture seule).
+                Box(Modifier.height(24.dp).width(20.dp), contentAlignment = Alignment.Center) {
+                    when (tone) {
+                        RowTone.NOW -> Box(Modifier.size(8.dp).clip(CircleShape).background(scheme.primary))
+                        RowTone.TODAY -> Box(Modifier.size(7.dp).clip(CircleShape).background(scheme.onSurface))
+                        RowTone.DONE -> Icon(Icons.Filled.Check, contentDescription = "Fait", tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        RowTone.ASIDE -> Box(Modifier.size(7.dp).border(1.5.dp, scheme.outline, CircleShape))
+                    }
+                }
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(r.title, style = MaterialTheme.typography.bodyLarge, color = if (muted) scheme.onSurfaceVariant else scheme.onSurface)
+            if (r.meta.isNotEmpty()) Text(r.meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            // Texte gris, jamais vert ni souligné : ce n’est pas un lien.
+            r.nextAction?.let { Text("Prochaine action : $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+            r.doneWhen?.let { Text("Fini quand : $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
+            // La pastille sous le titre, pas à droite : « Attend votre réponse » ne serre pas le titre.
+            r.badge?.let { b ->
+                Box(Modifier.padding(top = 4.dp, bottom = 2.dp)) {
+                    if (b.needsYou) StatusPill(b.label, scheme.secondaryContainer, scheme.onSecondaryContainer)
+                    else StatusPill(b.label, scheme.surfaceContainerHigh, scheme.onSurfaceVariant)
+                }
+            }
+            r.question?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface) }
         }
     }
 }

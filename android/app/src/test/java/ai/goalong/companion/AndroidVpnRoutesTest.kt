@@ -33,7 +33,7 @@ class AndroidVpnRoutesTest {
     private class R(val address: String, val prefix: Int, val type: Int = RouteInfo.RTN_UNICAST)
 
     private fun route(r: R): RouteInfo {
-        // Constructeur système de RouteInfo (pas d'API publique pour en créer) : test seulement.
+        // Constructeur système de RouteInfo (pas d’API publique pour en créer) : test seulement.
         val constructor = RouteInfo::class.java.getConstructor(
             IpPrefix::class.java, InetAddress::class.java, String::class.java, Int::class.javaPrimitiveType,
         )
@@ -60,7 +60,7 @@ class AndroidVpnRoutesTest {
     }
 
     @Test fun aMobileNetworkThatRoutesTheCgnatRangeIsNeverUsed() {
-        // Cas de la revue : Tailscale coupé, l'opérateur route lui-même 100.64.0.0/10.
+        // Cas de la revue : Tailscale coupé, l’opérateur route lui-même 100.64.0.0/10.
         addNetwork(201, NetworkCapabilities.TRANSPORT_CELLULAR, ConnectivityManager.TYPE_MOBILE, R("0.0.0.0", 0), R("100.64.0.0", 10))
         addNetwork(202, NetworkCapabilities.TRANSPORT_WIFI, ConnectivityManager.TYPE_WIFI, R("100.111.37.125", 32))
         assertEquals(VpnLookup.NoVpn, lookup())

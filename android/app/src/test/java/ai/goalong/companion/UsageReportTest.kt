@@ -23,7 +23,7 @@ class UsageReportTest {
 
     private fun ev(t: Long, type: Int, pkg: String? = null) = UsageEvent(t, type, pkg)
 
-    /** Un évènement avant la fenêtre : l'historique couvre les 8 jours. */
+    /** Un évènement avant la fenêtre : l’historique couvre les 8 jours. */
     private val coverage = ev(at(2026, 12, 1, 23, 0), T.SCREEN_NON_INTERACTIVE)
 
     private fun build(vararg events: UsageEvent): JSONObject =
@@ -70,12 +70,12 @@ class UsageReportTest {
         )
         val events = listOf(
             coverage,
-            // Hier : 20 min de YouTube. Seul aujourd'hui porte « listUsage ».
+            // Hier : 20 min de YouTube. Seul aujourd’hui porte « listUsage ».
             ev(at(2026, 12, 8, 20, 0), T.SCREEN_INTERACTIVE),
             ev(at(2026, 12, 8, 20, 0, 1), T.ACTIVITY_RESUMED, "com.google.android.youtube"),
             ev(at(2026, 12, 8, 20, 20, 1), T.ACTIVITY_PAUSED, "com.google.android.youtube"),
             ev(at(2026, 12, 8, 20, 21), T.SCREEN_NON_INTERACTIVE),
-            // Aujourd'hui : YouTube 10 min, une autre app 30 min, Instagram 5 min.
+            // Aujourd’hui : YouTube 10 min, une autre app 30 min, Instagram 5 min.
             ev(at(2026, 12, 9, 9, 0), T.SCREEN_INTERACTIVE),
             ev(at(2026, 12, 9, 9, 0), T.ACTIVITY_RESUMED, "com.google.android.youtube"),
             ev(at(2026, 12, 9, 9, 10), T.ACTIVITY_PAUSED, "com.google.android.youtube"),
@@ -85,7 +85,7 @@ class UsageReportTest {
             ev(at(2026, 12, 9, 9, 45), T.ACTIVITY_PAUSED, "com.instagram.android"),
             ev(at(2026, 12, 9, 9, 46), T.SCREEN_NON_INTERACTIVE),
         )
-        // maxApps = 1 : l'envoi réduit garde une seule app, « listUsage » compte quand même toutes les apps du jour.
+        // maxApps = 1 : l’envoi réduit garde une seule app, « listUsage » compte quand même toutes les apps du jour.
         val r = UsageReportBuilder(zone, now).build(events, device, maxApps = 1, lists = lists) { null }
         val today = day(r, "2026-12-09")
         assertEquals(1, today.getJSONArray("apps").length())
@@ -103,7 +103,7 @@ class UsageReportTest {
         val counted = ListPackages.from(
             listOf(
                 list(good),
-                list(good.uppercase()), // le même identifiant deux fois : le Mac refuserait tout l'envoi
+                list(good.uppercase()), // le même identifiant deux fois : le Mac refuserait tout l’envoi
                 list("6f1d2c1e-1111-4a6b-9c3e-0a0000000001", mode = "allowOnly"),
                 list("6f1d2c1e-1111-4a6b-9c3e-0a0000000002", quota = null),
                 list("6f1d2c1e-1111-4a6b-9c3e-0a0000000003", packages = emptyList()),
@@ -136,7 +136,7 @@ class UsageReportTest {
         assertEquals(9, hours.getJSONObject(0).getInt("hour"))
         assertEquals(3600L, hours.getJSONObject(0).getLong("seconds"))
         assertEquals(900L, hours.getJSONObject(1).getLong("seconds"))
-        // Libellé présent seulement s'il est connu.
+        // Libellé présent seulement s’il est connu.
         val apps = d.getJSONArray("apps")
         val a = (0 until apps.length()).map { apps.getJSONObject(it) }.first { it.getString("package") == "com.a" }
         assertEquals("App A", a.getString("label"))
@@ -220,7 +220,7 @@ class UsageReportTest {
     }
 
     @Test fun theDaysSentStayInsideTheWindowTheMacAccepts() {
-        // Contrat (journal 05:26Z) : le Mac accepte de aujourd'hui − 62 à aujourd'hui + 1, et 31 jours au plus.
+        // Contrat (journal 05:26Z) : le Mac accepte de aujourd’hui − 62 à aujourd’hui + 1, et 31 jours au plus.
         val days = build(coverage).getJSONArray("days")
         assertEquals(8, days.length())
         val sent = (0 until days.length()).map { java.time.LocalDate.parse(days.getJSONObject(it).getString("day")) }

@@ -42,7 +42,7 @@ data class ListToday(
     val isPassword get() = protection == Protection.PASSWORD
     val isLocked get() = protection == Protection.LOCKED
     val quotaReached get() = quota != null && quota.remainingSeconds <= 0
-    /** La liste bloque en ce moment (plage active ou quota atteint) et n'est pas en pause. */
+    /** La liste bloque en ce moment (plage active ou quota atteint) et n’est pas en pause. */
     val blockingNow get() = (activeNow || quotaReached) && pausedUntil == null
 }
 
@@ -79,15 +79,24 @@ data class PlanItem(
     val estimateMinutes: Int?,
     val status: String,
     val nextAction: String?,
+    /** « Fini quand… » : ce qui dit que l’action est faite. */
+    val doneWhen: String? = null,
 )
 
-data class AgendaSlot(val id: String, val title: String, val startMinute: Int, val endMinute: Int, val state: String)
+/** Plage de l’agenda. itemId : l’action du plan que cette plage sert (absent pour un repère comme « Sport »). */
+data class AgendaSlot(
+    val id: String,
+    val title: String,
+    val startMinute: Int,
+    val endMinute: Int,
+    val state: String,
+    val itemId: String? = null,
+)
 
 data class PlanProcess(
     val id: String,
     val title: String,
     val project: String?,
-    val agent: String?,
     val status: String,
     val question: String?,
 )

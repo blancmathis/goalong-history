@@ -50,7 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 private data class TabSpec(val tab: Tab, val label: String, val title: String, val selected: ImageVector, val icon: ImageVector)
 
 private val TABS = listOf(
-    TabSpec(Tab.TODAY, "Aujourd'hui", "Aujourd'hui", Icons.Filled.Home, Icons.Outlined.Home),
+    TabSpec(Tab.TODAY, "Aujourd’hui", "Aujourd’hui", Icons.Filled.Home, Icons.Outlined.Home),
     TabSpec(Tab.LIMITS, "Limites", "Limites", Icons.Filled.Lock, Icons.Outlined.Lock),
     TabSpec(Tab.PLAN, "À faire", "À faire", Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle),
     TabSpec(Tab.SETTINGS, "Réglages", "Réglages", Icons.Filled.Settings, Icons.Outlined.Settings),
@@ -62,7 +62,7 @@ fun GoalongRoot(vm: AppViewModel, onScan: () -> Unit) {
     GoalongContent(state, vm, onScan)
 }
 
-/** Tout l'écran pour un état donné (séparé pour les captures et les tests). */
+/** Tout l’écran pour un état donné (séparé pour les captures et les tests). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalongContent(state: UiState, vm: AppViewModel, onScan: () -> Unit) {
@@ -127,9 +127,9 @@ fun GoalongContent(state: UiState, vm: AppViewModel, onScan: () -> Unit) {
             val dataTab = state.tab != Tab.SETTINGS
             Column(Modifier.fillMaxSize()) {
                 Banners(state, vm, Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp))
-                // Appareil retiré : les données d'une liaison morte ne sont plus montrées comme actuelles.
+                // Appareil retiré : les données d’une liaison morte ne sont plus montrées comme actuelles.
                 if (!(state.revoked && dataTab)) {
-                    // Dernière lecture en échec : ce qui reste à l'écran est grisé (le bandeau dit de quand il date).
+                    // Dernière lecture en échec : ce qui reste à l’écran est grisé (le bandeau dit de quand il date).
                     Box(Modifier.weight(1f).alpha(if (state.stale && dataTab) 0.55f else 1f)) {
                         when (state.tab) {
                             Tab.TODAY -> TodayScreen(state, vm, inner)
@@ -155,7 +155,7 @@ fun GoalongContent(state: UiState, vm: AppViewModel, onScan: () -> Unit) {
                         "Ce téléphone est relié à « " + state.pairing.macName + " ». Le relier à « " +
                             (link.macName ?: link.host) + " » remplacera cette liaison.",
                     )
-                    // Un refus du Mac (code faux, Mac injoignable…) s'affiche ici : l'écran « Relier » n'est pas visible.
+                    // Un refus du Mac (code faux, Mac injoignable…) s’affiche ici : l’écran « Relier » n’est pas visible.
                     state.pairError?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodyMedium) }
                 }
             },
