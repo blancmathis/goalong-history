@@ -73,7 +73,7 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
     ) {
         item {
             Text(
-                "Lever une limite demande ton mot de passe Goalong, comme sur le Mac. Une liste verrouillée ne se lève pas.",
+                "Lever une limite demande ton mot de passe Goalong, comme sur le Mac. Une limite verrouillée ne se lève pas.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -82,13 +82,13 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
         if (todayLists.isEmpty() && others.isEmpty()) {
             item {
                 if (state.today == null) LoadingOrEmpty(state)
-                else SectionCard { Text("Aucune liste de blocage sur le Mac.", style = MaterialTheme.typography.bodyLarge) }
+                else SectionCard { Text("Aucune limite sur le Mac.", style = MaterialTheme.typography.bodyLarge) }
             }
         }
         val ordered = todayLists.sortedWith(compareByDescending<ListToday> { it.blockingNow }.thenByDescending { it.pausedUntil != null }.thenBy { it.name })
         items(ordered, key = { it.id }) { list -> ListCard(list, byId[list.id], vm, waitSeconds, state.requestRetryAtMillis) }
         if (others.isNotEmpty()) {
-            item { SectionTitle("Autres listes") }
+            item { SectionTitle("Autres limites") }
             items(others, key = { "o-" + it.id }) { b -> OtherListCard(b) }
         }
         item { Spacer(Modifier.height(8.dp)) }
@@ -118,11 +118,43 @@ fun ListStatusPill(l: ListToday) {
     }
 }
 
-private fun modeText(mode: String) = if (mode == ListMode.ALLOW_ONLY) "Autorise seulement certaines apps" else "Bloque des apps et des sites"
-private fun protectionText(p: String) = when (p) {
-    Protection.PASSWORD -> "mot de passe"
-    Protection.LOCKED -> "verrouillée"
-    else -> "sans protection"
+/** Ce que fait la limite, d'après son contenu quand il est connu : « Bloque un site », « Bloque des apps »… */
+internal fun modeText(mode: String, apps: Int? = null, sites: Int? = null, allSites: Boolean = false): String {
+    val hasApps = apps == null || apps > 0
+    val hasSites = sites == null || sites > 0
+    // Motif « * » : tous les sites (ce n'est pas « un site »).
+    if (allSites && mode != ListMode.ALLOW_ONLY) return if (apps != null && apps > 0) "Bloque des apps et tous les sites" else "Bloque tous les sites"
+    if (mode == ListMode.ALLOW_ONLY) {
+        return when {
+            hasApps && hasSites -> "Autorise seulement quelques apps et sites"
+            hasSites -> "Autorise seulement quelques sites"
+            else -> "Autorise seulement quelques apps"
+        }
+    }
+    return when {
+        hasApps && hasSites -> "Bloque des apps et des sites"
+        hasSites -> if (sites == 1) "Bloque un site" else "Bloque des sites"
+        hasApps -> if (apps == 1) "Bloque une app" else "Bloque des apps"
+        else -> "Ne bloque rien pour le moment"
+    }
+}
+
+private fun modeText(mode: String, details: BlockList?) =
+    modeText(mode, details?.apps?.size, details?.sites?.size, allSites = details?.sites?.contains("*") == true)
+
+/** La protection, sur sa propre ligne. */
+internal fun protectionText(p: String) = when (p) {
+    Protection.PASSWORD -> "Se lève avec le mot de passe"
+    Protection.LOCKED -> "Verrouillée"
+    else -> "Sans protection"
+}
+
+/** Deux petites lignes sous le nom : ce que fait la limite, puis sa protection. */
+@Composable
+private fun ModeAndProtection(mode: String, protection: String, details: BlockList?) {
+    val scheme = MaterialTheme.colorScheme
+    Text(modeText(mode, details), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+    Text(protectionText(protection), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
 }
 
 @Composable
@@ -132,7 +164,7 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel, waitSe
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(l.name, style = MaterialTheme.typography.titleLarge)
-                Text(modeText(l.mode) + " · " + protectionText(l.protection), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                ModeAndProtection(l.mode, l.protection, details)
             }
             ListStatusPill(l)
         }
@@ -157,7 +189,7 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel, waitSe
             }
         }
 
-        details?.let { RangesText(it) }
+        details?.let { RangesText(it, l.protection) }
 
         when {
             l.pausedUntil != null -> {}
@@ -188,11 +220,13 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel, waitSe
 }
 
 @Composable
-private fun RangesText(b: BlockList) {
+private fun RangesText(b: BlockList, shownProtection: String) {
     val scheme = MaterialTheme.colorScheme
     val lines = b.ranges.take(4).map { r ->
+        // La protection d'une plage n'est écrite que si elle diffère de celle déjà affichée sous le nom.
+        val own = r.protection?.takeIf { it != shownProtection }
         Format.weekdays(r.weekdays) + " · " + r.start + "–" + r.end + (if (r.overnight) " le lendemain" else "") +
-            (if (r.protection == Protection.LOCKED) " · verrouillée" else if (r.protection == Protection.PASSWORD) " · mot de passe" else "")
+            (if (own == Protection.LOCKED) " · verrouillée" else if (own == Protection.PASSWORD) " · mot de passe" else if (own == Protection.NONE) " · sans protection" else "")
     }
     val extra = b.ranges.size - lines.size
     if (lines.isEmpty() && b.quotaSecondsPerDay == null) return
@@ -201,7 +235,8 @@ private fun RangesText(b: BlockList) {
         if (extra > 0) Text("et $extra autre(s) plage(s)", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         val content = listOfNotNull(
             b.apps.size.takeIf { it > 0 }?.let { "$it app" + if (it > 1) "s" else "" },
-            b.sites.size.takeIf { it > 0 }?.let { "$it site" + if (it > 1) "s" else "" },
+            // « * » : « Bloque tous les sites » est déjà écrit sous le nom.
+            if ("*" in b.sites) null else b.sites.size.takeIf { it > 0 }?.let { "$it site" + if (it > 1) "s" else "" },
         )
         if (content.isNotEmpty()) Text(content.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }
@@ -211,8 +246,8 @@ private fun RangesText(b: BlockList) {
 private fun OtherListCard(b: BlockList) {
     SectionCard {
         Text(b.name, style = MaterialTheme.typography.titleMedium)
-        Text(modeText(b.mode) + " · " + protectionText(b.protection), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        RangesText(b)
+        ModeAndProtection(b.mode, b.protection, b)
+        RangesText(b, b.protection)
     }
 }
 

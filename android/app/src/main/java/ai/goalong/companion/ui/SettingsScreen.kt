@@ -60,7 +60,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
         item {
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Monogram("M", scheme.tertiaryContainer, scheme.onTertiaryContainer)
+                    Monogram("M", scheme.secondaryContainer, scheme.onSecondaryContainer)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(state.status?.macName ?: pairing.macName, style = MaterialTheme.typography.titleLarge)
@@ -126,7 +126,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
             SectionCard {
                 Text("Les échanges avec le Mac passent seulement par Tailscale, qui les chiffre. Si Tailscale est coupé sur ce téléphone, rien ne part.", style = MaterialTheme.typography.bodyMedium)
                 Text("Ton mot de passe Goalong n'est jamais gardé sur ce téléphone. Il sert une fois, pour la demande en cours.", style = MaterialTheme.typography.bodyMedium)
-                Text("Les listes se modifient sur le Mac. Ici, on les lit et on peut demander une pause.", style = MaterialTheme.typography.bodyMedium)
+                Text("Les limites se modifient sur le Mac. Ici, on les lit et on peut demander une pause.", style = MaterialTheme.typography.bodyMedium)
             }
         }
 

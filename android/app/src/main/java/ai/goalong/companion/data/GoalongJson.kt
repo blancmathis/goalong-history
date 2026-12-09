@@ -41,7 +41,7 @@ object GoalongJson {
 
     fun listToday(o: JSONObject) = ListToday(
         id = o.str("id") ?: "",
-        name = o.str("name") ?: "Liste",
+        name = o.str("name") ?: "Limite",
         mode = o.str("mode") ?: ListMode.BLOCK,
         protection = o.str("protection") ?: Protection.NONE,
         activeNow = o.optBoolean("activeNow", false),
@@ -61,7 +61,7 @@ object GoalongJson {
     fun blockLists(o: JSONObject): List<BlockList> = o.objects("lists").map { l ->
         BlockList(
             id = l.str("id") ?: "",
-            name = l.str("name") ?: "Liste",
+            name = l.str("name") ?: "Limite",
             mode = l.str("mode") ?: ListMode.BLOCK,
             protection = l.str("protection") ?: Protection.NONE,
             ranges = l.objects("ranges").map { r ->
@@ -148,7 +148,7 @@ object GoalongJson {
         "notPaired" -> "Code inconnu ou expiré. Crée un nouveau code sur le Mac."
         "badRequest" -> "Demande refusée par le Mac."
         "notFound" -> "Introuvable sur le Mac."
-        "locked" -> "Cette liste est verrouillée : elle ne se lève pas avant la fin."
+        "locked" -> "Cette limite est verrouillée : elle ne se lève pas avant la fin."
         "wrongPassword" -> "Mot de passe incorrect."
         "throttled" -> "Trop d'essais. Attends un peu avant de réessayer."
         "disabled" -> "La liaison téléphone est coupée dans Goalong sur le Mac."

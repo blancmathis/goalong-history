@@ -169,7 +169,15 @@ class ScreenCapturesTest {
 
     @Test fun aujourdhui() { render(linkedState(Tab.TODAY)); text("Mis à jour il y a 1 min"); shot("04-aujourdhui") }
 
-    @Test fun limites() { render(linkedState(Tab.LIMITS)); shot("05-limites") }
+    @Test fun limites() {
+        render(linkedState(Tab.LIMITS))
+        // La protection a sa ligne ; « verrouillée » n'est écrit qu'une fois par limite.
+        text("Autorise seulement quelques apps et sites")
+        text("Bloque tous les sites")
+        compose.onNodeWithText("tous les sites").assertDoesNotExist()
+        assertTrue(compose.onAllNodesWithText("· verrouillée", substring = true).fetchSemanticsNodes().isEmpty())
+        shot("05-limites")
+    }
 
     @Test fun pauseMotDePasse() {
         val base = linkedState(Tab.LIMITS)

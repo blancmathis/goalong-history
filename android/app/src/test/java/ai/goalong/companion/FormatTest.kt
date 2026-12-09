@@ -2,6 +2,8 @@ package ai.goalong.companion
 
 import ai.goalong.companion.ui.Format
 import ai.goalong.companion.ui.formatCodeInput
+import ai.goalong.companion.ui.modeText
+import ai.goalong.companion.ui.protectionText
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.ZoneId
@@ -53,6 +55,21 @@ class FormatTest {
             Format.retryIn(86_280, now.plusSeconds(86_280).toInstant().toEpochMilli(), zone, now),
         )
         assertEquals("Réessaie dans 2\u00A0h (16:34).", Format.retryIn(7200, now.plusSeconds(7200).toInstant().toEpochMilli(), zone, now))
+    }
+
+    @Test fun limitDescriptionsFollowTheContent() {
+        // Revue (détail 05, 11) : pas de « Bloque des apps et des sites » pour une limite d'un seul site.
+        assertEquals("Bloque un site", modeText("block", apps = 0, sites = 1))
+        assertEquals("Bloque des sites", modeText("block", apps = 0, sites = 2))
+        assertEquals("Bloque une app", modeText("block", apps = 1, sites = 0))
+        assertEquals("Bloque des apps et des sites", modeText("block", apps = 1, sites = 2))
+        assertEquals("Bloque des apps et des sites", modeText("block"))
+        assertEquals("Bloque tous les sites", modeText("block", apps = 0, sites = 1, allSites = true))
+        assertEquals("Autorise seulement quelques apps et sites", modeText("allowOnly", apps = 2, sites = 1))
+        assertEquals("Autorise seulement quelques apps", modeText("allowOnly", apps = 2, sites = 0))
+        assertEquals("Se lève avec le mot de passe", protectionText("password"))
+        assertEquals("Verrouillée", protectionText("locked"))
+        assertEquals("Sans protection", protectionText("none"))
     }
 
     @Test fun dayTitleAndMinutes() {
