@@ -1,0 +1,136 @@
+package ai.goalong.companion.data
+
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class Pairing(
+    val host: String,
+    val port: Int,
+    val token: String,
+    val macId: String,
+    val macName: String,
+    val goalongVersion: String,
+    val pairedAtMillis: Long,
+)
+
+/**
+ * Liaison enregistrée sur le téléphone. Le jeton est chiffré par une clé AES du Keystore Android
+ * (jamais exportable) ; rien n'est sauvegardé dans le cloud (allowBackup=false).
+ */
+class PairingStore(context: Context) {
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("goalong_link", Context.MODE_PRIVATE)
+
+    /** Identifiant stable de ce téléphone pour le Mac (UUID minuscule : accepté par device-usage). */
+    val deviceId: String
+        get() = prefs.getString(KEY_DEVICE_ID, null) ?: UUID.randomUUID().toString().lowercase().also {
+            prefs.edit().putString(KEY_DEVICE_ID, it).apply()
+        }
+
+    val deviceName: String
+        get() = runCatching { Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Android"
+
+    fun load(): Pairing? {
+        val host = prefs.getString("host", null) ?: return null
+        val sealed = prefs.getString("token", null) ?: return null
+        val token = TokenCipher.decrypt(sealed) ?: return null
+        return Pairing(
+            host = host,
+            port = prefs.getInt("port", PairLinks.DEFAULT_PORT),
+            token = token,
+            macId = prefs.getString("macId", "") ?: "",
+            macName = prefs.getString("macName", "Mac") ?: "Mac",
+            goalongVersion = prefs.getString("goalongVersion", "") ?: "",
+            pairedAtMillis = prefs.getLong("pairedAt", 0),
+        )
+    }
+
+    fun save(p: Pairing) {
+        prefs.edit()
+            .putString("host", p.host)
+            .putInt("port", p.port)
+            .putString("token", TokenCipher.encrypt(p.token))
+            .putString("macId", p.macId)
+            .putString("macName", p.macName)
+            .putString("goalongVersion", p.goalongVersion)
+            .putLong("pairedAt", p.pairedAtMillis)
+            .putBoolean("revoked", false)
+            .remove("lastUpload").remove("lastUploadError")
+            .apply()
+    }
+
+    fun clear() {
+        prefs.edit()
+            .remove("host").remove("port").remove("token").remove("macId").remove("macName")
+            .remove("goalongVersion").remove("pairedAt").remove("revoked")
+            .remove("lastUpload").remove("lastUploadError")
+            .apply()
+    }
+
+    /** Le Mac a répondu 401 : appareil retiré sur le Mac. */
+    var revoked: Boolean
+        get() = prefs.getBoolean("revoked", false)
+        set(value) = prefs.edit().putBoolean("revoked", value).apply()
+
+    var usageEnabled: Boolean
+        get() = prefs.getBoolean("usageEnabled", true)
+        set(value) = prefs.edit().putBoolean("usageEnabled", value).apply()
+
+    val lastUploadMillis: Long get() = prefs.getLong("lastUpload", 0)
+    val lastUploadError: String? get() = prefs.getString("lastUploadError", null)
+
+    fun recordUpload(ok: Boolean, error: String?) {
+        val e = prefs.edit()
+        if (ok) e.putLong("lastUpload", System.currentTimeMillis()).remove("lastUploadError") else e.putString("lastUploadError", error)
+        e.apply()
+    }
+
+    private companion object {
+        const val KEY_DEVICE_ID = "deviceId"
+    }
+}
+
+/** AES-256-GCM avec une clé du Keystore Android. */
+internal object TokenCipher {
+    private const val ALIAS = "goalong-device-token-v1"
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return generator.generateKey()
+    }
+
+    fun encrypt(plain: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key())
+        val sealed = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(sealed, Base64.NO_WRAP)
+    }
+
+    fun decrypt(value: String): String? = runCatching {
+        val (iv, sealed) = value.split(':', limit = 2).map { Base64.decode(it, Base64.NO_WRAP) }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+        String(cipher.doFinal(sealed), Charsets.UTF_8)
+    }.getOrNull()
+}
