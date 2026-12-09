@@ -23,6 +23,7 @@ object UsageEventType {
     const val KEYGUARD_HIDDEN = 18
     const val ACTIVITY_STOPPED = 23
     const val DEVICE_SHUTDOWN = 26
+    const val DEVICE_STARTUP = 27
 }
 
 data class DeviceIdentity(val id: String, val name: String, val platform: String = "android")
@@ -74,8 +75,11 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
             screenOnSince = null
         }
 
+        var lastEventTime: Long? = null
         for (e in sorted) {
             val t = e.timeMillis
+            val previous = lastEventTime ?: t
+            lastEventTime = t
             when (e.type) {
                 UsageEventType.ACTIVITY_RESUMED -> {
                     val p = e.pkg ?: continue
@@ -96,6 +100,13 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
                     screenKnown = true
                     closeScreen(t)
                     closeApp(t); lastPkg = null
+                }
+                UsageEventType.DEVICE_STARTUP -> {
+                    // Redémarrage sans DEVICE_SHUTDOWN (panne, batterie vide) : l'app et l'écran restés « ouverts »
+                    // se ferment au dernier évènement connu. Le temps éteint n'est pas compté.
+                    closeApp(previous); lastPkg = null
+                    closeScreen(previous)
+                    screenKnown = true
                 }
                 UsageEventType.KEYGUARD_SHOWN -> { closeApp(t); lastPkg = null }
                 UsageEventType.KEYGUARD_HIDDEN -> dayOf(t)?.let { days[it] }?.let { it.unlocks++ }
