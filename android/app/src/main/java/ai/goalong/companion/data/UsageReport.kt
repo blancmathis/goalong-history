@@ -28,11 +28,32 @@ object UsageEventType {
 
 data class DeviceIdentity(val id: String, val name: String, val platform: String = "android")
 
+/** Une liste à quota du Mac et les paquets Android dont le temps au premier plan compte pour elle. */
+data class ListPackages(val listId: String, val packages: Set<String>) {
+    companion object {
+        private val UUID = Regex("""^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$""")
+
+        /**
+         * Les listes dont ce téléphone compte le temps : mode « block », un quota par jour, et au moins un
+         * paquet Android (`androidPackages` de GET /v1/block-lists). Une liste « autoriser seulement »
+         * n'est pas comptée : son temps n'est pas la somme de quelques apps. Le Mac refuse tout l'envoi pour
+         * un `listId` qui n'est pas un uuid, ou donné deux fois : ils sont écartés ici.
+         */
+        fun from(lists: List<BlockList>): List<ListPackages> = lists
+            .filter { it.mode == ListMode.BLOCK && it.quotaSecondsPerDay != null && it.androidPackages.isNotEmpty() && UUID.matches(it.id) }
+            .distinctBy { it.id.lowercase() }
+            .take(500)
+            .map { ListPackages(it.id, it.androidPackages.toSet()) }
+    }
+}
+
 /**
  * Construit le fichier d'usage (contrat 1 de r59, schéma 1) : aujourd'hui et les 7 jours d'avant,
  * jour local du téléphone. Temps d'écran, déverrouillages, heures, apps au premier plan.
- * « sites » et « notifications » restent vides (non lus). « listUsage » reste vide : le quota commun
- * du téléphone est compté par Folio (appareil « pixel-11 ») ; le compter ici le doublerait.
+ * « sites » et « notifications » restent vides (non lus). « listUsage » du jour (journal du contrat,
+ * 10:55Z) : par liste à quota, la somme du temps au premier plan de ses paquets Android. Le temps d'un site
+ * dans le navigateur n'y est pas. Le Mac compte ce téléphone une seule fois, même s'il est aussi lu par
+ * Folio (adb) : même nom d'appareil = même téléphone, la plus haute des deux valeurs compte.
  */
 class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, private val dayCount: Int = 8) {
     init {
@@ -57,7 +78,13 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
         val opens = HashMap<String, Int>()
     }
 
-    fun build(events: List<UsageEvent>, device: DeviceIdentity, maxApps: Int = 2000, label: (String) -> String?): JSONObject {
+    fun build(
+        events: List<UsageEvent>,
+        device: DeviceIdentity,
+        maxApps: Int = 2000,
+        lists: List<ListPackages> = emptyList(),
+        label: (String) -> String?,
+    ): JSONObject {
         val days = LinkedHashMap<LocalDate, Day>()
         for (i in dayCount - 1 downTo 0) days[today.minusDays(i.toLong())] = Day()
         val sorted = events.filter { it.timeMillis <= nowMillis }.sortedBy { it.timeMillis }
@@ -156,7 +183,7 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
                     .put("apps", apps)
                     .put("sites", JSONArray())
                     .put("notifications", JSONArray())
-                    .put("listUsage", JSONArray()),
+                    .put("listUsage", if (date == today) listUsage(d.apps, lists) else JSONArray()),
             )
         }
         return JSONObject()
@@ -168,6 +195,16 @@ class UsageReportBuilder(private val zone: ZoneId, private val nowMillis: Long, 
             .put("generatedAt", ISO_SECONDS.format(OffsetDateTime.ofInstant(Instant.ofEpochMilli(nowMillis), zone)))
             .put("timeZone", zone.id)
             .put("days", out)
+    }
+
+    /** Par liste : le temps au premier plan de ses paquets ce jour-là (toutes les apps du jour, pas seulement celles envoyées). */
+    private fun listUsage(apps: Map<String, Double>, lists: List<ListPackages>): JSONArray {
+        val out = JSONArray()
+        for (list in lists) {
+            val seconds = list.packages.sumOf { apps[it] ?: 0.0 }
+            out.put(JSONObject().put("listId", list.listId).put("seconds", Math.round(seconds).coerceAtMost(MAX_DAY_SECONDS)))
+        }
+        return out
     }
 
     private fun dayOf(t: Long): LocalDate? = Instant.ofEpochMilli(t).atZone(zone).toLocalDate().takeIf { t >= windowStartMillis }

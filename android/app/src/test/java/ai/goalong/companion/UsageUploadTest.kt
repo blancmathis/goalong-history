@@ -27,8 +27,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class UsageUploadTest {
+    /** Réponse à POST /v1/device-usage. */
     private var reply: (TinyHttpServer.Request) -> Response = { Response(200, """{"accepted":true,"quotas":[]}""") }
-    private val server = TinyHttpServer { reply(it) }
+
+    /** Réponse à GET /v1/block-lists (lu avant chaque envoi, pour « listUsage »). */
+    private var lists = Response(
+        200,
+        """{"lists":[{"id":"6f1d2c1e-1111-4a6b-9c3e-0a0000000004","name":"Vidéo","mode":"block","protection":"none","ranges":[],"apps":[],
+            "sites":["youtube.com"],"androidPackages":["com.google.android.youtube"],"quotaSecondsPerDay":1800}]}""",
+    )
+    private val server = TinyHttpServer { if (it.path == "/v1/block-lists") lists else reply(it) }
+    private val usageRequests get() = server.requests.filter { it.path == "/v1/device-usage" }
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val store = PairingStore(context, PlainSealer)
     private val vpn = FakeVpn { it.routeTo(server.port) }
@@ -50,14 +59,31 @@ class UsageUploadTest {
 
     @Test fun sendsTheUsageWithTheToken() {
         assertEquals(UploadOutcome.Sent, upload())
-        val request = server.requests.single()
-        assertEquals("/v1/device-usage", request.path)
+        assertEquals(listOf("/v1/block-lists", "/v1/device-usage"), server.requests.map { it.path })
+        val request = usageRequests.single()
         assertEquals("Bearer jeton", request.headers["authorization"])
         assertTrue(store.lastUploadMillis > 0)
     }
 
+    @Test fun todayCarriesTheListUsageOfTheQuotaListsOfTheMac() {
+        assertEquals(UploadOutcome.Sent, upload())
+        val days = JSONObject(usageRequests.single().body).getJSONArray("days")
+        val today = days.getJSONObject(days.length() - 1)
+        val usage = today.getJSONArray("listUsage")
+        assertEquals(1, usage.length())
+        assertEquals("6f1d2c1e-1111-4a6b-9c3e-0a0000000004", usage.getJSONObject(0).getString("listId"))
+        // Aucun évènement d'usage dans ce test : 0 s, mais la liste est bien nommée.
+        assertEquals(0L, usage.getJSONObject(0).getLong("seconds"))
+    }
+
+    @Test fun ifTheListsCannotBeReadNothingIsSent() {
+        lists = Response(503, """{"error":"disabled","message":"La liaison téléphone est coupée sur le Mac."}""")
+        assertEquals(UploadOutcome.Failed("La liaison téléphone est coupée sur le Mac."), upload())
+        assertTrue(usageRequests.isEmpty())
+    }
+
     @Test fun afterA401TheWorkerStopsReadingAndSending() {
-        reply = { Response(401, """{"error":"unauthorized","message":"Appareil inconnu."}""") }
+        lists = Response(401, """{"error":"unauthorized","message":"Appareil inconnu."}""")
         assertTrue(upload() is UploadOutcome.Failed)
         assertTrue(store.revoked)
         assertEquals(1, server.requests.size)
@@ -82,15 +108,17 @@ class UsageUploadTest {
 
     @Test fun aTooLargeRefusalIsRetriedOnceWithFewerApps() {
         // 413 : le Mac n'a rien écrit. Un second envoi part, réduit ; pas de boucle.
-        reply = { if (server.requests.size == 1) Response(413, """{"error":"tooLarge","message":"Corps trop grand."}""") else Response(200, """{"accepted":true,"quotas":[]}""") }
+        reply = { if (usageRequests.size == 1) Response(413, """{"error":"tooLarge","message":"Corps trop grand."}""") else Response(200, """{"accepted":true,"quotas":[]}""") }
         assertEquals(UploadOutcome.Sent, upload())
-        assertEquals(2, server.requests.size)
-        assertTrue(server.requests.all { it.path == "/v1/device-usage" && it.headers["content-type"] == "application/json" })
+        assertEquals(2, usageRequests.size)
+        assertTrue(usageRequests.all { it.headers["content-type"] == "application/json" })
+        // L'envoi réduit garde « listUsage ».
+        assertTrue(usageRequests.all { it.body.contains("6f1d2c1e-1111-4a6b-9c3e-0a0000000004") })
 
         server.requests.clear()
         reply = { Response(413, """{"error":"tooLarge","message":"Corps trop grand."}""") }
         assertTrue(upload() is UploadOutcome.Failed)
-        assertEquals(2, server.requests.size)
+        assertEquals(2, usageRequests.size)
         assertEquals("Corps trop grand.", store.lastUploadError)
     }
 
@@ -100,7 +128,7 @@ class UsageUploadTest {
         reply = { Response(400, JSONObject().put("error", "badRequest").put("message", refusal).toString()) }
         val outcome = upload()
         assertEquals(UploadOutcome.Failed(refusal), outcome)
-        assertEquals(1, server.requests.size)
+        assertEquals(1, usageRequests.size)
         assertEquals(refusal, store.lastUploadError)
         assertFalse(store.revoked)
     }

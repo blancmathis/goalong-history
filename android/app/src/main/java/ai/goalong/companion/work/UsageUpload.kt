@@ -4,6 +4,7 @@ import ai.goalong.companion.data.DeviceIdentity
 import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongApiException
 import ai.goalong.companion.data.LinkGate
+import ai.goalong.companion.data.ListPackages
 import ai.goalong.companion.data.PairingStore
 import ai.goalong.companion.data.forApp
 import ai.goalong.companion.data.UsageEvent
@@ -47,22 +48,23 @@ object UsageAccess {
 
 /** Lit UsageStatsManager et construit le fichier d'usage. */
 class UsageCollector(private val context: Context) {
-    fun collect(device: DeviceIdentity, nowMillis: Long = System.currentTimeMillis()): JSONObject {
-        val full = collect(device, nowMillis, 2000)
+    /** `lists` : les listes à quota du Mac, pour « listUsage » du jour. */
+    fun collect(device: DeviceIdentity, lists: List<ListPackages> = emptyList(), nowMillis: Long = System.currentTimeMillis()): JSONObject {
+        val full = collect(device, lists, nowMillis, 2000)
         // Le Mac refuse un corps de plus de 2 Mo (413 tooLarge) : on garde alors les apps les plus utilisées.
         // Taille comptée en octets UTF-8, comme le Mac.
-        return if (full.toString().toByteArray(Charsets.UTF_8).size < 1_800_000) full else collect(device, nowMillis, SMALL_APPS)
+        return if (full.toString().toByteArray(Charsets.UTF_8).size < 1_800_000) full else collect(device, lists, nowMillis, SMALL_APPS)
     }
 
-    /** Envoi réduit aux apps les plus utilisées : après un refus « trop grand » (413) du Mac. */
-    fun collectSmall(device: DeviceIdentity, nowMillis: Long = System.currentTimeMillis()): JSONObject =
-        collect(device, nowMillis, SMALL_APPS)
+    /** Envoi réduit aux apps les plus utilisées : après un refus « trop grand » (413) du Mac. « listUsage » reste entier. */
+    fun collectSmall(device: DeviceIdentity, lists: List<ListPackages> = emptyList(), nowMillis: Long = System.currentTimeMillis()): JSONObject =
+        collect(device, lists, nowMillis, SMALL_APPS)
 
     private companion object {
         const val SMALL_APPS = 150
     }
 
-    private fun collect(device: DeviceIdentity, nowMillis: Long, maxApps: Int): JSONObject {
+    private fun collect(device: DeviceIdentity, lists: List<ListPackages>, nowMillis: Long, maxApps: Int): JSONObject {
         val builder = UsageReportBuilder(ZoneId.systemDefault(), nowMillis)
         val manager = context.getSystemService(UsageStatsManager::class.java)
         val events = ArrayList<UsageEvent>(4096)
@@ -74,7 +76,7 @@ class UsageCollector(private val context: Context) {
         }
         val pm = context.packageManager
         val labels = HashMap<String, String?>()
-        return builder.build(events, device, maxApps) { pkg ->
+        return builder.build(events, device, maxApps, lists) { pkg ->
             labels.getOrPut(pkg) {
                 @Suppress("DEPRECATION")
                 runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }
@@ -124,12 +126,15 @@ class UsageUploadWorker(context: Context, params: WorkerParameters) : CoroutineW
                 val collector = UsageCollector(context)
                 val device = DeviceIdentity(store.deviceId, store.deviceName)
                 val api = GoalongApi(pairing.host, pairing.port, pairing.token, gate)
+                // Quota commun : les listes à quota du Mac et leurs paquets Android, lus à chaque envoi (une
+                // liste changée sur le Mac compte dès l'envoi suivant). Si cette lecture échoue, rien ne part.
+                val lists = ListPackages.from(api.blockLists())
                 try {
-                    api.sendUsage(collector.collect(device))
+                    api.sendUsage(collector.collect(device, lists))
                 } catch (e: GoalongApiException) {
                     // 413 : le Mac n'a rien écrit. Un seul nouvel essai, avec les apps les plus utilisées seulement.
                     if (e.code != GoalongApi.TOO_LARGE) throw e
-                    api.sendUsage(collector.collectSmall(device))
+                    api.sendUsage(collector.collectSmall(device, lists))
                 }
                 store.recordUpload(true, null)
                 UploadOutcome.Sent

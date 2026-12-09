@@ -25,7 +25,7 @@ Téléphone (cette app)                         Mac (Goalong)
 - Le Mac abandonne une demande en attente après 10 s sans rien appliquer (503). L'app attend 12 s : un 503 tardif s'affiche « Le Mac n'a pas répondu à temps. Rien n'a été appliqué » et se réessaie sans risque.
 - Après un 401 (appareil retiré sur le Mac) : plus d'envoi d'usage, travail périodique annulé, bouton « Relier à nouveau ».
 - Jeton chiffré par une clé du Keystore Android ; pas de sauvegarde cloud ; mot de passe jamais gardé.
-- Usage envoyé : contrat 1 de r59 (schéma 1). `listUsage` reste vide : le quota commun du téléphone est compté par Folio.
+- Usage envoyé : contrat 1 de r59 (schéma 1). `listUsage` du jour : par liste à quota du Mac, le temps au premier plan de ses paquets Android (`androidPackages` de `GET /v1/block-lists`). Le temps d'un site dans le navigateur n'est pas compté. Le Mac compte ce téléphone une seule fois, même si Folio (adb) l'importe aussi.
 
 ## Construire (sur ci, jamais sur le Mac)
 ```bash

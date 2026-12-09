@@ -1,6 +1,8 @@
 package ai.goalong.companion
 
+import ai.goalong.companion.data.BlockList
 import ai.goalong.companion.data.DeviceIdentity
+import ai.goalong.companion.data.ListPackages
 import ai.goalong.companion.data.UsageEvent
 import ai.goalong.companion.data.UsageEventType as T
 import ai.goalong.companion.data.UsageReportBuilder
@@ -51,6 +53,64 @@ class UsageReportTest {
         val today = day(r, "2026-12-09")
         assertEquals(0, today.getJSONArray("listUsage").length())
         assertEquals(0, today.getJSONArray("sites").length())
+    }
+
+    private fun listSeconds(d: JSONObject): Map<String, Long> {
+        val lists = d.getJSONArray("listUsage")
+        return (0 until lists.length()).associate { lists.getJSONObject(it).getString("listId") to lists.getJSONObject(it).getLong("seconds") }
+    }
+
+    /** Lot G : « listUsage » du jour = temps au premier plan des paquets Android de chaque liste à quota. */
+    @Test fun listUsageOfTodayAddsTheForegroundTimeOfTheListPackages() {
+        val videos = "6f1d2c1e-1111-4a6b-9c3e-0a0000000004"
+        val films = "6f1d2c1e-1111-4a6b-9c3e-0a0000000005"
+        val lists = listOf(
+            ListPackages(videos, setOf("com.google.android.youtube", "com.instagram.android")),
+            ListPackages(films, setOf("com.netflix.mediaclient")),
+        )
+        val events = listOf(
+            coverage,
+            // Hier : 20 min de YouTube. Seul aujourd'hui porte « listUsage ».
+            ev(at(2026, 12, 8, 20, 0), T.SCREEN_INTERACTIVE),
+            ev(at(2026, 12, 8, 20, 0, 1), T.ACTIVITY_RESUMED, "com.google.android.youtube"),
+            ev(at(2026, 12, 8, 20, 20, 1), T.ACTIVITY_PAUSED, "com.google.android.youtube"),
+            ev(at(2026, 12, 8, 20, 21), T.SCREEN_NON_INTERACTIVE),
+            // Aujourd'hui : YouTube 10 min, une autre app 30 min, Instagram 5 min.
+            ev(at(2026, 12, 9, 9, 0), T.SCREEN_INTERACTIVE),
+            ev(at(2026, 12, 9, 9, 0), T.ACTIVITY_RESUMED, "com.google.android.youtube"),
+            ev(at(2026, 12, 9, 9, 10), T.ACTIVITY_PAUSED, "com.google.android.youtube"),
+            ev(at(2026, 12, 9, 9, 10), T.ACTIVITY_RESUMED, "com.a"),
+            ev(at(2026, 12, 9, 9, 40), T.ACTIVITY_PAUSED, "com.a"),
+            ev(at(2026, 12, 9, 9, 40), T.ACTIVITY_RESUMED, "com.instagram.android"),
+            ev(at(2026, 12, 9, 9, 45), T.ACTIVITY_PAUSED, "com.instagram.android"),
+            ev(at(2026, 12, 9, 9, 46), T.SCREEN_NON_INTERACTIVE),
+        )
+        // maxApps = 1 : l'envoi réduit garde une seule app, « listUsage » compte quand même toutes les apps du jour.
+        val r = UsageReportBuilder(zone, now).build(events, device, maxApps = 1, lists = lists) { null }
+        val today = day(r, "2026-12-09")
+        assertEquals(1, today.getJSONArray("apps").length())
+        assertEquals(mapOf(videos to 900L, films to 0L), listSeconds(today))
+        assertEquals(1200L, appSeconds(day(UsageReportBuilder(zone, now).build(events, device) { null }, "2026-12-08"), "com.google.android.youtube"))
+        assertEquals(emptyMap<String, Long>(), listSeconds(day(r, "2026-12-08")))
+        // Sans liste (Mac plus ancien) : vide, comme avant.
+        assertEquals(0, day(build(coverage), "2026-12-09").getJSONArray("listUsage").length())
+    }
+
+    @Test fun onlyBlockListsWithAQuotaAndAndroidPackagesAreCounted() {
+        fun list(id: String, mode: String = "block", quota: Long? = 1800, packages: List<String> = listOf("com.google.android.youtube")) =
+            BlockList(id, "Liste", mode, "none", emptyList(), emptyList(), emptyList(), quota, packages)
+        val good = "6f1d2c1e-1111-4a6b-9c3e-0a0000000004"
+        val counted = ListPackages.from(
+            listOf(
+                list(good),
+                list(good.uppercase()), // le même identifiant deux fois : le Mac refuserait tout l'envoi
+                list("6f1d2c1e-1111-4a6b-9c3e-0a0000000001", mode = "allowOnly"),
+                list("6f1d2c1e-1111-4a6b-9c3e-0a0000000002", quota = null),
+                list("6f1d2c1e-1111-4a6b-9c3e-0a0000000003", packages = emptyList()),
+                list("pas-un-uuid"),
+            ),
+        )
+        assertEquals(listOf(ListPackages(good, setOf("com.google.android.youtube"))), counted)
     }
 
     @Test fun screenAppsHoursAndPickups() {
