@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,11 +53,14 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     var address by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
+    val scroll = rememberScrollState()
+    // Une erreur s'affiche en haut : on remonte pour la montrer.
+    LaunchedEffect(state.pairError) { if (state.pairError != null) scroll.animateScrollTo(0) }
 
     Column(
         modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .imePadding()
             .padding(horizontal = 24.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -74,6 +78,7 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
             style = MaterialTheme.typography.bodyLarge,
             color = scheme.onSurfaceVariant,
         )
+        state.pairError?.let { Notice(it, warning = true) }
 
         SectionCard {
             Step(1, "Tailscale est actif sur ce téléphone et sur le Mac.")
@@ -163,7 +168,6 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
             }
         }
 
-        state.pairError?.let { Notice(it, warning = true) }
         Text(
             "La liaison passe seulement par Tailscale (chiffré). Ton mot de passe Goalong n'est jamais gardé sur le téléphone.",
             style = MaterialTheme.typography.bodySmall,
