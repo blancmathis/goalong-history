@@ -135,11 +135,13 @@ import LocalHistoryQueryCLI
     // MARK: Requests
 
     func handle(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
-        // Waited too long for the main thread: the server has cut the connection, the phone saw a failure. Nothing is
-        // done (no pause applied behind its back, no try counted).
+        // Waited too long for the main thread: nothing is done (no pause applied behind the phone's back, no try
+        // counted) and the phone reads `timedOut`. The server may have said so already (`fate`).
         if let deadline = request.deadline, ContinuousClock.now >= deadline {
-            return .error(.disabled, "Le Mac a répondu trop tard. Réessayez.")
+            _ = request.fate?.expire()
+            return .timedOut
         }
+        if let fate = request.fate, !fate.begin() { return .timedOut }
         switch (request.method, request.path) {
         case ("POST", "/v1/pair"): return pair(request)
         case (_, "/v1/pair"): return .error(.notFound, "Route inconnue.")
@@ -247,7 +249,9 @@ import LocalHistoryQueryCLI
         guard let day = Self.day(request.query["day"], today: todayKey) else {
             return .error(.badRequest, "day doit être une date AAAA-MM-JJ.")
         }
-        let devices = GoalongDeviceUsageStore.days(on: day, root: environment.usageRoot).map { value -> [String: Any] in
+        // One row per phone, even when it is imported under two ids (adb, then its own app).
+        let stored = GoalongDeviceUsageStore.onePerDevice(GoalongDeviceUsageStore.days(on: day, root: environment.usageRoot))
+        let devices = stored.map { value -> [String: Any] in
             ["id": value.device.id, "name": value.device.name, "platform": value.device.platform,
              "activeSeconds": Int(value.screenOnSeconds.rounded()), "asOf": value.generatedAt ?? value.importedAt]
         }
@@ -292,6 +296,7 @@ import LocalHistoryQueryCLI
                 },
                 "apps": list.apps.map(\.bundleIdentifier).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } },
                 "sites": list.sites.map(\.pattern),
+                "androidPackages": PhoneLinkAndroidPackages.packages(list),
             ]
             if let minutes = list.quotaMinutesPerDay { row["quotaSecondsPerDay"] = minutes * 60 }
             return row

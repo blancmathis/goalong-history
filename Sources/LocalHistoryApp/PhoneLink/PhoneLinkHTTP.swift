@@ -10,8 +10,10 @@ struct PhoneLinkRequest: Equatable {
     /// Header names in lower case.
     var headers: [String: String] = [:]
     var body = Data()
-    /// Set by the server: the connection is cut then, so nothing is done for a request that waited past it.
+    /// Set by the server: nothing is done for a request that waited past it (`timedOut`).
     var deadline: ContinuousClock.Instant?
+    /// Set by the server: who decides this request, the handler or the deadline. Never both.
+    var fate: PhoneLinkRequestFate?
 
     /// The `Authorization: Bearer <token>` value, or nil.
     var bearerToken: String? {
@@ -23,9 +25,26 @@ struct PhoneLinkRequest: Equatable {
     }
 }
 
+/// One request is decided once: the handler begins it, or the server's deadline ends it. The phone then reads
+/// `timedOut` only when nothing was applied, and a begun request always gets its real answer.
+final class PhoneLinkRequestFate: @unchecked Sendable, Equatable {
+    private enum State { case waiting, begun, expired }
+    private let lock = NSLock()
+    private var state = State.waiting
+
+    /// The handler starts work. False: the deadline came first, do nothing.
+    func begin() -> Bool { lock.withLock { if state == .waiting { state = .begun }; return state == .begun } }
+    /// The deadline. False: the handler has begun, its answer follows.
+    func expire() -> Bool { lock.withLock { if state == .waiting { state = .expired }; return state == .expired } }
+
+    static func == (left: PhoneLinkRequestFate, right: PhoneLinkRequestFate) -> Bool { left === right }
+}
+
 /// The contract's error codes and their HTTP status.
 enum PhoneLinkErrorCode: String {
     case unauthorized, notPaired, badRequest, notFound, locked, wrongPassword, throttled, disabled, tooLarge
+    /// The request waited more than 10 s on the Mac: nothing was applied, the phone may send it again.
+    case timedOut
 
     var status: Int {
         switch self {
@@ -34,7 +53,7 @@ enum PhoneLinkErrorCode: String {
         case .notFound: return 404
         case .locked, .wrongPassword: return 403
         case .throttled: return 429
-        case .disabled: return 503
+        case .disabled, .timedOut: return 503
         case .tooLarge: return 413
         }
     }
@@ -51,6 +70,9 @@ struct PhoneLinkResponse: Equatable {
     }
 
     /// `{"error": code, "message": texte FR, "retryAfterSeconds"?: n}` plus `extra` fields.
+    /// The one answer to a request that waited past its deadline.
+    static let timedOut = PhoneLinkResponse.error(.timedOut, "Le Mac a répondu trop tard : rien n’a été appliqué. Réessayez.")
+
     static func error(_ code: PhoneLinkErrorCode, _ message: String, retryAfter: Int? = nil,
                       extra: [String: Any] = [:]) -> PhoneLinkResponse {
         var object = extra

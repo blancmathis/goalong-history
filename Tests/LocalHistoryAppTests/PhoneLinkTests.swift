@@ -303,6 +303,7 @@ import XCTest
         XCTAssertEqual(row["protection"] as? String, "password")
         XCTAssertEqual(row["apps"] as? [String], ["com.example.game"])
         XCTAssertEqual(row["sites"] as? [String], ["video.example"])
+        XCTAssertEqual(row["androidPackages"] as? [String], [], "nothing of this list exists on Android")
         XCTAssertEqual(row["quotaSecondsPerDay"] as? Int, 1200)
         let range = try XCTUnwrap((row["ranges"] as? [[String: Any]])?.first)
         XCTAssertEqual(range["weekdays"] as? [Int], [1, 2, 3])
@@ -312,8 +313,30 @@ import XCTest
         XCTAssertEqual(post.status, 404, "no write route in v1")
     }
 
-    private func usageBody(device: String, seconds: Double, listID: UUID) -> [String: Any] {
-        ["schema": 1, "device": ["id": device, "name": "Pixel 11", "platform": "android"],
+    /// Lot G: each list names the Android packages that stand for its Mac apps and sites (table of goalong-phone-sync).
+    func testBlockListsNameTheAndroidPackagesOfEachList() async throws {
+        let videos = BlockList(name: "Vidéos", sites: ["www.YouTube.com", "youtube.com/shorts", "x.com/home", "linkedin.com/feed", "instagram.com/"].map { .init(pattern: $0) },
+                               apps: [.init(bundleIdentifier: "com.apple.Music", name: "Musique"), .init(bundleIdentifier: "com.example.game", name: "Jeu")],
+                               quotaMinutesPerDay: 30)
+        let shorts = BlockList(name: "Shorts", sites: [.init(pattern: "youtube.com/shorts")])
+        let work = BlockList(name: "Travail", mode: .allowOnly, sites: [.init(pattern: "youtube.com")],
+                             apps: [.init(bundleIdentifier: "com.openai.codex", name: "ChatGPT")])
+        let service = service(try controller([videos, shorts, work]))
+        let token = try await pair(service)
+        let value = try object(await service.handle(request("GET", "/v1/block-lists", token: token)))
+        let rows = try XCTUnwrap(value["lists"] as? [[String: Any]])
+        func packages(_ list: BlockList) -> [String]? { rows.first { $0["id"] as? String == list.id.uuidString }?["androidPackages"] as? [String] }
+        XCTAssertEqual(packages(videos), ["com.apple.android.music", "com.google.android.youtube", "com.instagram.android", "com.twitter.android"],
+                       "a blocked site stands for its app; linkedin.com/feed and the unknown Mac app have none")
+        XCTAssertEqual(packages(shorts), [], "one tab of an app: Android's usage data cannot tell it from the app")
+        XCTAssertEqual(packages(work), ["com.openai.chatgpt"], "« autoriser seulement »: an allowed site allows the site only")
+        XCTAssertEqual(PhoneLinkAndroidPackages.siteApps("m.youtube.com"), ["com.google.android.youtube"])
+        XCTAssertEqual(PhoneLinkAndroidPackages.siteApps("notyoutube.com"), [])
+        XCTAssertEqual(PhoneLinkAndroidPackages.siteApps("x.com"), [], "x.com alone is not in the table: only its feeds are")
+    }
+
+    private func usageBody(device: String, name: String = "Pixel 11", seconds: Double, listID: UUID) -> [String: Any] {
+        ["schema": 1, "device": ["id": device, "name": name, "platform": "android"],
          "generatedAt": "2026-11-25T09:59:00Z", "timeZone": "UTC",
          "days": [["day": "2026-11-25", "screenOnSeconds": 3600, "pickups": 12,
                    "listUsage": [["listId": listID.uuidString, "seconds": seconds]]]]]
@@ -324,7 +347,7 @@ import XCTest
         let blocking = try controller([videos])
         blocking.deviceUsageReader = { [root] in GoalongDeviceUsageStore.days(on: $0, root: root!) }
         // Another device already counted 5 min today.
-        let other = try GoalongDeviceUsageFile.parse(JSONSerialization.data(withJSONObject: usageBody(device: "pixel-11", seconds: 300, listID: videos.id)))
+        let other = try GoalongDeviceUsageFile.parse(JSONSerialization.data(withJSONObject: usageBody(device: "tab-1", name: "Tablette", seconds: 300, listID: videos.id)))
         try GoalongDeviceUsageStore.save(other, root: root)
         let service = service(blocking)
         let token = try await pair(service)
@@ -340,6 +363,56 @@ import XCTest
         let today = try object(await service.handle(request("GET", "/v1/today", token: token)))
         XCTAssertEqual(today["totalActiveSeconds"] as? Int, 7200)
         XCTAssertEqual((today["devices"] as? [[String: Any]])?.count, 2)
+    }
+
+    /// Lot G: the Pixel is read over adb (Folio, id « pixel-11 ») and by its own app (a uuid). One phone: each list
+    /// counts once, at the highest of the two; the count only goes up, so a double count would last until midnight.
+    func testTheSamePhoneUnderTwoIdsCountsOnce() async throws {
+        let videos = BlockList(name: "Vidéos", sites: [.init(pattern: "tube.example")], quotaMinutesPerDay: 30)
+        let blocking = try controller([videos])
+        blocking.deviceUsageReader = { [root] in GoalongDeviceUsageStore.days(on: $0, root: root!) }
+        func importByAdb(_ seconds: Double) throws {
+            try GoalongDeviceUsageStore.save(GoalongDeviceUsageFile.parse(JSONSerialization.data(
+                withJSONObject: usageBody(device: "pixel-11", name: "Pixel 11", seconds: seconds, listID: videos.id)), importedAt: clock.now), root: root)
+        }
+        try importByAdb(300)
+        blocking.refreshOtherDevices()
+        XCTAssertEqual(BlockingRules.quotaSecondsUsedTotal(videos.id, usage: blocking.todayUsage()), 300)
+        let service = service(blocking)
+        let token = try await pair(service)
+        func send(_ seconds: Double) async throws -> Int? {
+            clock.now += 60
+            let response = await service.handle(request("POST", "/v1/device-usage", token: token,
+                                                        json: usageBody(device: phoneID, name: "pixel 11", seconds: seconds, listID: videos.id)))
+            XCTAssertEqual(response.status, 200)
+            return (try object(response)["quotas"] as? [[String: Any]])?.first?["otherDevicesUsedSeconds"] as? Int
+        }
+        let others = try await send(600)
+        XCTAssertEqual(BlockingRules.quotaSecondsUsedTotal(videos.id, usage: blocking.todayUsage()), 600, "600, not 300 + 600")
+        XCTAssertEqual(others, 0, "the adb import is this same phone, not another device")
+        XCTAssertEqual(blocking.otherDeviceShares[videos.id]?.map(\.seconds), [600], "one row for the phone")
+        // The same upload again, then a smaller one: nothing is added, nothing is handed back.
+        _ = try await send(600)
+        _ = try await send(540)
+        XCTAssertEqual(BlockingRules.quotaSecondsUsedTotal(videos.id, usage: blocking.todayUsage()), 600)
+        // The adb import knows more (time on the site in the browser): the higher value counts, once.
+        try importByAdb(700)
+        let afterAdb = try await send(650)
+        XCTAssertEqual(BlockingRules.quotaSecondsUsedTotal(videos.id, usage: blocking.todayUsage()), 700)
+        XCTAssertEqual(afterAdb, 50, "700 counted minus this app's 650")
+        let today = try object(await service.handle(request("GET", "/v1/today", token: token)))
+        XCTAssertEqual((today["devices"] as? [[String: Any]])?.count, 1, "one phone, one row")
+        XCTAssertEqual(today["totalActiveSeconds"] as? Int, 3600, "its screen time once")
+        // Another name is another device: it adds.
+        try GoalongDeviceUsageStore.save(GoalongDeviceUsageFile.parse(JSONSerialization.data(
+            withJSONObject: usageBody(device: "tab-1", name: "Tablette", seconds: 120, listID: videos.id)), importedAt: clock.now), root: root)
+        blocking.refreshOtherDevices()
+        XCTAssertEqual(BlockingRules.quotaSecondsUsedTotal(videos.id, usage: blocking.todayUsage()), 820)
+        let command = try GoalongFocusCLI.parse(command: "blocking", arguments: ["quota-usage", "--json"])
+        let quota = try XCTUnwrap(JSONSerialization.jsonObject(with: GoalongBlockingEvaluation.handle(command, controller: blocking)) as? [String: Any])
+        let row = try XCTUnwrap((quota["lists"] as? [[String: Any]])?.first)
+        XCTAssertEqual(row["usedSecondsTotal"] as? Int, 820, "0 on the Mac + 700 for the phone + 120")
+        XCTAssertEqual((row["usedSecondsByDevice"] as? [String: Int])?["pixel-11"], 700, "each import still shown as it came")
     }
 
     func testAPhoneCannotWriteAnotherDevicesUsage() async throws {
@@ -768,10 +841,50 @@ import XCTest
         late.deadline = ContinuousClock.now - .seconds(1)
         let response = await service.handle(late)
         XCTAssertEqual(response.status, 503)
+        XCTAssertEqual(try object(response)["error"] as? String, "timedOut", "its own code, not the switched-off link's")
         XCTAssertNil(blocking.pauseEnd(of: night.id, at: clock.now), "no pause behind the phone's back")
+        // The server said « timedOut » first: the handler, late by a hair, does nothing either.
         late.deadline = ContinuousClock.now + .seconds(10)
+        let expired = PhoneLinkRequestFate()
+        XCTAssertTrue(expired.expire())
+        late.fate = expired
+        let afterTheAnswer = await service.handle(late)
+        XCTAssertEqual(try object(afterTheAnswer)["error"] as? String, "timedOut")
+        XCTAssertNil(blocking.pauseEnd(of: night.id, at: clock.now))
+        late.fate = PhoneLinkRequestFate()
         let inTime = await service.handle(late)
         XCTAssertEqual(inTime.status, 200)
+        XCTAssertFalse(try XCTUnwrap(late.fate).expire(), "begun: the deadline can no longer say « nothing applied »")
+    }
+
+    /// Lot G: at 10 s the phone reads `timedOut` (not a cut connection) when the handler has not begun, and the real
+    /// answer when it has.
+    func testTheServerAnswersTimedOutOnlyForARequestNotBegun() async throws {
+        func serve(begins: Bool) async throws -> String {
+            let server = PhoneLinkServer(host: "127.0.0.1", port: 0) { request, _ in
+                if begins { XCTAssertEqual(request.fate?.begin(), true) }
+                try? await Task.sleep(nanoseconds: 750_000_000)
+                return request.fate?.begin() == true ? .json(["status": "applied"]) : .timedOut
+            }
+            server.readTimeout = 0.5
+            let ready = expectation(description: "listening")
+            final class Box: @unchecked Sendable { var port: UInt16 = 0 }
+            let box = Box()
+            server.onState = { state in if case .ready(let port) = state, box.port == 0 { box.port = port; ready.fulfill() } }
+            try server.start()
+            defer { server.stop() }
+            await fulfillment(of: [ready], timeout: 5)
+            let port = box.port
+            let socket = try Self.connect(port)
+            defer { close(socket) }
+            return await Task.detached { Self.exchange(socket, "GET /v1/status HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\n\r\n") }.value
+        }
+        let waiting = try await serve(begins: false)
+        XCTAssertTrue(waiting.hasPrefix("HTTP/1.1 503 "), waiting)
+        XCTAssertTrue(waiting.contains(#""error":"timedOut""#), waiting)
+        let begun = try await serve(begins: true)
+        XCTAssertTrue(begun.hasPrefix("HTTP/1.1 200 OK\r\n"), begun)
+        XCTAssertTrue(begun.contains(#""status":"applied""#), begun)
     }
 
     func testUsageDaysFarFromTodayAreRefused() async throws {

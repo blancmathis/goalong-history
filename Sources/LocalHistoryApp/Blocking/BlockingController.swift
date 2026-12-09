@@ -2557,10 +2557,11 @@ import LocalHistoryQueryCLI
 
     /// Adds the other devices' use of each quota list to the day. Only raises: a smaller or missing import keeps the
     /// highest value seen today, so the shared quota can only get stricter (never hands time back during a block).
+    /// A phone imported under two ids counts once (`onePerDevice`): what is added here stays until midnight.
     private func mergeOtherDevices(into usage: inout BlockDayUsage, force: Bool = false) {
         guard deviceUsageReader != nil else { return }
         var shares: [UUID: [QuotaDeviceShare]] = [:], totals: [UUID: Double] = [:]
-        for day in deviceUsageDays(usage.day, force: force) {
+        for day in GoalongDeviceUsageStore.onePerDevice(deviceUsageDays(usage.day, force: force)) {
             for item in day.listUsage where list(item.listId)?.quotaMinutesPerDay != nil {
                 totals[item.listId, default: 0] += item.seconds
                 shares[item.listId, default: []].append(.init(deviceID: day.device.id, name: day.device.name, seconds: item.seconds))

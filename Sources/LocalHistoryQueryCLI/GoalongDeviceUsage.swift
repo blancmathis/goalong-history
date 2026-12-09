@@ -276,6 +276,34 @@ public enum GoalongDeviceUsageStore {
         return result
     }
 
+    /// T-c1 G: one phone can be imported under two ids (read over adb, then by its own app; an app installed again
+    /// gets a new id). Same platform and same name (letters and digits, any case) = one physical device.
+    public static func physicalDeviceKey(_ device: GoalongDeviceUsageDevice) -> String {
+        let name = device.name.lowercased().filter { $0.isLetter || $0.isNumber }
+        return device.platform + "/" + (name.isEmpty ? device.id : name)
+    }
+
+    /// The imports of one local day, one per physical device: the last import stands for it; each quota list, and
+    /// the screen time, count once, at the highest value of its imports. A shared quota only goes up within a day:
+    /// the same phone added twice would stay counted twice until midnight.
+    public static func onePerDevice(_ days: [GoalongDeviceUsageDay]) -> [GoalongDeviceUsageDay] {
+        var order: [String] = [], groups: [String: [GoalongDeviceUsageDay]] = [:]
+        for day in days {
+            let key = physicalDeviceKey(day.device)
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(day)
+        }
+        return order.compactMap { key in
+            guard let group = groups[key], var merged = group.max(by: { ($0.importedAt, $0.device.id) < ($1.importedAt, $1.device.id) }) else { return nil }
+            guard group.count > 1 else { return merged }
+            var lists: [UUID: Double] = [:]
+            for item in group.flatMap(\.listUsage) { lists[item.listId] = max(lists[item.listId] ?? 0, item.seconds) }
+            merged.listUsage = lists.map { GoalongDeviceUsageList(listId: $0.key, seconds: $0.value) }.sorted { $0.listId.uuidString < $1.listId.uuidString }
+            merged.screenOnSeconds = group.map(\.screenOnSeconds).max() ?? merged.screenOnSeconds
+            return merged
+        }
+    }
+
     private static func readSmall(_ url: URL) -> Data? {
         var info = stat()
         guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),

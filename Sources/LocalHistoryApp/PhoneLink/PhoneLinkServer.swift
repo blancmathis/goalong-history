@@ -4,7 +4,9 @@ import Network
 
 /// T-c1: the phone link's TCP listeners. One per exact address (the Tailscale IPv4; 127.0.0.1 in Goalong Dev and
 /// tests only, see PhoneLinkRuntime), never a wildcard.
-/// A connection carries one request: read until complete (10 s at most), answer, close.
+/// A connection carries one request: read until complete (10 s at most), answer, close. A complete request still
+/// waiting for the handler at 10 s is answered `timedOut`; one the handler has begun gets its real answer (10 s more
+/// at most).
 /// Only peers in 100.64.0.0/10 are served (loopback peers on the loopback listener only); others are closed without a word.
 final class PhoneLinkServer: @unchecked Sendable {
     typealias Handler = @Sendable (PhoneLinkRequest, String) async -> PhoneLinkResponse
@@ -15,6 +17,8 @@ final class PhoneLinkServer: @unchecked Sendable {
     /// One address holds at most this many: a stuck or hostile machine of the tailnet never takes all 16.
     static let maximumConnectionsPerPeer = 4
     static let readTimeout: TimeInterval = 10
+    /// Tests shorten it.
+    var readTimeout: TimeInterval = PhoneLinkServer.readTimeout
     /// Requests per peer address per minute before `throttled`.
     static let maximumRequestsPerMinute = 120
 
@@ -23,7 +27,7 @@ final class PhoneLinkServer: @unchecked Sendable {
     private let handler: Handler
     private let queue: DispatchQueue
     private var listener: NWListener?
-    private var connections: [ObjectIdentifier: (connection: NWConnection, peer: String)] = [:]
+    private var connections: [ObjectIdentifier: (connection: NWConnection, peer: String, fate: PhoneLinkRequestFate?)] = [:]
     private var admission = PhoneLinkAdmission()
     /// The port in use once ready (the asked one, or the system's pick for port 0).
     private var boundPort: UInt16?
@@ -119,8 +123,9 @@ final class PhoneLinkServer: @unchecked Sendable {
             connection.cancel(); return
         }
         let key = ObjectIdentifier(connection)
-        connections[key] = (connection, peer)
-        let deadline = ContinuousClock.now + .seconds(Self.readTimeout)
+        connections[key] = (connection, peer, nil)
+        let timeout = readTimeout
+        let deadline = ContinuousClock.now + .seconds(timeout)
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .failed, .cancelled: self?.connections[key] = nil
@@ -128,7 +133,14 @@ final class PhoneLinkServer: @unchecked Sendable {
             }
         }
         connection.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + Self.readTimeout) { [weak connection] in connection?.cancel() }
+        queue.asyncAfter(deadline: .now() + timeout) { [weak self, weak connection] in
+            guard let self, let connection else { return }
+            guard let fate = self.connections[key]?.fate else { connection.cancel(); return }
+            // Still waiting for the handler: it will do nothing, the phone is told so.
+            if fate.expire() { self.send(.timedOut, on: connection); return }
+            // Begun: the phone gets the real answer, not a cut that hides whether a pause was applied.
+            self.queue.asyncAfter(deadline: .now() + timeout) { [weak connection] in connection?.cancel() }
+        }
         receive(connection, peer: peer, buffer: Data(), deadline: deadline)
     }
 
@@ -154,6 +166,9 @@ final class PhoneLinkServer: @unchecked Sendable {
                 }
                 // The connection is cut at `deadline`: the handler does nothing for a request that waited past it.
                 request.deadline = deadline
+                let fate = PhoneLinkRequestFate()
+                request.fate = fate
+                self.connections[ObjectIdentifier(connection)]?.fate = fate
                 let handler = self.handler
                 Task {
                     let response = await handler(request, peer)
