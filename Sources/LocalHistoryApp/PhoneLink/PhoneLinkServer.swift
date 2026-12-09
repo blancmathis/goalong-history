@@ -12,6 +12,8 @@ final class PhoneLinkServer: @unchecked Sendable {
     enum State: Equatable { case starting, ready(port: UInt16), waiting(String), failed(String) }
 
     static let maximumConnections = 16
+    /// One address holds at most this many: a stuck or hostile machine of the tailnet never takes all 16.
+    static let maximumConnectionsPerPeer = 4
     static let readTimeout: TimeInterval = 10
     /// Requests per peer address per minute before `throttled`.
     static let maximumRequestsPerMinute = 120
@@ -21,8 +23,10 @@ final class PhoneLinkServer: @unchecked Sendable {
     private let handler: Handler
     private let queue: DispatchQueue
     private var listener: NWListener?
-    private var connections: [ObjectIdentifier: NWConnection] = [:]
-    private var recent: [String: [Date]] = [:]
+    private var connections: [ObjectIdentifier: (connection: NWConnection, peer: String)] = [:]
+    private var admission = PhoneLinkAdmission()
+    /// The port in use once ready (the asked one, or the system's pick for port 0).
+    private var boundPort: UInt16?
     var onState: (@Sendable (State) -> Void)?
 
     init(host: String, port: UInt16, handler: @escaping Handler) {
@@ -42,7 +46,10 @@ final class PhoneLinkServer: @unchecked Sendable {
         listener.stateUpdateHandler = { [weak self, weak listener] state in
             guard let self else { return }
             switch state {
-            case .ready: self.onState?(.ready(port: listener?.port?.rawValue ?? self.requestedPort))
+            case .ready:
+                let port = listener?.port?.rawValue ?? self.requestedPort
+                self.boundPort = port
+                self.onState?(.ready(port: port))
             case .failed(let error): self.onState?(.failed(Self.describe(error))); listener?.cancel()
             case .waiting(let error): self.onState?(.waiting(Self.describe(error)))
             default: break
@@ -56,7 +63,7 @@ final class PhoneLinkServer: @unchecked Sendable {
     func stop() {
         queue.sync {
             listener?.cancel(); listener = nil
-            connections.values.forEach { $0.cancel() }; connections.removeAll()
+            connections.values.forEach { $0.connection.cancel() }; connections.removeAll()
         }
     }
 
@@ -69,6 +76,28 @@ final class PhoneLinkServer: @unchecked Sendable {
     /// Tailscale peers on every listener; a loopback peer only on the loopback listener (Goalong Dev, tests).
     static func serves(peer: String, host: String) -> Bool {
         PhoneLinkAddress.isTailscale(peer) || (PhoneLinkAddress.isLoopback(host) && PhoneLinkAddress.isLoopback(peer))
+    }
+
+    /// Room for one more connection of `peer`, given the peers of the open ones.
+    static func mayAccept(peer: String, open: [String]) -> Bool {
+        open.count < maximumConnections && open.filter { $0 == peer }.count < maximumConnectionsPerPeer
+    }
+
+    /// Review T-c1 D, 4: a web page open on the Mac or in the tailnet must never reach the link (5 fake codes from a
+    /// page cancelled the pairing code). A browser adds `Origin` to every cross-site POST, cannot send
+    /// `application/json` without a preflight (never granted: no CORS header here), and after a DNS rebinding names
+    /// its own host. The phone's app names `<ip>:<port>` from the QR code and sends JSON. Nil = served.
+    static func refusal(_ request: PhoneLinkRequest, host: String, port: UInt16) -> PhoneLinkResponse? {
+        guard request.headers["origin"] == nil else { return .error(.badRequest, "Requête venue d’une page web : refusée.") }
+        guard request.headers["host"] == "\(host):\(port)" else {
+            return .error(.badRequest, "En-tête Host inattendu : utilisez l’adresse et le port du QR code.")
+        }
+        if request.method == "POST" {
+            let type = (request.headers["content-type"] ?? "").split(separator: ";").first
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            guard type == "application/json" else { return .error(.badRequest, "Content-Type: application/json attendu.") }
+        }
+        return nil
     }
 
     /// The peer's IPv4, or nil.
@@ -85,13 +114,13 @@ final class PhoneLinkServer: @unchecked Sendable {
     }
 
     private func accept(_ connection: NWConnection) {
-        guard connections.count < Self.maximumConnections,
-              let peer = Self.peerAddress(connection.endpoint),
-              Self.serves(peer: peer, host: host) else {
+        guard let peer = Self.peerAddress(connection.endpoint), Self.serves(peer: peer, host: host),
+              Self.mayAccept(peer: peer, open: connections.values.map(\.peer)) else {
             connection.cancel(); return
         }
         let key = ObjectIdentifier(connection)
-        connections[key] = connection
+        connections[key] = (connection, peer)
+        let deadline = ContinuousClock.now + .seconds(Self.readTimeout)
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .failed, .cancelled: self?.connections[key] = nil
@@ -100,24 +129,31 @@ final class PhoneLinkServer: @unchecked Sendable {
         }
         connection.start(queue: queue)
         queue.asyncAfter(deadline: .now() + Self.readTimeout) { [weak connection] in connection?.cancel() }
-        receive(connection, peer: peer, buffer: Data())
+        receive(connection, peer: peer, buffer: Data(), deadline: deadline)
     }
 
-    private func receive(_ connection: NWConnection, peer: String, buffer: Data) {
+    private func receive(_ connection: NWConnection, peer: String, buffer: Data, deadline: ContinuousClock.Instant) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, complete, error in
             guard let self else { return }
             var buffer = buffer
             if let data { buffer.append(data) }
             switch PhoneLinkHTTPParser.parse(buffer) {
             case .incomplete:
-                if complete || error != nil { connection.cancel() } else { self.receive(connection, peer: peer, buffer: buffer) }
+                if complete || error != nil { connection.cancel() } else { self.receive(connection, peer: peer, buffer: buffer, deadline: deadline) }
             case .invalid(let response):
                 self.send(response, on: connection)
-            case .request(let request):
-                guard self.admit(peer) else {
+            case .request(var request):
+                let arrived = Date() // wall: a one-minute request window, never shown
+                guard self.admission.admit(peer, now: arrived) else {
                     self.send(.error(.throttled, "Trop de requêtes : réessayez dans une minute.", retryAfter: 60), on: connection)
                     return
                 }
+                if let refusal = Self.refusal(request, host: self.host, port: self.boundPort ?? self.requestedPort) {
+                    self.send(refusal, on: connection)
+                    return
+                }
+                // The connection is cut at `deadline`: the handler does nothing for a request that waited past it.
+                request.deadline = deadline
                 let handler = self.handler
                 Task {
                     let response = await handler(request, peer)
@@ -127,19 +163,22 @@ final class PhoneLinkServer: @unchecked Sendable {
         }
     }
 
-    private func admit(_ peer: String) -> Bool {
-        let now = Date() // wall: a one-minute request window, never shown
+    private func send(_ response: PhoneLinkResponse, on connection: NWConnection) {
+        connection.send(content: response.serialized(), contentContext: .finalMessage, isComplete: true,
+                        completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+/// 120 complete requests a minute per peer address, then `throttled`. Pure: the server gives the time.
+struct PhoneLinkAdmission {
+    private(set) var recent: [String: [Date]] = [:]
+
+    mutating func admit(_ peer: String, now: Date, maximum: Int = PhoneLinkServer.maximumRequestsPerMinute) -> Bool {
         var times = (recent[peer] ?? []).filter { now.throttleElapsed(since: $0) < 60 }
-        guard times.count < Self.maximumRequestsPerMinute else { recent[peer] = times; return false }
+        guard times.count < maximum else { recent[peer] = times; return false }
         times.append(now)
         recent[peer] = times
         if recent.count > 64 { recent = recent.filter { !$0.value.isEmpty && now.throttleElapsed(since: $0.value.last!) < 60 } }
         return true
-    }
-
-    private func send(_ response: PhoneLinkResponse, on connection: NWConnection) {
-        connection.send(content: response.serialized(), contentContext: .finalMessage, isComplete: true,
-                        completion: .contentProcessed { _ in connection.cancel() })
     }
 }
 #endif

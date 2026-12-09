@@ -202,8 +202,11 @@ import LocalHistoryQueryCLI
             guard let self else { return .error(.disabled, "Liaison coupée.") }
             return await self.answer(request)
         }
-        server.onState = { [weak self] state in
-            Task { @MainActor in self?.serverState(state, host: host, tailscale: tailscale) }
+        server.onState = { [weak self, weak server] state in
+            Task { @MainActor in
+                guard let self, let server else { return }
+                self.serverState(state, from: server)
+            }
         }
         do { try server.start() } catch {
             if tailscale { tailscaleState = .failed("Écoute impossible sur \(host).") } else { loopbackState = .failed("Écoute impossible sur \(host).") }
@@ -213,16 +216,19 @@ import LocalHistoryQueryCLI
         return server
     }
 
-    private func serverState(_ state: PhoneLinkServer.State, host: String, tailscale: Bool) {
+    /// Only the listener in place speaks: a late `.failed` of one stopped a moment ago (off then on, or an older
+    /// address) must not stop the new one.
+    func serverState(_ state: PhoneLinkServer.State, from server: PhoneLinkServer) {
         guard isEnabled else { return }
-        if tailscale {
-            guard tailscaleServer?.host == host else { return }   // an older address's listener
+        if server === tailscaleServer {
             tailscaleState = state
             // Over: dropped, so the next look (30 s) starts a new one.
-            if case .failed = state { tailscaleServer?.stop(); tailscaleServer = nil }
-        } else {
+            if case .failed = state { server.stop(); tailscaleServer = nil }
+        } else if server === loopbackServer {
             loopbackState = state
-            if case .failed = state { loopbackServer?.stop(); loopbackServer = nil }
+            if case .failed = state { server.stop(); loopbackServer = nil }
+        } else {
+            return
         }
         updateStatus()
     }

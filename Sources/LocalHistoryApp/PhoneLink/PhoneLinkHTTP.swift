@@ -10,6 +10,8 @@ struct PhoneLinkRequest: Equatable {
     /// Header names in lower case.
     var headers: [String: String] = [:]
     var body = Data()
+    /// Set by the server: the connection is cut then, so nothing is done for a request that waited past it.
+    var deadline: ContinuousClock.Instant?
 
     /// The `Authorization: Bearer <token>` value, or nil.
     var bearerToken: String? {
@@ -115,8 +117,9 @@ enum PhoneLinkHTTPParser {
             return data.count > maximumHeaderBytes
                 ? .invalid(.error(.tooLarge, "En-têtes trop longs.")) : .incomplete
         }
-        guard end.lowerBound <= maximumHeaderBytes,
-              let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .utf8) else {
+        // Same answer whether the end of the headers came in the same packet or not.
+        guard end.lowerBound <= maximumHeaderBytes else { return .invalid(.error(.tooLarge, "En-têtes trop longs.")) }
+        guard let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .utf8) else {
             return .invalid(.error(.badRequest, "En-têtes illisibles."))
         }
         var lines = head.components(separatedBy: "\r\n")
