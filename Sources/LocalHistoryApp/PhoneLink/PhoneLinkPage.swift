@@ -21,6 +21,7 @@ struct PhoneLinkPage: View {
                 linkGroup
                 if runtime.isEnabled { pairingGroup }
                 devicesGroup
+                if runtime.removalNotSaved { removalNotSaved }
                 rightsGroup
             }
             .frame(maxWidth: 760, alignment: .leading)
@@ -157,6 +158,18 @@ struct PhoneLinkPage: View {
                 if device.id != devices.last?.id { GoalongRowDivider() }
             }
         }
+    }
+
+    static let removalNotSavedText = "Retrait pas encore enregistré sur le disque (disque plein ?). L’appareil est déjà refusé ; Goalong réessaie toutes les 30 s. Si Goalong quitte avant, l’appareil sera de nouveau relié."
+
+    private var removalNotSaved: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Label(Self.removalNotSavedText, systemImage: "exclamationmark.triangle")
+                .font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 12)
+            Button("Réessayer") { runtime.retrySave() }.buttonStyle(LHSecondaryButtonStyle())
+        }
+        .accessibilityIdentifier("phone-link-removal-not-saved")
     }
 
     /// « Android · vu aujourd’hui à 14:05 · écran aujourd’hui : 2 h 10 ».

@@ -191,12 +191,37 @@ import XCTest
         XCTAssertEqual(old.status, 401)
         let current = await service.handle(request("GET", "/v1/status", token: second))
         XCTAssertEqual(current.status, 200)
-        XCTAssertTrue(service.removeDevice(phoneID))
+        XCTAssertEqual(service.removeDevice(phoneID), .removed)
+        XCTAssertEqual(service.removeDevice(phoneID), .notFound)
         let removed = await service.handle(request("GET", "/v1/status", token: second))
         XCTAssertEqual(removed.status, 401)
         XCTAssertEqual(try object(removed)["error"] as? String, "unauthorized")
         let anonymous = await service.handle(request("GET", "/v1/status"))
         XCTAssertEqual(anonymous.status, 401)
+    }
+
+    /// Review T-c1 D, 2: a « Retirer » the disk refuses is said, the token is refused at once, and the write is retried.
+    func testARemovalTheDiskRefusesIsSaidAndTriedAgain() async throws {
+        let service = service()
+        let token = try await pair(service)
+        let folder = root.appendingPathComponent("PhoneLink")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        var changes = 0
+        service.onChange = { changes += 1 }
+        XCTAssertEqual(service.removeDevice(phoneID), .notSaved)
+        XCTAssertTrue(service.unsavedRemoval)
+        XCTAssertEqual(changes, 1, "the page redraws: the device left the list")
+        let refused = await service.handle(request("GET", "/v1/status", token: token))
+        XCTAssertEqual(refused.status, 401, "refused at once, even though the file still names it")
+        XCTAssertEqual(PhoneLinkStore(directory: folder).load(now: clock.now).devices.count, 1)
+        XCTAssertFalse(service.retrySave(), "still not writable")
+        XCTAssertTrue(service.unsavedRemoval)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        XCTAssertTrue(service.retrySave())
+        XCTAssertFalse(service.unsavedRemoval)
+        XCTAssertTrue(PhoneLinkStore(directory: folder).load(now: clock.now).devices.isEmpty)
+        XCTAssertTrue(PhoneLinkPage.removalNotSavedText.contains("pas encore enregistré"))
     }
 
     func testPairingRefusesABadDeviceOrPlatform() async throws {
@@ -325,6 +350,42 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("device-usage/pixel-11").path))
         let invalid = await service.handle(request("POST", "/v1/device-usage", token: token, json: ["schema": 2]))
         XCTAssertEqual(invalid.status, 400)
+    }
+
+    /// Review T-c1 D, 3 and 7: the days are written off the main thread; a storage failure never names a Mac path.
+    func testDeviceUsageIsWrittenOffTheMainThreadAndHidesPaths() async throws {
+        final class Seen: @unchecked Sendable { var mainThread: Bool?; var fail = false }
+        let seen = Seen()
+        let service = service(try controller([]))
+        service.environment.storeUsage = { value, root in
+            seen.mainThread = Thread.isMainThread
+            if seen.fail { throw GoalongDeviceUsageError.storage("Écriture impossible dans /Users/quelquun/Library/Application Support/LocalHistory.") }
+            try GoalongDeviceUsageStore.save(value, root: root)
+        }
+        let token = try await pair(service)
+        let stored = await service.handle(request("POST", "/v1/device-usage", token: token, json: usageBody(device: phoneID, seconds: 60, listID: UUID())))
+        XCTAssertEqual(stored.status, 200)
+        XCTAssertEqual(seen.mainThread, false)
+        seen.fail = true
+        let failed = await service.handle(request("POST", "/v1/device-usage", token: token, json: usageBody(device: phoneID, seconds: 60, listID: UUID())))
+        XCTAssertEqual(failed.status, 503)
+        let message = try XCTUnwrap(object(failed)["message"] as? String)
+        XCTAssertFalse(message.contains("/"), "no path of this Mac: \(message)")
+    }
+
+    /// Review T-c1 D, 3: only a device-usage upload may be large; `/v1/pair` is read without a token.
+    func testSmallRoutesRefuseALargeBodyFromItsLengthAlone() {
+        func outcome(_ path: String, length: Int) -> PhoneLinkHTTPParser.Outcome {
+            PhoneLinkHTTPParser.parse(Data("POST \(path) HTTP/1.1\r\nContent-Length: \(length)\r\n\r\n".utf8))
+        }
+        for path in ["/v1/pair", "/v1/requests", "/v1/unknown", "/v1/pair?x=1"] {
+            guard case .invalid(let response) = outcome(path, length: 8 * 1024 + 1) else { return XCTFail("\(path): refused before the body") }
+            XCTAssertEqual(response.status, 413)
+            XCTAssertEqual(outcome(path, length: 8 * 1024), .incomplete)
+        }
+        XCTAssertEqual(outcome("/v1/device-usage", length: 2 * 1024 * 1024), .incomplete)
+        guard case .invalid(let large) = outcome("/v1/device-usage", length: 2 * 1024 * 1024 + 1) else { return XCTFail("2 Mo at most") }
+        XCTAssertEqual(large.status, 413)
     }
 
     func testADamagedDeviceFileIsSetAsideNotErased() throws {

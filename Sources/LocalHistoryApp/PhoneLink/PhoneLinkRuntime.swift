@@ -37,6 +37,7 @@ import LocalHistoryQueryCLI
     private var tailscaleServer: PhoneLinkServer?
     private var loopbackServer: PhoneLinkServer?
     private var addressTimer: Timer?
+    private var saveRetryTimer: Timer?
     private var started = false
     /// Each listener's last state; `status` is derived from both.
     private var tailscaleState: PhoneLinkServer.State?
@@ -74,7 +75,7 @@ import LocalHistoryQueryCLI
         if isEnabled { begin() }
     }
 
-    func shutdown() { end(); started = false }
+    func shutdown() { end(); retrySave(); saveRetryTimer?.invalidate(); saveRetryTimer = nil; started = false }
 
     /// The Tailscale address the phone should use, when there is one.
     var tailscaleAddress: String? { PhoneLinkAddress.tailscaleIPv4(interfaces()) }
@@ -90,7 +91,20 @@ import LocalHistoryQueryCLI
     /// « Relier un téléphone »: a new single-use code, valid 10 min.
     func startPairing() { service.startPairing() }
     func cancelPairing() { service.cancelPairing() }
-    func remove(_ id: String) { service.removeDevice(id) }
+    /// « Retirer ». Not written (disk full ?): the device is refused at once anyway, the page says the removal is not
+    /// saved yet, and the write is tried again every 30 s and when Goalong quits.
+    func remove(_ id: String) {
+        guard service.removeDevice(id) == .notSaved, saveRetryTimer == nil else { return }
+        saveRetryTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.retrySave() }
+        }
+    }
+    var removalNotSaved: Bool { serviceStorage?.unsavedRemoval ?? false }
+    func retrySave() {
+        guard serviceStorage?.retrySave() ?? true else { return }
+        saveRetryTimer?.invalidate(); saveRetryTimer = nil
+        revision += 1
+    }
     var currentPairing: PhoneLinkPairingCode? { service.currentPairing }
     /// The most recently seen first.
     var devices: [PhoneLinkDevice] {

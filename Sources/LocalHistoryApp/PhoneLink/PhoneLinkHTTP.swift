@@ -96,6 +96,12 @@ enum PhoneLinkHTTPParser {
     static let maximumHeaderBytes = 16 * 1024
     /// A device-usage upload of 31 days stays far below this.
     static let maximumBodyBytes = 2 * 1024 * 1024
+    /// Every other route: a pairing or a pause request is a few hundred bytes (`/v1/pair` is read without a token).
+    static let maximumSmallBodyBytes = 8 * 1024
+
+    static func maximumBodyBytes(path: String) -> Int {
+        path == "/v1/device-usage" ? maximumBodyBytes : maximumSmallBodyBytes
+    }
 
     enum Outcome: Equatable {
         case incomplete
@@ -137,20 +143,23 @@ enum PhoneLinkHTTPParser {
         guard headers["transfer-encoding"] == nil else {
             return .invalid(.error(.badRequest, "Corps par morceaux non pris en charge : envoyez Content-Length."))
         }
+        let (path, query) = split(String(requestLine[1]))
+        guard let path else { return .invalid(.error(.badRequest, "Adresse invalide.")) }
         var length = 0
         if let raw = headers["content-length"] {
             guard let value = Int(raw), value >= 0, raw.allSatisfy(\.isNumber) else {
                 return .invalid(.error(.badRequest, "Content-Length invalide."))
             }
-            guard value <= maximumBodyBytes else { return .invalid(.error(.tooLarge, "Corps trop grand (2 Mo au plus).")) }
+            // Refused from the header alone, before the body is read.
+            let maximum = maximumBodyBytes(path: path)
+            guard value <= maximum else {
+                return .invalid(.error(.tooLarge, maximum == maximumBodyBytes ? "Corps trop grand (2 Mo au plus)." : "Corps trop grand (8 Ko au plus pour cette route)."))
+            }
             length = value
         }
         let bodyStart = end.upperBound
         guard data.endIndex - bodyStart >= length else { return .incomplete }
         let body = Data(data[bodyStart..<(bodyStart + length)])
-        let target = String(requestLine[1])
-        let (path, query) = split(target)
-        guard let path else { return .invalid(.error(.badRequest, "Adresse invalide.")) }
         return .request(PhoneLinkRequest(method: String(requestLine[0]), path: path, query: query, headers: headers, body: body))
     }
 

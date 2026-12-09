@@ -18,6 +18,8 @@ import LocalHistoryQueryCLI
         var blocking: @MainActor () -> BlockingController? = { BlockingRuntime.shared.controller }
         /// Where `device-usage/<appareil>/<jour>.json` lives (same folder as `goalong device-usage import`).
         var usageRoot: URL = AppPaths.applicationSupportDirectory
+        /// Writes one upload (tests watch the thread, or make it fail). Called off the main thread.
+        var storeUsage: @Sendable (GoalongDeviceUsageImport, URL) throws -> Void = { try GoalongDeviceUsageStore.save($0, root: $1) }
         /// The day's plan (`goalong plan show`), nil when Concentration is off.
         var plan: @MainActor (String) throws -> FocusPlan? = { day in
             guard GoalongModuleStore.shared.isEnabled(.concentration), let controller = ConcentrationRuntime.shared.controller else { return nil }
@@ -33,6 +35,10 @@ import LocalHistoryQueryCLI
     private let store: PhoneLinkStore?
     /// `lastSeen` is written at most once a minute per device (kept in memory meanwhile).
     private var lastSavedSeen: [String: Date] = [:]
+    /// True while a « Retirer » is not on disk (disk full, folder not writable): the device is already refused, but
+    /// a new Goalong process would read it back. Any later successful write clears it.
+    private(set) var unsavedRemoval = false
+    private let usageWriter = PhoneLinkUsageWriter()
 
     init(environment: Environment = Environment(), store: PhoneLinkStore? = .standard) {
         self.environment = environment
@@ -70,13 +76,26 @@ import LocalHistoryQueryCLI
         return pairing
     }
 
-    /// « Retirer »: its token stops working at once (401).
+    enum RemoveOutcome: Equatable { case removed, notFound, notSaved }
+
+    /// « Retirer »: its token stops working at once (401), whatever the disk says. `notSaved`: the file still names
+    /// the device (see `unsavedRemoval`); the caller tells the member and tries again (`retrySave`).
     @discardableResult
-    func removeDevice(_ id: String) -> Bool {
-        let before = state.devices.count
+    func removeDevice(_ id: String) -> RemoveOutcome {
+        guard state.devices.contains(where: { $0.id == id }) else { return .notFound }
         state.devices.removeAll { $0.id == id }
-        guard state.devices.count != before else { return false }
-        persist()
+        lastSavedSeen[id] = nil
+        let saved = save(state)
+        if !saved { unsavedRemoval = true }
+        onChange?()
+        return saved ? .removed : .notSaved
+    }
+
+    /// Writes again a removal that did not reach the disk. True when nothing is left to write.
+    @discardableResult
+    func retrySave() -> Bool {
+        guard unsavedRemoval else { return true }
+        guard save(state) else { return false }
         onChange?()
         return true
     }
@@ -116,7 +135,7 @@ import LocalHistoryQueryCLI
         case ("GET", "/v1/status"): return status(device)
         case ("GET", "/v1/today"): return today(request)
         case ("GET", "/v1/block-lists"): return blockLists()
-        case ("POST", "/v1/device-usage"): return deviceUsage(request, device: device)
+        case ("POST", "/v1/device-usage"): return await deviceUsage(request, device: device)
         case ("POST", "/v1/requests"): return await release(request)
         case ("GET", "/v1/plan"): return plan(request)
         default: return .error(.notFound, "Route inconnue.")
@@ -263,16 +282,22 @@ import LocalHistoryQueryCLI
     }
 
     /// The phone's day(s), stored as `goalong device-usage import` would; then the shared quota (r59 contract 3).
-    private func deviceUsage(_ request: PhoneLinkRequest, device: PhoneLinkDevice) -> PhoneLinkResponse {
+    /// The JSON (2 Mo at most) is read and the days are written (one `fsync` each) off the main thread, which also
+    /// draws the block screen. Messages never carry a path of this Mac.
+    private func deviceUsage(_ request: PhoneLinkRequest, device: PhoneLinkDevice) async -> PhoneLinkResponse {
         let value: GoalongDeviceUsageImport
-        do { value = try GoalongDeviceUsageFile.parse(request.body, importedAt: environment.wallClock()) }
-        catch { return .error(.badRequest, String(describing: error)) }
+        switch await usageWriter.store(request.body, deviceID: device.id, importedAt: environment.wallClock(),
+                                       root: environment.usageRoot, save: environment.storeUsage) {
+        case .stored(let stored): value = stored
+        case .invalid(let message): return .error(.badRequest, "Fichier d’usage invalide : \(message)")
         // A phone writes only its own days: never another device's file.
-        guard value.device.id == device.id else {
-            return .error(.badRequest, "device.id doit être l’identifiant de ce téléphone (\(device.id)).")
+        case .foreignDevice: return .error(.badRequest, "device.id doit être l’identifiant de ce téléphone (\(device.id)).")
+        case .storage: return .error(.disabled, "Le Mac n’a pas pu enregistrer l’usage du téléphone. Réessayez plus tard.")
         }
-        do { try GoalongDeviceUsageStore.save(value, root: environment.usageRoot) }
-        catch { return .error(.disabled, String(describing: error)) }
+        // Back on the main thread. Removed on the Mac while the days were written: no answer about the quotas.
+        guard state.devices.contains(where: { $0.id == device.id && $0.tokenHash == device.tokenHash }) else {
+            return .error(.unauthorized, "Téléphone non relié, ou retiré sur le Mac : reliez-le de nouveau.")
+        }
         let blocking = environment.blocking()
         blocking?.refreshOtherDevices()
         var quotas: [[String: Any]] = []
@@ -427,9 +452,33 @@ import LocalHistoryQueryCLI
 
     private func persist() { _ = save(state) }
 
+    /// Every caller writes a state without the removed devices: a success also ends `unsavedRemoval`.
     private func save(_ value: PhoneLinkState) -> Bool {
-        guard let store else { return true }
-        do { try store.save(value); return true } catch { return false }
+        guard let store else { unsavedRemoval = false; return true }
+        do { try store.save(value); unsavedRemoval = false; return true } catch { return false }
+    }
+}
+
+/// T-c1: reads and stores a phone's upload off the main thread, one upload at a time (an actor): 31 days are
+/// 31 `fsync`, and two uploads of the same phone never interleave.
+actor PhoneLinkUsageWriter {
+    enum Outcome: Sendable {
+        case stored(GoalongDeviceUsageImport)
+        /// What is wrong in the file, in French, without any path.
+        case invalid(String)
+        case foreignDevice
+        case storage
+    }
+
+    func store(_ body: Data, deviceID: String, importedAt: Date, root: URL,
+               save: @Sendable (GoalongDeviceUsageImport, URL) throws -> Void) -> Outcome {
+        let value: GoalongDeviceUsageImport
+        do { value = try GoalongDeviceUsageFile.parse(body, importedAt: importedAt) }
+        catch GoalongDeviceUsageError.invalid(let message) { return .invalid(message) }
+        catch { return .storage }
+        guard value.device.id == deviceID else { return .foreignDevice }
+        do { try save(value, root) } catch { return .storage }
+        return .stored(value)
     }
 }
 #endif
