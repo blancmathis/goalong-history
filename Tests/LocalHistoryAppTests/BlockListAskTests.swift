@@ -164,10 +164,15 @@ import XCTest
         XCTAssertEqual(windows[0].messages.last, "Entrez le mot de passe.")
         accept?("wrong")
         XCTAssertEqual(c.snapshot.passwordLock?.failedAttempts, 1, "a counted try, as with --password-stdin")
+        // Mathis, 2026-12-08 (« Test123 » for « test123 »): the window says to mind capitals, and the tries left.
+        XCTAssertEqual(windows[0].messages.last,
+                       "Mot de passe incorrect : rien n’a changé. Attention aux majuscules. Encore 4 essais avant une attente.")
+        XCTAssertEqual(c.lastWrongPasswordRemaining, 4)
         XCTAssertFalse(windows[0].closed, "the window stays open after a wrong password")
         XCTAssertNotNil(c.list(protected.id))
         accept?("global-word")
         XCTAssertTrue(windows[0].closed)
+        XCTAssertNil(c.lastWrongPasswordRemaining, "a right password forgets the last refusal")
         let answer = try status(ask, c)
         XCTAssertEqual(answer["deleted"] as? String, protected.id.uuidString)
         XCTAssertNil(c.list(protected.id))

@@ -711,7 +711,7 @@ import AppleScreenTime
                    : "Quitter Goalong suspend le blocage jusqu’au prochain lancement. Entrez \(RuleStopGrant.passwordWords(key)).")
             let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
             field.placeholderString = key.flatMap { controller.passwordProfileName($0) } ?? "Mot de passe de blocage"
-            alert.accessoryView = field
+            alert.accessoryView = BlockingPasswordHelp.accessory(field)
             alert.addButton(withTitle: "Quitter")
             alert.addButton(withTitle: "Annuler")
             // Mathis (2026-11-21): the password ends a block « Mot de passe », not only this quit.
@@ -736,7 +736,7 @@ import AppleScreenTime
             guard result == .ok else {
                 let failure = NSAlert(); failure.messageText = "Goalong reste ouvert"
                 switch result {
-                case .wrong(let remaining): failure.informativeText = "Mot de passe incorrect. \(FrenchCount.count(remaining, "essai", "essais")) avant l’attente."
+                case .wrong(let remaining): failure.informativeText = BlockingPasswordHelp.wrongMessage(remaining: remaining)
                 case .wait(let until): failure.informativeText = "Réessayez \(BlockingFormat.moment(until))."
                 case .refused(let reason): failure.informativeText = reason
                 case .ok: break

@@ -3284,3 +3284,10 @@ activite-etats/   # T-057 U1 idées 7 et 10 : nouvelles images
 programme/composer-mot-de-passe-nomme   # T-060 L2b : nouveau rendu, menu du mot de passe nommé et « Nouveau mot de passe… »
 telephone/   # T-c1 : nouvelle page « Téléphone » (liaison, relier un téléphone, appareils, droits)
 settings/accueil   # T-c1 : ligne « Téléphone » dans la liste des réglages
+blocking-surfaces/code-mot-de-passe-faux   # T-c1 F : refus « Attention aux majuscules » avant les essais restants
+blocking-surfaces/code-verr-maj   # T-c1 F : nouveau rendu, « Verr. Maj activé » sous le code de l’écran de blocage
+blocking-surfaces/alerte-mot-de-passe-verr-maj   # T-c1 F : nouveau rendu, champ des alertes de mot de passe
+blocking-surfaces/demande-mot-de-passe-faux-verr-maj   # T-c1 F : nouveau rendu, fenêtre de --ask après un refus
+programme/mot-de-passe-verr-maj   # T-c1 F : nouveau rendu, « Verr. Maj activé » dans « Arrêter avec le mot de passe… »
+programme/mot-de-passe-regle-verr-maj   # T-c1 F : nouveau rendu, arrêt d’une règle
+braise/arret-mot-de-passe-faux-verr-maj   # T-c1 F : nouveau rendu, arrêt de l’écran rouge

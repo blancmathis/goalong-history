@@ -480,6 +480,9 @@ private struct RedScreenChallenge: Identifiable {
     var onClose: () -> Void
     /// Derives the password off the main actor before `stop` runs (T-057 C4). Nil in tests.
     var deriving: BlockingController? = BlockingRuntime.shared.controller
+    /// Renders only: Caps Lock shown on or off whatever the keyboard says; a refusal already shown.
+    var capsLock: Bool?
+    var initialMessage: String?
     @State private var password = ""
     @State private var message: String?
     @State private var busy = false
@@ -488,10 +491,13 @@ private struct RedScreenChallenge: Identifiable {
         VStack(alignment: .leading, spacing: 18) {
             Text(title).font(LHTheme.sheetTitleFont).tracking(-0.4)
             Text(prompt).foregroundStyle(LHTheme.secondaryText)
-            SecureField("Mot de passe", text: $password).textFieldStyle(.roundedBorder).onSubmit(submit)
-                .focused($passwordFocused)
-                .accessibilityIdentifier("braise-stop-password")
-            if let message { Text(message).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true) }
+            VStack(alignment: .leading, spacing: 10) {
+                SecureField("Mot de passe", text: $password).textFieldStyle(.roundedBorder).onSubmit(submit)
+                    .focused($passwordFocused)
+                    .accessibilityIdentifier("braise-stop-password")
+                CapsLockNotice(fixed: capsLock)
+            }
+            if let message = message ?? initialMessage { Text(message).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true) }
             HStack {
                 Spacer()
                 Button("Annuler") { if let cancel { cancel() } else { controller.cancelStop() }; onClose() }.buttonStyle(LHSecondaryButtonStyle()).keyboardShortcut(.cancelAction)
@@ -543,7 +549,7 @@ private struct RedScreenChallenge: Identifiable {
     static func text(_ answer: BlockingPasswordResult) -> String {
         switch answer {
         case .ok: return ""
-        case .wrong(let remaining): return "Mot de passe incorrect. Encore \(FrenchCount.count(remaining, "essai", "essais")) avant une attente."
+        case .wrong(let remaining): return BlockingPasswordHelp.wrongMessage(remaining: remaining)
         case .wait(let until): return "Trop d’essais. Réessayez à \(GoalongUIFormat.time(until))."
         case .refused(let reason): return reason
         }

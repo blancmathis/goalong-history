@@ -128,6 +128,8 @@ struct BlockingOpenActionsRow: View {
     var onDone: () -> Void = {}
     /// Renders only.
     var initialMessage: String?
+    /// Renders only: Caps Lock shown on or off whatever the keyboard says.
+    var capsLock: Bool?
     @State private var password = ""
     @State private var message: String?
     @State private var busy = false
@@ -153,6 +155,7 @@ struct BlockingOpenActionsRow: View {
                 .textFieldStyle(GoalongFieldStyle()).focused($focused).frame(width: 280)
                 .accessibilityLabel("Mot de passe de blocage")
                 .accessibilityIdentifier("blocking-code-field")
+            CapsLockNotice(fixed: capsLock).frame(width: 280)
             HStack(spacing: 8) {
                 ForEach(BlockingController.codeReleaseMinutes, id: \.self) { minutes in
                     Button(Self.minutesLabel(minutes)) { send(.minutes(minutes)) }

@@ -645,7 +645,7 @@ public enum GoalongQueryCLI {
         } else if let focus = error as? GoalongFocusError, focus == .itemFinished {
             payload.hint = "Une tâche terminée ou abandonnée ne se déplace pas ; rouvrez-la d’abord."
         } else if let focus = error as? GoalongFocusError, focus == .wrongPassword {
-            payload.hint = "Mot de passe différent : rien n’a changé et l’essai compte, comme dans l’app. Après 5 essais, une attente commence."
+            payload.hint = "Mot de passe différent : rien n’a changé et l’essai compte, comme dans l’app. Attention aux majuscules. Après 5 essais, une attente commence."
         } else if let focus = error as? GoalongFocusError, focus == .passwordWait {
             payload.hint = "Trop d’essais de mot de passe : rien n’a changé. Réessayez après l’attente affichée dans Goalong."
         } else if let focus = error as? GoalongFocusError, focus == .declined {

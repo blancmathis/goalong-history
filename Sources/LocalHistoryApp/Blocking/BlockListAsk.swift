@@ -138,7 +138,9 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
             finish(ask, .applied(try GoalongBlockingConfiguration.handle(request, controller: controller)), pause: false)
             return nil
         } catch GoalongFocusError.wrongPassword {
-            return show(ask, "Mot de passe différent : rien n’a changé. L’essai compte, comme dans l’app.")
+            // The try counts, as in the app: the tries left before a wait are said.
+            return show(ask, BlockingPasswordHelp.wrongMessage(remaining: controller.lastWrongPasswordRemaining ?? 0,
+                                                               lead: "Mot de passe incorrect : rien n’a changé"))
         } catch GoalongFocusError.passwordWait {
             return show(ask, "Trop d’essais : rien n’a changé. Réessayez après l’attente, ou refusez.")
         } catch {
