@@ -130,25 +130,32 @@ or expired claim is not retried.
 
 « Liaison téléphone » lets the member's own phone read the day and send its screen time. It is off by
 default and listens only after the member switches it on in the page **Téléphone**. Then
-`PhoneLinkServer.swift` binds two exact addresses, never `0.0.0.0` and never the local Wi-Fi: the Mac's
-Tailscale IPv4 (100.64.0.0/10 on a `utun` interface) and `127.0.0.1`, port 47731 (47732 for Goalong
-Dev). A peer outside 100.64.0.0/10 or loopback is closed without an answer. Encryption comes from
+`PhoneLinkServer.swift` binds one exact address, never `0.0.0.0` and never the local Wi-Fi: the Mac's
+Tailscale IPv4 (100.64.0.0/10 on a `utun` interface), port 47731. Without Tailscale nothing listens.
+Goalong Dev (port 47732) and the tests also bind `127.0.0.1`; a release never does, so no local page or
+other account reaches the link through loopback. A peer outside 100.64.0.0/10 is closed without an answer.
+A web page never reaches it either: a request with an `Origin` header, a `Host` other than the listener's
+own `<address>:<port>`, or a `POST` that is not `application/json` is refused before anything is read
+from it, and no CORS header is ever sent. Encryption comes from
 Tailscale's WireGuard tunnel; Goalong never uses Tailscale Funnel or a public `tailscale serve`. The
 macOS firewall may ask once whether Goalong may accept incoming connections.
 
-The exchange is HTTP/1.1 with JSON, one request per connection, a body of at most 2 MiB and
-`Content-Length` only. Pairing uses a single-use 8-symbol code, valid 10 minutes and shown only on the
+The exchange is HTTP/1.1 with JSON, one request per connection and `Content-Length` only. A body is at
+most 8 KiB, or 2 MiB for `POST /v1/device-usage`. At most 16 connections are open, 4 per address, each
+for 10 seconds. Pairing uses a single-use 8-symbol code, valid 10 minutes and shown only on the
 Mac (also as a QR code); 5 wrong codes cancel it. A paired device then sends a 32-byte random bearer
 token. The Mac keeps only its SHA-256, in `PhoneLink/devices.json` (folder `0700`, file `0600`).
-Removing a device on the Mac revokes it at once. Each peer is limited to 120 requests a minute.
+Removing a device on the Mac revokes it at once. Each peer is limited to 120 requests a minute. Goalong
+Dev never receives the linked devices: `make dev` does not clone `PhoneLink/`.
 
 Routes: `POST /v1/pair`, `GET /v1/status`, `GET /v1/today` (devices' active time, lists, quotas,
 pauses), `GET /v1/block-lists` (read-only lists), `GET /v1/plan` (the day's items, agenda and agent
 processes, without links or instructions) and `POST /v1/device-usage` (the phone's own days, stored as
 `goalong device-usage import` would; a phone cannot write another device's file). `POST /v1/requests`
 asks for a 5 or 15 minute pause, or « Arrêter cette fois », on a « Mot de passe » block only: the typed
-password goes through the block screen's own check (same tries and waits); a « Verrouillé » block is
-never lifted, and lists cannot be edited. Goalong sends nothing on its own: it only answers. The exact contract is kept with the task notes
+password goes through the block screen's own check (same tries and waits), and each device also has its
+own budget of 5 wrong passwords a day; a « Verrouillé » block is never lifted, and lists cannot be edited.
+Uploaded days are accepted from 62 days back to tomorrow. Goalong sends nothing on its own: it only answers. The exact contract is kept with the task notes
 (`.orchestrateur/T-c1-liaison-contrat.md`); the security inventory lists it as `network.phoneLink`.
 
 ## Honest limitation

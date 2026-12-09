@@ -130,11 +130,14 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
         fail("Jev intervention safety contract differs from bounded opt-in local overlays")
     expected_phone_link = {
         "direction": "inbound", "defaultEnabled": False, "trigger": "explicit-member-switch",
-        "bindAddresses": ["tailscale-ipv4-100.64.0.0/10-on-utun", "127.0.0.1"], "wildcardBind": False, "localWiFi": False,
+        "bindAddresses": ["tailscale-ipv4-100.64.0.0/10-on-utun"], "developmentOnlyBindAddresses": ["127.0.0.1"],
+        "wildcardBind": False, "localWiFi": False,
         "port": 47731, "developmentPort": 47732, "transport": "HTTP/1.1-JSON-inside-Tailscale-WireGuard",
-        "peers": "tailscale-100.64.0.0/10-or-loopback-only", "pairing": "single-use-8-symbol-code-600s-cancelled-after-5-failures",
+        "peers": "tailscale-100.64.0.0/10-only", "pairing": "single-use-8-symbol-code-600s-cancelled-after-5-failures",
         "authentication": "per-device-bearer-token-32-random-bytes", "tokenStorage": "sha256-only-0600-file",
-        "requestBodyMaximumBytes": 2 * 1024 * 1024,
+        "requestBodyMaximumBytes": 2 * 1024 * 1024, "smallRequestBodyMaximumBytes": 8 * 1024,
+        "connections": "16-open-4-per-address-10-seconds",
+        "browserRequests": "refused-origin-header-foreign-host-or-non-json-post-no-cors", "wrongPasswordsPerDevicePerDay": 5,
         "routes": ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
                    "POST /v1/requests", "GET /v1/plan"],
         "writes": "own-device-usage-days-and-password-checked-releases",

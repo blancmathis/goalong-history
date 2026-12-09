@@ -6,7 +6,9 @@ import LocalHistoryCore
 import LocalHistoryQueryCLI
 
 /// T-c1: the « Liaison téléphone » switch (off by default) and its listeners. On: Goalong listens on its Tailscale
-/// address and on 127.0.0.1, port 47731 (47732 for Goalong Dev, so both can run). Off: nothing listens.
+/// address only, port 47731 (47732 for Goalong Dev, so both can run). Off: nothing listens.
+/// 127.0.0.1 listens too in Goalong Dev and in tests, never in a release (review T-c1 D, 13): any local process,
+/// any other macOS account and any browser of the Mac would reach `/v1/pair` there.
 @MainActor final class PhoneLinkRuntime: ObservableObject {
     static let shared = PhoneLinkRuntime()
     static let enabledKey = "goalong.phoneLink.enabled"
@@ -17,7 +19,7 @@ import LocalHistoryQueryCLI
         case off
         /// On: the Tailscale listener is starting.
         case starting
-        /// On, but no Tailscale address on this Mac: only 127.0.0.1 listens.
+        /// On, but no Tailscale address on this Mac: nothing the phone can reach (in a release, nothing listens).
         case noTailscale
         case listening(address: String)
         case failed(String)
@@ -30,6 +32,8 @@ import LocalHistoryQueryCLI
     @Published private(set) var isEnabled: Bool
 
     let port: UInt16
+    /// Goalong Dev and tests only.
+    let listensOnLoopback: Bool
     private let defaults: UserDefaults
     private let interfaces: () -> [PhoneLinkAddress.Interface]
     private let makeService: @MainActor () -> PhoneLinkService
@@ -37,16 +41,18 @@ import LocalHistoryQueryCLI
     private var tailscaleServer: PhoneLinkServer?
     private var loopbackServer: PhoneLinkServer?
     private var addressTimer: Timer?
+    private var saveRetryTimer: Timer?
     private var started = false
     /// Each listener's last state; `status` is derived from both.
     private var tailscaleState: PhoneLinkServer.State?
     private var loopbackState: PhoneLinkServer.State?
 
-    init(defaults: UserDefaults = GoalongDefaults.standard, port: UInt16? = nil,
+    init(defaults: UserDefaults = GoalongDefaults.standard, port: UInt16? = nil, loopback: Bool? = nil,
          interfaces: @escaping () -> [PhoneLinkAddress.Interface] = PhoneLinkAddress.interfaces,
          makeService: @escaping @MainActor () -> PhoneLinkService = { PhoneLinkService() }) {
         self.defaults = defaults
         self.port = port ?? (GoalongBuildChannel.current.isDevelopment ? Self.developmentPort : Self.releasePort)
+        listensOnLoopback = loopback ?? GoalongBuildChannel.current.isDevelopment
         self.interfaces = interfaces
         self.makeService = makeService
         isEnabled = defaults.bool(forKey: Self.enabledKey)
@@ -74,7 +80,10 @@ import LocalHistoryQueryCLI
         if isEnabled { begin() }
     }
 
-    func shutdown() { end(); started = false }
+    func shutdown() { end(); retrySave(); saveRetryTimer?.invalidate(); saveRetryTimer = nil; started = false }
+
+    /// The addresses with a listener now (tests, diagnostics).
+    var listenerHosts: [String] { [tailscaleServer, loopbackServer].compactMap { $0?.host } }
 
     /// The Tailscale address the phone should use, when there is one.
     var tailscaleAddress: String? { PhoneLinkAddress.tailscaleIPv4(interfaces()) }
@@ -90,7 +99,20 @@ import LocalHistoryQueryCLI
     /// « Relier un téléphone »: a new single-use code, valid 10 min.
     func startPairing() { service.startPairing() }
     func cancelPairing() { service.cancelPairing() }
-    func remove(_ id: String) { service.removeDevice(id) }
+    /// « Retirer ». Not written (disk full ?): the device is refused at once anyway, the page says the removal is not
+    /// saved yet, and the write is tried again every 30 s and when Goalong quits.
+    func remove(_ id: String) {
+        guard service.removeDevice(id) == .notSaved, saveRetryTimer == nil else { return }
+        saveRetryTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.retrySave() }
+        }
+    }
+    var removalNotSaved: Bool { serviceStorage?.unsavedRemoval ?? false }
+    func retrySave() {
+        guard serviceStorage?.retrySave() ?? true else { return }
+        saveRetryTimer?.invalidate(); saveRetryTimer = nil
+        revision += 1
+    }
     var currentPairing: PhoneLinkPairingCode? { service.currentPairing }
     /// The most recently seen first.
     var devices: [PhoneLinkDevice] {
@@ -144,7 +166,7 @@ import LocalHistoryQueryCLI
     /// changed Tailscale address gets its own listener.
     private func syncTailscale() {
         guard isEnabled else { return }
-        if loopbackServer == nil {
+        if listensOnLoopback, loopbackServer == nil {
             loopbackState = nil
             loopbackServer = makeServer(host: "127.0.0.1", tailscale: false)
         }
@@ -180,8 +202,11 @@ import LocalHistoryQueryCLI
             guard let self else { return .error(.disabled, "Liaison coupée.") }
             return await self.answer(request)
         }
-        server.onState = { [weak self] state in
-            Task { @MainActor in self?.serverState(state, host: host, tailscale: tailscale) }
+        server.onState = { [weak self, weak server] state in
+            Task { @MainActor in
+                guard let self, let server else { return }
+                self.serverState(state, from: server)
+            }
         }
         do { try server.start() } catch {
             if tailscale { tailscaleState = .failed("Écoute impossible sur \(host).") } else { loopbackState = .failed("Écoute impossible sur \(host).") }
@@ -191,16 +216,19 @@ import LocalHistoryQueryCLI
         return server
     }
 
-    private func serverState(_ state: PhoneLinkServer.State, host: String, tailscale: Bool) {
+    /// Only the listener in place speaks: a late `.failed` of one stopped a moment ago (off then on, or an older
+    /// address) must not stop the new one.
+    func serverState(_ state: PhoneLinkServer.State, from server: PhoneLinkServer) {
         guard isEnabled else { return }
-        if tailscale {
-            guard tailscaleServer?.host == host else { return }   // an older address's listener
+        if server === tailscaleServer {
             tailscaleState = state
             // Over: dropped, so the next look (30 s) starts a new one.
-            if case .failed = state { tailscaleServer?.stop(); tailscaleServer = nil }
-        } else {
+            if case .failed = state { server.stop(); tailscaleServer = nil }
+        } else if server === loopbackServer {
             loopbackState = state
-            if case .failed = state { loopbackServer?.stop(); loopbackServer = nil }
+            if case .failed = state { server.stop(); loopbackServer = nil }
+        } else {
+            return
         }
         updateStatus()
     }

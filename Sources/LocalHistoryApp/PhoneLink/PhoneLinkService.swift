@@ -18,6 +18,8 @@ import LocalHistoryQueryCLI
         var blocking: @MainActor () -> BlockingController? = { BlockingRuntime.shared.controller }
         /// Where `device-usage/<appareil>/<jour>.json` lives (same folder as `goalong device-usage import`).
         var usageRoot: URL = AppPaths.applicationSupportDirectory
+        /// Writes one upload (tests watch the thread, or make it fail). Called off the main thread.
+        var storeUsage: @Sendable (GoalongDeviceUsageImport, URL) throws -> Void = { try GoalongDeviceUsageStore.save($0, root: $1) }
         /// The day's plan (`goalong plan show`), nil when Concentration is off.
         var plan: @MainActor (String) throws -> FocusPlan? = { day in
             guard GoalongModuleStore.shared.isEnabled(.concentration), let controller = ConcentrationRuntime.shared.controller else { return nil }
@@ -33,6 +35,21 @@ import LocalHistoryQueryCLI
     private let store: PhoneLinkStore?
     /// `lastSeen` is written at most once a minute per device (kept in memory meanwhile).
     private var lastSavedSeen: [String: Date] = [:]
+    /// True while a « Retirer » is not on disk (disk full, folder not writable): the device is already refused, but
+    /// a new Goalong process would read it back. Any later successful write clears it.
+    private(set) var unsavedRemoval = false
+    /// Review T-c1 D, 11: wrong passwords sent by one linked device, beside the password's own counter (shared with
+    /// the Mac). A lost phone, or its app in a loop, gets 5 tries a day, then waits: it cannot keep the Mac's own
+    /// password entry waiting for ever. In memory; linking the phone again (on the Mac) clears it.
+    static let maximumWrongPasswordsPerDevice = 5
+    static let wrongPasswordWindow: TimeInterval = 24 * 3600
+    /// Upload days accepted around today (the phone's zone may be a day ahead of the Mac's).
+    static let usageDaysBack = 62
+    static let usageDaysAhead = 1
+    private var wrongPasswords: [String: [Date]] = [:]
+    /// The last wait the password check answered: the same wait again is not a new try.
+    private var lastPasswordWait: Date?
+    private let usageWriter = PhoneLinkUsageWriter()
 
     init(environment: Environment = Environment(), store: PhoneLinkStore? = .standard) {
         self.environment = environment
@@ -70,13 +87,27 @@ import LocalHistoryQueryCLI
         return pairing
     }
 
-    /// « Retirer »: its token stops working at once (401).
+    enum RemoveOutcome: Equatable { case removed, notFound, notSaved }
+
+    /// « Retirer »: its token stops working at once (401), whatever the disk says. `notSaved`: the file still names
+    /// the device (see `unsavedRemoval`); the caller tells the member and tries again (`retrySave`).
     @discardableResult
-    func removeDevice(_ id: String) -> Bool {
-        let before = state.devices.count
+    func removeDevice(_ id: String) -> RemoveOutcome {
+        guard state.devices.contains(where: { $0.id == id }) else { return .notFound }
         state.devices.removeAll { $0.id == id }
-        guard state.devices.count != before else { return false }
-        persist()
+        lastSavedSeen[id] = nil
+        wrongPasswords[id] = nil
+        let saved = save(state)
+        if !saved { unsavedRemoval = true }
+        onChange?()
+        return saved ? .removed : .notSaved
+    }
+
+    /// Writes again a removal that did not reach the disk. True when nothing is left to write.
+    @discardableResult
+    func retrySave() -> Bool {
+        guard unsavedRemoval else { return true }
+        guard save(state) else { return false }
         onChange?()
         return true
     }
@@ -104,6 +135,11 @@ import LocalHistoryQueryCLI
     // MARK: Requests
 
     func handle(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
+        // Waited too long for the main thread: the server has cut the connection, the phone saw a failure. Nothing is
+        // done (no pause applied behind its back, no try counted).
+        if let deadline = request.deadline, ContinuousClock.now >= deadline {
+            return .error(.disabled, "Le Mac a répondu trop tard. Réessayez.")
+        }
         switch (request.method, request.path) {
         case ("POST", "/v1/pair"): return pair(request)
         case (_, "/v1/pair"): return .error(.notFound, "Route inconnue.")
@@ -116,8 +152,8 @@ import LocalHistoryQueryCLI
         case ("GET", "/v1/status"): return status(device)
         case ("GET", "/v1/today"): return today(request)
         case ("GET", "/v1/block-lists"): return blockLists()
-        case ("POST", "/v1/device-usage"): return deviceUsage(request, device: device)
-        case ("POST", "/v1/requests"): return await release(request)
+        case ("POST", "/v1/device-usage"): return await deviceUsage(request, device: device)
+        case ("POST", "/v1/requests"): return await release(request, device: device)
         case ("GET", "/v1/plan"): return plan(request)
         default: return .error(.notFound, "Route inconnue.")
         }
@@ -169,6 +205,7 @@ import LocalHistoryQueryCLI
         }
         state = next
         lastSavedSeen[id] = now
+        wrongPasswords[id] = nil
         onChange?()
         return .json(["deviceToken": token, "macId": state.macId, "macName": environment.macName(),
                       "goalongVersion": environment.goalongVersion, "linkVersion": Self.linkVersion])
@@ -263,16 +300,23 @@ import LocalHistoryQueryCLI
     }
 
     /// The phone's day(s), stored as `goalong device-usage import` would; then the shared quota (r59 contract 3).
-    private func deviceUsage(_ request: PhoneLinkRequest, device: PhoneLinkDevice) -> PhoneLinkResponse {
+    /// The JSON (2 Mo at most) is read and the days are written (one `fsync` each) off the main thread, which also
+    /// draws the block screen. Messages never carry a path of this Mac.
+    private func deviceUsage(_ request: PhoneLinkRequest, device: PhoneLinkDevice) async -> PhoneLinkResponse {
         let value: GoalongDeviceUsageImport
-        do { value = try GoalongDeviceUsageFile.parse(request.body, importedAt: environment.wallClock()) }
-        catch { return .error(.badRequest, String(describing: error)) }
+        let today = environment.blocking()?.todayUsage().day ?? GoalongDeviceUsageFile.dayString(environment.wallClock(), calendar: calendar)
+        switch await usageWriter.store(request.body, deviceID: device.id, importedAt: environment.wallClock(), today: today,
+                                       root: environment.usageRoot, save: environment.storeUsage) {
+        case .stored(let stored): value = stored
+        case .invalid(let message): return .error(.badRequest, "Fichier d’usage invalide : \(message)")
         // A phone writes only its own days: never another device's file.
-        guard value.device.id == device.id else {
-            return .error(.badRequest, "device.id doit être l’identifiant de ce téléphone (\(device.id)).")
+        case .foreignDevice: return .error(.badRequest, "device.id doit être l’identifiant de ce téléphone (\(device.id)).")
+        case .storage: return .error(.disabled, "Le Mac n’a pas pu enregistrer l’usage du téléphone. Réessayez plus tard.")
         }
-        do { try GoalongDeviceUsageStore.save(value, root: environment.usageRoot) }
-        catch { return .error(.disabled, String(describing: error)) }
+        // Back on the main thread. Removed on the Mac while the days were written: no answer about the quotas.
+        guard state.devices.contains(where: { $0.id == device.id && $0.tokenHash == device.tokenHash }) else {
+            return .error(.unauthorized, "Téléphone non relié, ou retiré sur le Mac : reliez-le de nouveau.")
+        }
         let blocking = environment.blocking()
         blocking?.refreshOtherDevices()
         var quotas: [[String: Any]] = []
@@ -292,7 +336,7 @@ import LocalHistoryQueryCLI
 
     /// « Pause 5/15 min » or « Arrêter cette fois » from the phone: the block screen's « Saisir le code… »
     /// (`releaseWithPasswordPrepared`), same tries and waits, « Mot de passe » lists only, never « Verrouillé ».
-    private func release(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
+    private func release(_ request: PhoneLinkRequest, device: PhoneLinkDevice) async -> PhoneLinkResponse {
         guard let body = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] else {
             return .error(.badRequest, "JSON attendu.")
         }
@@ -322,7 +366,25 @@ import LocalHistoryQueryCLI
         guard blocking.offersCodeRelease(listID: listID) else {
             return .error(.locked, "« \(list.name) » ne se lève pas avec le mot de passe (plage « Verrouillé », « Difficile » ou engagement).")
         }
-        switch await blocking.releaseWithPasswordPrepared(password, listID: listID, what) {
+        // This phone's own budget of wrong passwords, before any try on the shared counter.
+        let now = environment.wallClock()
+        let strikes = (wrongPasswords[device.id] ?? []).filter { now.throttleElapsed(since: $0) < Self.wrongPasswordWindow }
+        wrongPasswords[device.id] = strikes.isEmpty ? nil : strikes
+        if strikes.count >= Self.maximumWrongPasswordsPerDevice, let oldest = strikes.first {
+            let seconds = max(1, Int((Self.wrongPasswordWindow - now.throttleElapsed(since: oldest)).rounded(.up)))
+            return .error(.throttled, "Trop de mots de passe faux depuis ce téléphone. Saisissez le mot de passe sur le Mac, ou réessayez plus tard.", retryAfter: seconds)
+        }
+        // A refusal of the phone's try is the phone's: the Mac's pages keep their own message.
+        let shownOnMac = blocking.error
+        let result = await blocking.releaseWithPasswordPrepared(password, listID: listID, what)
+        if case .ok = result { wrongPasswords[device.id] = nil } else { blocking.error = shownOnMac }
+        switch result {
+        case .wrong: wrongPasswords[device.id, default: []].append(now)
+        case .wait(let until) where until != lastPasswordWait: wrongPasswords[device.id, default: []].append(now)
+        default: break
+        }
+        if case .wait(let until) = result { lastPasswordWait = until }
+        switch result {
         case .ok:
             var answer: [String: Any] = ["status": "applied"]
             if case .minutes = what, let end = blocking.pauseEnd(of: listID, at: blocking.now) { answer["pausedUntil"] = iso(blocking.wallFrame(end)) }
@@ -393,6 +455,18 @@ import LocalHistoryQueryCLI
         return formatter.string(from: date)
     }
 
+    /// Days from `today` to `day` (negative = past), both `YYYY-MM-DD`; nil when one is not a date.
+    nonisolated static func dayDistance(_ day: String, from today: String) -> Int? {
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        func date(_ text: String) -> Date? {
+            guard GoalongDeviceUsageFile.validDay(text) else { return nil }
+            let parts = text.split(separator: "-").compactMap { Int($0) }
+            return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        }
+        guard let from = date(today), let to = date(day) else { return nil }
+        return calendar.dateComponents([.day], from: from, to: to).day
+    }
+
     /// Absent = today; else `YYYY-MM-DD`.
     static func day(_ raw: String?, today: String) -> String? {
         guard let raw, !raw.isEmpty else { return today }
@@ -427,9 +501,38 @@ import LocalHistoryQueryCLI
 
     private func persist() { _ = save(state) }
 
+    /// Every caller writes a state without the removed devices: a success also ends `unsavedRemoval`.
     private func save(_ value: PhoneLinkState) -> Bool {
-        guard let store else { return true }
-        do { try store.save(value); return true } catch { return false }
+        guard let store else { unsavedRemoval = false; return true }
+        do { try store.save(value); unsavedRemoval = false; return true } catch { return false }
+    }
+}
+
+/// T-c1: reads and stores a phone's upload off the main thread, one upload at a time (an actor): 31 days are
+/// 31 `fsync`, and two uploads of the same phone never interleave.
+actor PhoneLinkUsageWriter {
+    enum Outcome: Sendable {
+        case stored(GoalongDeviceUsageImport)
+        /// What is wrong in the file, in French, without any path.
+        case invalid(String)
+        case foreignDevice
+        case storage
+    }
+
+    func store(_ body: Data, deviceID: String, importedAt: Date, today: String, root: URL,
+               save: @Sendable (GoalongDeviceUsageImport, URL) throws -> Void) -> Outcome {
+        let value: GoalongDeviceUsageImport
+        do { value = try GoalongDeviceUsageFile.parse(body, importedAt: importedAt) }
+        catch GoalongDeviceUsageError.invalid(let message) { return .invalid(message) }
+        catch { return .storage }
+        guard value.device.id == deviceID else { return .foreignDevice }
+        // Review T-c1 D, 8: any valid date (year 0000 to 9999) made a file; 31 a request, without end.
+        let window = -PhoneLinkService.usageDaysBack...PhoneLinkService.usageDaysAhead
+        guard value.days.allSatisfy({ PhoneLinkService.dayDistance($0.day, from: today).map(window.contains) ?? false }) else {
+            return .invalid("jours acceptés : des \(PhoneLinkService.usageDaysBack) derniers jours à demain.")
+        }
+        do { try save(value, root) } catch { return .storage }
+        return .stored(value)
     }
 }
 #endif

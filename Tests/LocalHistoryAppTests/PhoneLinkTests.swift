@@ -191,12 +191,37 @@ import XCTest
         XCTAssertEqual(old.status, 401)
         let current = await service.handle(request("GET", "/v1/status", token: second))
         XCTAssertEqual(current.status, 200)
-        XCTAssertTrue(service.removeDevice(phoneID))
+        XCTAssertEqual(service.removeDevice(phoneID), .removed)
+        XCTAssertEqual(service.removeDevice(phoneID), .notFound)
         let removed = await service.handle(request("GET", "/v1/status", token: second))
         XCTAssertEqual(removed.status, 401)
         XCTAssertEqual(try object(removed)["error"] as? String, "unauthorized")
         let anonymous = await service.handle(request("GET", "/v1/status"))
         XCTAssertEqual(anonymous.status, 401)
+    }
+
+    /// Review T-c1 D, 2: a « Retirer » the disk refuses is said, the token is refused at once, and the write is retried.
+    func testARemovalTheDiskRefusesIsSaidAndTriedAgain() async throws {
+        let service = service()
+        let token = try await pair(service)
+        let folder = root.appendingPathComponent("PhoneLink")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path) }
+        var changes = 0
+        service.onChange = { changes += 1 }
+        XCTAssertEqual(service.removeDevice(phoneID), .notSaved)
+        XCTAssertTrue(service.unsavedRemoval)
+        XCTAssertEqual(changes, 1, "the page redraws: the device left the list")
+        let refused = await service.handle(request("GET", "/v1/status", token: token))
+        XCTAssertEqual(refused.status, 401, "refused at once, even though the file still names it")
+        XCTAssertEqual(PhoneLinkStore(directory: folder).load(now: clock.now).devices.count, 1)
+        XCTAssertFalse(service.retrySave(), "still not writable")
+        XCTAssertTrue(service.unsavedRemoval)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        XCTAssertTrue(service.retrySave())
+        XCTAssertFalse(service.unsavedRemoval)
+        XCTAssertTrue(PhoneLinkStore(directory: folder).load(now: clock.now).devices.isEmpty)
+        XCTAssertTrue(PhoneLinkPage.removalNotSavedText.contains("pas encore enregistré"))
     }
 
     func testPairingRefusesABadDeviceOrPlatform() async throws {
@@ -325,6 +350,42 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("device-usage/pixel-11").path))
         let invalid = await service.handle(request("POST", "/v1/device-usage", token: token, json: ["schema": 2]))
         XCTAssertEqual(invalid.status, 400)
+    }
+
+    /// Review T-c1 D, 3 and 7: the days are written off the main thread; a storage failure never names a Mac path.
+    func testDeviceUsageIsWrittenOffTheMainThreadAndHidesPaths() async throws {
+        final class Seen: @unchecked Sendable { var mainThread: Bool?; var fail = false }
+        let seen = Seen()
+        let service = service(try controller([]))
+        service.environment.storeUsage = { value, root in
+            seen.mainThread = Thread.isMainThread
+            if seen.fail { throw GoalongDeviceUsageError.storage("Écriture impossible dans /Users/quelquun/Library/Application Support/LocalHistory.") }
+            try GoalongDeviceUsageStore.save(value, root: root)
+        }
+        let token = try await pair(service)
+        let stored = await service.handle(request("POST", "/v1/device-usage", token: token, json: usageBody(device: phoneID, seconds: 60, listID: UUID())))
+        XCTAssertEqual(stored.status, 200)
+        XCTAssertEqual(seen.mainThread, false)
+        seen.fail = true
+        let failed = await service.handle(request("POST", "/v1/device-usage", token: token, json: usageBody(device: phoneID, seconds: 60, listID: UUID())))
+        XCTAssertEqual(failed.status, 503)
+        let message = try XCTUnwrap(object(failed)["message"] as? String)
+        XCTAssertFalse(message.contains("/"), "no path of this Mac: \(message)")
+    }
+
+    /// Review T-c1 D, 3: only a device-usage upload may be large; `/v1/pair` is read without a token.
+    func testSmallRoutesRefuseALargeBodyFromItsLengthAlone() {
+        func outcome(_ path: String, length: Int) -> PhoneLinkHTTPParser.Outcome {
+            PhoneLinkHTTPParser.parse(Data("POST \(path) HTTP/1.1\r\nContent-Length: \(length)\r\n\r\n".utf8))
+        }
+        for path in ["/v1/pair", "/v1/requests", "/v1/unknown", "/v1/pair?x=1"] {
+            guard case .invalid(let response) = outcome(path, length: 8 * 1024 + 1) else { return XCTFail("\(path): refused before the body") }
+            XCTAssertEqual(response.status, 413)
+            XCTAssertEqual(outcome(path, length: 8 * 1024), .incomplete)
+        }
+        XCTAssertEqual(outcome("/v1/device-usage", length: 2 * 1024 * 1024), .incomplete)
+        guard case .invalid(let large) = outcome("/v1/device-usage", length: 2 * 1024 * 1024 + 1) else { return XCTFail("2 Mo at most") }
+        XCTAssertEqual(large.status, 413)
     }
 
     func testADamagedDeviceFileIsSetAsideNotErased() throws {
@@ -532,16 +593,259 @@ import XCTest
         let suite = "phone-link-test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let runtime = PhoneLinkRuntime(defaults: defaults, port: 0, interfaces: { [] }, makeService: { self.service() })
+        let runtime = PhoneLinkRuntime(defaults: defaults, port: 0, loopback: true, interfaces: { [] }, makeService: { self.service() })
         runtime.start()
         XCTAssertFalse(runtime.isEnabled)
         XCTAssertEqual(runtime.status, .off)
+        XCTAssertEqual(runtime.listenerHosts, [])
         runtime.setEnabled(true)
         XCTAssertTrue(runtime.isEnabled)
+        XCTAssertEqual(runtime.listenerHosts, ["127.0.0.1"], "Goalong Dev and tests: loopback too")
         XCTAssertNil(runtime.pairingURL, "no QR without a Tailscale address")
         runtime.setEnabled(false)
         XCTAssertEqual(runtime.status, .off)
+        XCTAssertEqual(runtime.listenerHosts, [])
         runtime.shutdown()
+    }
+
+    /// Review T-c1 D, 13 (decided): a release listens on the Tailscale address only, never on 127.0.0.1.
+    func testAReleaseNeverListensOnLoopback() throws {
+        let suite = "phone-link-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // The test process is not Goalong Dev: the default is the release's.
+        let release = PhoneLinkRuntime(defaults: defaults, port: 0, interfaces: { [] }, makeService: { self.service() })
+        XCTAssertFalse(release.listensOnLoopback)
+        release.start()
+        release.setEnabled(true)
+        XCTAssertEqual(release.listenerHosts, [], "no Tailscale: nothing listens")
+        XCTAssertEqual(release.status, .noTailscale)
+        release.shutdown()
+        // A loopback peer is served by the loopback listener only; a LAN or public peer never.
+        XCTAssertTrue(PhoneLinkServer.serves(peer: "100.111.37.125", host: "100.64.0.1"))
+        XCTAssertFalse(PhoneLinkServer.serves(peer: "127.0.0.1", host: "100.64.0.1"))
+        XCTAssertTrue(PhoneLinkServer.serves(peer: "127.0.0.1", host: "127.0.0.1"))
+        XCTAssertFalse(PhoneLinkServer.serves(peer: "192.168.1.20", host: "127.0.0.1"))
+        XCTAssertFalse(PhoneLinkServer.serves(peer: "8.8.8.8", host: "100.64.0.1"))
+    }
+    // MARK: Review T-c1 D, details 4 to 12
+
+    private struct SocketError: Error {}
+
+    /// A TCP connection to 127.0.0.1 (reads give up after 5 s; a closed peer never raises SIGPIPE).
+    nonisolated private static func connect(_ port: UInt16) throws -> Int32 {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw SocketError() }
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        var timeout = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size); address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian; address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let result = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        guard result == 0 else { close(fd); throw SocketError() }
+        return fd
+    }
+
+    /// Sends `text`, then reads until the server closes.
+    nonisolated private static func exchange(_ fd: Int32, _ text: String) -> String {
+        _ = text.withCString { Darwin.send(fd, $0, strlen($0), 0) }
+        var data = Data(), buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = Darwin.recv(fd, &buffer, buffer.count, 0)
+            guard count > 0 else { break }
+            data.append(contentsOf: buffer[0..<count])
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// A listener on 127.0.0.1 (system-picked port) in front of `service`.
+    private func loopbackServer(_ service: PhoneLinkService) async throws -> (PhoneLinkServer, UInt16) {
+        let server = PhoneLinkServer(host: "127.0.0.1", port: 0) { request, _ in await service.handle(request) }
+        let ready = expectation(description: "listening")
+        final class Box: @unchecked Sendable { var port: UInt16 = 0 }
+        let box = Box()
+        server.onState = { state in if case .ready(let port) = state, box.port == 0 { box.port = port; ready.fulfill() } }
+        try server.start()
+        await fulfillment(of: [ready], timeout: 5)
+        return (server, box.port)
+    }
+
+    func testAWebPageNeverReachesTheLink() async throws {
+        func refusal(_ headers: [String: String], method: String = "POST") -> Int? {
+            var value = PhoneLinkRequest(method: method, path: "/v1/pair"); value.headers = headers
+            return PhoneLinkServer.refusal(value, host: "100.64.0.1", port: 47731)?.status
+        }
+        let app = ["host": "100.64.0.1:47731", "content-type": "application/json; charset=utf-8"]
+        XCTAssertNil(refusal(app))
+        XCTAssertNil(refusal(["host": "100.64.0.1:47731"], method: "GET"))
+        XCTAssertEqual(refusal(app.merging(["origin": "https://page.example"]) { $1 }), 400)
+        XCTAssertEqual(refusal(app.merging(["origin": "null"]) { $1 }), 400)
+        XCTAssertEqual(refusal(app.merging(["host": "page.example:47731"]) { $1 }), 400, "DNS rebinding")
+        XCTAssertEqual(refusal(app.merging(["host": "100.64.0.1"]) { $1 }), 400)
+        XCTAssertEqual(refusal(["content-type": "application/json"]), 400, "no Host")
+        XCTAssertEqual(refusal(app.merging(["content-type": "text/plain"]) { $1 }), 400, "a page's simple POST")
+        XCTAssertEqual(refusal(["host": "100.64.0.1:47731"]), 400, "POST without a type")
+        // On the wire: a page's fake codes are refused before the pairing code counts them.
+        let service = service()
+        let code = try XCTUnwrap(service.startPairing())
+        let (server, port) = try await loopbackServer(service)
+        defer { server.stop() }
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        for _ in 0..<6 {
+            var page = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/pair")!)
+            page.httpMethod = "POST"
+            page.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+            page.setValue("https://page.example", forHTTPHeaderField: "Origin")
+            page.httpBody = try JSONSerialization.data(withJSONObject: ["code": "AAAAAAAA", "deviceId": phoneID, "platform": "web"])
+            let (_, response) = try await session.data(for: page)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 400)
+        }
+        XCTAssertEqual(service.currentPairing, code, "still valid, no failure counted")
+        // The phone's app (JSON, the listener's own host) still pairs.
+        var phone = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/pair")!)
+        phone.httpMethod = "POST"
+        phone.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        phone.httpBody = try JSONSerialization.data(withJSONObject: ["code": code.code, "deviceId": phoneID, "platform": "android"])
+        let (_, paired) = try await session.data(for: phone)
+        XCTAssertEqual((paired as? HTTPURLResponse)?.statusCode, 200)
+    }
+
+    func testOneAddressHoldsAtMostFourConnections() async throws {
+        XCTAssertTrue(PhoneLinkServer.mayAccept(peer: "100.64.0.2", open: Array(repeating: "100.64.0.2", count: 3)))
+        XCTAssertFalse(PhoneLinkServer.mayAccept(peer: "100.64.0.2", open: Array(repeating: "100.64.0.2", count: 4)))
+        XCTAssertTrue(PhoneLinkServer.mayAccept(peer: "100.64.0.3", open: Array(repeating: "100.64.0.2", count: 4)), "another address still gets in")
+        XCTAssertFalse(PhoneLinkServer.mayAccept(peer: "100.64.0.3", open: (0..<16).map { "100.64.1.\($0)" }), "16 in all")
+        let service = service()
+        let token = try await pair(service)
+        let (server, port) = try await loopbackServer(service)
+        defer { server.stop() }
+        let status = "GET /v1/status HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nAuthorization: Bearer \(token)\r\n\r\n"
+        // Four silent connections from one address…
+        var held = try (0..<4).map { _ in try Self.connect(port) }
+        defer { held.forEach { close($0) } }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        // …the fifth is closed without a word.
+        let fifth = try Self.connect(port)
+        let refused = await Task.detached { Self.exchange(fifth, status) }.value
+        close(fifth)
+        XCTAssertEqual(refused, "", "closed without an answer")
+        // One leaves: the next one is served.
+        close(held.removeFirst())
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let sixth = try Self.connect(port)
+        let served = await Task.detached { Self.exchange(sixth, status) }.value
+        close(sixth)
+        XCTAssertTrue(served.hasPrefix("HTTP/1.1 200 OK\r\n"), served)
+    }
+
+    func testAnAddressGets120RequestsAMinute() {
+        var admission = PhoneLinkAdmission()
+        let start = clock.now
+        for index in 0..<120 { XCTAssertTrue(admission.admit("100.64.0.2", now: start.addingTimeInterval(Double(index) * 0.1))) }
+        XCTAssertFalse(admission.admit("100.64.0.2", now: start.addingTimeInterval(13)))
+        XCTAssertTrue(admission.admit("100.64.0.3", now: start.addingTimeInterval(13)), "counted per address")
+        XCTAssertTrue(admission.admit("100.64.0.2", now: start.addingTimeInterval(61)), "the window slides")
+    }
+
+    func testLongHeadersAnswer413EvenWithTheirEndInTheSamePacket() {
+        let raw = "GET /v1/status HTTP/1.1\r\nX-Fill: " + String(repeating: "a", count: 17 * 1024) + "\r\n\r\n"
+        guard case .invalid(let response) = PhoneLinkHTTPParser.parse(Data(raw.utf8)) else { return XCTFail("refused") }
+        XCTAssertEqual(response.status, 413)
+    }
+
+    func testARequestThatWaitedPastItsDeadlineDoesNothing() async throws {
+        let night = nightList()
+        let blocking = try controller([night])
+        let service = service(blocking)
+        let token = try await pair(service)
+        var late = request("POST", "/v1/requests", token: token,
+                           json: ["kind": "pause", "listId": night.id.uuidString, "minutes": 5, "password": "code"])
+        late.deadline = ContinuousClock.now - .seconds(1)
+        let response = await service.handle(late)
+        XCTAssertEqual(response.status, 503)
+        XCTAssertNil(blocking.pauseEnd(of: night.id, at: clock.now), "no pause behind the phone's back")
+        late.deadline = ContinuousClock.now + .seconds(10)
+        let inTime = await service.handle(late)
+        XCTAssertEqual(inTime.status, 200)
+    }
+
+    func testUsageDaysFarFromTodayAreRefused() async throws {
+        XCTAssertEqual(PhoneLinkService.dayDistance("2026-11-26", from: "2026-11-25"), 1)
+        XCTAssertEqual(PhoneLinkService.dayDistance("2026-09-24", from: "2026-11-25"), -62)
+        XCTAssertNil(PhoneLinkService.dayDistance("2026-13-01", from: "2026-11-25"))
+        let service = service(try controller([]))
+        let token = try await pair(service)
+        func send(_ day: String) async -> Int {
+            var body = usageBody(device: phoneID, seconds: 60, listID: UUID())
+            body["days"] = [["day": day, "screenOnSeconds": 60]]
+            return await service.handle(request("POST", "/v1/device-usage", token: token, json: body)).status
+        }
+        for day in ["2026-11-26", "2026-11-25", "2026-09-24"] {
+            let status = await send(day)
+            XCTAssertEqual(status, 200, day)
+        }
+        for day in ["2026-11-27", "2026-09-23", "0001-01-01", "9999-12-31"] {
+            let status = await send(day)
+            XCTAssertEqual(status, 400, day)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("device-usage/\(phoneID)/\(day).json").path))
+        }
+    }
+
+    func testALateStateOfAnOldListenerIsIgnored() throws {
+        let suite = "phone-link-test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let runtime = PhoneLinkRuntime(defaults: defaults, port: 0, loopback: true, interfaces: { [] }, makeService: { self.service() })
+        runtime.start()
+        runtime.setEnabled(true)
+        defer { runtime.shutdown() }
+        // Switched off then on: the first listener's late failure arrives now.
+        let stale = PhoneLinkServer(host: "127.0.0.1", port: 0) { _, _ in .error(.disabled, "") }
+        runtime.serverState(.failed("Port déjà utilisé."), from: stale)
+        XCTAssertEqual(runtime.listenerHosts, ["127.0.0.1"], "the listener in place stays")
+        XCTAssertNotEqual(runtime.status, .failed("Port déjà utilisé."))
+    }
+
+    func testAPhoneHasItsOwnBudgetOfWrongPasswords() async throws {
+        let night = nightList()
+        let blocking = try controller([night])
+        let service = service(blocking)
+        let token = try await pair(service)
+        blocking.error = "Message du Mac"
+        let wrong: [String: Any] = ["kind": "pause", "listId": night.id.uuidString, "minutes": 5, "password": "Code"]
+        for _ in 0..<5 { _ = await service.handle(request("POST", "/v1/requests", token: token, json: wrong)) }
+        XCTAssertEqual(blocking.error, "Message du Mac", "a phone's refusal is not shown on the Mac's pages")
+        // An hour later the password's own wait (60 s) is over; this phone's budget of the day is not.
+        clock.now = clock.now.addingTimeInterval(3_600)
+        let right = wrong.merging(["password": "code"]) { $1 }
+        let refused = await service.handle(request("POST", "/v1/requests", token: token, json: right))
+        XCTAssertEqual(refused.status, 429)
+        XCTAssertEqual(refused.retryAfterSeconds, 23 * 3_600)
+        XCTAssertNil(blocking.pauseEnd(of: night.id, at: clock.now))
+        // Linked again on the Mac: a new budget.
+        let again = try await pair(service)
+        let served = await service.handle(request("POST", "/v1/requests", token: again, json: right))
+        XCTAssertEqual(served.status, 200)
+    }
+
+    func testTwoPasswordTriesAtOnceCountTwice() async throws {
+        let night = nightList()
+        let blocking = try controller([night])
+        let service = service(blocking)
+        let token = try await pair(service)
+        let wrong = request("POST", "/v1/requests", token: token,
+                            json: ["kind": "pause", "listId": night.id.uuidString, "minutes": 5, "password": "Code"])
+        async let first = service.handle(wrong)
+        async let second = service.handle(wrong)
+        let answers = [await first, await second]
+        let remaining = try answers.map { try XCTUnwrap(object($0)["remainingAttempts"] as? Int) }.sorted()
+        XCTAssertEqual(remaining, [3, 4], "each try is counted, none is free")
+        XCTAssertNil(blocking.pauseEnd(of: night.id, at: clock.now))
     }
 }
 #endif
