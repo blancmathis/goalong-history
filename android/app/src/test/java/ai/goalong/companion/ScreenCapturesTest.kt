@@ -402,6 +402,51 @@ class ScreenCapturesTest {
         shot("29-mac-occupe-503")
     }
 
+    /** Lot K : une liste du téléphone (paquets Android) avec un quota, avis pas encore autorisés. */
+    private fun noticeState(tab: Tab): UiState {
+        val base = linkedState(tab)
+        return base.copy(
+            notificationsAllowed = false,
+            blockLists = base.blockLists.map { if (it.id == "l1") it.copy(androidPackages = listOf("com.instagram.android")) else it },
+        )
+    }
+
+    @Test fun aujourdhuiDemandeAvis() {
+        render(noticeState(Tab.TODAY))
+        text("Être prévenu sur ce téléphone ?")
+        compose.onNodeWithText("Autoriser les avis").assertHasClickAction()
+        compose.onNodeWithText("Plus tard").assertHasClickAction()
+        shot("40-aujourdhui-demande-avis")
+    }
+
+    @Test fun aujourdhuiDemandeAvisSombre() { render(noticeState(Tab.TODAY), dark = true); shot("41-aujourdhui-demande-avis-sombre") }
+
+    @Test fun aujourdhuiSansDemandeQuandEcartee() {
+        render(noticeState(Tab.TODAY).copy(noticePromptDismissed = true))
+        compose.onNodeWithText("Être prévenu sur ce téléphone ?").assertDoesNotExist()
+    }
+
+    @Test fun aujourdhuiSansDemandeQuandAutorise() {
+        // Avis autorisés : la carte n’a plus de raison d’être.
+        render(noticeState(Tab.TODAY).copy(notificationsAllowed = true))
+        compose.onNodeWithText("Être prévenu sur ce téléphone ?").assertDoesNotExist()
+    }
+
+    @Test fun reglagesAvis() {
+        render(noticeState(Tab.SETTINGS))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Android n’affiche pas encore", substring = true))
+        text("Avant une plage")
+        text("Quota presque épuisé")
+        compose.onNodeWithText("Autoriser").assertHasClickAction()
+        shot("45-reglages-avis-a-autoriser")
+    }
+
+    @Test fun reglagesAvisSombre() {
+        render(linkedState(Tab.SETTINGS).copy(quotaNotices = false), dark = true)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Un seul avis par plage", substring = true))
+        shot("46-reglages-avis-sombre")
+    }
+
     @Test fun relierTailscaleCoupe() {
         render(UiState(pairError = LinkGate.VPN_OFF_MESSAGE))
         shot("24-relier-tailscale-coupe")

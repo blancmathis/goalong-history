@@ -43,6 +43,9 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
         get() = runCatching { Settings.Global.getString(appContext.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Android"
 
+    /** Une liaison est enregistrée (sans ouvrir le jeton : pas de Keystore). */
+    val paired: Boolean get() = prefs.contains("host") && prefs.contains("token")
+
     fun load(): Pairing? {
         val host = prefs.getString("host", null) ?: return null
         val sealed = prefs.getString("token", null) ?: return null

@@ -19,6 +19,10 @@ import ai.goalong.companion.data.forApp
 import ai.goalong.companion.work.UploadOutcome
 import ai.goalong.companion.work.UsageAccess
 import ai.goalong.companion.work.UsageUploadWorker
+import ai.goalong.companion.work.GoalongNotifier
+import ai.goalong.companion.work.NoticeRefresh
+import ai.goalong.companion.work.NoticeStore
+import ai.goalong.companion.widget.TodayWidget
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -73,7 +77,17 @@ data class UiState(
     /** Après « trop d’essais » (429) sur une pause : aucun nouvel essai avant cette heure, pour toutes les listes. */
     val requestRetryAtMillis: Long? = null,
     val message: String? = null,
+    /** Avis « 5 min avant une plage ». */
+    val rangeNotices: Boolean = true,
+    /** Avis « quota presque épuisé ». */
+    val quotaNotices: Boolean = true,
+    /** Android affiche les avis de Goalong (permission Android 13+ donnée, avis non coupés). */
+    val notificationsAllowed: Boolean = true,
+    /** « Plus tard » touché sur la carte « Être prévenu ? » d’Aujourd’hui. */
+    val noticePromptDismissed: Boolean = false,
 ) {
+    /** Un avis est voulu mais Android ne l’affichera pas. */
+    val noticesBlocked: Boolean get() = (rangeNotices || quotaNotices) && !notificationsAllowed
     /** La dernière lecture a échoué : ce qui est affiché date de la lecture d’avant. */
     val stale: Boolean get() = error != null && !revoked && today != null
 }
@@ -83,6 +97,7 @@ class AppViewModel @JvmOverloads constructor(
     private val store: PairingStore = PairingStore(app),
     private val gate: LinkGate = LinkGate.forApp(app),
 ) : AndroidViewModel(app) {
+    private val notices = NoticeStore(app)
     private val _state = MutableStateFlow(UiState(pairing = store.load(), revoked = store.revoked))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -111,6 +126,10 @@ class AppViewModel @JvmOverloads constructor(
             lastUploadError = store.lastUploadError,
             revoked = store.revoked,
             requestRetryAtMillis = requestWait(),
+            rangeNotices = notices.rangeEnabled,
+            quotaNotices = notices.quotaEnabled,
+            notificationsAllowed = GoalongNotifier.allowed(getApplication()),
+            noticePromptDismissed = notices.promptDismissed,
         )
     }
 
@@ -183,7 +202,7 @@ class AppViewModel @JvmOverloads constructor(
                     UiState(pairing = pairing, message = "Relié à « " + result.macName + " ».")
                 }
                 readLocal()
-                if (store.usageEnabled) {
+                if (UsageUploadWorker.wanted(getApplication(), store)) {
                     UsageUploadWorker.schedule(getApplication())
                     UsageUploadWorker.runSoon(getApplication())
                 }
@@ -230,8 +249,10 @@ class AppViewModel @JvmOverloads constructor(
                 }
                 if (store.revoked) {
                     store.revoked = false
-                    if (store.usageEnabled) UsageUploadWorker.schedule(getApplication())
+                    runCatching { UsageUploadWorker.sync(getApplication(), store) }
                 }
+                // Widget à jour et avis (alarmes « 5 min avant », quota) dès que l’app lit le Mac.
+                runCatching { NoticeRefresh.apply(getApplication(), loaded.today, loaded.lists) }
                 _state.update {
                     it.copy(
                         refreshing = false,
@@ -271,6 +292,7 @@ class AppViewModel @JvmOverloads constructor(
     private fun markRevoked() {
         store.revoked = true
         runCatching { UsageUploadWorker.cancel(getApplication()) }
+        runCatching { NoticeRefresh.cancelAll(getApplication()); TodayWidget.updateAll(getApplication()) }
     }
 
     private data class Loaded(val status: MacStatus, val today: Today, val lists: List<BlockList>?, val plan: Result<DayPlan?>)
@@ -361,17 +383,52 @@ class AppViewModel @JvmOverloads constructor(
     private fun forget() {
         runCatching { UsageUploadWorker.cancel(getApplication()) }
         store.clear()
+        runCatching { NoticeRefresh.forgetLink(getApplication()) }
     }
 
     fun setUsageEnabled(enabled: Boolean) {
         store.usageEnabled = enabled
-        if (enabled && _state.value.pairing != null) {
-            UsageUploadWorker.schedule(getApplication())
-            UsageUploadWorker.runSoon(getApplication())
-        } else {
-            UsageUploadWorker.cancel(getApplication())
-        }
+        // Les avis et le widget peuvent garder le travail de fond, même envoi coupé.
+        runCatching { UsageUploadWorker.sync(getApplication(), store) }
+        if (enabled && _state.value.pairing != null) UsageUploadWorker.runSoon(getApplication())
         readLocal()
+    }
+
+    // ---------- Avis ----------
+    fun setRangeNotices(enabled: Boolean) {
+        notices.rangeEnabled = enabled
+        afterNoticeChange()
+    }
+
+    fun setQuotaNotices(enabled: Boolean) {
+        notices.quotaEnabled = enabled
+        afterNoticeChange()
+    }
+
+    fun dismissNoticePrompt() {
+        notices.promptDismissed = true
+        readLocal()
+    }
+
+    /** Vrai si Android peut encore montrer sa question ; faux : il faut ouvrir les réglages des avis de l’app. */
+    fun canAskNotificationPermission(): Boolean = notices.permissionAsks < 2
+
+    fun noteNotificationPermissionAsked() { notices.permissionAsks = notices.permissionAsks + 1 }
+
+    /** Réponse d’Android à la demande de permission, ou retour des réglages : relire et poser les avis. */
+    fun onNotificationPermission() {
+        readLocal()
+        afterNoticeChange()
+    }
+
+    private fun afterNoticeChange() {
+        readLocal()
+        runCatching { UsageUploadWorker.sync(getApplication(), store) }
+        // Posé ou retiré tout de suite avec la dernière lecture (sans attendre 15 min).
+        val s = _state.value
+        if (s.pairing != null && s.today != null && !s.revoked) {
+            runCatching { NoticeRefresh.apply(getApplication(), s.today, s.blockLists.takeIf { it.isNotEmpty() }, widget = false) }
+        }
     }
 
     fun sendUsageNow() {

@@ -59,6 +59,8 @@ fun TodayScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues)
                 }
             }
         }
+        // Moment choisi pour demander les avis : il y a une plage ou un quota qui touche ce téléphone.
+        if (showNoticePrompt(state)) item { NoticePromptCard(vm) }
         if (today.devices.isEmpty()) {
             item {
                 Notice("Aucun usage de téléphone reçu aujourd’hui. Activez « Envoyer au Mac » dans Réglages.")

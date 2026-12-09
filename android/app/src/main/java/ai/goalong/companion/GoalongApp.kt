@@ -7,7 +7,8 @@ import android.app.Application
 class GoalongApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        val store = PairingStore(this)
-        if (store.load() != null && store.usageEnabled && !store.revoked) UsageUploadWorker.schedule(this)
+        // Envoi de l’usage, avis ou widget : le travail toutes les 15 min tourne si l’un d’eux sert.
+        // Sans liaison, rien à lancer ni à arrêter (et WorkManager n’est pas touché au démarrage).
+        if (PairingStore(this).paired) UsageUploadWorker.sync(this)
     }
 }

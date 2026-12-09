@@ -3,4 +3,9 @@
     <color name="goalong_green">#1F6F5C</color>
     <color name="goalong_amber">#F2B33D</color>
     <color name="goalong_background">#F7F8F6</color>
+    <!-- Widget (thème clair ; le sombre est dans values-night). -->
+    <color name="widget_surface">#F7F8F6</color>
+    <color name="widget_on_surface">#191C1B</color>
+    <color name="widget_muted">#414945</color>
+    <color name="widget_accent">#1F6F5C</color>
 </resources>
