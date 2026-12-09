@@ -74,7 +74,8 @@ button.danger { color: var(--danger); border-color: var(--danger); background: t
 button.quiet { background: transparent; color: var(--accent); padding: 8px 10px; min-height: 44px; }
 .form button.primary { margin-top: 16px; }
 .actions { display: flex; gap: 10px; margin-top: 18px; }
-.actions > * { flex: 1; width: auto; }
+.actions > * { flex: 1; width: auto; white-space: nowrap; }
+.actions > .primary, .actions > .danger { flex: 2; }
 .row-list { list-style: none; margin: 0; padding: 0; }
 .row-list li { padding: 10px 0; border-top: 1px solid var(--line); }
 .row-list li:first-child { border-top: 0; padding-top: 2px; }

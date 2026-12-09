@@ -179,14 +179,17 @@
     return navigator.standalone === true ||
       (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
   }
-  function homeText() {
-    if (isStandalone()) return 'Cette page est déjà sur votre écran d’accueil.';
+  function homeSteps() {
     var agent = navigator.userAgent || '';
     if (/iPhone|iPad/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)) {
-      return 'Dans Safari, touchez Partager, puis « Sur l’écran d’accueil ». Goalong s’ouvre alors comme une app. Reliez le téléphone depuis cette icône : elle garde sa propre liaison.';
+      return 'Dans Safari, touchez Partager, puis « Sur l’écran d’accueil ».';
     }
     if (/Android/.test(agent)) return 'Dans le menu ⋮ du navigateur, touchez « Ajouter à l’écran d’accueil ».';
     return 'Dans le menu du navigateur, choisissez « Ajouter à l’écran d’accueil » ou « Installer ».';
+  }
+  function homeText() {
+    if (isStandalone()) return 'Cette page est déjà sur votre écran d’accueil.';
+    return homeSteps() + ' Goalong s’ouvre alors comme une app. L’icône garde sa propre liaison : reliez le téléphone depuis elle.';
   }
 
   // MARK: views
@@ -235,7 +238,7 @@
     if (!name.value) name.value = guessName();
     var hint = byId('pair-home-hint');
     show(hint, !isStandalone());
-    hint.textContent = 'Conseil : ajoutez d’abord cette page à l’écran d’accueil, puis reliez le téléphone depuis l’icône. ' + homeText();
+    hint.textContent = 'Conseil : ajoutez d’abord cette page à l’écran d’accueil, puis reliez le téléphone depuis l’icône. Elle garde sa propre liaison. ' + homeSteps();
   }
 
   function card(title) {
@@ -259,7 +262,7 @@
     if (list.pausedUntil) return 'En pause jusqu’à ' + moment(list.pausedUntil);
     if (list.activeNow) return list.activeUntil ? 'En cours jusqu’à ' + moment(list.activeUntil) : 'En cours';
     if (list.nextRange) return 'Prochaine plage : ' + moment(list.nextRange.start) + ' – ' + clock(list.nextRange.end);
-    return 'Aucune plage à venir';
+    return list.quota ? 'Quota de ' + duration(list.quota.limitSeconds) + ' par jour' : 'Aucune plage à venir';
   }
   function meter(quota) {
     var bar = el('div', 'meter' + (quota.remainingSeconds <= 0 ? ' full' : '')), fill = el('span');
@@ -594,6 +597,7 @@
       ? '« ' + list.name + ' » sera en pause ' + minutes + ' minutes sur le Mac, puis le blocage reprend.'
       : '« ' + list.name + ' » s’arrête jusqu’à la prochaine plage.';
     show(byId('password-error'), false);
+    show(byId('password-case'), true);
     resetPassword();
     stopWait();
     openDialog(byId('password-dialog'));
@@ -644,6 +648,7 @@
     // Emptied before the answer: the page never keeps the password.
     resetPassword();
     show(error, false);
+    show(byId('password-case'), true);
     submit.disabled = true; submit.textContent = 'Envoi…';
     api('POST', '/v1/requests', body).then(function (answer) {
       body = null;
@@ -662,6 +667,8 @@
         var left = failure.data.remainingAttempts;
         error.textContent = failure.message + (typeof left === 'number' && failure.message.indexOf('essai') < 0
           ? ' ' + (left === 1 ? 'Encore 1 essai.' : 'Encore ' + left + ' essais.') : '');
+        // The Mac's refusal already says « Attention aux majuscules »: not twice.
+        show(byId('password-case'), failure.message.indexOf('majuscules') < 0);
         input.focus();
       } else if (failure.code === 'throttled') {
         var seconds = failure.data.retryAfterSeconds || 60;
