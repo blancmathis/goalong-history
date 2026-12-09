@@ -75,7 +75,7 @@ fun Monogram(text: String, container: Color, content: Color) {
 
 /** Bandeau d'information ou d'alerte. */
 @Composable
-fun Notice(text: String, warning: Boolean = false, modifier: Modifier = Modifier, icon: ImageVector? = null, action: (@Composable () -> Unit)? = null) {
+fun Notice(text: String, modifier: Modifier = Modifier, warning: Boolean = false, icon: ImageVector? = null, action: (@Composable () -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
     val container = if (warning) scheme.errorContainer else scheme.tertiaryContainer
     val content = if (warning) scheme.onErrorContainer else scheme.onTertiaryContainer

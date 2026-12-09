@@ -80,8 +80,9 @@ class MockMacIntegrationTest {
         val after = api.today(day).lists.first { it.id == list.id }
         assertTrue("activeNow reste vrai pendant la pause", after.activeNow)
         assertEquals(false, after.blockingNow)
+        // Contrat (journal 00:40Z) : une liste qui ne bloque pas est refusée (400) avant tout essai de mot de passe.
         val locked = today.lists.first { it.isLocked }
-        assertEquals("locked", (runCatching { api.request(RequestKind.STOP_ONCE, locked.id, "test123") }.exceptionOrNull() as GoalongApiException).code)
+        assertEquals("badRequest", (runCatching { api.request(RequestKind.STOP_ONCE, locked.id, "test123") }.exceptionOrNull() as GoalongApiException).code)
 
         val now = System.currentTimeMillis()
         val report = UsageReportBuilder(ZoneId.systemDefault(), now).build(

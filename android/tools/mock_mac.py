@@ -311,12 +311,15 @@ def make_handler(state):
             lst = next((l for l in state.lists if l["id"] == p.get("listId")), None)
             if lst is None:
                 return self.error(404, "notFound", "Liste inconnue.")
-            if kind not in ("pause", "stopOnce") or (kind == "pause" and p.get("minutes") not in (5, 15)):
+            # Ordre des refus du Mac (journal du contrat, 00:40Z), avant tout essai de mot de passe.
+            if kind not in ("pause", "stopOnce") or (kind == "pause" and p.get("minutes") not in (5, 15)) \
+                    or not isinstance(p.get("password"), str) or not p.get("password"):
                 return self.error(400, "badRequest", "Demande invalide.")
-            if lst["protection"] == "locked":
-                return self.error(403, "locked", "« %s » est verrouillée : elle ne se lève pas avant la fin." % lst["name"])
+            current = next((x for x in today_lists(state) if x["id"] == lst["id"]), {})
+            if not current.get("activeNow") and not (current.get("quota") or {}).get("remainingSeconds", 1) == 0:
+                return self.error(400, "badRequest", "« %s » ne bloque pas en ce moment." % lst["name"])
             if lst["protection"] != "password":
-                return self.error(400, "badRequest", "Cette liste n'a pas de mot de passe : modifie-la sur le Mac.")
+                return self.error(403, "locked", "« %s » ne se lève pas avec le code (verrouillée, difficile ou libre)." % lst["name"])
             t = now()
             if state.locked_until and t < state.locked_until:
                 wait = int((state.locked_until - t).total_seconds()) + 1
