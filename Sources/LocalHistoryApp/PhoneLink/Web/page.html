@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Goalong</title>
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f4f2ea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101712" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Goalong">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<style>{{CSS}}</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="mark" viewBox="0 0 26 18" width="30" height="21" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2.08 9C2.08 1.8 9.62 1.44 13.26 9c3.38 7.56 10.66 7.2 10.66 0 0-7.2-7.28-7.56-10.66 0-3.64 7.56-11.18 7.2-11.18 0m0 0h8.06c1.3 0 2.6.72 2.6 1.62"/></svg>
+    <span class="brand-name">Goalong</span>
+  </div>
+  <p class="mac" id="mac-line" aria-live="polite"></p>
+</header>
+
+<main id="main">
+  <noscript><p class="banner warn">Cette page a besoin de JavaScript pour parler à votre Mac.</p></noscript>
+  <p id="banner" class="banner warn" role="status" hidden></p>
+
+  <section id="view-pair" hidden aria-labelledby="pair-title">
+    <h1 id="pair-title">Relier ce téléphone</h1>
+    <p class="lead">Voyez votre journée, vos limites et votre plan. Demandez une pause avec votre mot de passe Goalong.</p>
+    <ol class="steps">
+      <li>Sur le Mac, ouvrez Goalong, puis Réglages › Téléphone.</li>
+      <li>Cliquez « Relier un téléphone ». Un code à 8 caractères apparaît.</li>
+      <li>Tapez ce code ici, puis touchez « Relier ».</li>
+    </ol>
+    <form id="pair-form" class="card form" novalidate>
+      <label for="pair-code">Code affiché sur le Mac</label>
+      <input id="pair-code" class="code" type="text" inputmode="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD-EFGH" aria-describedby="pair-code-help" required>
+      <p id="pair-code-help" class="help">8 lettres et chiffres. Il sert une seule fois, pendant 10 minutes.</p>
+      <label for="pair-name">Nom de cet appareil</label>
+      <input id="pair-name" type="text" autocomplete="off" maxlength="60">
+      <p id="pair-error" class="error" role="alert" hidden></p>
+      <button type="submit" class="primary" id="pair-submit">Relier</button>
+    </form>
+    <p class="help" id="pair-home-hint" hidden></p>
+  </section>
+
+  <section id="view-today" hidden aria-labelledby="today-title">
+    <div class="title-row"><h1 id="today-title">Aujourd’hui</h1><button type="button" class="quiet refresh" data-refresh>Actualiser</button></div>
+    <div id="today-body"></div>
+  </section>
+
+  <section id="view-plan" hidden aria-labelledby="plan-title">
+    <div class="title-row"><h1 id="plan-title">À faire</h1><button type="button" class="quiet refresh" data-refresh>Actualiser</button></div>
+    <div id="plan-body"></div>
+  </section>
+
+  <section id="view-limits" hidden aria-labelledby="limits-title">
+    <div class="title-row"><h1 id="limits-title">Limites</h1><button type="button" class="quiet refresh" data-refresh>Actualiser</button></div>
+    <div id="limits-body"></div>
+  </section>
+
+  <section id="view-link" hidden aria-labelledby="link-title">
+    <h1 id="link-title">Liaison</h1>
+    <div id="link-body"></div>
+    <div class="card">
+      <h2>Sur l’écran d’accueil</h2>
+      <p id="home-text" class="body"></p>
+    </div>
+    <div class="card">
+      <h2>Ce que cette page garde</h2>
+      <p class="body">Elle garde seulement un jeton de liaison, dans ce navigateur. Elle ne garde jamais votre mot de passe : il part vers le Mac, puis il est effacé.</p>
+      <p class="body">Toute personne qui a ce téléphone déverrouillé peut voir ces pages. Elle ne peut pas lever un blocage sans le mot de passe.</p>
+    </div>
+    <div class="card">
+      <h2>Retirer la liaison</h2>
+      <p class="body">Ce téléphone ne pourra plus lire vos données. Vous pourrez le relier de nouveau avec un code.</p>
+      <button type="button" class="danger" id="unlink-open">Retirer la liaison</button>
+    </div>
+  </section>
+  <p id="updated" class="updated" hidden></p>
+</main>
+
+<nav class="tabs" id="tabs" hidden aria-label="Sections">
+  <button type="button" data-view="today">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>
+    <span>Aujourd’hui</span>
+  </button>
+  <button type="button" data-view="plan">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M3.5 6l1.2 1.2L7 5M3.5 12l1.2 1.2L7 11M3.5 18l1.2 1.2L7 17"/></svg>
+    <span>À faire</span>
+  </button>
+  <button type="button" data-view="limits">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10M7 21h10M8 3v4l4 5 4-5V3M8 21v-4l4-5 4 5v4"/></svg>
+    <span>Limites</span>
+  </button>
+  <button type="button" data-view="link">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+    <span>Liaison</span>
+  </button>
+</nav>
+
+<dialog id="password-dialog" aria-labelledby="password-title">
+  <form id="password-form" novalidate>
+    <h2 id="password-title"></h2>
+    <p id="password-what" class="body"></p>
+    <label for="password-input">Mot de passe Goalong</label>
+    <input id="password-input" type="password" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="4096" aria-describedby="password-case password-caps password-error" required>
+    <p id="password-caps" class="caps" role="status" hidden></p>
+    <p id="password-case" class="help">Attention aux majuscules : « Soleil » n’est pas « soleil ».</p>
+    <p id="password-error" class="error" role="alert" hidden></p>
+    <div class="actions">
+      <button type="button" class="quiet" id="password-cancel">Annuler</button>
+      <button type="submit" class="primary" id="password-submit"></button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="unlink-dialog" aria-labelledby="unlink-title">
+  <h2 id="unlink-title">Retirer la liaison ?</h2>
+  <p class="body">Ce téléphone ne pourra plus lire vos données ni demander de pause.</p>
+  <div class="actions">
+    <button type="button" class="quiet" id="unlink-cancel">Annuler</button>
+    <button type="button" class="danger" id="unlink-confirm">Retirer</button>
+  </div>
+</dialog>
+
+<p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
+<script>{{JS}}</script>
+</body>
+</html>

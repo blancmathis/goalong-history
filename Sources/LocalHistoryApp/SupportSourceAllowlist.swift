@@ -275,6 +275,8 @@ enum SupportSourceAllowlist {
         "PhoneLinkRuntime.swift",
         "PhoneLinkServer.swift",
         "PhoneLinkService.swift",
+        "PhoneLinkWeb.swift",
+        "PhoneLinkWebAssets.swift",
         "PreparedSession.swift",
         "PrivacyChoicesOverview.swift",
         "PrivacyPage.swift",

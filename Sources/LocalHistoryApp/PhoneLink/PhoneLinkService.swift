@@ -142,6 +142,8 @@ import LocalHistoryQueryCLI
             return .timedOut
         }
         if let fate = request.fate, !fate.begin() { return .timedOut }
+        // The web page and its files: no data in them, no token asked.
+        if let file = PhoneLinkWeb.response(request) { return file }
         switch (request.method, request.path) {
         case ("POST", "/v1/pair"): return pair(request)
         case (_, "/v1/pair"): return .error(.notFound, "Route inconnue.")
@@ -157,6 +159,7 @@ import LocalHistoryQueryCLI
         case ("POST", "/v1/device-usage"): return await deviceUsage(request, device: device)
         case ("POST", "/v1/requests"): return await release(request, device: device)
         case ("GET", "/v1/plan"): return plan(request)
+        case ("POST", "/v1/unpair"): return unpair(device)
         default: return .error(.notFound, "Route inconnue.")
         }
     }
@@ -211,6 +214,13 @@ import LocalHistoryQueryCLI
         onChange?()
         return .json(["deviceToken": token, "macId": state.macId, "macName": environment.macName(),
                       "goalongVersion": environment.goalongVersion, "linkVersion": Self.linkVersion])
+    }
+
+    /// « Retirer la liaison » on the phone: the device removes itself, and only itself. Same effect as « Retirer » on
+    /// the Mac: its token stops working at once, whatever the disk says (`unsavedRemoval`).
+    private func unpair(_ device: PhoneLinkDevice) -> PhoneLinkResponse {
+        removeDevice(device.id)
+        return .json(["status": "removed"])
     }
 
     /// The device whose token this is (constant-time on the hash), and its `lastSeen` moved to now.

@@ -102,7 +102,12 @@ import LocalHistoryQueryCLI
     /// « Retirer ». Not written (disk full ?): the device is refused at once anyway, the page says the removal is not
     /// saved yet, and the write is tried again every 30 s and when Goalong quits.
     func remove(_ id: String) {
-        guard service.removeDevice(id) == .notSaved, saveRetryTimer == nil else { return }
+        service.removeDevice(id)
+        retryUnsavedRemoval()
+    }
+    /// Also after a phone removed itself (`POST /v1/unpair`).
+    private func retryUnsavedRemoval() {
+        guard removalNotSaved, saveRetryTimer == nil else { return }
         saveRetryTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.retrySave() }
         }
@@ -235,7 +240,9 @@ import LocalHistoryQueryCLI
 
     private func answer(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
         guard isEnabled else { return .error(.disabled, "La liaison téléphone est coupée sur le Mac.") }
-        return await service.handle(request)
+        let response = await service.handle(request)
+        retryUnsavedRemoval()
+        return response
     }
 }
 #endif
