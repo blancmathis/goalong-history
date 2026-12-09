@@ -1,0 +1,61 @@
+package ai.goalong.companion
+
+import ai.goalong.companion.ui.AppViewModel
+import ai.goalong.companion.ui.GoalongRoot
+import ai.goalong.companion.ui.GoalongTheme
+import ai.goalong.companion.ui.Tab
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+
+class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handleIntent(intent)
+        setContent {
+            GoalongTheme {
+                GoalongRoot(vm, onScan = ::scanQr)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        vm.onResume()
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val data = intent?.data
+        if (data != null && data.scheme == "goalong-link") vm.onLink(data.toString())
+        // Build de test seulement : ouvrir un onglet (captures d'écran sur l'émulateur).
+        if (BuildConfig.DEBUG) {
+            intent?.getStringExtra("goalong.tab")?.let { name -> Tab.entries.firstOrNull { it.name == name }?.let(vm::selectTab) }
+        }
+    }
+
+    /** Scanner de Google Play services : l'image reste sur le téléphone, pas de permission caméra. */
+    private fun scanQr() {
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { barcode ->
+                val raw = barcode.rawValue
+                if (raw != null) vm.onLink(raw) else vm.onScanError(null)
+            }
+            .addOnFailureListener { vm.onScanError(it.localizedMessage) }
+    }
+}
