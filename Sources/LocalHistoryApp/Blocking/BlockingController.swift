@@ -1336,6 +1336,10 @@ import LocalHistoryQueryCLI
         return BlockPasswordLock.make(password, at: clock())
     }
 
+    /// Tries left before a wait after the last wrong password (nil after a right one): for a caller that only learns
+    /// « wrong » through an error (`block-list --ask`).
+    private(set) var lastWrongPasswordRemaining: Int?
+
     private func refusePassword(_ reason: String) -> BlockingPasswordResult {
         error = reason; return .refused(reason: reason)
     }
@@ -1350,9 +1354,10 @@ import LocalHistoryQueryCLI
         // T-063: an empty field (Enter, a click on the button) is not a try: no count, no wait. It never matches.
         guard !password.isEmpty else { return refusePassword(Self.emptyPasswordText) }
         let matches = takePreparedMatch(password, for: credential) ?? credential.matches(password)
-        if matches { credential.failedAttempts = 0; credential.retryAfter = nil }
+        if matches { credential.failedAttempts = 0; credential.retryAfter = nil; lastWrongPasswordRemaining = nil }
         else {
             credential.failedAttempts = min(credential.failedAttempts, 16) + 1
+            lastWrongPasswordRemaining = max(0, 5 - credential.failedAttempts)
             if credential.failedAttempts >= 5 {
                 let delay = min(3_600.0, 60 * pow(2, Double(min(credential.failedAttempts - 5, 6))))
                 credential.retryAfter = clock().addingTimeInterval(delay)

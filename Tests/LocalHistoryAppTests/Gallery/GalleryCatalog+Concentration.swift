@@ -192,6 +192,11 @@ extension GalleryCatalog {
                 AnyView(BraiseUnavailableView(error: "L’écran rouge n’a pas pu démarrer. Aucun filtre n’a été appliqué.",
                                               onRetry: {}, onTurnOn: {}, onPrepare: {}))
             },
+            // Mathis, 2026-12-08: « Verr. Maj activé » and « Attention aux majuscules » on the red screen's stop.
+            panel("braise/arret-mot-de-passe-faux-verr-maj", width: 460) { ctx in
+                AnyView(RedScreenPasswordSheet(controller: try braise(ctx), onClose: {}, deriving: nil, capsLock: true,
+                                               initialMessage: RedScreenPasswordSheet.text(.wrong(remaining: 4))))
+            },
             panel("braise/editeur-de-regle", width: 650, height: 640) { ctx in
                 let controller = try braise(ctx)
                 // The range saved by `braise(_:)` (weekdays 21:00–07:00, 80 %), not the default one.

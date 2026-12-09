@@ -100,7 +100,7 @@ import LocalHistoryCore
         alert.messageText = action
         alert.informativeText = "Une plage « \(BlockLock.password.title) » de cette règle est en cours. Entrez \(passwordWords(key)) pour l’arrêter, puis la règle change."
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
-        alert.accessoryView = field
+        alert.accessoryView = BlockingPasswordHelp.accessory(field)
         alert.addButton(withTitle: "Continuer")
         alert.addButton(withTitle: "Annuler").keyEquivalent = "\u{1b}"
         alert.window.initialFirstResponder = field
@@ -143,7 +143,8 @@ import LocalHistoryCore
             alert.informativeText = "Cette règle est « \(BlockLock.password.title) ». Entrez le mot de passe de blocage pour l’affaiblir."
             field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         }
-        alert.accessoryView = field
+        // « Mot de passe »: « Verr. Maj activé » under the field while Caps Lock is on.
+        if lock == .password, let field { alert.accessoryView = BlockingPasswordHelp.accessory(field) } else { alert.accessoryView = field }
         alert.addButton(withTitle: "Continuer")
         // NSAlert gives Esc only to a button titled « Cancel »: set it (T-063).
         alert.addButton(withTitle: "Annuler").keyEquivalent = "\u{1b}"
@@ -168,7 +169,7 @@ import LocalHistoryCore
         alert.messageText = action
         alert.informativeText = "Cette règle est « \(BlockLock.password.title) ». Entrez \(passwordWords(key)) pour l’affaiblir."
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
-        alert.accessoryView = field
+        alert.accessoryView = BlockingPasswordHelp.accessory(field)
         alert.addButton(withTitle: "Continuer")
         alert.addButton(withTitle: "Annuler").keyEquivalent = "\u{1b}"
         alert.window.initialFirstResponder = field

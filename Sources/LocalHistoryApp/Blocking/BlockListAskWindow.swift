@@ -14,7 +14,7 @@ import SwiftUI
 @MainActor final class BlockListAskWindow: NSObject, BlockListAskPresenting {
     private let alert = NSAlert()
     private let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
-    private let note = NSTextField(wrappingLabelWithString: "")
+    private let note = BlockListAskWindow.makeNote()
     private var banner: NSPanel?
     private let prompt: BlockListAsk.Prompt
     private let onAccept: @MainActor (String) -> Void
@@ -26,11 +26,8 @@ import SwiftUI
         super.init()
         alert.messageText = "Demande de modification"
         alert.informativeText = prompt.text
-        note.textColor = .systemRed; note.font = .systemFont(ofSize: 11); note.preferredMaxLayoutWidth = 380; note.isHidden = true
-        let stack = NSStackView(views: [field, note])
-        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 6
-        stack.frame = NSRect(x: 0, y: 0, width: 380, height: 60)
-        alert.accessoryView = stack
+        // The field, « Verr. Maj activé » while Caps Lock is on, then the refusal (a wrong password, a wait).
+        alert.accessoryView = BlockingPasswordHelp.accessory(field, note: note)
         let accept = alert.addButton(withTitle: "Accepter")
         accept.target = self; accept.action = #selector(acceptPressed)
         let decline = alert.addButton(withTitle: "Refuser")
@@ -39,6 +36,14 @@ import SwiftUI
         alert.window.collectionBehavior.insert([.fullScreenAuxiliary, .moveToActiveSpace])
         alert.window.level = .floating
         alert.layout()
+    }
+
+    /// The line under the field: hidden until a refusal.
+    static func makeNote(_ text: String = "") -> NSTextField {
+        let note = NSTextField(wrappingLabelWithString: text)
+        note.textColor = .systemRed; note.font = .systemFont(ofSize: 11); note.preferredMaxLayoutWidth = 380
+        note.isHidden = text.isEmpty
+        return note
     }
 
     func present() {

@@ -156,6 +156,8 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
     @ObservedObject var controller: BlockingController
     let purpose: Purpose
     var onClose: () -> Void
+    /// Renders only: Caps Lock shown on or off whatever the keyboard says.
+    var capsLock: Bool?
     @State private var old = ""
     @State private var new = ""
     @State private var again = ""
@@ -208,6 +210,7 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                             .accessibilityIdentifier("blocking-password-again")
                     }
                 }
+                if needsOld || needsNew { CapsLockNotice(fixed: capsLock) }
             }
             if let message {
                 GoalongNote(message, tone: .warning).accessibilityIdentifier("blocking-password-message")
@@ -399,9 +402,9 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
     private func clear() { old = ""; new = ""; again = ""; name = "" }
 
     static func wrongMessage(remaining: Int, purpose: Purpose) -> String {
-        var text = "Mot de passe incorrect"
-        if case .extraBreak = purpose { text += " : pas de pause supplémentaire" }
-        return remaining > 0 ? text + ". Encore \(GoalongUIFormat.count(remaining, "essai")) avant une attente." : text + "."
+        var lead = "Mot de passe incorrect"
+        if case .extraBreak = purpose { lead += " : pas de pause supplémentaire" }
+        return BlockingPasswordHelp.wrongMessage(remaining: remaining, lead: lead)
     }
 }
 
@@ -416,6 +419,8 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
     let onClose: () -> Void
     /// The controller whose password check `submit` runs: its key derivation runs off the main actor (T-057 C4).
     var deriving: BlockingController?
+    /// Renders only.
+    var capsLock: Bool?
     @State private var password = ""
     @State private var refusal: String?
     @State private var busy = false
@@ -428,12 +433,15 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                 Text(message).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            GoalongFormField(title: "Mot de passe de blocage") {
-                SecureField("", text: $password)
-                    .textFieldStyle(GoalongFieldStyle()).focused($focused)
-                    .onSubmit(send)
-                    .accessibilityLabel("Mot de passe de blocage")
-                    .accessibilityIdentifier("blocking-password-prompt-field")
+            VStack(alignment: .leading, spacing: 10) {
+                GoalongFormField(title: "Mot de passe de blocage") {
+                    SecureField("", text: $password)
+                        .textFieldStyle(GoalongFieldStyle()).focused($focused)
+                        .onSubmit(send)
+                        .accessibilityLabel("Mot de passe de blocage")
+                        .accessibilityIdentifier("blocking-password-prompt-field")
+                }
+                CapsLockNotice(fixed: capsLock)
             }
             if let refusal {
                 GoalongNote(refusal, tone: .warning).accessibilityIdentifier("blocking-password-prompt-message")
@@ -524,6 +532,117 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .contain)
+    }
+}
+/// Help under every blocking password field (Mathis, 2026-12-08: « Test123 » typed for « test123 », and no way out):
+/// « Verr. Maj activé » while Caps Lock is on, and after a refusal « Attention aux majuscules » with the tries left.
+@MainActor enum BlockingPasswordHelp {
+    static let capsLockText = "Verr. Maj activé"
+    static let caseHint = "Attention aux majuscules."
+
+    /// « Mot de passe incorrect. Attention aux majuscules. Encore 4 essais avant une attente. »
+    static func wrongMessage(remaining: Int, lead: String = "Mot de passe incorrect") -> String {
+        let tries = remaining > 0 ? " Encore \(GoalongUIFormat.count(remaining, "essai")) avant une attente." : ""
+        return lead + ". " + caseHint + tries
+    }
+
+    /// The keyboard's Caps Lock now. Always off in tests and renders (a picture never depends on the real keyboard);
+    /// they pass a fixed state to the views instead.
+    static var capsLockIsOn: @MainActor () -> Bool = {
+        NSClassFromString("XCTestCase") == nil && NSEvent.modifierFlags.contains(.capsLock)
+    }
+
+    /// The accessory of an AppKit password alert: the field, « Verr. Maj activé » under it, then the alert's own
+    /// `note` (a refusal) when it has one. The height is fixed: the alert never jumps when a line appears.
+    /// `capsLock`: renders only, a fixed state instead of the keyboard's.
+    static func accessory(_ field: NSTextField, note: NSTextField? = nil, capsLock: Bool? = nil) -> NSView {
+        let width = max(field.frame.width, 280)
+        field.widthAnchor.constraint(equalToConstant: width).isActive = true
+        let stack = NSStackView(views: [field, CapsLockLabel.make(fixed: capsLock)] + (note.map { [$0] } ?? []))
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 6
+        stack.frame = NSRect(x: 0, y: 0, width: width, height: field.frame.height + 22 + (note == nil ? 0 : 50))
+        return stack
+    }
+}
+
+/// Follows Caps Lock while a password field is on screen: read at once, at each modifier key Goalong receives, and
+/// when Goalong comes back to the front (the key may have changed elsewhere).
+@MainActor final class CapsLockWatcher: ObservableObject {
+    @Published private(set) var isOn: Bool
+    private var monitor: Any?
+    private var observer: NSObjectProtocol?
+
+    init() {
+        isOn = BlockingPasswordHelp.capsLockIsOn()
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            let on = event.modifierFlags.contains(.capsLock)
+            MainActor.assumeIsolated { self?.set(on) }
+            return event
+        }
+        observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.set(BlockingPasswordHelp.capsLockIsOn()) }
+        }
+    }
+
+    deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    private func set(_ on: Bool) { if isOn != on { isOn = on } }
+}
+
+/// « Verr. Maj activé » under a blocking password field, only while Caps Lock is on.
+@MainActor struct CapsLockNotice: View {
+    /// Renders and tests: a fixed state instead of the keyboard's.
+    var fixed: Bool?
+    @StateObject private var watcher = CapsLockWatcher()
+
+    var body: some View {
+        if fixed ?? watcher.isOn {
+            Label(BlockingPasswordHelp.capsLockText, systemImage: "capslock.fill")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(LHTheme.warning)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("blocking-password-caps-lock")
+        }
+    }
+}
+
+/// AppKit side of `CapsLockNotice`, for the password alerts: hidden unless Caps Lock is on, kept in step while its
+/// window is there.
+@MainActor final class CapsLockLabel: NSTextField {
+    private var monitor: Any?
+    private var observer: NSObjectProtocol?
+    /// Renders only: a fixed state, the keyboard is not followed.
+    private var fixed: Bool?
+
+    static func make(fixed: Bool? = nil) -> CapsLockLabel {
+        let label = CapsLockLabel(labelWithString: "⇪ " + BlockingPasswordHelp.capsLockText)
+        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.textColor = .systemOrange
+        label.setAccessibilityIdentifier("blocking-password-caps-lock")
+        label.fixed = fixed
+        label.show(fixed ?? BlockingPasswordHelp.capsLockIsOn())
+        return label
+    }
+
+    func show(_ on: Bool) { isHidden = !on }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        monitor = nil; observer = nil
+        guard window != nil, fixed == nil else { return }
+        show(BlockingPasswordHelp.capsLockIsOn())
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            let on = event.modifierFlags.contains(.capsLock)
+            MainActor.assumeIsolated { self?.show(on) }
+            return event
+        }
+        observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.show(BlockingPasswordHelp.capsLockIsOn()) }
+        }
     }
 }
 #endif

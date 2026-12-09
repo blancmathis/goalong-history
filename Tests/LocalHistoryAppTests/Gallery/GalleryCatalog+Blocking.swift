@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Foundation
 import SwiftUI
 @testable import LocalHistoryApp
@@ -101,6 +102,15 @@ extension GalleryCatalog {
                 AnyView(BlockingPasswordSheet(controller: F.blockingGuarded(),
                     purpose: .unlock(F.socialID, what: "Débloquer arrête ce blocage prévu jusqu’à 16:34."), onClose: {}))
             },
+            // Mathis, 2026-12-08: « Verr. Maj activé » under the blocking password fields.
+            panel("programme/mot-de-passe-verr-maj", width: 480, clock: .injected) { _ in
+                AnyView(BlockingPasswordSheet(controller: F.blockingGuarded(),
+                    purpose: .unlock(F.socialID, what: "Débloquer arrête ce blocage prévu jusqu’à 16:34."), onClose: {}, capsLock: true))
+            },
+            panel("programme/mot-de-passe-regle-verr-maj", width: 480, clock: .injected) { _ in
+                AnyView(BlockingPasswordPrompt(title: "Éteindre cette règle ?", message: "Son arrêt demande le mot de passe de blocage.",
+                    actionTitle: "Éteindre", submit: { _ in nil }, onClose: {}, capsLock: true))
+            },
             panel("programme/saisie-de-texte", width: 560) { _ in
                 AnyView(BlockingTypingChallengeSheet(text: String(repeating: "aB3kZ", count: 24), onSubmit: { _ in }, onCancel: {}))
             },
@@ -161,6 +171,18 @@ extension GalleryCatalog {
                 AnyView(BlockingCodeReleaseView(release: { _, _ in .ok }, onCancel: {}, onDone: {},
                     initialMessage: BlockingCodeReleaseView.message(.wrong(remaining: 3))).padding(20))
             },
+            panel("blocking-surfaces/code-verr-maj", width: 440, clock: .injected) { _ in
+                AnyView(BlockingCodeReleaseView(release: { _, _ in .ok }, onCancel: {}, onDone: {},
+                    initialMessage: BlockingCodeReleaseView.message(.wrong(remaining: 3)), capsLock: true).padding(20))
+            },
+            // The AppKit password alerts (rule stop, quit, Jev) and the `block-list --ask` window after a refusal.
+            panel("blocking-surfaces/alerte-mot-de-passe-verr-maj", width: 420, clock: .injected) { _ in
+                AnyView(GalleryPasswordAlertAccessory(note: nil).frame(width: 380, height: 46).padding(20))
+            },
+            panel("blocking-surfaces/demande-mot-de-passe-faux-verr-maj", width: 420, clock: .injected) { _ in
+                AnyView(GalleryPasswordAlertAccessory(note: BlockingPasswordHelp.wrongMessage(remaining: 4, lead: "Mot de passe incorrect : rien n’a changé"))
+                    .frame(width: 380, height: 96).padding(20))
+            },
             panel("blocking-surfaces/avis-app", width: 420, clock: .injected) { _ in
                 let now = F.blockingNow
                 return AnyView(BlockedAppNotice(app: BlockAppRule(bundleIdentifier: "com.apple.Music", name: "Musique"),
@@ -202,5 +224,16 @@ extension GalleryCatalog {
         }
         return entries
     }
+}
+
+/// The accessory of the AppKit password alerts, as the alert lays it out: the field, « Verr. Maj activé », and the
+/// `block-list --ask` window's refusal line.
+private struct GalleryPasswordAlertAccessory: NSViewRepresentable {
+    let note: String?
+    func makeNSView(context: Context) -> NSView {
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
+        return BlockingPasswordHelp.accessory(field, note: note.map { BlockListAskWindow.makeNote($0) }, capsLock: true)
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 #endif
