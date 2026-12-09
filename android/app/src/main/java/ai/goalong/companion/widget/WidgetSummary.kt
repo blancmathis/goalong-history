@@ -97,7 +97,7 @@ data class WidgetText(
                 else "Quota : reste " + Format.duration(it.remainingSeconds) + " · " + it.name
             }
             return WidgetText(
-                updated = "à " + Format.clockAt(snapshot.updatedMillis, zone, now),
+                updated = "lu à " + Format.clockAt(snapshot.updatedMillis, zone, now),
                 total = Format.duration(snapshot.totalActiveSeconds),
                 totalLabel = "d’écran aujourd’hui",
                 next = next,
