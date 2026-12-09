@@ -32,6 +32,29 @@ class FormatTest {
         assertEquals(null, Format.clock("n'importe quoi", zone, now))
     }
 
+    @Test fun waits() {
+        assertEquals("1\u00A0s", Format.wait(1))
+        assertEquals("42\u00A0s", Format.wait(42))
+        assertEquals("1\u00A0min", Format.wait(60))
+        assertEquals("2\u00A0min", Format.wait(61))
+        assertEquals("1\u00A0h", Format.wait(3600))
+        assertEquals("23\u00A0h\u00A058", Format.wait(86_280))
+        assertEquals("24\u00A0h", Format.wait(86_400))
+    }
+
+    @Test fun retryInSaysWhenForLongWaits() {
+        val zone = ZoneId.of("Europe/Paris")
+        val now = ZonedDateTime.of(2026, 12, 9, 14, 34, 0, 0, zone)
+        assertEquals("Réessaie dans 42\u00A0s.", Format.retryIn(42, now.plusSeconds(42).toInstant().toEpochMilli(), zone, now))
+        assertEquals("Réessaie dans 12\u00A0min.", Format.retryIn(720, null, zone, now))
+        // 5 mots de passe faux : jusqu'à 24 h d'attente.
+        assertEquals(
+            "Réessaie dans 23\u00A0h\u00A058 (demain 14:32).",
+            Format.retryIn(86_280, now.plusSeconds(86_280).toInstant().toEpochMilli(), zone, now),
+        )
+        assertEquals("Réessaie dans 2\u00A0h (16:34).", Format.retryIn(7200, now.plusSeconds(7200).toInstant().toEpochMilli(), zone, now))
+    }
+
     @Test fun dayTitleAndMinutes() {
         assertEquals("Mercredi 9 décembre", Format.dayTitle("2026-12-09"))
         assertEquals("09:05", Format.minuteOfDay(545))

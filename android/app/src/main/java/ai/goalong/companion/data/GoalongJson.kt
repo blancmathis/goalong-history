@@ -135,7 +135,7 @@ object GoalongJson {
         val o = body?.let { runCatching { JSONObject(it) }.getOrNull() }
         val code = o?.str("error") ?: when (httpStatus) {
             400 -> "badRequest"; 401 -> "unauthorized"; 403 -> "locked"; 404 -> "notFound"
-            429 -> "throttled"; 503 -> "disabled"; else -> "server"
+            413 -> "tooLarge"; 429 -> "throttled"; 503 -> "disabled"; else -> "server"
         }
         val retry = o?.int("retryAfterSeconds") ?: retryAfterHeader?.trim()?.toIntOrNull()
         val remaining = o?.int("remainingAttempts") ?: o?.int("attemptsLeft")
@@ -152,6 +152,8 @@ object GoalongJson {
         "wrongPassword" -> "Mot de passe incorrect."
         "throttled" -> "Trop d'essais. Attends un peu avant de réessayer."
         "disabled" -> "La liaison téléphone est coupée dans Goalong sur le Mac."
+        "tooLarge" -> "Envoi trop grand : le Mac le refuse."
+        "busy" -> "Le Mac n'a pas répondu à temps. Rien n'a été appliqué : tu peux réessayer."
         else -> "Le Mac a répondu par une erreur."
     }
 

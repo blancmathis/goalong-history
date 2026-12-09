@@ -64,6 +64,8 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
     val byId = state.blockLists.associateBy { it.id }
     val known = todayLists.map { it.id }.toSet()
     val others = state.blockLists.filter { it.id !in known }
+    // Après « trop d'essais » : l'attente est écrite sur chaque liste, les demandes sont bloquées.
+    val waitSeconds = rememberWaitSeconds(state.requestRetryAtMillis)
     LazyColumn(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -84,7 +86,7 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
             }
         }
         val ordered = todayLists.sortedWith(compareByDescending<ListToday> { it.blockingNow }.thenByDescending { it.pausedUntil != null }.thenBy { it.name })
-        items(ordered, key = { it.id }) { list -> ListCard(list, byId[list.id], vm) }
+        items(ordered, key = { it.id }) { list -> ListCard(list, byId[list.id], vm, waitSeconds, state.requestRetryAtMillis) }
         if (others.isNotEmpty()) {
             item { SectionTitle("Autres listes") }
             items(others, key = { "o-" + it.id }) { b -> OtherListCard(b) }
@@ -124,7 +126,7 @@ private fun protectionText(p: String) = when (p) {
 }
 
 @Composable
-private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel) {
+private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel, waitSeconds: Long, retryAtMillis: Long?) {
     val scheme = MaterialTheme.colorScheme
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -166,11 +168,19 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel) {
                 Text("Verrouillée : elle ne se lève pas avant la fin.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
             l.isPassword -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val canAsk = waitSeconds == 0L
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_5) }, modifier = Modifier.weight(1f)) { Text("Pause 5 min") }
-                    FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_15) }, modifier = Modifier.weight(1f)) { Text("Pause 15 min") }
+                    FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_5) }, enabled = canAsk, modifier = Modifier.weight(1f)) { Text("Pause 5 min") }
+                    FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_15) }, enabled = canAsk, modifier = Modifier.weight(1f)) { Text("Pause 15 min") }
                 }
-                OutlinedButton(onClick = { vm.openRequest(l, RequestKind.STOP_ONCE) }, modifier = Modifier.fillMaxWidth()) { Text("Arrêter cette fois") }
+                OutlinedButton(onClick = { vm.openRequest(l, RequestKind.STOP_ONCE) }, enabled = canAsk, modifier = Modifier.fillMaxWidth()) { Text("Arrêter cette fois") }
+                if (!canAsk) {
+                    Text(
+                        "Trop de mots de passe faux. " + Format.retryIn(waitSeconds, retryAtMillis),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
             }
             else -> Text("Sans mot de passe : modifie-la sur le Mac.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
@@ -263,7 +273,7 @@ private fun RequestBody(dialog: RequestDialog, form: RequestFormState, canSubmit
             modifier = Modifier.fillMaxWidth(),
         )
         dialog.error?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodyMedium) }
-        if (waitSeconds > 0) Text("Réessaie dans $waitSeconds\u00A0s.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        if (waitSeconds > 0) Text(Format.retryIn(waitSeconds, dialog.retryAtMillis), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
     }
 }
 

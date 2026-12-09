@@ -11,6 +11,7 @@ import android.app.AppOpsManager
 import android.app.Application
 import android.os.Process
 import androidx.test.core.app.ApplicationProvider
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +78,39 @@ class UsageUploadTest {
         assertTrue(off.opened.isEmpty())
         assertTrue(server.requests.isEmpty())
         assertFalse(store.revoked)
+    }
+
+    @Test fun aTooLargeRefusalIsRetriedOnceWithFewerApps() {
+        // 413 : le Mac n'a rien écrit. Un second envoi part, réduit ; pas de boucle.
+        reply = { if (server.requests.size == 1) Response(413, """{"error":"tooLarge","message":"Corps trop grand."}""") else Response(200, """{"accepted":true,"quotas":[]}""") }
+        assertEquals(UploadOutcome.Sent, upload())
+        assertEquals(2, server.requests.size)
+        assertTrue(server.requests.all { it.path == "/v1/device-usage" && it.headers["content-type"] == "application/json" })
+
+        server.requests.clear()
+        reply = { Response(413, """{"error":"tooLarge","message":"Corps trop grand."}""") }
+        assertTrue(upload() is UploadOutcome.Failed)
+        assertEquals(2, server.requests.size)
+        assertEquals("Corps trop grand.", store.lastUploadError)
+    }
+
+    @Test fun aDayOutsideTheMacWindowShowsTheMacMessageAndIsNotRetried() {
+        // Horloge du téléphone fausse : le Mac refuse les jours hors de « aujourd'hui − 62 à aujourd'hui + 1 » (400).
+        val refusal = "Fichier d’usage invalide : jour hors de la fenêtre acceptée."
+        reply = { Response(400, JSONObject().put("error", "badRequest").put("message", refusal).toString()) }
+        val outcome = upload()
+        assertEquals(UploadOutcome.Failed(refusal), outcome)
+        assertEquals(1, server.requests.size)
+        assertEquals(refusal, store.lastUploadError)
+        assertFalse(store.revoked)
+    }
+
+    @Test fun aWriteErrorOnTheMacIsShownAndTheNextRunSendsAgain() {
+        reply = { Response(503, """{"error":"disabled","message":"Le Mac n'a pas pu enregistrer l'usage. Réessaie plus tard."}""") }
+        assertEquals(UploadOutcome.Failed("Le Mac n'a pas pu enregistrer l'usage. Réessaie plus tard."), upload())
+        reply = { Response(200, """{"accepted":true,"quotas":[]}""") }
+        assertEquals(UploadOutcome.Sent, upload())
+        assertEquals(null, store.lastUploadError)
     }
 
     @Test fun nothingToSendIsNotReportedAsSent() {

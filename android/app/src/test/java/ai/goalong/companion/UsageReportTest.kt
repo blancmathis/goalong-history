@@ -158,4 +158,16 @@ class UsageReportTest {
         // Écran : 09:00 → 09:10:05 (dernier évènement connu), puis 13:01 → 13:07. Pas les 4 h éteint.
         assertEquals(605L + 360L, d.getLong("screenOnSeconds"))
     }
+
+    @Test fun theDaysSentStayInsideTheWindowTheMacAccepts() {
+        // Contrat (journal 05:26Z) : le Mac accepte de aujourd'hui − 62 à aujourd'hui + 1, et 31 jours au plus.
+        val days = build(coverage).getJSONArray("days")
+        assertEquals(8, days.length())
+        val sent = (0 until days.length()).map { java.time.LocalDate.parse(days.getJSONObject(it).getString("day")) }
+        val today = java.time.LocalDate.of(2026, 12, 9)
+        assertEquals(today, sent.max())
+        assertEquals(today.minusDays(7), sent.min())
+        assertTrue(sent.all { it >= today.minusDays(UsageReportBuilder.MAC_PAST_DAYS.toLong()) && it <= today.plusDays(1) })
+        assertTrue(runCatching { UsageReportBuilder(zone, now, dayCount = 64) }.isFailure)
+    }
 }

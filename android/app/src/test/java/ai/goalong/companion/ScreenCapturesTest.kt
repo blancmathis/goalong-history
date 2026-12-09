@@ -1,5 +1,6 @@
 package ai.goalong.companion
 
+import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongJson
 import ai.goalong.companion.data.LinkGate
 import ai.goalong.companion.data.LinkedDevice
@@ -13,6 +14,7 @@ import ai.goalong.companion.ui.GoalongTheme
 import ai.goalong.companion.ui.RequestDialog
 import ai.goalong.companion.ui.Tab
 import ai.goalong.companion.ui.UiState
+import ai.goalong.companion.ui.UnpairPanel
 import android.app.Application
 import android.graphics.Bitmap
 import ai.goalong.companion.ui.RequestPasswordPanel
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
@@ -271,6 +274,50 @@ class ScreenCapturesTest {
         panel(base, RequestDialog(base.today!!.lists.first(), RequestKind.PAUSE_15), "", dark = true)
         text("Attention aux majuscules")
         shot("23-pause-mot-de-passe-sombre")
+    }
+
+    @Test fun cinqMotsDePasseFaux24h() {
+        // Journal 05:26Z : 5 mots de passe faux par 24 h et par appareil, puis attente jusqu'à 24 h.
+        val base = linkedState(Tab.LIMITS)
+        val retryAt = System.currentTimeMillis() + 86_280_000L
+        val dialog = RequestDialog(base.today!!.lists.first(), RequestKind.PAUSE_15, error = AppViewModel.THROTTLED_TEXT, retryAtMillis = retryAt)
+        panel(base.copy(requestRetryAtMillis = retryAt), dialog, "test123")
+        text("Même le bon mot de passe doit attendre.")
+        // L'attente est écrite dans le dialogue et sur la liste derrière lui.
+        assertTrue(compose.onAllNodesWithText("Réessaie dans 23\u00A0h\u00A058 (demain ", substring = true).fetchSemanticsNodes().size >= 2)
+        compose.onNodeWithText("Valider").assertIsNotEnabled()
+        shot("25-cinq-mots-de-passe-faux-24h")
+    }
+
+    @Test fun limitesEnAttente() {
+        compose.mainClock.autoAdvance = false
+        render(linkedState(Tab.LIMITS).copy(requestRetryAtMillis = System.currentTimeMillis() + 86_280_000L))
+        text("Trop de mots de passe faux. Réessaie dans 23\u00A0h\u00A058 (demain ")
+        compose.onNodeWithText("Pause 5 min").assertIsNotEnabled()
+        compose.onNodeWithText("Arrêter cette fois").assertIsNotEnabled()
+        shot("26-limites-en-attente")
+    }
+
+    @Test fun retirerLaLiaison() {
+        val base = linkedState(Tab.SETTINGS)
+        compose.setContent { GoalongTheme { Box { GoalongContent(base, vm, onScan = {}); UnpairPanel(base.pairing!!.macName) } } }
+        text("Retirer la liaison ?")
+        text("Retire-le aussi sur le Mac")
+        shot("27-retirer-la-liaison")
+    }
+
+    @Test fun retirerLaLiaisonSombre() {
+        val base = linkedState(Tab.SETTINGS)
+        compose.setContent { GoalongTheme(dark = true) { Box { GoalongContent(base, vm, onScan = {}); UnpairPanel(base.pairing!!.macName) } } }
+        text("Retirer la liaison ?")
+        shot("28-retirer-la-liaison-sombre")
+    }
+
+    @Test fun macOccupe503() {
+        render(linkedState(Tab.TODAY).copy(error = GoalongJson.defaultMessage(GoalongApi.BUSY), errorCode = GoalongApi.BUSY))
+        text("Le Mac n'a pas répondu à temps. Dernières données : il y a 1 min.")
+        compose.onNodeWithText("Réessayer").assertHasClickAction()
+        shot("29-mac-occupe-503")
     }
 
     @Test fun relierTailscaleCoupe() {

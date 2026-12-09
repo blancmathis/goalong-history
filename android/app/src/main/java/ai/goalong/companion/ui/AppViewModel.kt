@@ -68,6 +68,8 @@ data class UiState(
     val lastUploadError: String? = null,
     val uploadBusy: Boolean = false,
     val dialog: RequestDialog? = null,
+    /** Après « trop d'essais » (429) sur une pause : aucun nouvel essai avant cette heure, pour toutes les listes. */
+    val requestRetryAtMillis: Long? = null,
     val message: String? = null,
 ) {
     /** La dernière lecture a échoué : ce qui est affiché date de la lecture d'avant. */
@@ -106,8 +108,12 @@ class AppViewModel @JvmOverloads constructor(
             lastUploadMillis = store.lastUploadMillis,
             lastUploadError = store.lastUploadError,
             revoked = store.revoked,
+            requestRetryAtMillis = requestWait(),
         )
     }
+
+    /** Heure du prochain essai permis après un 429 de /v1/requests, ou null si rien n'est à attendre. */
+    private fun requestWait(): Long? = store.requestRetryAtMillis.takeIf { it > System.currentTimeMillis() }
 
     fun selectTab(tab: Tab) = _state.update { it.copy(tab = tab) }
     fun consumeMessage() = _state.update { it.copy(message = null) }
@@ -267,13 +273,24 @@ class AppViewModel @JvmOverloads constructor(
     private data class Loaded(val status: MacStatus, val today: Today, val lists: List<BlockList>?, val plan: Result<DayPlan?>)
 
     // ---------- Pause / Arrêter cette fois ----------
-    fun openRequest(list: ListToday, kind: RequestKind) = _state.update { it.copy(dialog = RequestDialog(list, kind)) }
+    fun openRequest(list: ListToday, kind: RequestKind) {
+        // Attente en cours : le dialogue s'ouvre sur l'attente, « Valider » reste bloqué.
+        val wait = requestWait()
+        _state.update {
+            it.copy(
+                dialog = RequestDialog(list, kind, error = wait?.let { THROTTLED_TEXT }, retryAtMillis = wait),
+                requestRetryAtMillis = wait,
+            )
+        }
+    }
     fun dismissRequest() = _state.update { it.copy(dialog = null) }
 
     fun submitRequest(password: String) {
         val pairing = _state.value.pairing ?: return
         val dialog = _state.value.dialog ?: return
         if (dialog.busy || password.isEmpty()) return
+        // Le Mac refuserait (429), même avec le bon mot de passe : rien ne part avant l'heure donnée.
+        if (requestWait() != null) return
         _state.update { it.copy(dialog = dialog.copy(busy = true, error = null)) }
         viewModelScope.launch {
             try {
@@ -283,7 +300,8 @@ class AppViewModel @JvmOverloads constructor(
                     RequestKind.STOP_ONCE -> "« " + dialog.list.name + " » est levée pour cette fois."
                     else -> "« " + dialog.list.name + " » en pause" + (until?.let { " jusqu'à $it" } ?: "") + "."
                 }
-                _state.update { it.copy(dialog = null, message = text) }
+                store.requestRetryAtMillis = 0
+                _state.update { it.copy(dialog = null, message = text, requestRetryAtMillis = null) }
                 refresh()
             } catch (e: CancellationException) {
                 throw e
@@ -293,20 +311,34 @@ class AppViewModel @JvmOverloads constructor(
                     return@launch
                 }
                 if (e.code == "unauthorized") markRevoked()
-                val retryAt = e.retryAfterSeconds?.takeIf { it > 0 }?.let { System.currentTimeMillis() + it * 1000L }
+                // Contrat : l'attente va jusqu'à 24 h (5 mots de passe faux par 24 h et par appareil).
+                val retryAt = e.retryAfterSeconds?.takeIf { it > 0 }
+                    ?.let { System.currentTimeMillis() + it.coerceAtMost(MAX_WAIT_SECONDS) * 1000L }
+                val throttled = e.code == "throttled" && retryAt != null
+                if (throttled) store.requestRetryAtMillis = retryAt ?: 0
                 val text = when {
                     e.code == "wrongPassword" && e.remainingAttempts != null && !e.message.contains("essai") ->
                         e.message + " Essais restants : " + e.remainingAttempts + "."
+                    // Le message du Mac porte sa propre durée, vite fausse : l'attente est écrite en dessous, à jour.
+                    throttled -> THROTTLED_TEXT
                     else -> e.message
                 }
                 _state.update {
                     it.copy(
                         dialog = it.dialog?.copy(busy = false, error = text, retryAtMillis = retryAt),
+                        requestRetryAtMillis = if (throttled) retryAt else it.requestRetryAtMillis,
                         revoked = it.revoked || e.code == "unauthorized",
                     )
                 }
+                // Pas de réponse lue : la liste derrière le dialogue dit si la pause est prise ou non.
+                if (e.code == "unreachable" || e.code == GoalongApi.BUSY) refresh()
             }
         }
+    }
+
+    companion object {
+        const val THROTTLED_TEXT = "Trop d'essais. Même le bon mot de passe doit attendre."
+        private const val MAX_WAIT_SECONDS = 24 * 3600
     }
 
     // ---------- Réglages ----------

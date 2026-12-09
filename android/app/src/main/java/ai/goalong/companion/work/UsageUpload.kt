@@ -51,7 +51,15 @@ class UsageCollector(private val context: Context) {
         val full = collect(device, nowMillis, 2000)
         // Le Mac refuse un corps de plus de 2 Mo (413 tooLarge) : on garde alors les apps les plus utilisées.
         // Taille comptée en octets UTF-8, comme le Mac.
-        return if (full.toString().toByteArray(Charsets.UTF_8).size < 1_800_000) full else collect(device, nowMillis, 150)
+        return if (full.toString().toByteArray(Charsets.UTF_8).size < 1_800_000) full else collect(device, nowMillis, SMALL_APPS)
+    }
+
+    /** Envoi réduit aux apps les plus utilisées : après un refus « trop grand » (413) du Mac. */
+    fun collectSmall(device: DeviceIdentity, nowMillis: Long = System.currentTimeMillis()): JSONObject =
+        collect(device, nowMillis, SMALL_APPS)
+
+    private companion object {
+        const val SMALL_APPS = 150
     }
 
     private fun collect(device: DeviceIdentity, nowMillis: Long, maxApps: Int): JSONObject {
@@ -113,8 +121,16 @@ class UsageUploadWorker(context: Context, params: WorkerParameters) : CoroutineW
             return try {
                 // Tailscale coupé : on s'arrête avant de lire 8 jours d'évènements.
                 gate.check(pairing.host)
-                val report = UsageCollector(context).collect(DeviceIdentity(store.deviceId, store.deviceName))
-                GoalongApi(pairing.host, pairing.port, pairing.token, gate).sendUsage(report)
+                val collector = UsageCollector(context)
+                val device = DeviceIdentity(store.deviceId, store.deviceName)
+                val api = GoalongApi(pairing.host, pairing.port, pairing.token, gate)
+                try {
+                    api.sendUsage(collector.collect(device))
+                } catch (e: GoalongApiException) {
+                    // 413 : le Mac n'a rien écrit. Un seul nouvel essai, avec les apps les plus utilisées seulement.
+                    if (e.code != GoalongApi.TOO_LARGE) throw e
+                    api.sendUsage(collector.collectSmall(device))
+                }
                 store.recordUpload(true, null)
                 UploadOutcome.Sent
             } catch (e: GoalongApiException) {

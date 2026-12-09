@@ -1,6 +1,7 @@
 package ai.goalong.companion.ui
 
 import ai.goalong.companion.data.DeviceToday
+import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.LinkGate
 import ai.goalong.companion.data.ListToday
 import androidx.compose.foundation.layout.Arrangement
@@ -172,7 +173,10 @@ fun Banners(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
             "Vérifie que Tailscale est actif sur ce téléphone, et que le Mac est dans le même compte Tailscale."
         "disabled" -> ("La liaison téléphone est coupée sur le Mac.$last") to
             "Pour la remettre : sur le Mac, Goalong → Téléphone → activer la liaison."
-        "throttled" -> ("Trop de demandes d'un coup." + (if (waitSeconds > 0) " Réessaie dans $waitSeconds\u00A0s." else "") + last) to null
+        "throttled" -> ("Trop de demandes d'un coup." + (if (waitSeconds > 0) " " + Format.retryIn(waitSeconds, state.errorRetryAtMillis) else "") + last) to null
+        // 503 tardif : le Mac a laissé attendre la demande plus de 10 s, puis l'a abandonnée.
+        GoalongApi.BUSY -> ("Le Mac n'a pas répondu à temps.$last") to
+            "Le Mac est occupé ou sort de veille. Réessaie dans un instant."
         else -> null to null
     }
     if (text == null) {

@@ -9,6 +9,7 @@ import ai.goalong.companion.data.UsageEvent
 import ai.goalong.companion.data.UsageEventType
 import ai.goalong.companion.data.UsageReportBuilder
 import org.junit.After
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -35,8 +36,12 @@ class MockMacIntegrationTest {
         val python = runCatching { ProcessBuilder("python3", "--version").start().waitFor() == 0 }.getOrDefault(false)
         assumeTrue("python3 absent", python)
         port = ServerSocket(0).use { it.localPort }
-        process = ProcessBuilder("python3", mock!!.path, "--port", port.toString(), "--link-host", "100.64.0.1")
-            .redirectErrorStream(true).redirectOutput(File.createTempFile("mock-mac", ".log")).start()
+        launch()
+    }
+
+    private fun launch(vararg extra: String) {
+        val command = listOf("python3", mock!!.path, "--port", port.toString(), "--link-host", "100.64.0.1") + extra
+        process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(File.createTempFile("mock-mac", ".log")).start()
         val deadline = System.currentTimeMillis() + 10_000
         while (System.currentTimeMillis() < deadline) {
             if (runCatching { Socket("127.0.0.1", port).close() }.isSuccess) return
@@ -46,6 +51,152 @@ class MockMacIntegrationTest {
     }
 
     @After fun stop() { process?.destroy() }
+
+    private val deviceId = "4f1c2a8e-0000-4000-8000-00000000abcd"
+
+    private fun api(token: String? = null) = GoalongApi("127.0.0.1", port, token, TestGates.direct)
+
+    private fun error(block: () -> Unit) = runCatching(block).exceptionOrNull() as GoalongApiException
+
+    /** Requête écrite à la main : pour les en-têtes qu'un vrai client n'envoie pas. Rend toute la réponse (« » si la connexion est fermée sans réponse). */
+    private fun raw(method: String, path: String, body: String = "", headers: Map<String, String> = emptyMap()): String {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val all = LinkedHashMap<String, String>()
+        all["Host"] = "127.0.0.1:$port"
+        if (method == "POST") { all["Content-Type"] = "application/json"; all["Content-Length"] = bytes.size.toString() }
+        all["Connection"] = "close"
+        all.putAll(headers)
+        val head = StringBuilder("$method $path HTTP/1.1\r\n")
+        all.forEach { (k, v) -> head.append(k).append(": ").append(v).append("\r\n") }
+        head.append("\r\n")
+        return Socket("127.0.0.1", port).use { s ->
+            s.soTimeout = 8_000
+            runCatching {
+                s.getOutputStream().apply { write(head.toString().toByteArray(Charsets.UTF_8)); write(bytes); flush() }
+                s.getInputStream().readBytes().toString(Charsets.UTF_8)
+            }.getOrDefault("")
+        }
+    }
+
+    private fun statusOf(response: String) = response.substringBefore("\r\n").split(' ').getOrNull(1)?.toIntOrNull()
+
+    private fun pairToken(): String = api().pair("ABCDEFGH", deviceId, "Pixel 11", "0.1.0").deviceToken
+
+    private fun pair(): GoalongApi = api(pairToken())
+
+    private fun usageReport(nowMillis: Long): JSONObject =
+        UsageReportBuilder(ZoneId.systemDefault(), nowMillis).build(
+            listOf(
+                UsageEvent(nowMillis - 20 * 60_000, UsageEventType.SCREEN_INTERACTIVE, null),
+                UsageEvent(nowMillis - 19 * 60_000, UsageEventType.ACTIVITY_RESUMED, "com.example.app"),
+            ),
+            DeviceIdentity(deviceId, "Pixel 11"),
+        ) { "Exemple" }
+
+    // ---- Journal du contrat, 2026-12-09 05:15Z et 05:26Z ----
+
+    @Test fun hostOriginAndContentTypeRefusalsDoNotCountAsAWrongCode() {
+        val wrongCode = """{"code":"ZZZZZZZZ","deviceId":"$deviceId","deviceName":"Pixel","platform":"android","appVersion":"0.1.0"}"""
+        val badHost = raw("POST", "/v1/pair", wrongCode, mapOf("Host" to "localhost:$port"))
+        assertEquals(400, statusOf(badHost))
+        assertTrue(badHost.contains("badRequest"))
+        assertEquals(400, statusOf(raw("POST", "/v1/pair", wrongCode, mapOf("Host" to "127.0.0.1"))))
+        assertEquals(400, statusOf(raw("POST", "/v1/pair", wrongCode, mapOf("Origin" to "http://127.0.0.1:$port"))))
+        assertEquals(400, statusOf(raw("POST", "/v1/pair", wrongCode, mapOf("Content-Type" to "text/plain"))))
+        assertEquals(400, statusOf(raw("GET", "/v1/status", headers = mapOf("Origin" to "null"))))
+        // « ; charset=utf-8 » est accepté : ce code faux, lui, compte.
+        assertEquals(401, statusOf(raw("POST", "/v1/pair", wrongCode, mapOf("Content-Type" to "application/json; charset=utf-8"))))
+        // Un seul code faux compté jusqu'ici : il reste 3 essais après celui-ci, et le bon code passe encore.
+        assertEquals(3, error { api().pair("YYYYYYYY", deviceId, "Pixel", "0.1.0") }.remainingAttempts)
+        assertNotNull(pair().status().device)
+    }
+
+    @Test fun bodiesOver8KoAreRefusedExceptUsage() {
+        val big = """{"code":"ZZZZZZZZ","pad":"${"x".repeat(9_000)}"}"""
+        val refused = raw("POST", "/v1/pair", big)
+        assertEquals(413, statusOf(refused))
+        assertTrue(refused.contains("tooLarge"))
+        // En-têtes de plus de 16 Ko : 413 aussi.
+        assertEquals(413, statusOf(raw("GET", "/v1/status", headers = mapOf("X-Pad" to "x".repeat(17_000)))))
+        // Ces refus ne comptent pas comme un code faux.
+        assertEquals(4, error { api().pair("YYYYYYYY", deviceId, "Pixel", "0.1.0") }.remainingAttempts)
+        // L'usage, lui, peut dépasser 8 Ko (2 Mo au plus).
+        val paired = pair()
+        val report = usageReport(System.currentTimeMillis()).put("pad", "x".repeat(50_000))
+        assertTrue(paired.sendUsage(report).accepted)
+    }
+
+    @Test fun usageOutsideThe62DayWindowIsRefusedAndNothingIsWritten() {
+        val paired = pair()
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        // Horloge du téléphone en retard de 80 jours : tous les jours envoyés sont trop vieux.
+        val old = error { paired.sendUsage(usageReport(now - 80 * day)) }
+        assertEquals("badRequest", old.code)
+        assertTrue(old.message, old.message.startsWith("Fichier d’usage invalide"))
+        // En avance de 3 jours : des jours après « aujourd'hui + 1 ».
+        assertEquals("badRequest", error { paired.sendUsage(usageReport(now + 3 * day)) }.code)
+        assertEquals("{}", raw("GET", "/__mock/usage").substringAfter("\r\n\r\n").trim())
+        assertTrue(paired.sendUsage(usageReport(now)).accepted)
+        assertTrue(raw("GET", "/__mock/usage").contains(deviceId))
+    }
+
+    @Test fun fiveWrongPasswordsLockThisPhoneFor24HoursUntilItIsLinkedAgain() {
+        val paired = pair()
+        val list = paired.today(null).lists.first { it.isPassword && it.blockingNow }
+        for (left in 4 downTo 1) {
+            val e = error { paired.request(RequestKind.PAUSE_5, list.id, "Test123") }
+            assertEquals("wrongPassword", e.code)
+            assertEquals(left, e.remainingAttempts)
+        }
+        val fifth = error { paired.request(RequestKind.PAUSE_5, list.id, "Test123") }
+        assertEquals("throttled", fifth.code)
+        assertEquals(429, fifth.httpStatus)
+        assertTrue("jusqu'à 24 h", fifth.retryAfterSeconds!! in 86_000..86_400)
+        // Même le bon mot de passe attend, et rien n'est appliqué.
+        val good = error { paired.request(RequestKind.PAUSE_5, list.id, "test123") }
+        assertEquals("throttled", good.code)
+        assertTrue(good.retryAfterSeconds!! in 86_000..86_400)
+        assertEquals(null, paired.today(null).lists.first { it.id == list.id }.pausedUntil)
+
+        // Relier de nouveau le téléphone sur le Mac remet ce compteur à zéro.
+        val code = JSONObject(raw("POST", "/__mock/new-code", "{}").substringAfter("\r\n\r\n")).getString("code")
+        val again = api(api().pair(code, deviceId, "Pixel 11", "0.1.0").deviceToken)
+        assertEquals("unauthorized", error { paired.status() }.code)
+        assertNotNull(again.request(RequestKind.PAUSE_5, list.id, "test123").pausedUntil)
+    }
+
+    @Test fun theFifthConnectionFromOneAddressIsClosedWithoutAnAnswer() {
+        val idle = (1..4).map { Socket("127.0.0.1", port) }
+        try {
+            Thread.sleep(300)
+            assertEquals("fermée sans réponse", "", raw("GET", "/v1/status"))
+        } finally {
+            idle.forEach { it.close() }
+        }
+        // Les connexions rendues, le Mac répond de nouveau (401 : pas de jeton).
+        val deadline = System.currentTimeMillis() + 5_000
+        var status: Int? = null
+        while (status == null && System.currentTimeMillis() < deadline) {
+            status = statusOf(raw("GET", "/v1/status"))
+            if (status == null) Thread.sleep(100)
+        }
+        assertEquals(401, status)
+    }
+
+    @Test fun aRequestTheMacLeftWaitingAnswers503AndAppliesNothing() {
+        // Faux Mac relancé avec une attente (le vrai Mac : 10 s) sur /v1/requests.
+        process?.destroy()
+        process?.waitFor()
+        launch("--stall-requests", "0.6")
+        val token = pairToken()
+        val paired = api(token)
+        val list = paired.today(null).lists.first { it.isPassword && it.blockingNow }
+        val slow = GoalongApi("127.0.0.1", port, token, TestGates.direct, busyAfterMs = 400)
+        val e = error { slow.request(RequestKind.PAUSE_5, list.id, "test123") }
+        assertEquals("busy", e.code)
+        assertEquals(null, paired.today(null).lists.first { it.id == list.id }.pausedUntil)
+    }
 
     @Test fun fullPhoneFlow() {
         // Le QR du Mac donne l'adresse Tailscale ; ici le faux Mac écoute en boucle locale (build debug).

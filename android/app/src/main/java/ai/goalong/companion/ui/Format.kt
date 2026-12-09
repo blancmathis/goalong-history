@@ -1,5 +1,6 @@
 package ai.goalong.companion.ui
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -30,6 +31,14 @@ object Format {
     /** « 14:30 » aujourd'hui, « demain 08:00 », sinon « 12 déc. 08:00 », dans le fuseau du téléphone. */
     fun clock(iso: String?, zone: ZoneId = ZoneId.systemDefault(), now: ZonedDateTime = ZonedDateTime.now(zone)): String? {
         val t = parse(iso)?.withZoneSameInstant(zone) ?: return null
+        return relative(t, now)
+    }
+
+    /** Comme clock, pour une heure en millisecondes. */
+    fun clockAt(millis: Long, zone: ZoneId = ZoneId.systemDefault(), now: ZonedDateTime = ZonedDateTime.now(zone)): String =
+        relative(Instant.ofEpochMilli(millis).atZone(zone), now)
+
+    private fun relative(t: ZonedDateTime, now: ZonedDateTime): String {
         val day = t.toLocalDate()
         val today = now.toLocalDate()
         return when (day) {
@@ -38,6 +47,28 @@ object Format {
             today.minusDays(1) -> "hier " + t.format(HM)
             else -> t.format(DAY_MONTH) + " " + t.format(HM)
         }
+    }
+
+    /** Attente, arrondie vers le haut : 42 → « 42 s », 61 → « 2 min », 86 280 → « 23 h 58 », 86 400 → « 24 h ». */
+    fun wait(seconds: Long): String {
+        val s = seconds.coerceAtLeast(0)
+        if (s < 60) return "$s\u00A0s"
+        val minutes = (s + 59) / 60
+        if (minutes < 60) return "$minutes\u00A0min"
+        val h = minutes / 60
+        val m = minutes % 60
+        return if (m == 0L) "$h\u00A0h" else "$h\u00A0h\u00A0" + m.toString().padStart(2, '0')
+    }
+
+    /** « Réessaie dans 42 s. » ; pour une heure ou plus, l'heure du nouvel essai en plus : « … 23 h 58 (demain 14:32). » */
+    fun retryIn(
+        waitSeconds: Long,
+        retryAtMillis: Long?,
+        zone: ZoneId = ZoneId.systemDefault(),
+        now: ZonedDateTime = ZonedDateTime.now(zone),
+    ): String {
+        val at = retryAtMillis?.takeIf { waitSeconds >= 3600 }?.let { clockAt(it, zone, now) }
+        return "Réessaie dans " + wait(waitSeconds) + (at?.let { " ($it)." } ?: ".")
     }
 
     /** « 2026-12-09 » → « Mercredi 9 décembre ». */

@@ -2,6 +2,8 @@ package ai.goalong.companion
 
 import ai.goalong.companion.TinyHttpServer.Response
 import ai.goalong.companion.data.LinkGate
+import ai.goalong.companion.data.ListToday
+import ai.goalong.companion.data.RequestKind
 import ai.goalong.companion.data.PairLink
 import ai.goalong.companion.data.Pairing
 import ai.goalong.companion.data.PairingStore
@@ -79,6 +81,78 @@ class AppViewModelTest {
         vm.confirmPair(link())
         await { server.requests.isNotEmpty() && !vm.state.value.pairBusy }
         assertEquals("Nom d'appareil trop long.", vm.state.value.pairError)
+    }
+
+    private val socials = ListToday("l1", "Réseaux sociaux", "block", "password", true, null, null, null, null)
+
+    private fun linkedStore() = PairingStore(app, PlainSealer).apply {
+        save(Pairing("127.0.0.1", server.port, "jeton", "m1", "MacBook de test", "0.6.90", 1L))
+    }
+
+    private fun requestsSent() = server.requests.count { it.path == "/v1/requests" }
+
+    @Test fun fiveWrongPasswordsShowTheWaitAndNothingLeavesBeforeItsEnd() {
+        // Journal 05:26Z : 5 mots de passe faux par 24 h et par appareil, puis 429 jusqu'à 24 h.
+        reply = { Response(429, """{"error":"throttled","message":"Trop d'essais. Réessaie dans 86400 s.","retryAfterSeconds":86400}""") }
+        val store = linkedStore()
+        val vm = AppViewModel(app, store, gate)
+        vm.openRequest(socials, RequestKind.PAUSE_5)
+        vm.submitRequest("Test123")
+        await { vm.state.value.dialog?.error != null && vm.state.value.dialog?.busy == false }
+
+        val dialog = vm.state.value.dialog!!
+        val retryAt = dialog.retryAtMillis!!
+        assertTrue("attente d'environ 24 h", retryAt - System.currentTimeMillis() in 86_000_000L..86_400_000L)
+        // Le message du Mac porte une durée figée : l'app écrit la sienne, tenue à jour.
+        assertEquals(AppViewModel.THROTTLED_TEXT, dialog.error)
+        assertEquals(retryAt, vm.state.value.requestRetryAtMillis)
+        assertEquals(retryAt, store.requestRetryAtMillis)
+        assertEquals(1, requestsSent())
+
+        // Même le bon mot de passe attend : rien ne part, ni de ce dialogue, ni d'un autre.
+        vm.submitRequest("test123")
+        vm.dismissRequest()
+        vm.openRequest(socials, RequestKind.STOP_ONCE)
+        assertEquals(retryAt, vm.state.value.dialog?.retryAtMillis)
+        assertEquals(AppViewModel.THROTTLED_TEXT, vm.state.value.dialog?.error)
+        vm.submitRequest("test123")
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(200)
+        assertEquals(1, requestsSent())
+
+        // L'app relancée connaît encore l'attente.
+        assertEquals(retryAt, AppViewModel(app, store, gate).state.value.requestRetryAtMillis)
+
+        // Relier de nouveau le téléphone remet le compteur à zéro sur le Mac : l'attente tombe.
+        store.save(store.load()!!)
+        assertEquals(0L, store.requestRetryAtMillis)
+        assertNull(AppViewModel(app, store, gate).state.value.requestRetryAtMillis)
+    }
+
+    @Test fun anAbsurdWaitIsCutTo24Hours() {
+        reply = { Response(429, """{"error":"throttled","message":"Trop d'essais.","retryAfterSeconds":999999999}""") }
+        val vm = AppViewModel(app, linkedStore(), gate)
+        vm.openRequest(socials, RequestKind.PAUSE_15)
+        vm.submitRequest("x")
+        await { vm.state.value.dialog?.error != null && vm.state.value.dialog?.busy == false }
+        assertTrue(vm.state.value.requestRetryAtMillis!! - System.currentTimeMillis() <= 86_400_000L)
+    }
+
+    @Test fun aWrongPasswordDoesNotBlockTheNextTry() {
+        reply = { Response(403, """{"error":"wrongPassword","message":"Mot de passe faux. Attention aux majuscules.","remainingAttempts":4}""") }
+        val store = linkedStore()
+        val vm = AppViewModel(app, store, gate)
+        vm.openRequest(socials, RequestKind.PAUSE_5)
+        vm.submitRequest("Test123")
+        await { vm.state.value.dialog?.error != null && vm.state.value.dialog?.busy == false }
+        assertEquals("Mot de passe faux. Attention aux majuscules. Essais restants : 4.", vm.state.value.dialog?.error)
+        assertNull(vm.state.value.requestRetryAtMillis)
+        assertEquals(0L, store.requestRetryAtMillis)
+
+        reply = { r -> if (r.path == "/v1/requests") Response(200, """{"status":"applied","pausedUntil":"2026-12-09T14:45:00+01:00"}""") else Response(200, "{}") }
+        vm.submitRequest("test123")
+        await { vm.state.value.dialog == null }
+        assertEquals(2, requestsSent())
     }
 
     @Test fun aFailedRelinkWhileAlreadyLinkedKeepsTheDialogAndShowsTheError() {

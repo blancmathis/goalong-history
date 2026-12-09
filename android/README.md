@@ -19,6 +19,10 @@ Téléphone (cette app)                         Mac (Goalong)
 ## Règles
 - Hôtes acceptés : 100.64.0.0/10 (Tailscale). Le build debug accepte aussi 127.0.0.1 et 10.0.2.2 (émulateur).
 - Une seule porte réseau (`LinkGate`) : la connexion est liée au réseau VPN du téléphone (`TRANSPORT_VPN`) dont une route mène au Mac. Sans VPN, rien n'est ouvert, aucun octet ne part, et l'app dit « Tailscale est coupé ». Raison : 100.64.0.0/10 est aussi la plage CGNAT des opérateurs.
+- Requêtes (journal du contrat, 2026-12-09 05:26Z) : `Host` = hôte:port du QR, `Content-Type: application/json` sur chaque POST, jamais d'`Origin`, une requête par connexion, 2 connexions ouvertes au plus pour toute l'app (le Mac en accepte 4 par adresse). Corps de 8 Ko au plus, sauf l'usage (2 Mo) : un corps trop grand ne part pas.
+- Usage : 8 jours envoyés, dans la fenêtre du Mac (aujourd'hui − 62 à aujourd'hui + 1). Un 413 est réessayé une fois avec les 150 apps les plus utilisées. Un 400 (horloge du téléphone fausse) s'affiche dans Réglages.
+- Pause : après « trop d'essais » (429, jusqu'à 24 h pour 5 mots de passe faux), l'attente est écrite sur chaque liste et dans le dialogue, et rien ne part avant sa fin. Relier de nouveau le téléphone l'efface.
+- Le Mac abandonne une demande en attente après 10 s sans rien appliquer (503). L'app attend 12 s : un 503 tardif s'affiche « Le Mac n'a pas répondu à temps. Rien n'a été appliqué » et se réessaie sans risque.
 - Après un 401 (appareil retiré sur le Mac) : plus d'envoi d'usage, travail périodique annulé, bouton « Relier à nouveau ».
 - Jeton chiffré par une clé du Keystore Android ; pas de sauvegarde cloud ; mot de passe jamais gardé.
 - Usage envoyé : contrat 1 de r59 (schéma 1). `listUsage` reste vide : le quota commun du téléphone est compté par Folio.
@@ -29,4 +33,4 @@ android/tools/build_on_ci.sh l1                     # testDebugUnitTest assemble
 ssh ci 'bash -s l1' < android/tools/emulator_captures.sh   # captures sur émulateur sans fenêtre
 python3 android/tools/mock_mac.py                   # faux Mac (127.0.0.1:47731, code ABCDEFGH, mot de passe test123)
 ```
-Clé de signature : `~/.config/goalong-companion/` (hors dépôt, même clé pour toutes les versions).
+Clé de signature : `~/.config/goalong-companion/` (hors dépôt, même clé pour toutes les versions). Sans elle, `assembleRelease` échoue (pas de release signée par la clé debug).

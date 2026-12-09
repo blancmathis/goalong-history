@@ -71,6 +71,8 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
             .putLong("pairedAt", p.pairedAtMillis)
             .putBoolean("revoked", false)
             .remove("lastUpload").remove("lastUploadError")
+            // Relier de nouveau remet à zéro, sur le Mac, le compteur de mots de passe faux de ce téléphone.
+            .remove(KEY_REQUEST_RETRY_AT)
             .apply()
     }
 
@@ -78,7 +80,7 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
         prefs.edit()
             .remove("host").remove("port").remove("token").remove("macId").remove("macName")
             .remove("goalongVersion").remove("pairedAt").remove("revoked")
-            .remove("lastUpload").remove("lastUploadError")
+            .remove("lastUpload").remove("lastUploadError").remove(KEY_REQUEST_RETRY_AT)
             .apply()
     }
 
@@ -86,6 +88,19 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
     var revoked: Boolean
         get() = prefs.getBoolean("revoked", false)
         set(value) = prefs.edit().putBoolean("revoked", value).apply()
+
+    /**
+     * Après « trop d'essais » sur une pause (429) : pas de nouvel essai avant cette heure, même avec le
+     * bon mot de passe. Le Mac peut demander jusqu'à 24 h (5 mots de passe faux par 24 h et par appareil).
+     * 0 = aucune attente. Gardé ici pour que l'attente reste affichée après un redémarrage de l'app.
+     */
+    var requestRetryAtMillis: Long
+        get() = prefs.getLong(KEY_REQUEST_RETRY_AT, 0)
+        set(value) {
+            val e = prefs.edit()
+            if (value > 0) e.putLong(KEY_REQUEST_RETRY_AT, value) else e.remove(KEY_REQUEST_RETRY_AT)
+            e.apply()
+        }
 
     var usageEnabled: Boolean
         get() = prefs.getBoolean("usageEnabled", true)
@@ -102,6 +117,7 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
 
     private companion object {
         const val KEY_DEVICE_ID = "deviceId"
+        const val KEY_REQUEST_RETRY_AT = "requestRetryAt"
         val ID_LOCK = Any()
     }
 }
