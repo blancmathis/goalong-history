@@ -63,6 +63,7 @@ struct PhoneLinkPage: View {
     static func statusText(_ status: PhoneLinkRuntime.Status, port: UInt16) -> String {
         switch status {
         case .off: return "Coupée : rien n’écoute."
+        case .starting: return "Démarrage…"
         case .noTailscale: return "Tailscale introuvable sur ce Mac : ouvrez Tailscale et connectez-vous."
         case .listening(let address): return "Prête sur \(address), port \(port) (Tailscale)."
         case .failed(let message): return message
@@ -72,6 +73,7 @@ struct PhoneLinkPage: View {
     static func statusSymbol(_ status: PhoneLinkRuntime.Status) -> String {
         switch status {
         case .off: return "circle"
+        case .starting: return "clock"
         case .listening: return "checkmark.circle"
         case .noTailscale, .failed: return "exclamationmark.triangle"
         }

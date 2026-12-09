@@ -490,6 +490,16 @@ import XCTest
         XCTAssertNotNil(PhoneLinkQRCode.image("goalong-link://pair?v=1&host=100.111.37.125&port=47731&code=ABCDEFGH&mac=Mac"))
     }
 
+    func testStatusPrefersTailscaleAndReportsAFailedListener() {
+        typealias R = PhoneLinkRuntime
+        XCTAssertEqual(R.status(enabled: false, address: "100.64.0.1", tailscale: .ready(port: 1), loopback: .ready(port: 1)), .off)
+        XCTAssertEqual(R.status(enabled: true, address: "100.64.0.1", tailscale: .ready(port: 1), loopback: .failed("pris")), .listening(address: "100.64.0.1"))
+        XCTAssertEqual(R.status(enabled: true, address: "100.64.0.1", tailscale: .failed("Adresse indisponible."), loopback: .ready(port: 1)), .failed("Adresse indisponible."))
+        XCTAssertEqual(R.status(enabled: true, address: "100.64.0.1", tailscale: .starting, loopback: nil), .starting)
+        XCTAssertEqual(R.status(enabled: true, address: nil, tailscale: nil, loopback: .ready(port: 1)), .noTailscale)
+        XCTAssertEqual(R.status(enabled: true, address: nil, tailscale: nil, loopback: .failed("Port déjà utilisé.")), .failed("Port déjà utilisé."))
+    }
+
     // MARK: Network
 
     func testOneRealExchangeOnLoopback() async throws {

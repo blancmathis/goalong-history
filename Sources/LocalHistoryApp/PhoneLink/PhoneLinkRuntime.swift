@@ -15,6 +15,8 @@ import LocalHistoryQueryCLI
 
     enum Status: Equatable {
         case off
+        /// On: the Tailscale listener is starting.
+        case starting
         /// On, but no Tailscale address on this Mac: only 127.0.0.1 listens.
         case noTailscale
         case listening(address: String)
@@ -36,6 +38,9 @@ import LocalHistoryQueryCLI
     private var loopbackServer: PhoneLinkServer?
     private var addressTimer: Timer?
     private var started = false
+    /// Each listener's last state; `status` is derived from both.
+    private var tailscaleState: PhoneLinkServer.State?
+    private var loopbackState: PhoneLinkServer.State?
 
     init(defaults: UserDefaults = GoalongDefaults.standard, port: UInt16? = nil,
          interfaces: @escaping () -> [PhoneLinkAddress.Interface] = PhoneLinkAddress.interfaces,
@@ -117,9 +122,6 @@ import LocalHistoryQueryCLI
     // MARK: Listeners
 
     private func begin() {
-        if loopbackServer == nil {
-            loopbackServer = makeServer(host: "127.0.0.1", tailscale: false)
-        }
         syncTailscale()
         if addressTimer == nil {
             // Tailscale can come up (or change address) after launch: looked at again every 30 s.
@@ -133,21 +135,44 @@ import LocalHistoryQueryCLI
         addressTimer?.invalidate(); addressTimer = nil
         tailscaleServer?.stop(); tailscaleServer = nil
         loopbackServer?.stop(); loopbackServer = nil
+        tailscaleState = nil; loopbackState = nil
         serviceStorage?.cancelPairing()
         status = .off
     }
 
+    /// Every 30 s: a listener that failed (address not ready yet at boot, port taken) is tried again, and a new or
+    /// changed Tailscale address gets its own listener.
     private func syncTailscale() {
         guard isEnabled else { return }
-        let address = tailscaleAddress
-        if tailscaleServer?.host == address, tailscaleServer != nil { return }
-        tailscaleServer?.stop(); tailscaleServer = nil
-        guard let address else {
-            if case .failed = status { return }
-            status = .noTailscale
-            return
+        if loopbackServer == nil {
+            loopbackState = nil
+            loopbackServer = makeServer(host: "127.0.0.1", tailscale: false)
         }
-        tailscaleServer = makeServer(host: address, tailscale: true)
+        let address = tailscaleAddress
+        if tailscaleServer == nil || tailscaleServer?.host != address {
+            tailscaleServer?.stop(); tailscaleServer = nil; tailscaleState = nil
+            if let address { tailscaleServer = makeServer(host: address, tailscale: true) }
+        }
+        updateStatus()
+    }
+
+    private func updateStatus() {
+        status = Self.status(enabled: isEnabled, address: tailscaleServer?.host ?? (tailscaleState == nil ? nil : tailscaleAddress),
+                             tailscale: tailscaleState, loopback: loopbackState)
+    }
+
+    /// The page's state from both listeners: Tailscale first (it is what the phone uses), then loopback's failure.
+    static func status(enabled: Bool, address: String?, tailscale: PhoneLinkServer.State?, loopback: PhoneLinkServer.State?) -> Status {
+        guard enabled else { return .off }
+        if let address {
+            switch tailscale {
+            case .ready: return .listening(address: address)
+            case .failed(let message), .waiting(let message): return .failed(message)
+            case .starting, nil: return .starting
+            }
+        }
+        if case .failed(let message) = loopback { return .failed(message) }
+        return .noTailscale
     }
 
     private func makeServer(host: String, tailscale: Bool) -> PhoneLinkServer? {
@@ -159,7 +184,8 @@ import LocalHistoryQueryCLI
             Task { @MainActor in self?.serverState(state, host: host, tailscale: tailscale) }
         }
         do { try server.start() } catch {
-            status = .failed("Écoute impossible sur \(host).")
+            if tailscale { tailscaleState = .failed("Écoute impossible sur \(host).") } else { loopbackState = .failed("Écoute impossible sur \(host).") }
+            updateStatus()
             return nil
         }
         return server
@@ -167,11 +193,16 @@ import LocalHistoryQueryCLI
 
     private func serverState(_ state: PhoneLinkServer.State, host: String, tailscale: Bool) {
         guard isEnabled else { return }
-        switch state {
-        case .starting: break
-        case .ready: if tailscale { status = .listening(address: host) } else if tailscaleServer == nil { status = .noTailscale }
-        case .failed(let message): status = .failed(message)
+        if tailscale {
+            guard tailscaleServer?.host == host else { return }   // an older address's listener
+            tailscaleState = state
+            // Over: dropped, so the next look (30 s) starts a new one.
+            if case .failed = state { tailscaleServer?.stop(); tailscaleServer = nil }
+        } else {
+            loopbackState = state
+            if case .failed = state { loopbackServer?.stop(); loopbackServer = nil }
         }
+        updateStatus()
     }
 
     private func answer(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {

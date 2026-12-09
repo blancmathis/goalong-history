@@ -7,7 +7,8 @@ import Network
 /// Only peers in 100.64.0.0/10 or on loopback are served; others are closed without a word.
 final class PhoneLinkServer: @unchecked Sendable {
     typealias Handler = @Sendable (PhoneLinkRequest, String) async -> PhoneLinkResponse
-    enum State: Equatable { case starting, ready(port: UInt16), failed(String) }
+    /// `waiting`: Network will retry by itself (no network yet); `failed`: this listener is over.
+    enum State: Equatable { case starting, ready(port: UInt16), waiting(String), failed(String) }
 
     static let maximumConnections = 16
     static let readTimeout: TimeInterval = 10
@@ -42,7 +43,7 @@ final class PhoneLinkServer: @unchecked Sendable {
             switch state {
             case .ready: self.onState?(.ready(port: listener?.port?.rawValue ?? self.requestedPort))
             case .failed(let error): self.onState?(.failed(Self.describe(error))); listener?.cancel()
-            case .waiting(let error): self.onState?(.failed(Self.describe(error)))
+            case .waiting(let error): self.onState?(.waiting(Self.describe(error)))
             default: break
             }
         }
