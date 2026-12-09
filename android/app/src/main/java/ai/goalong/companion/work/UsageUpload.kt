@@ -50,7 +50,8 @@ class UsageCollector(private val context: Context) {
     fun collect(device: DeviceIdentity, nowMillis: Long = System.currentTimeMillis()): JSONObject {
         val full = collect(device, nowMillis, 2000)
         // Le Mac refuse un corps de plus de 2 Mo (413 tooLarge) : on garde alors les apps les plus utilisées.
-        return if (full.toString().length < 1_800_000) full else collect(device, nowMillis, 150)
+        // Taille comptée en octets UTF-8, comme le Mac.
+        return if (full.toString().toByteArray(Charsets.UTF_8).size < 1_800_000) full else collect(device, nowMillis, 150)
     }
 
     private fun collect(device: DeviceIdentity, nowMillis: Long, maxApps: Int): JSONObject {

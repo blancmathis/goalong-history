@@ -53,6 +53,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.delay
 
 @Composable
@@ -261,7 +263,7 @@ private fun RequestBody(dialog: RequestDialog, form: RequestFormState, canSubmit
             modifier = Modifier.fillMaxWidth(),
         )
         dialog.error?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodyMedium) }
-        if (waitSeconds > 0) Text("Réessaie dans $waitSeconds s.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        if (waitSeconds > 0) Text("Réessaie dans $waitSeconds\u00A0s.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
     }
 }
 
@@ -288,6 +290,8 @@ fun RequestPasswordDialog(dialog: RequestDialog, vm: AppViewModel) {
         text = { RequestBody(dialog, form, canSubmit, waitSeconds, vm) },
         confirmButton = { ConfirmButton(dialog, form, canSubmit, vm) },
         dismissButton = { TextButton(onClick = vm::dismissRequest, enabled = !dialog.busy) { Text("Annuler") } },
+        // Le mot de passe peut être affiché en clair : pas de capture d'écran ni d'aperçu de cette fenêtre.
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
     )
 }
 

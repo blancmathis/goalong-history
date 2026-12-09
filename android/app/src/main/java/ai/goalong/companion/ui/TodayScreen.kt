@@ -151,7 +151,7 @@ fun Banners(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
     val error = state.error
     if (state.revoked) {
         Notice(
-            "« " + (state.pairing?.macName ?: "Le Mac") + " » a retiré ce téléphone. Il ne reçoit plus rien de lui.",
+            "« " + (state.pairing?.macName ?: "Le Mac") + " » a retiré ce téléphone. Relie-le à nouveau pour revoir ta journée et tes limites.",
             modifier = modifier,
             tone = NoticeTone.WARNING,
             action = { Button(onClick = vm::relink) { Text("Relier à nouveau") } },
@@ -172,7 +172,7 @@ fun Banners(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
             "Vérifie que Tailscale est actif sur ce téléphone, et que le Mac est dans le même compte Tailscale."
         "disabled" -> ("La liaison téléphone est coupée sur le Mac.$last") to
             "Pour la remettre : sur le Mac, Goalong → Téléphone → activer la liaison."
-        "throttled" -> ("Trop de demandes d'un coup." + (if (waitSeconds > 0) " Réessaie dans $waitSeconds s." else "") + last) to null
+        "throttled" -> ("Trop de demandes d'un coup." + (if (waitSeconds > 0) " Réessaie dans $waitSeconds\u00A0s." else "") + last) to null
         else -> null to null
     }
     if (text == null) {
@@ -185,7 +185,7 @@ fun Banners(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
         tone = NoticeTone.NEUTRAL,
         detail = causes?.takeIf { why },
         action = {
-            if (causes != null && !why) TextButton(onClick = { why = true }) { Text(if (state.errorCode == "disabled") "Comment ?" else "Pourquoi ?") }
+            if (causes != null && !why) TextButton(onClick = { why = true }) { Text(if (state.errorCode == "unreachable") "Pourquoi ?" else "Que faire ?") }
             TextButton(onClick = vm::refresh, enabled = !state.refreshing && waitSeconds == 0L) { Text("Réessayer") }
         },
     )

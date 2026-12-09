@@ -1,6 +1,7 @@
 package ai.goalong.companion.ui
 
 import ai.goalong.companion.BuildConfig
+import ai.goalong.companion.data.PairLinks
 import ai.goalong.companion.work.UsageAccess
 import android.content.ActivityNotFoundException
 import androidx.compose.foundation.layout.Arrangement
@@ -62,7 +63,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
                     }
                 }
                 HorizontalDivider(color = scheme.outlineVariant)
-                InfoLine("Adresse", pairing.host + ":" + pairing.port)
+                InfoLine("Adresse", pairing.host + (if (pairing.port != PairLinks.DEFAULT_PORT) ":" + pairing.port else ""))
                 InfoLine("Relié le", DateFormat.getDateInstance(DateFormat.LONG, Locale.FRENCH).format(Date(pairing.pairedAtMillis)))
                 state.status?.device?.let { d ->
                     if (d.name.isNotBlank()) InfoLine("Nom sur le Mac", d.name)

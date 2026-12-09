@@ -216,6 +216,7 @@ class ScreenCapturesTest {
         )
         panel(base, dialog, "test123")
         text("Réessaie dans 4")
+        text("\u00A0s.")
         compose.onNodeWithText("Valider").assertIsNotEnabled()
         shot("14-trop-d-essais-429")
     }

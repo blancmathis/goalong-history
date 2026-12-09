@@ -18,6 +18,8 @@ Téléphone (cette app)                         Mac (Goalong)
 
 ## Règles
 - Hôtes acceptés : 100.64.0.0/10 (Tailscale). Le build debug accepte aussi 127.0.0.1 et 10.0.2.2 (émulateur).
+- Une seule porte réseau (`LinkGate`) : la connexion est liée au réseau VPN du téléphone (`TRANSPORT_VPN`) dont une route mène au Mac. Sans VPN, rien n'est ouvert, aucun octet ne part, et l'app dit « Tailscale est coupé ». Raison : 100.64.0.0/10 est aussi la plage CGNAT des opérateurs.
+- Après un 401 (appareil retiré sur le Mac) : plus d'envoi d'usage, travail périodique annulé, bouton « Relier à nouveau ».
 - Jeton chiffré par une clé du Keystore Android ; pas de sauvegarde cloud ; mot de passe jamais gardé.
 - Usage envoyé : contrat 1 de r59 (schéma 1). `listUsage` reste vide : le quota commun du téléphone est compté par Folio.
 
