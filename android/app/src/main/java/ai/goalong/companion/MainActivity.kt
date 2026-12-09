@@ -4,6 +4,7 @@ import ai.goalong.companion.ui.AppViewModel
 import ai.goalong.companion.ui.GoalongRoot
 import ai.goalong.companion.ui.GoalongTheme
 import ai.goalong.companion.ui.Tab
+import ai.goalong.companion.work.GoalongNotifier
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -42,6 +43,8 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         val data = intent?.data
         if (data != null && data.scheme == "goalong-link") vm.onLink(data.toString())
+        // Avis « plage » ou « quota » touché : l’onglet Limites s’ouvre.
+        if (intent?.getStringExtra(GoalongNotifier.EXTRA_TAB) == Tab.LIMITS.name) vm.selectTab(Tab.LIMITS)
         // Build de test seulement : ouvrir un onglet (captures d’écran sur l’émulateur).
         if (BuildConfig.DEBUG) {
             intent?.getStringExtra("goalong.tab")?.let { name -> Tab.entries.firstOrNull { it.name == name }?.let(vm::selectTab) }

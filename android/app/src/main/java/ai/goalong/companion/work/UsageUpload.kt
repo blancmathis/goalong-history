@@ -9,6 +9,7 @@ import ai.goalong.companion.data.PairingStore
 import ai.goalong.companion.data.forApp
 import ai.goalong.companion.data.UsageEvent
 import ai.goalong.companion.data.UsageReportBuilder
+import ai.goalong.companion.widget.TodayWidget
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -98,6 +99,8 @@ class UsageUploadWorker(context: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val store = PairingStore(applicationContext)
         upload(applicationContext, store)
+        // Après l’envoi (le quota compte alors ce téléphone) : avis et widget, s’ils servent.
+        NoticeRefresh.fetchAndApply(applicationContext, store)
         // Appareil retiré sur le Mac (401) : plus d’envoi toutes les 15 min. Le travail repart à l’appairage.
         if (store.revoked) cancel(applicationContext)
         return Result.success()
@@ -150,6 +153,19 @@ class UsageUploadWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
 
         private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+        /**
+         * Le travail de fond sert s’il y a une liaison vivante et au moins un usage : envoi de l’usage, un avis
+         * (plage, quota) ou un widget posé.
+         */
+        fun wanted(context: Context, store: PairingStore = PairingStore(context)): Boolean =
+            store.paired && !store.revoked &&
+                (store.usageEnabled || NoticeStore(context).anyEnabled || TodayWidget.hasInstances(context))
+
+        /** Lance ou arrête le travail toutes les 15 min selon wanted. */
+        fun sync(context: Context, store: PairingStore = PairingStore(context)) {
+            if (wanted(context, store)) schedule(context) else cancel(context)
+        }
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<UsageUploadWorker>(15, TimeUnit.MINUTES).setConstraints(constraints).build()
