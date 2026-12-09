@@ -3,6 +3,7 @@ package ai.goalong.companion
 import ai.goalong.companion.data.DeviceIdentity
 import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongApiException
+import ai.goalong.companion.data.ListPackages
 import ai.goalong.companion.data.PairLinks
 import ai.goalong.companion.data.RequestKind
 import ai.goalong.companion.data.UsageEvent
@@ -192,6 +193,19 @@ class MockMacIntegrationTest {
         val token = pairToken()
         val paired = api(token)
         val list = paired.today(null).lists.first { it.isPassword && it.blockingNow }
+        // Le Mac dit « timedOut » : reconnu à son code, sans attendre le délai de repli (9 s).
+        val e = error { paired.request(RequestKind.PAUSE_5, list.id, "test123") }
+        assertEquals("busy", e.code)
+        assertEquals(null, paired.today(null).lists.first { it.id == list.id }.pausedUntil)
+    }
+
+    @Test fun anOlderMacAnswers503DisabledLateAndThePhoneStillReadsNothingApplied() {
+        process?.destroy()
+        process?.waitFor()
+        launch("--stall-requests", "0.6", "--old-mac")
+        val token = pairToken()
+        val paired = api(token)
+        val list = paired.today(null).lists.first { it.isPassword && it.blockingNow }
         val slow = GoalongApi("127.0.0.1", port, token, TestGates.direct, busyAfterMs = 400)
         val e = error { slow.request(RequestKind.PAUSE_5, list.id, "test123") }
         assertEquals("busy", e.code)
@@ -236,13 +250,23 @@ class MockMacIntegrationTest {
         assertEquals("badRequest", (runCatching { api.request(RequestKind.STOP_ONCE, locked.id, "test123") }.exceptionOrNull() as GoalongApiException).code)
 
         val now = System.currentTimeMillis()
+        // Quota commun : les listes à quota du Mac et leurs paquets Android → « listUsage » du jour.
+        val quotaLists = ListPackages.from(api.blockLists())
+        assertEquals(setOf("Réseaux sociaux", "Vidéo"), api.blockLists().filter { l -> quotaLists.any { it.listId == l.id } }.map { it.name }.toSet())
         val report = UsageReportBuilder(ZoneId.systemDefault(), now).build(
             listOf(
                 UsageEvent(now - 20 * 60_000, UsageEventType.SCREEN_INTERACTIVE, null),
                 UsageEvent(now - 19 * 60_000, UsageEventType.ACTIVITY_RESUMED, "com.example.app"),
+                UsageEvent(now - 10 * 60_000, UsageEventType.ACTIVITY_RESUMED, "com.google.android.youtube"),
             ),
             DeviceIdentity(deviceId, "Pixel 11"),
+            lists = quotaLists,
         ) { "Exemple" }
+        val days = report.getJSONArray("days")
+        val listUsage = days.getJSONObject(days.length() - 1).getJSONArray("listUsage")
+        assertEquals(2, listUsage.length())
+        val video = (0 until listUsage.length()).map { listUsage.getJSONObject(it) }.first { it.getString("listId").endsWith("04") }
+        assertTrue(video.getLong("seconds") in 1..600)
         val upload = api.sendUsage(report)
         assertTrue(upload.accepted)
         assertTrue(upload.quotas.isNotEmpty())

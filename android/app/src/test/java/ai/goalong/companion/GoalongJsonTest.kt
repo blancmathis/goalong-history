@@ -47,6 +47,13 @@ class GoalongJsonTest {
         assertEquals(listOf(1, 2, 3, 4, 5), list.ranges.single().weekdays)
         assertEquals(2, list.sites.size)
         assertEquals(3600L, list.quotaSecondsPerDay)
+        assertEquals(emptyList<String>(), list.androidPackages)
+    }
+
+    @Test fun blockListsCarryTheAndroidPackagesOfTheMac() {
+        val json = """{"lists":[{"id":"a","name":"Vidéo","mode":"block","protection":"none","ranges":[],"apps":[],
+            "sites":["youtube.com"],"androidPackages":["com.google.android.youtube"],"quotaSecondsPerDay":1800}]}"""
+        assertEquals(listOf("com.google.android.youtube"), GoalongJson.blockLists(JSONObject(json)).single().androidPackages)
     }
 
     @Test fun planShowShape() {

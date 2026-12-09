@@ -62,6 +62,8 @@ data class BlockList(
     val apps: List<String>,
     val sites: List<String>,
     val quotaSecondsPerDay: Long?,
+    /** Paquets Android qui tiennent lieu des apps et sites de la liste (table du Mac). Vide : Mac plus ancien, ou rien sur Android. */
+    val androidPackages: List<String> = emptyList(),
 )
 
 data class RequestResult(val status: String, val pausedUntil: String?)

@@ -239,6 +239,16 @@ class GoalongApiTest {
         assertEquals("disabled", expectError { api.status() }.code)
     }
 
+    @Test fun timedOutFromTheMacMeansNothingWasAppliedWhateverTheDelay() {
+        // Journal du contrat 10:55Z : le Mac dit lui-même « timedOut ». Le temps écoulé ne sert plus que de repli.
+        reply = { Response(503, """{"error":"timedOut","message":"Le Mac a répondu trop tard : rien n’a été appliqué. Réessayez."}""") }
+        val e = expectError { api().request(RequestKind.PAUSE_5, "l", "test123") }
+        assertEquals("busy", e.code)
+        assertEquals(503, e.httpStatus)
+        assertTrue(e.message.contains("Rien n'a été appliqué"))
+        assertEquals(1, server.requests.size)
+    }
+
     @Test fun thePhoneWaitsLongerThanTheMac() {
         // Le Mac abandonne à 10 s. Si le téléphone abandonnait avant, un nouvel essai pourrait doubler une pause.
         assertTrue(GoalongApi.READ_TIMEOUT_MS >= 11_000)

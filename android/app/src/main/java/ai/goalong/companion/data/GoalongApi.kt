@@ -22,8 +22,9 @@ import java.util.concurrent.TimeUnit
  * - Une requête par connexion, et deux connexions ouvertes au plus pour toute l'app (le Mac ferme la
  *   5e d'une même adresse sans répondre).
  * - Corps de 8 Ko au plus, sauf l'envoi d'usage (2 Mo) : un corps trop grand ne part pas.
- * - Le Mac abandonne une requête en attente après 10 s sans rien appliquer (503). Le téléphone attend
- *   plus longtemps que lui (lecture : 12 s) : un 503 tardif (« busy ») se réessaie sans risque.
+ * - Le Mac abandonne une requête en attente après 10 s sans rien appliquer : 503 « timedOut » (journal
+ *   10:55Z). Le téléphone attend plus longtemps que lui (lecture : 12 s) et rend « busy » : la demande se
+ *   réessaie sans risque. Repli pour un Mac plus ancien (503 « disabled ») : un 503 reçu tard.
  */
 class GoalongApi(
     private val host: String,
@@ -32,7 +33,7 @@ class GoalongApi(
     private val gate: LinkGate,
     private val connectTimeoutMs: Int = 6_000,
     private val readTimeoutMs: Int = READ_TIMEOUT_MS,
-    /** Un 503 reçu après ce délai vient d'une requête que le Mac a laissée attendre, puis abandonnée. */
+    /** Repli (Mac sans « timedOut ») : un 503 reçu après ce délai vient d'une requête que le Mac a laissée attendre, puis abandonnée. */
     private val busyAfterMs: Long = 9_000,
 ) {
     private val base = "http://$host:$port"
@@ -150,11 +151,12 @@ class GoalongApi(
                     throw GoalongApiException("badResponse", "Réponse illisible du Mac.", status)
                 }
             }
-            if (status == 503 && (System.nanoTime() - started) / 1_000_000 >= busyAfterMs) {
-                // Le Mac a laissé attendre la requête puis l'a abandonnée : rien n'est appliqué.
-                throw GoalongApiException(BUSY, GoalongJson.defaultMessage(BUSY), status)
-            }
-            throw GoalongJson.error(status, text, connection.getHeaderField("Retry-After"))
+            val error = GoalongJson.error(status, text, connection.getHeaderField("Retry-After"))
+            // Le Mac a laissé attendre la requête puis l'a abandonnée : rien n'est appliqué. Il le dit
+            // (« timedOut ») ; un Mac plus ancien répond 503 « disabled », reconnu au temps écoulé.
+            val late = status == 503 && (System.nanoTime() - started) / 1_000_000 >= busyAfterMs
+            if (error.code == TIMED_OUT || late) throw GoalongApiException(BUSY, GoalongJson.defaultMessage(BUSY), status)
+            throw error
         } catch (e: HttpRetryException) {
             // JVM : un 401 sur un envoi en flux arrive ici, pas dans responseCode.
             throw GoalongJson.error(e.responseCode(), null, null)
@@ -205,6 +207,9 @@ class GoalongApi(
 
         const val TOO_LARGE = "tooLarge"
         const val BUSY = "busy"
+
+        /** Code du Mac pour une requête restée en attente plus de 10 s. L'app le rend en « busy ». */
+        const val TIMED_OUT = "timedOut"
         private val DAY = Regex("""\d{4}-\d{2}-\d{2}""")
 
         /** Jour local du Mac, lu dans « now » de /v1/status (ISO avec fuseau du Mac). */

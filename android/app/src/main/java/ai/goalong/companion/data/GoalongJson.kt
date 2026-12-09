@@ -75,6 +75,7 @@ object GoalongJson {
             apps = l.optJSONArray("apps")?.strings() ?: emptyList(),
             sites = l.optJSONArray("sites")?.strings() ?: emptyList(),
             quotaSecondsPerDay = l.long("quotaSecondsPerDay"),
+            androidPackages = l.optJSONArray("androidPackages")?.strings() ?: emptyList(),
         )
     }
 
@@ -153,7 +154,7 @@ object GoalongJson {
         "throttled" -> "Trop d'essais. Attends un peu avant de réessayer."
         "disabled" -> "La liaison téléphone est coupée dans Goalong sur le Mac."
         "tooLarge" -> "Envoi trop grand : le Mac le refuse."
-        "busy" -> "Le Mac n'a pas répondu à temps. Rien n'a été appliqué : tu peux réessayer."
+        "busy", "timedOut" -> "Le Mac n'a pas répondu à temps. Rien n'a été appliqué : tu peux réessayer."
         else -> "Le Mac a répondu par une erreur."
     }
 

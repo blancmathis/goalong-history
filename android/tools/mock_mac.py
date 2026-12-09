@@ -7,10 +7,13 @@ Depuis l'émulateur Android, le Mac de test est 10.0.2.2.
     python3 android/tools/mock_mac.py                 # port 47731, code ABCDEFGH, mot de passe test123
     python3 android/tools/mock_mac.py --no-plan       # /v1/plan répond 404
     python3 android/tools/mock_mac.py --disabled      # tout répond 503 disabled
-    python3 android/tools/mock_mac.py --stall-requests 10   # /v1/requests attend 10 s, puis 503 : rien n'est appliqué
+    python3 android/tools/mock_mac.py --stall-requests 10   # /v1/requests attend 10 s, puis 503 timedOut : rien n'est appliqué
+    python3 android/tools/mock_mac.py --stall-requests 10 --old-mac   # Mac d'avant 10:55Z : 503 disabled
     python3 android/tools/mock_mac.py --usage-write-fails   # /v1/device-usage répond 503 (écriture impossible)
 
-Suit le journal du contrat jusqu'au 2026-12-09 05:26Z :
+Suit le journal du contrat jusqu'au 2026-12-09 10:55Z :
+- 10:55Z : requête restée en attente → 503 timedOut ; `androidPackages` dans /v1/block-lists ; `listUsage`
+  contrôlé (listId uuid, une fois, secondes de 0 à 90000).
 - 00:25Z, 00:40Z : code faux → 401 notPaired + remainingAttempts, appareils importés seulement dans /v1/today,
   activeNow vrai pendant une pause, Content-Length seulement, ordre des refus de /v1/requests, forme de /v1/plan.
 - 05:15Z : 413 tooLarge pour un corps > 8 Ko (2 Mo pour /v1/device-usage), refusé dès Content-Length.
@@ -91,15 +94,18 @@ def sample_lists():
         {"id": "6f1d2c1e-1111-4a6b-9c3e-0a0000000001", "name": "Réseaux sociaux", "mode": "block", "protection": "password",
          "ranges": [{"weekdays": [1, 2, 3, 4, 5], "start": "09:00", "end": "18:00", "protection": "password"}],
          "apps": ["com.twitter.twitter-mac"], "sites": ["x.com", "*.instagram.com"], "quotaSecondsPerDay": 3600,
+         "androidPackages": ["com.instagram.android"],
          "_active": True, "_until": (18, 0), "_used": 2100},
         {"id": "6f1d2c1e-1111-4a6b-9c3e-0a0000000002", "name": "Sas de nuit", "mode": "block", "protection": "locked",
          "ranges": [{"weekdays": [1, 2, 3, 4, 5, 6, 7], "start": "22:30", "end": "07:00", "protection": "locked"}],
-         "apps": [], "sites": ["*"], "_active": False, "_next": ((22, 30, 0), (7, 0, 1))},
+         "apps": [], "sites": ["*"], "androidPackages": [], "_active": False, "_next": ((22, 30, 0), (7, 0, 1))},
         {"id": "6f1d2c1e-1111-4a6b-9c3e-0a0000000003", "name": "Travail profond", "mode": "allowOnly", "protection": "password",
          "ranges": [{"weekdays": [1, 2, 3, 4], "start": "14:00", "end": "16:30", "protection": "password"}],
-         "apps": ["com.microsoft.VSCode", "com.apple.Terminal"], "sites": ["github.com"], "_active": True, "_until": (16, 30)},
+         "apps": ["com.microsoft.VSCode", "com.apple.Terminal"], "sites": ["github.com"], "androidPackages": [],
+         "_active": True, "_until": (16, 30)},
         {"id": "6f1d2c1e-1111-4a6b-9c3e-0a0000000004", "name": "Vidéo", "mode": "block", "protection": "none",
          "ranges": [], "apps": [], "sites": ["youtube.com", "netflix.com"], "quotaSecondsPerDay": 1800,
+         "androidPackages": ["com.google.android.youtube", "com.netflix.mediaclient"],
          "_active": False, "_used": 900},
     ]
 
@@ -328,10 +334,12 @@ def make_handler(state):
         def do_POST(self):
             url = urlparse(self.path)
             if url.path == "/v1/requests" and state.args.stall_requests > 0 and not state.args.disabled:
-                # Requête restée en attente côté Mac : rien n'est appliqué, puis 503 (journal 05:26Z).
+                # Requête restée en attente côté Mac : rien n'est appliqué, puis 503 timedOut (journal 10:55Z ;
+                # 503 disabled pour un Mac plus ancien, journal 05:26Z).
                 time.sleep(state.args.stall_requests)
                 self.drain(int(self.headers.get("Content-Length") or 0))
-                return self.error(503, "disabled", "Le Mac n'a pas pu traiter la demande à temps. Rien n'a été appliqué.")
+                return self.error(503, "disabled" if state.args.old_mac else "timedOut",
+                                  "Le Mac a répondu trop tard : rien n’a été appliqué. Réessayez.")
             with state.lock:
                 if url.path == "/__mock/revoke" and self.loopback():
                     state.devices.clear()
@@ -413,6 +421,18 @@ def make_handler(state):
                             problems.append("heure invalide")
                     if not 0 <= x.get("screenOnSeconds", 0) <= 90000:
                         problems.append("screenOnSeconds invalide")
+                    seen = set()
+                    for u in x.get("listUsage", []):
+                        try:
+                            lid = uuid.UUID(str(u.get("listId", "")))
+                        except ValueError:
+                            lid = None
+                        if lid is None or lid in seen:
+                            problems.append("listId invalide ou en double")
+                        seen.add(lid)
+                        s = u.get("seconds", 0)
+                        if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 90000:
+                            problems.append("listUsage : secondes invalides")
             if problems:
                 # Rien n'est écrit.
                 return self.error(400, "badRequest", "Fichier d’usage invalide : " + ", ".join(sorted(set(problems))) + ".")
@@ -490,6 +510,7 @@ def main():
     ap.add_argument("--stall-requests", type=float, default=0, metavar="SECONDES",
                     help="/v1/requests attend ce temps puis répond 503 sans rien appliquer (le vrai Mac : 10 s)")
     ap.add_argument("--usage-write-fails", action="store_true", help="/v1/device-usage répond 503 (écriture impossible)")
+    ap.add_argument("--old-mac", action="store_true", help="Mac d'avant le journal 10:55Z : une requête restée en attente répond 503 disabled")
     args = ap.parse_args()
     if args.host == "0.0.0.0":
         ap.error("jamais 0.0.0.0 (contrat) : donne une adresse précise")
