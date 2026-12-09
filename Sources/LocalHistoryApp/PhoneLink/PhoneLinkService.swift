@@ -249,7 +249,9 @@ import LocalHistoryQueryCLI
         guard let day = Self.day(request.query["day"], today: todayKey) else {
             return .error(.badRequest, "day doit être une date AAAA-MM-JJ.")
         }
-        let devices = GoalongDeviceUsageStore.days(on: day, root: environment.usageRoot).map { value -> [String: Any] in
+        // One row per phone, even when it is imported under two ids (adb, then its own app).
+        let stored = GoalongDeviceUsageStore.onePerDevice(GoalongDeviceUsageStore.days(on: day, root: environment.usageRoot))
+        let devices = stored.map { value -> [String: Any] in
             ["id": value.device.id, "name": value.device.name, "platform": value.device.platform,
              "activeSeconds": Int(value.screenOnSeconds.rounded()), "asOf": value.generatedAt ?? value.importedAt]
         }
@@ -294,6 +296,7 @@ import LocalHistoryQueryCLI
                 },
                 "apps": list.apps.map(\.bundleIdentifier).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } },
                 "sites": list.sites.map(\.pattern),
+                "androidPackages": PhoneLinkAndroidPackages.packages(list),
             ]
             if let minutes = list.quotaMinutesPerDay { row["quotaSecondsPerDay"] = minutes * 60 }
             return row

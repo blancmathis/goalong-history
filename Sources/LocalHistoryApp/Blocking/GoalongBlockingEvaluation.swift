@@ -38,7 +38,7 @@ import LocalHistoryQueryCLI
     }
 
     /// r59: `goalong blocking quota-usage [--day D] --json`. Per quota list, the day's seconds on this Mac and on each
-    /// imported device. `usedSecondsTotal` is their sum; `countedSecondsTotal` is what the quota counts (it never goes
+    /// imported device. `usedSecondsTotal` is their sum, a phone imported under two ids counted once; `countedSecondsTotal` is what the quota counts (it never goes
     /// down within a day, so it can be above the sum after a smaller re-import). Reads only; writes nothing new.
     static func quotaUsage(_ request: GoalongFocusRequest, controller: BlockingController) throws -> Data {
         controller.refreshOtherDevices()
@@ -46,6 +46,7 @@ import LocalHistoryQueryCLI
         let day = request.options["--day"] ?? today
         let usage = controller.usage(forDay: day)
         let devices = controller.deviceUsageDays(day, force: true)
+        let physical = GoalongDeviceUsageStore.onePerDevice(devices)
         let lists: [[String: Any]] = controller.lists.compactMap { list in
             guard let minutes = list.quotaMinutesPerDay else { return nil }
             var byDevice: [String: Int] = ["mac": Int((usage.quotaSecondsUsed[list.id] ?? 0).rounded())]
@@ -53,7 +54,9 @@ import LocalHistoryQueryCLI
                 if let item = device.listUsage.first(where: { $0.listId == list.id }) { byDevice[device.device.id] = Int(item.seconds.rounded()) }
             }
             return ["listId": list.id.uuidString, "name": list.name, "quotaMinutes": minutes, "usedSecondsByDevice": byDevice,
-                    "usedSecondsTotal": byDevice.values.reduce(0, +),
+                    "usedSecondsTotal": (byDevice["mac"] ?? 0) + physical.reduce(0) { sum, device in
+                        sum + Int((device.listUsage.first { $0.listId == list.id }?.seconds ?? 0).rounded())
+                    },
                     "countedSecondsTotal": Int(BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage).rounded())]
         }
         return try JSONSerialization.data(withJSONObject: ["schema": 1, "day": day, "lists": lists] as [String: Any], options: [.sortedKeys])
