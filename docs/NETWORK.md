@@ -143,9 +143,12 @@ token. The Mac keeps only its SHA-256, in `PhoneLink/devices.json` (folder `0700
 Removing a device on the Mac revokes it at once. Each peer is limited to 120 requests a minute.
 
 Routes: `POST /v1/pair`, `GET /v1/status`, `GET /v1/today` (devices' active time, lists, quotas,
-pauses), `GET /v1/block-lists` (read-only lists) and `POST /v1/device-usage` (the phone's own days,
-stored as `goalong device-usage import` would; a phone cannot write another device's file). Goalong
-sends nothing on its own: it only answers. The exact contract is kept with the task notes
+pauses), `GET /v1/block-lists` (read-only lists), `GET /v1/plan` (the day's items, agenda and agent
+processes, without links or instructions) and `POST /v1/device-usage` (the phone's own days, stored as
+`goalong device-usage import` would; a phone cannot write another device's file). `POST /v1/requests`
+asks for a 5 or 15 minute pause, or « Arrêter cette fois », on a « Mot de passe » block only: the typed
+password goes through the block screen's own check (same tries and waits); a « Verrouillé » block is
+never lifted, and lists cannot be edited. Goalong sends nothing on its own: it only answers. The exact contract is kept with the task notes
 (`.orchestrateur/T-c1-liaison-contrat.md`); the security inventory lists it as `network.phoneLink`.
 
 ## Honest limitation

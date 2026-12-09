@@ -135,8 +135,11 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
         "peers": "tailscale-100.64.0.0/10-or-loopback-only", "pairing": "single-use-8-symbol-code-600s-cancelled-after-5-failures",
         "authentication": "per-device-bearer-token-32-random-bytes", "tokenStorage": "sha256-only-0600-file",
         "requestBodyMaximumBytes": 2 * 1024 * 1024,
-        "routes": ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage"],
-        "writes": "own-device-usage-days-only", "listEdits": False, "outboundRequests": False,
+        "routes": ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
+                   "POST /v1/requests", "GET /v1/plan"],
+        "writes": "own-device-usage-days-and-password-checked-releases",
+        "releases": "pause-5-or-15-min-or-stop-once-password-lists-only-same-tries-and-waits-as-block-screen",
+        "listEdits": False, "outboundRequests": False,
     }
     if value.get("network", {}).get("phoneLink") != expected_phone_link:
         fail("phone link differs from the reviewed inbound opt-in contract")

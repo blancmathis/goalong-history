@@ -1,0 +1,209 @@
+#if os(macOS)
+import AppKit
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import LocalHistoryCore
+import LocalHistoryQueryCLI
+import SwiftUI
+
+/// T-c1: the page « Téléphone » (Réglages › Téléphone). The switch and its state, « Relier un téléphone » (QR code and
+/// code), the linked devices (seen at, today's screen time, « Retirer ») and what the phone sees and may do.
+struct PhoneLinkPage: View {
+    @ObservedObject private var runtime = PhoneLinkRuntime.shared
+    @State private var removing: PhoneLinkDevice?
+
+    static let subtitle = "Voyez votre journée, vos limites et votre plan sur votre téléphone, et demandez une pause avec votre mot de passe."
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                PageHeader(title: "Téléphone", subtitle: Self.subtitle)
+                linkGroup
+                if runtime.isEnabled { pairingGroup }
+                devicesGroup
+                rightsGroup
+            }
+            .frame(maxWidth: 760, alignment: .leading)
+            .padding(.horizontal, LHTheme.pageInset)
+            .padding(.top, 28)
+            .padding(.bottom, 32)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .background(LHTheme.pageBackground)
+        .confirmationDialog(removing.map { "Retirer « \($0.name) » ?" } ?? "", isPresented: Binding(
+            get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            Button("Retirer", role: .destructive) { if let device = removing { runtime.remove(device.id) }; removing = nil }
+            Button("Annuler", role: .cancel) { removing = nil }
+        } message: {
+            Text("Il ne pourra plus lire vos données ni demander de pause. Vous pourrez le relier de nouveau.")
+        }
+    }
+
+    // MARK: Link
+
+    private var linkGroup: some View {
+        GoalongSettingsGroup(title: "Liaison") {
+            Toggle(isOn: Binding(get: { runtime.isEnabled }, set: { runtime.setEnabled($0) })) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Liaison téléphone").font(.system(size: 13, weight: .medium))
+                    Label(Self.statusText(runtime.status, port: runtime.port), systemImage: Self.statusSymbol(runtime.status))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Self.isWarning(runtime.status) ? LHTheme.warning : LHTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.goalongSwitch)
+            .accessibilityIdentifier("phone-link-switch")
+            Text("Par Tailscale seulement : le téléphone et ce Mac doivent être sur le même réseau Tailscale. Goalong n’envoie rien de lui-même : il répond seulement aux téléphones que vous avez reliés.")
+                .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    static func statusText(_ status: PhoneLinkRuntime.Status, port: UInt16) -> String {
+        switch status {
+        case .off: return "Coupée : rien n’écoute."
+        case .noTailscale: return "Tailscale introuvable sur ce Mac : ouvrez Tailscale et connectez-vous."
+        case .listening(let address): return "Prête sur \(address), port \(port) (Tailscale)."
+        case .failed(let message): return message
+        }
+    }
+
+    static func statusSymbol(_ status: PhoneLinkRuntime.Status) -> String {
+        switch status {
+        case .off: return "circle"
+        case .listening: return "checkmark.circle"
+        case .noTailscale, .failed: return "exclamationmark.triangle"
+        }
+    }
+
+    static func isWarning(_ status: PhoneLinkRuntime.Status) -> Bool {
+        switch status { case .noTailscale, .failed: return true; default: return false }
+    }
+
+    // MARK: Pairing
+
+    private var pairingGroup: some View {
+        GoalongSettingsGroup(title: "Relier un téléphone") {
+            // The code lasts 10 min: looked at again every minute, so an expired code leaves the page by itself.
+            TimelineView(.everyMinute) { _ in
+                if let pairing = runtime.currentPairing {
+                    pairingCard(pairing)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Sur le téléphone, ouvrez l’app Goalong et touchez « Relier ce téléphone ». Goalong vous montre ici un QR code et un code à usage unique.")
+                            .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                        Button("Relier un téléphone") { runtime.startPairing() }
+                            .buttonStyle(LHPrimaryButtonStyle())
+                            .accessibilityIdentifier("phone-link-pair")
+                    }
+                }
+            }
+        }
+    }
+
+    private func pairingCard(_ pairing: PhoneLinkPairingCode) -> some View {
+        HStack(alignment: .top, spacing: 20) {
+            if let link = runtime.pairingURL, let image = PhoneLinkQRCode.image(link) {
+                Image(nsImage: image).interpolation(.none).resizable().frame(width: 168, height: 168)
+                    .padding(8).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityLabel("QR code de liaison")
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Code").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                Text(pairing.display).font(.system(size: 28, weight: .semibold, design: .monospaced))
+                    .textSelection(.enabled).accessibilityIdentifier("phone-link-code")
+                Text("Une seule fois, jusqu’à \(BlockingFormat.time(pairing.expires)).")
+                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                if runtime.pairingURL == nil {
+                    Text("Le QR code apparaît quand Tailscale est connecté sur ce Mac.")
+                        .font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Scannez le QR code avec l’app Goalong du téléphone, ou tapez le code.")
+                    .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                Button("Annuler") { runtime.cancelPairing() }.buttonStyle(LHSecondaryButtonStyle())
+            }
+        }
+    }
+
+    // MARK: Devices
+
+    private var devicesGroup: some View {
+        let devices = runtime.devices
+        let now = GoalongToday.now
+        let seconds = devices.isEmpty ? [:] : runtime.screenSeconds(on: GoalongDeviceUsageFile.dayString(now))
+        return GoalongSettingsList(title: "Appareils reliés") {
+            if devices.isEmpty {
+                Text("Aucun appareil relié.").font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(LHTheme.cardInset)
+            }
+            ForEach(devices) { device in
+                HStack(spacing: 12) {
+                    Image(systemName: device.platform == "web" ? "globe" : "iphone")
+                        .font(.system(size: 14, weight: .medium)).foregroundStyle(LHTheme.secondaryText).frame(width: 22)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(device.name).font(.system(size: 13, weight: .medium))
+                        Text(Self.deviceDetail(device, screenSeconds: seconds[device.id], now: now))
+                            .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(2)
+                    }
+                    Spacer(minLength: 12)
+                    Button("Retirer") { removing = device }.buttonStyle(LHSecondaryButtonStyle())
+                        .accessibilityLabel("Retirer \(device.name)")
+                }
+                .padding(.horizontal, LHTheme.cardInset).frame(minHeight: 56)
+                if device.id != devices.last?.id { GoalongRowDivider() }
+            }
+        }
+    }
+
+    /// « Android · vu aujourd’hui à 14:05 · écran aujourd’hui : 2 h 10 ».
+    static func deviceDetail(_ device: PhoneLinkDevice, screenSeconds: Int?, now: Date) -> String {
+        var parts = [platformName(device.platform)]
+        if let seen = device.lastSeen { parts.append("vu " + BlockingFormat.moment(seen, now: now)) }
+        if let screenSeconds, screenSeconds >= 60 {
+            parts.append("écran aujourd’hui : \(DashboardFormatters.duration(minutes: screenSeconds / 60))")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func platformName(_ platform: String) -> String {
+        switch platform { case "android": return "Android"; case "ios": return "iPhone"; default: return "Navigateur" }
+    }
+
+    // MARK: Rights
+
+    struct Right: Hashable { var symbol: String; var text: String }
+    static let rights: [Right] = [
+        Right(symbol: "sun.max", text: "Votre journée : temps d’écran des appareils, listes en cours, quotas restants et pauses."),
+        Right(symbol: "list.bullet", text: "Vos listes et leurs plages, en lecture seule : il ne peut pas les modifier."),
+        Right(symbol: "checklist", text: "Votre plan du jour : choses à faire, agenda et processus en cours."),
+        Right(symbol: "pause.circle", text: "Une pause de 5 ou 15 min, ou « Arrêter cette fois », sur une plage « Mot de passe » : avec votre mot de passe, mêmes essais et mêmes attentes que l’écran de blocage. Jamais sur une plage « Verrouillé »."),
+        Right(symbol: "arrow.up.circle", text: "Il envoie son temps d’écran du jour, qui compte dans les quotas communs."),
+    ]
+
+    private var rightsGroup: some View {
+        GoalongSettingsGroup(title: "Ce que le téléphone voit et peut faire") {
+            ForEach(Self.rights, id: \.self) { right in
+                Label { Text(right.text).fixedSize(horizontal: false, vertical: true) } icon: {
+                    Image(systemName: right.symbol).foregroundStyle(LHTheme.secondaryText)
+                }
+                .font(.system(size: 13))
+            }
+        }
+    }
+}
+
+/// The pairing link as a QR code (Core Image, drawn here: no network, no file).
+enum PhoneLinkQRCode {
+    static func image(_ text: String) -> NSImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        guard let cgImage = CIContext(options: [.useSoftwareRenderer: true]).createCGImage(scaled, from: scaled.extent) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
+    }
+}
+#endif

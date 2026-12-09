@@ -157,6 +157,13 @@ import AppKit
                             .accessibilityIdentifier("settings-\(item.identifier)")
                         if item != visiblePanes.last { GoalongRowDivider() }
                     }
+                    // T-c1: the phone link has its own page (switch, pairing, devices).
+                    if search.isEmpty {
+                        GoalongRowDivider()
+                        GoalongSettingsLink(title: "Téléphone", value: "", symbol: "iphone",
+                                            detail: "Votre journée et vos limites sur le téléphone") { model.selectSection(.phone) }
+                            .accessibilityIdentifier("settings-phone")
+                    }
                     // Jev is a rule of the page « Blocages » (spec-blocages-20261110 § 6): a search still finds it.
                     if searchIsHidden { EmptyView() } else if SettingsPane.matchesJev(search) {
                         if !visiblePanes.isEmpty { GoalongRowDivider() }

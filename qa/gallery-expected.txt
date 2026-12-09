@@ -3282,3 +3282,5 @@ settings/accueil-   # T-060 : la hauteur de l’accueil grandit du groupe « Cla
 menubar/seance-verrouillee--   # T-057 U1 idée 3 : nouvelle image
 activite-etats/   # T-057 U1 idées 7 et 10 : nouvelles images
 programme/composer-mot-de-passe-nomme   # T-060 L2b : nouveau rendu, menu du mot de passe nommé et « Nouveau mot de passe… »
+telephone/   # T-c1 : nouvelle page « Téléphone » (liaison, relier un téléphone, appareils, droits)
+settings/accueil   # T-c1 : ligne « Téléphone » dans la liste des réglages

@@ -20,6 +20,8 @@
         case share
         case privacy
         case cli
+        /// T-c1: « Téléphone », opened from Réglages (secondary page with a back bar).
+        case phone
         case settings
 
         var id: String { rawValue }
@@ -69,6 +71,7 @@
             case .share: return "Partager"
             case .privacy: return "Confidentialité et sécurité"
             case .cli: return "Terminal"
+            case .phone: return "Téléphone"
             case .settings: return "Réglages"
             }
         }
@@ -92,6 +95,7 @@
             case .share: return "square.and.arrow.up"
             case .privacy: return "hand.raised"
             case .cli: return "terminal"
+            case .phone: return "iphone"
             case .settings: return "slider.horizontal.3"
             }
         }
@@ -106,7 +110,7 @@
         /// Pages opened from another page, with a back bar rather than a sidebar entry.
         var isSecondary: Bool {
             switch self {
-            case .screenTime, .agentActivity, .chatGPTRecap, .share, .privacy, .cli: return true
+            case .screenTime, .agentActivity, .chatGPTRecap, .share, .privacy, .cli, .phone: return true
             case .overview, .work, .history, .monitoring, .blocking, .concentration, .distractions, .ambiance, .braise, .analytics, .activity, .settings: return false
             }
         }

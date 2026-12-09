@@ -337,6 +337,159 @@ import XCTest
         XCTAssertTrue(names.contains { $0.hasPrefix("devices.damaged-") })
     }
 
+    // MARK: Requests (A2)
+
+    private func nightList(_ lock: BlockLock = .password) -> BlockList {
+        BlockList(name: "Nuit", sites: [.init(pattern: "video.example")], program: BlockProgram(ranges: [
+            BlockProgramRange(weekdays: Set(1...7), startMinute: 9 * 60, endMinute: 12 * 60, lock: lock)]))
+    }
+
+    func testAPauseWithThePasswordOpensAShortPause() async throws {
+        let night = nightList()
+        let blocking = try controller([night])
+        let service = service(blocking)
+        let token = try await pair(service)
+        let response = await service.handle(request("POST", "/v1/requests", token: token,
+            json: ["kind": "pause", "listId": night.id.uuidString, "minutes": 5, "password": "code"]))
+        XCTAssertEqual(response.status, 200)
+        let value = try object(response)
+        XCTAssertEqual(value["status"] as? String, "applied")
+        XCTAssertEqual(value["pausedUntil"] as? String, "2026-11-25T10:05:00Z")
+        XCTAssertNotNil(blocking.pauseEnd(of: night.id, at: clock.now))
+        let today = try object(await service.handle(request("GET", "/v1/today", token: token)))
+        let row = try XCTUnwrap((today["lists"] as? [[String: Any]])?.first)
+        XCTAssertEqual(row["pausedUntil"] as? String, "2026-11-25T10:05:00Z")
+    }
+
+    func testStopOnceEndsThePasswordBlock() async throws {
+        let night = nightList()
+        let blocking = try controller([night])
+        let service = service(blocking)
+        let token = try await pair(service)
+        let response = await service.handle(request("POST", "/v1/requests", token: token,
+            json: ["kind": "stopOnce", "listId": night.id.uuidString, "password": "code"]))
+        XCTAssertEqual(response.status, 200)
+        XCTAssertNil(try object(response)["pausedUntil"])
+        blocking.refresh()
+        XCTAssertFalse(blocking.activeBlocks.contains { $0.listIDs.contains(night.id) })
+    }
+
+    func testWrongPasswordsCountLikeTheBlockScreenThenWait() async throws {
+        let night = nightList()
+        let blocking = try controller([night])
+        let service = service(blocking)
+        let token = try await pair(service)
+        let body: [String: Any] = ["kind": "pause", "listId": night.id.uuidString, "minutes": 15, "password": "Code"]
+        let first = await service.handle(request("POST", "/v1/requests", token: token, json: body))
+        XCTAssertEqual(first.status, 403)
+        let value = try object(first)
+        XCTAssertEqual(value["error"] as? String, "wrongPassword")
+        XCTAssertEqual(value["remainingAttempts"] as? Int, 4)
+        XCTAssertTrue((value["message"] as? String)?.contains("majuscules") == true)
+        var throttled: PhoneLinkResponse?
+        for _ in 0..<6 {
+            let next = await service.handle(request("POST", "/v1/requests", token: token, json: body))
+            if next.status == 429 { throttled = next; break }
+        }
+        let wait = try XCTUnwrap(throttled, "the block screen's waits apply")
+        XCTAssertEqual(try object(wait)["error"] as? String, "throttled")
+        XCTAssertGreaterThan(wait.retryAfterSeconds ?? 0, 0)
+        // Even the right password waits now: no way around the delay.
+        let right = await service.handle(request("POST", "/v1/requests", token: token, json: body.merging(["password": "code"]) { $1 }))
+        XCTAssertEqual(right.status, 429)
+        XCTAssertNil(blocking.pauseEnd(of: night.id, at: clock.now))
+    }
+
+    func testALockedRangeIsNeverLiftedFromThePhone() async throws {
+        let night = nightList(.locked)
+        let blocking = try controller([night])
+        let service = service(blocking)
+        let token = try await pair(service)
+        for kind in ["pause", "stopOnce"] {
+            let response = await service.handle(request("POST", "/v1/requests", token: token,
+                json: ["kind": kind, "listId": night.id.uuidString, "minutes": 5, "password": "code"]))
+            XCTAssertEqual(response.status, 403)
+            XCTAssertEqual(try object(response)["error"] as? String, "locked")
+        }
+        blocking.refresh()
+        XCTAssertTrue(blocking.activeBlocks.contains { $0.listIDs.contains(night.id) })
+        XCTAssertNil(blocking.pauseEnd(of: night.id, at: clock.now))
+    }
+
+    func testRequestsAreValidatedBeforeAnyPasswordTry() async throws {
+        let night = nightList()
+        let idle = BlockList(name: "Soir", sites: [.init(pattern: "game.example")], program: BlockProgram(ranges: [
+            BlockProgramRange(weekdays: Set(1...7), startMinute: 20 * 60, endMinute: 22 * 60, lock: .password)]))
+        let blocking = try controller([night, idle])
+        let service = service(blocking)
+        let token = try await pair(service)
+        func status(_ json: [String: Any]) async -> Int {
+            await service.handle(request("POST", "/v1/requests", token: token, json: json)).status
+        }
+        let id = night.id.uuidString
+        let tenMinutes = await status(["kind": "pause", "listId": id, "minutes": 10, "password": "code"])
+        XCTAssertEqual(tenMinutes, 400)
+        let unknownKind = await status(["kind": "unlock", "listId": id, "password": "code"])
+        XCTAssertEqual(unknownKind, 400)
+        let noPassword = await status(["kind": "stopOnce", "listId": id])
+        XCTAssertEqual(noPassword, 400)
+        let unknownList = await status(["kind": "stopOnce", "listId": UUID().uuidString, "password": "code"])
+        XCTAssertEqual(unknownList, 404)
+        let notRunning = await status(["kind": "stopOnce", "listId": idle.id.uuidString, "password": "Code"])
+        XCTAssertEqual(notRunning, 400)
+        // None of these spent a try: the right password still works at once.
+        let right = await status(["kind": "pause", "listId": id, "minutes": 5, "password": "code"])
+        XCTAssertEqual(right, 200)
+    }
+
+    // MARK: Plan (A2)
+
+    func testPlanGivesItemsAgendaAndProcessesWithoutLinks() async throws {
+        var item = FocusPlanItem(title: "Écrire le rapport")
+        item.estimateMinutes = 45; item.project = "Goalong"; item.contextURL = "https://example.com/doc"
+        var plan = FocusPlan(day: "2026-11-25")
+        plan.items = [item]
+        plan.agenda = FocusAgenda(timeZoneID: "UTC")
+        plan.agenda?.slots = [FocusAgendaSlot(itemID: item.id, title: "Écrire le rapport", startMinute: 14 * 60, endMinute: 15 * 60,
+                                              instructions: "Ne pas ouvrir les mails"),
+                              FocusAgendaSlot(title: "Marche", startMinute: 9 * 60, endMinute: 9 * 60 + 30, fixed: true)]
+        let service = service()
+        service.environment.plan = { day in day == "2026-11-25" ? plan : FocusPlan(day: day) }
+        let token = try await pair(service)
+        let response = await service.handle(request("GET", "/v1/plan", token: token))
+        XCTAssertEqual(response.status, 200)
+        let value = try object(response)
+        XCTAssertEqual(value["day"] as? String, "2026-11-25")
+        let items = try XCTUnwrap(value["items"] as? [[String: Any]])
+        XCTAssertEqual(items.first?["title"] as? String, "Écrire le rapport")
+        XCTAssertEqual(items.first?["status"] as? String, "open")
+        XCTAssertEqual(items.first?["estimateMinutes"] as? Int, 45)
+        let agenda = try XCTUnwrap(value["agenda"] as? [[String: Any]])
+        XCTAssertEqual(agenda.map { $0["start"] as? String }, ["09:00", "14:00"], "in time order")
+        XCTAssertEqual(agenda.last?["itemId"] as? String, item.id.uuidString)
+        let text = String(decoding: response.body, as: UTF8.self)
+        XCTAssertFalse(text.contains("example.com"), "no context link")
+        XCTAssertFalse(text.contains("mails"), "no instructions")
+        let empty = await service.handle(request("GET", "/v1/plan", token: token, query: ["day": "2026-11-26"]))
+        XCTAssertEqual(empty.status, 404)
+        XCTAssertEqual(try object(empty)["error"] as? String, "notFound")
+        service.environment.plan = { _ in nil }
+        let off = await service.handle(request("GET", "/v1/plan", token: token))
+        XCTAssertEqual(off.status, 404)
+    }
+
+    // MARK: Page (A2)
+
+    func testPageWordsFollowTheState() {
+        XCTAssertEqual(PhoneLinkPage.statusText(.listening(address: "100.111.37.125"), port: 47731), "Prête sur 100.111.37.125, port 47731 (Tailscale).")
+        XCTAssertTrue(PhoneLinkPage.isWarning(.noTailscale))
+        XCTAssertFalse(PhoneLinkPage.isWarning(.off))
+        let device = PhoneLinkDevice(id: phoneID, name: "Pixel 11", platform: "android", appVersion: nil, tokenHash: "x",
+                                     pairedAt: clock.now, lastSeen: nil)
+        XCTAssertEqual(PhoneLinkPage.deviceDetail(device, screenSeconds: 7_800, now: clock.now), "Android · écran aujourd’hui : " + DashboardFormatters.duration(minutes: 130))
+        XCTAssertNotNil(PhoneLinkQRCode.image("goalong-link://pair?v=1&host=100.111.37.125&port=47731&code=ABCDEFGH&mac=Mac"))
+    }
+
     // MARK: Network
 
     func testOneRealExchangeOnLoopback() async throws {

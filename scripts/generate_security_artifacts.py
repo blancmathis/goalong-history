@@ -26,7 +26,8 @@ FORBIDDEN_LOCAL_ENTITLEMENTS = {
     "com.apple.security.cs.disable-library-validation",
     "com.apple.security.get-task-allow",
 }
-PHONE_LINK_ROUTES = ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage"]
+PHONE_LINK_ROUTES = ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
+                     "POST /v1/requests", "GET /v1/plan"]
 TRANSPORT_MARKERS = {
     "codexAppServer": b"app-server",
     "managedOAuth": b"account/login/start",
@@ -427,7 +428,8 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
                 "tokenStorage": "sha256-only-0600-file",
                 "requestBodyMaximumBytes": 2 * 1024 * 1024,
                 "routes": PHONE_LINK_ROUTES,
-                "writes": "own-device-usage-days-only",
+                "writes": "own-device-usage-days-and-password-checked-releases",
+                "releases": "pause-5-or-15-min-or-stop-once-password-lists-only-same-tries-and-waits-as-block-screen",
                 "listEdits": False,
                 "outboundRequests": False,
             },

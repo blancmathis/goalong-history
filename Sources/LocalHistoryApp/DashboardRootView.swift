@@ -145,6 +145,9 @@
                 CLIHelpPage {
                     model.returnFromSecondaryPage()
                 }
+            case .phone:
+                PhoneLinkPage()
+                    .safeAreaInset(edge: .top, spacing: 0) { secondaryReturnBar }
             case .ambiance:
                 AmbiancePage(model: model)
             case .settings, .work:
@@ -497,6 +500,7 @@
             case .share: return "Partager"
             case .privacy: return "Confidentialité"
             case .cli: return "Terminal"
+            case .phone: return "Téléphone"
             case .settings: return "Réglages"
             }
         }
@@ -510,7 +514,7 @@
                 return .ambiance
             case .history, .activity, .screenTime:
                 return .history
-            case .agentActivity, .privacy, .cli, .settings, .work:
+            case .agentActivity, .privacy, .cli, .phone, .settings, .work:
                 return .settings
             }
         }

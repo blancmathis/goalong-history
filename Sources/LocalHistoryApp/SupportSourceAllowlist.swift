@@ -269,6 +269,7 @@ enum SupportSourceAllowlist {
         "PersoSelfUpdate.swift",
         "PersoUpdateStatusView.swift",
         "PhoneLinkHTTP.swift",
+        "PhoneLinkPage.swift",
         "PhoneLinkPairing.swift",
         "PhoneLinkRuntime.swift",
         "PhoneLinkServer.swift",

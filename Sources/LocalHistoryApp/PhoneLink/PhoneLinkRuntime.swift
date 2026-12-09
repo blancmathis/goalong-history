@@ -24,6 +24,8 @@ import LocalHistoryQueryCLI
     @Published private(set) var status: Status = .off
     /// Bumped on every service change (device linked, removed or seen, code used): the page redraws.
     @Published private(set) var revision = 0
+    /// The member's switch, read once from the preferences (the views never read them).
+    @Published private(set) var isEnabled: Bool
 
     let port: UInt16
     private let defaults: UserDefaults
@@ -42,6 +44,7 @@ import LocalHistoryQueryCLI
         self.port = port ?? (GoalongBuildChannel.current.isDevelopment ? Self.developmentPort : Self.releasePort)
         self.interfaces = interfaces
         self.makeService = makeService
+        isEnabled = defaults.bool(forKey: Self.enabledKey)
     }
 
     var service: PhoneLinkService {
@@ -52,11 +55,10 @@ import LocalHistoryQueryCLI
         return value
     }
 
-    var isEnabled: Bool { defaults.bool(forKey: Self.enabledKey) }
-
     /// The member's switch. Off stops both listeners and cancels a code still shown.
     func setEnabled(_ on: Bool) {
         defaults.set(on, forKey: Self.enabledKey)
+        isEnabled = on
         if on { begin() } else { end() }
         revision += 1
     }
@@ -77,6 +79,40 @@ import LocalHistoryQueryCLI
         guard case .listening(let address) = status else { return nil }
         return service.pairingURL(host: address, port: port)
     }
+
+    // MARK: Page
+
+    /// « Relier un téléphone »: a new single-use code, valid 10 min.
+    func startPairing() { service.startPairing() }
+    func cancelPairing() { service.cancelPairing() }
+    func remove(_ id: String) { service.removeDevice(id) }
+    var currentPairing: PhoneLinkPairingCode? { service.currentPairing }
+    /// The most recently seen first.
+    var devices: [PhoneLinkDevice] {
+        service.devices.sorted { ($0.lastSeen ?? $0.pairedAt) > ($1.lastSeen ?? $1.pairedAt) }
+    }
+    /// Each linked device's screen time on `day` (`YYYY-MM-DD`), from its last upload.
+    func screenSeconds(on day: String) -> [String: Int] {
+        Dictionary(GoalongDeviceUsageStore.days(on: day, root: service.environment.usageRoot)
+            .map { ($0.device.id, Int($0.screenOnSeconds.rounded())) }, uniquingKeysWith: max)
+    }
+
+    #if DEBUG
+    /// Gallery only: a ready link without any listener (a picture never opens the network), then back to normal.
+    func showForGallery(address: String, service: PhoneLinkService) {
+        service.onChange = { [weak self] in self?.revision += 1 }
+        serviceStorage = service
+        isEnabled = true
+        status = .listening(address: address)
+        revision += 1
+    }
+    func resetAfterGallery() {
+        serviceStorage = nil
+        isEnabled = defaults.bool(forKey: Self.enabledKey)
+        status = .off
+        revision += 1
+    }
+    #endif
 
     // MARK: Listeners
 

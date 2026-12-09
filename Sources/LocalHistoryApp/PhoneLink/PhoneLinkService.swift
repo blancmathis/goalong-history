@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import LocalHistoryCore
 import LocalHistoryQueryCLI
 
 /// T-c1: answers the phone's requests (contract `.orchestrateur/T-c1-liaison-contrat.md`). No network here: the server
@@ -17,6 +18,11 @@ import LocalHistoryQueryCLI
         var blocking: @MainActor () -> BlockingController? = { BlockingRuntime.shared.controller }
         /// Where `device-usage/<appareil>/<jour>.json` lives (same folder as `goalong device-usage import`).
         var usageRoot: URL = AppPaths.applicationSupportDirectory
+        /// The day's plan (`goalong plan show`), nil when Concentration is off.
+        var plan: @MainActor (String) throws -> FocusPlan? = { day in
+            guard GoalongModuleStore.shared.isEnabled(.concentration), let controller = ConcentrationRuntime.shared.controller else { return nil }
+            return try controller.plan(on: day)
+        }
     }
 
     private(set) var state: PhoneLinkState
@@ -87,6 +93,14 @@ import LocalHistoryQueryCLI
         return components.string
     }
 
+    #if DEBUG
+    /// Gallery only: a fixed code and fixed devices, so the picture is the same at every run.
+    func showForGallery(code: String, expires: Date, devices: [PhoneLinkDevice]) {
+        pairing = PhoneLinkPairingCode(code: code, expires: expires)
+        state.devices = devices
+    }
+    #endif
+
     // MARK: Requests
 
     func handle(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
@@ -103,6 +117,8 @@ import LocalHistoryQueryCLI
         case ("GET", "/v1/today"): return today(request)
         case ("GET", "/v1/block-lists"): return blockLists()
         case ("POST", "/v1/device-usage"): return deviceUsage(request, device: device)
+        case ("POST", "/v1/requests"): return await release(request)
+        case ("GET", "/v1/plan"): return plan(request)
         default: return .error(.notFound, "Route inconnue.")
         }
     }
@@ -272,6 +288,95 @@ import LocalHistoryQueryCLI
         }
         onChange?()
         return .json(["accepted": true, "quotas": quotas])
+    }
+
+    /// « Pause 5/15 min » or « Arrêter cette fois » from the phone: the block screen's « Saisir le code… »
+    /// (`releaseWithPasswordPrepared`), same tries and waits, « Mot de passe » lists only, never « Verrouillé ».
+    private func release(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
+        guard let body = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] else {
+            return .error(.badRequest, "JSON attendu.")
+        }
+        guard let rawList = body["listId"] as? String, let listID = UUID(uuidString: rawList) else {
+            return .error(.badRequest, "listId manquant ou invalide.")
+        }
+        guard let password = body["password"] as? String, !password.isEmpty, password.utf8.count <= 4_096 else {
+            return .error(.badRequest, "Mot de passe manquant.")
+        }
+        let what: BlockingController.CodeRelease
+        switch body["kind"] as? String {
+        case "pause":
+            guard let minutes = (body["minutes"] as? NSNumber).flatMap({ CFGetTypeID($0) == CFBooleanGetTypeID() ? nil : $0.intValue }),
+                  BlockingController.codeReleaseMinutes.contains(minutes), (body["minutes"] as? NSNumber)?.doubleValue == Double(minutes) else {
+                return .error(.badRequest, "minutes doit valoir 5 ou 15.")
+            }
+            what = .minutes(minutes)
+        case "stopOnce": what = .stop
+        default: return .error(.badRequest, "kind doit valoir pause ou stopOnce.")
+        }
+        guard let blocking = environment.blocking() else { return .error(.disabled, "Le module Blocages est coupé sur le Mac.") }
+        blocking.refresh(enforceLast: false)
+        guard let list = blocking.list(listID) else { return .error(.notFound, "Liste inconnue sur le Mac.") }
+        guard blocking.activeBlocks.contains(where: { $0.listIDs.contains(listID) }) else {
+            return .error(.badRequest, "« \(list.name) » ne bloque pas en ce moment : rien à lever.")
+        }
+        guard blocking.offersCodeRelease(listID: listID) else {
+            return .error(.locked, "« \(list.name) » ne se lève pas avec le mot de passe (plage « Verrouillé », « Difficile » ou engagement).")
+        }
+        switch await blocking.releaseWithPasswordPrepared(password, listID: listID, what) {
+        case .ok:
+            var answer: [String: Any] = ["status": "applied"]
+            if case .minutes = what, let end = blocking.pauseEnd(of: listID, at: blocking.now) { answer["pausedUntil"] = iso(blocking.wallFrame(end)) }
+            onChange?()
+            return .json(answer)
+        case .wrong(let remaining):
+            let next = remaining > 0 ? "Encore \(FrenchCount.count(remaining, "essai", "essais")) avant une attente." : "Prochain essai après une attente."
+            return .error(.wrongPassword, "Mot de passe faux. Attention aux majuscules. " + next, extra: ["remainingAttempts": remaining])
+        case .wait(let until):
+            let seconds = max(1, Int(until.timeIntervalSince(blocking.now).rounded(.up)))
+            return .error(.throttled, "Trop d’essais : attendez avant de réessayer.", retryAfter: seconds)
+        case .refused(let reason):
+            return .error(.locked, reason)
+        }
+    }
+
+    /// The day's things to do: items, agenda, agent processes (`goalong plan show`, without links or instructions).
+    private func plan(_ request: PhoneLinkRequest) -> PhoneLinkResponse {
+        let todayKey = environment.blocking()?.todayUsage().day ?? GoalongDeviceUsageFile.dayString(environment.wallClock(), calendar: calendar)
+        guard let day = Self.day(request.query["day"], today: todayKey) else {
+            return .error(.badRequest, "day doit être une date AAAA-MM-JJ.")
+        }
+        let plan: FocusPlan?
+        do { plan = try environment.plan(day) } catch { return .error(.notFound, "Le plan de ce jour est illisible sur le Mac.") }
+        guard let plan, !(plan.items.isEmpty && (plan.agenda?.slots ?? []).isEmpty && (plan.processes ?? []).isEmpty) else {
+            return .error(.notFound, "Pas de plan pour ce jour.")
+        }
+        return .json(Self.planPayload(plan))
+    }
+
+    static func planPayload(_ plan: FocusPlan) -> [String: Any] {
+        var object: [String: Any] = ["day": plan.day, "revision": plan.effectiveRevision]
+        if let intention = plan.intention, !intention.isEmpty { object["intention"] = intention }
+        object["items"] = plan.items.map { item -> [String: Any] in
+            var row: [String: Any] = ["id": item.id.uuidString, "title": item.title, "status": item.status.rawValue]
+            if let project = item.project { row["project"] = project }
+            if let estimate = item.estimateMinutes { row["estimateMinutes"] = estimate }
+            if let next = item.nextAction { row["nextAction"] = next }
+            if let done = item.doneWhen { row["doneWhen"] = done }
+            return row
+        }
+        object["agenda"] = (plan.agenda?.slots ?? []).sorted { ($0.startMinute, $0.endMinute) < ($1.startMinute, $1.endMinute) }.map { slot -> [String: Any] in
+            var row: [String: Any] = ["id": slot.id.uuidString, "title": slot.title, "start": clock(slot.startMinute),
+                                      "end": clock(slot.endMinute), "state": slot.state.rawValue, "fixed": slot.fixed]
+            if let item = slot.itemID { row["itemId"] = item.uuidString }
+            return row
+        }
+        object["processes"] = (plan.processes ?? []).map { process -> [String: Any] in
+            var row: [String: Any] = ["id": process.id.uuidString, "title": process.title, "status": process.status.rawValue]
+            if let project = process.project { row["project"] = project }
+            if process.status == .waitingForYou, let question = process.question { row["question"] = question }
+            return row
+        }
+        return object
     }
 
     // MARK: Helpers
