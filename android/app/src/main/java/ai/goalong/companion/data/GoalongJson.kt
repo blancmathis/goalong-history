@@ -90,7 +90,7 @@ object GoalongJson {
 
     /**
      * Plan du jour. Forme de « goalong plan show » : items, agenda.slots, processes ; la réponse peut aussi
-     * l'envelopper dans « plan ». Lecture tolérante : la forme exacte est fixée côté Mac.
+     * l’envelopper dans « plan ». Lecture tolérante : la forme exacte est fixée côté Mac.
      */
     fun plan(raw: JSONObject): DayPlan {
         val o = raw.optJSONObject("plan") ?: raw
@@ -132,7 +132,7 @@ object GoalongJson {
         )
     }
 
-    /** Corps d'erreur du contrat ; repli sur un texte selon le statut HTTP. */
+    /** Corps d’erreur du contrat ; repli sur un texte selon le statut HTTP. */
     fun error(httpStatus: Int, body: String?, retryAfterHeader: String?): GoalongApiException {
         val o = body?.let { runCatching { JSONObject(it) }.getOrNull() }
         val code = o?.str("error") ?: when (httpStatus) {
@@ -146,16 +146,16 @@ object GoalongJson {
     }
 
     fun defaultMessage(code: String) = when (code) {
-        "unauthorized" -> "Ce téléphone n'est plus relié à ce Mac. Relie-le à nouveau."
-        "notPaired" -> "Code inconnu ou expiré. Crée un nouveau code sur le Mac."
+        "unauthorized" -> "Ce téléphone n’est plus relié à ce Mac. Reliez-le à nouveau."
+        "notPaired" -> "Code inconnu ou expiré. Créez un nouveau code sur le Mac."
         "badRequest" -> "Demande refusée par le Mac."
         "notFound" -> "Introuvable sur le Mac."
         "locked" -> "Cette limite est verrouillée : elle ne se lève pas avant la fin."
         "wrongPassword" -> "Mot de passe incorrect."
-        "throttled" -> "Trop d'essais. Attends un peu avant de réessayer."
+        "throttled" -> "Trop d’essais. Attendez un peu avant de réessayer."
         "disabled" -> "La liaison téléphone est coupée dans Goalong sur le Mac."
         "tooLarge" -> "Envoi trop grand : le Mac le refuse."
-        "busy", "timedOut" -> "Le Mac n'a pas répondu à temps. Rien n'a été appliqué : tu peux réessayer."
+        "busy", "timedOut" -> "Le Mac n’a pas répondu à temps. Rien n’a été appliqué : vous pouvez réessayer."
         else -> "Le Mac a répondu par une erreur."
     }
 

@@ -21,12 +21,17 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -42,17 +47,21 @@ fun SectionCard(modifier: Modifier = Modifier, container: Color = MaterialTheme.
     }
 }
 
+/** Titre de section. `action` : un lien à droite du titre (« Voir les limites »). */
 @Composable
-fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-    )
+fun SectionTitle(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
+    val scheme = MaterialTheme.colorScheme
+    if (action == null) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, modifier = modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp))
+        return
+    }
+    Row(modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        TextButton(onClick = onAction) { Text(action) }
+    }
 }
 
-/** Pastille d'état : « Active », « En pause », … */
+/** Pastille d’état : « Active », « En pause », … */
 @Composable
 fun StatusPill(text: String, container: Color, content: Color) {
     Box(
@@ -65,18 +74,57 @@ fun StatusPill(text: String, container: Color, content: Color) {
     }
 }
 
-/** Rond avec une initiale (Mac, téléphone…). */
+enum class DeviceKind(val label: String) { PHONE("Téléphone"), TABLET("Tablette"), MAC("Mac") }
+
+/** Le Mac envoie « platform » (android, ios, web) : la tablette se reconnaît à son nom. */
+fun deviceKind(platform: String, name: String, id: String = ""): DeviceKind = when {
+    platform == "mac" || platform == "macos" || id == "mac" -> DeviceKind.MAC
+    name.contains("ipad", ignoreCase = true) || name.contains("tab", ignoreCase = true) -> DeviceKind.TABLET
+    else -> DeviceKind.PHONE
+}
+
+/** Icône au trait (pas d'icône de téléphone ni de tablette dans material-icons-core). */
+private fun strokeIcon(name: String, vararg paths: String): ImageVector =
+    ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+        paths.forEach {
+            addPath(
+                pathData = addPathNodes(it),
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+    }.build()
+
+private val PhoneGlyph by lazy {
+    strokeIcon("Téléphone", "M8.5 2.5 h7 a2 2 0 0 1 2 2 v15 a2 2 0 0 1 -2 2 h-7 a2 2 0 0 1 -2 -2 v-15 a2 2 0 0 1 2 -2 z", "M11 18.5 h2")
+}
+private val TabletGlyph by lazy {
+    strokeIcon("Tablette", "M6 2.5 h12 a2 2 0 0 1 2 2 v15 a2 2 0 0 1 -2 2 h-12 a2 2 0 0 1 -2 -2 v-15 a2 2 0 0 1 2 -2 z", "M10.5 18.5 h3")
+}
+private val MacGlyph by lazy {
+    strokeIcon("Mac", "M6 5 h12 a1.5 1.5 0 0 1 1.5 1.5 v8.5 h-15 v-8.5 a1.5 1.5 0 0 1 1.5 -1.5 z", "M2.5 18.5 h19")
+}
+
+/** Rond gris avec l'icône de l'appareil. Gris : l'ambre reste aux pauses, le vert aux états actifs. */
 @Composable
-fun Monogram(text: String, container: Color, content: Color) {
-    Box(Modifier.size(40.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.titleMedium, color = content)
+fun DeviceGlyph(kind: DeviceKind) {
+    val scheme = MaterialTheme.colorScheme
+    Box(Modifier.size(40.dp).clip(CircleShape).background(scheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+        Icon(
+            when (kind) { DeviceKind.PHONE -> PhoneGlyph; DeviceKind.TABLET -> TabletGlyph; DeviceKind.MAC -> MacGlyph },
+            contentDescription = kind.label,
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
-/** Ton d'un bandeau : information (bleu), état normal à connaître (gris), alerte (rouge). */
+/** Ton d’un bandeau : information (bleu), état normal à connaître (gris), alerte (rouge). */
 enum class NoticeTone { INFO, NEUTRAL, WARNING }
 
-/** Bandeau d'information ou d'alerte. `detail` : second niveau, en petit sous le texte. */
+/** Bandeau d’information ou d’alerte. `detail` : second niveau, en petit sous le texte. */
 @Composable
 fun Notice(
     text: String,
@@ -103,7 +151,8 @@ fun Notice(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = container, contentColor = content),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        // Avec des boutons : ils portent déjà leur marge du bas.
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (action != null) 4.dp else 16.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Icon(icon ?: if (warning) Icons.Filled.Warning else Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
@@ -113,7 +162,7 @@ fun Notice(
                 }
             }
             if (action != null) {
-                Spacer(Modifier.size(8.dp))
+                Spacer(Modifier.size(2.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { action() }
             }
         }

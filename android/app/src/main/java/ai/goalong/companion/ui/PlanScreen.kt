@@ -32,14 +32,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 
-/** Place de la ligne : elle fixe la couleur de l'heure, la puce et le gris du texte. */
+/** Place de la ligne : elle fixe la couleur de l’heure, la puce et le gris du texte. */
 private enum class RowTone { NOW, TODAY, DONE, ASIDE }
 
 private val LEAD_WIDTH = 60.dp
 
 /**
- * « À faire » : le plan du jour du Mac, en lecture seule. Trois sections par état (en cours, aujourd'hui, faites),
- * puis ce qui est reporté ou abandonné. Rien ne se coche ni ne s'ouvre ici.
+ * « À faire » : le plan du jour du Mac, en lecture seule. Trois sections par état (en cours, aujourd’hui, faites),
+ * puis ce qui est reporté ou abandonné. Rien ne se coche ni ne s’ouvre ici.
  */
 @Composable
 fun PlanScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues) {
@@ -51,7 +51,7 @@ fun PlanScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues) 
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.padding(horizontal = 16.dp),
     ) {
-        // Le reste a été lu, pas le plan : on le dit ici (le bandeau commun ne parle que d'une lecture entière en échec).
+        // Le reste a été lu, pas le plan : on le dit ici (le bandeau commun ne parle que d’une lecture entière en échec).
         state.planError?.let { error ->
             item {
                 Notice(
@@ -107,7 +107,7 @@ private fun LazyListScope.section(title: String, rows: List<PlanRow>, tone: RowT
     }
 }
 
-/** Le jour, l'intention et l'avancement. La pastille dit tout de suite que rien ne se modifie ici. */
+/** Le jour, l’intention et l’avancement. La pastille dit tout de suite que rien ne se modifie ici. */
 @Composable
 private fun PlanHeader(plan: DayPlan, sections: PlanSections) {
     val scheme = MaterialTheme.colorScheme
@@ -190,7 +190,7 @@ private fun PlanRowView(r: PlanRow, tone: RowTone) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(r.title, style = MaterialTheme.typography.bodyLarge, color = if (muted) scheme.onSurfaceVariant else scheme.onSurface)
             if (r.meta.isNotEmpty()) Text(r.meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            // Texte gris, jamais vert ni souligné : ce n'est pas un lien.
+            // Texte gris, jamais vert ni souligné : ce n’est pas un lien.
             r.nextAction?.let { Text("Prochaine action : $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
             r.doneWhen?.let { Text("Fini quand : $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant) }
             // La pastille sous le titre, pas à droite : « Attend votre réponse » ne serre pas le titre.

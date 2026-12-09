@@ -54,7 +54,7 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
     var address by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
     val scroll = rememberScrollState()
-    // Une erreur s'affiche en haut : on remonte pour la montrer.
+    // Une erreur s’affiche en haut : on remonte pour la montrer.
     LaunchedEffect(state.pairError) { if (state.pairError != null) scroll.animateScrollTo(0) }
 
     Column(
@@ -72,9 +72,9 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
         ) {
             Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(72.dp))
         }
-        Text("Relie ce téléphone à ton Mac", style = MaterialTheme.typography.headlineSmall)
+        Text("Reliez ce téléphone au Mac", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Goalong sur ce téléphone montre ta journée, tes limites et ton plan. Il envoie aussi le temps d'écran du téléphone à Goalong sur ton Mac.",
+            "Goalong sur ce téléphone montre votre journée, vos limites et votre plan. Il envoie aussi le temps d’écran du téléphone à Goalong sur votre Mac.",
             style = MaterialTheme.typography.bodyLarge,
             color = scheme.onSurfaceVariant,
         )
@@ -84,9 +84,9 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
         // QR lu : les trois étapes sont faites, il reste à confirmer.
         if (pending == null) {
             SectionCard {
-                Step(1, "Active Tailscale sur ce téléphone et sur le Mac.")
-                Step(2, "Sur le Mac : Goalong → Téléphone → Relier un téléphone.")
-                Step(3, "Scanne le QR code, ou tape l'adresse et le code affichés.")
+                Step(1, "Activez Tailscale sur ce téléphone et sur le Mac.")
+                Step(2, "Sur le Mac : Goalong › Téléphone › Relier un téléphone.")
+                Step(3, "Scannez le QR code, ou tapez l’adresse et le code affichés.")
             }
         }
         if (pending != null) {
@@ -138,7 +138,7 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
                 onValueChange = { address = it.filter { c -> c.isDigit() || c == '.' || c == ':' }.take(21) },
                 label = { Text("Adresse Tailscale du Mac") },
                 placeholder = { Text("100.x.y.z") },
-                supportingText = { Text("Exemple : 100.x.y.z. Le Mac l'affiche avec le QR code.") },
+                supportingText = { Text("Exemple : 100.x.y.z. Le Mac l’affiche avec le QR code.") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
@@ -174,7 +174,7 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
         }
 
         Text(
-            "Les échanges avec le Mac passent seulement par Tailscale, qui les chiffre. Si Tailscale est coupé, rien ne part de ce téléphone. Ton mot de passe Goalong n'est jamais gardé ici.",
+            "Les échanges avec le Mac passent seulement par Tailscale, qui les chiffre. Si Tailscale est coupé, rien ne part de ce téléphone. Votre mot de passe Goalong n’est jamais gardé ici.",
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
         )

@@ -103,7 +103,7 @@ class GoalongApiTest {
     }
 
     @Test fun throttledCarriesRetryAfter() {
-        reply = { Response(429, """{"error":"throttled","message":"Trop d'essais.","retryAfterSeconds":42}""") }
+        reply = { Response(429, """{"error":"throttled","message":"Trop d’essais.","retryAfterSeconds":42}""") }
         val e = expectError { api().request(RequestKind.PAUSE_5, "l", "x") }
         assertEquals("throttled", e.code)
         assertEquals(42, e.retryAfterSeconds)
@@ -163,7 +163,7 @@ class GoalongApiTest {
         assertEquals(4, server.requests.size)
         server.requests.forEach { r ->
             assertEquals("Host = hôte:port du QR", "127.0.0.1:" + server.port, r.headers["host"])
-            assertNull("jamais d'Origin", r.headers["origin"])
+            assertNull("jamais d’Origin", r.headers["origin"])
             assertEquals("une requête par connexion", "close", r.headers["connection"]?.lowercase())
             assertNull(r.headers["transfer-encoding"])
             if (r.method == "POST") assertEquals("application/json", r.headers["content-type"])
@@ -191,7 +191,7 @@ class GoalongApiTest {
         val e = expectError { api().request(RequestKind.PAUSE_5, "l", "é".repeat(2049)) }
         assertEquals("badRequest", e.code)
         assertTrue(server.requests.isEmpty())
-        // 4096 octets passent ; si l'échappement JSON dépasse 8 Ko, le corps ne part pas non plus.
+        // 4096 octets passent ; si l’échappement JSON dépasse 8 Ko, le corps ne part pas non plus.
         reply = { Response(200, """{"status":"applied"}""") }
         api().request(RequestKind.STOP_ONCE, "l", "a".repeat(4096))
         assertEquals(1, server.requests.size)
@@ -231,8 +231,8 @@ class GoalongApiTest {
         val late = expectError { api.request(RequestKind.PAUSE_5, "l", "test123") }
         assertEquals("busy", late.code)
         assertEquals(503, late.httpStatus)
-        assertTrue(late.message.contains("Rien n'a été appliqué"))
-        // La demande n'est partie qu'une fois : aucun renvoi caché.
+        assertTrue(late.message.contains("Rien n’a été appliqué"))
+        // La demande n’est partie qu’une fois : aucun renvoi caché.
         assertEquals(1, server.requests.size)
         // Un 503 immédiat reste « liaison coupée ».
         reply = { Response(503, """{"error":"disabled","message":"Liaison coupée."}""") }
@@ -245,7 +245,7 @@ class GoalongApiTest {
         val e = expectError { api().request(RequestKind.PAUSE_5, "l", "test123") }
         assertEquals("busy", e.code)
         assertEquals(503, e.httpStatus)
-        assertTrue(e.message.contains("Rien n'a été appliqué"))
+        assertTrue(e.message.contains("Rien n’a été appliqué"))
         assertEquals(1, server.requests.size)
     }
 

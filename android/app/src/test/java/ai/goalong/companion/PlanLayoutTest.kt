@@ -11,7 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** « À faire » : le plan de GET /v1/plan rangé par état (en cours, aujourd'hui, faites, de côté). */
+/** « À faire » : le plan de GET /v1/plan rangé par état (en cours, aujourd’hui, faites, de côté). */
 class PlanLayoutTest {
     private fun sections(json: String) = PlanLayout.sections(GoalongJson.plan(JSONObject(json)))
 
@@ -26,11 +26,11 @@ class PlanLayoutTest {
         assertEquals("Relire le diff", row.title)
         assertEquals(840, row.startMinute)
         assertEquals(930, row.endMinute)
-        // Le titre de la plage, différent de celui de l'action, reste lisible.
+        // Le titre de la plage, différent de celui de l’action, reste lisible.
         assertEquals(listOf("Travail profond", "Goalong", "45 min"), row.meta)
         assertEquals("Ouvrir les captures", row.nextAction)
         assertEquals("Revue écrite", row.doneWhen)
-        // L'action n'est pas écrite une seconde fois ; l'autre attend dans « Aujourd'hui », sans « Fini quand ».
+        // L’action n’est pas écrite une seconde fois ; l’autre attend dans « Aujourd’hui », sans « Fini quand ».
         val other = s.today.single()
         assertEquals("Préparer la démo", other.title)
         assertEquals(PlanRowKind.ITEM, other.kind)
@@ -50,7 +50,7 @@ class PlanLayoutTest {
         assertEquals(listOf("Matin"), s.done.map { it.title })
         assertEquals(listOf("Marche"), s.aside.map { it.title })
         assertEquals(listOf("reporté"), s.aside.single().meta)
-        // « À replacer » n'a plus d'heure valable : après les plages à l'heure, sans heure.
+        // « À replacer » n’a plus d’heure valable : après les plages à l’heure, sans heure.
         assertEquals(listOf("Sport", "Appeler"), s.today.map { it.title })
         assertEquals(1080, s.today[0].startMinute)
         assertNull(s.today[1].startMinute)
@@ -63,7 +63,7 @@ class PlanLayoutTest {
           "agenda":[{"id":"s1","title":"Bloc du matin","start":"09:00","end":"11:00","state":"done","fixed":false,"itemId":"a1"},
                     {"id":"s2","title":"Midi","start":"12:00","end":"12:30","state":"done","fixed":false,"itemId":"a2"}],
           "processes":[]}""")
-        // La plage est passée, l'action reste à faire : deux lignes, chacune à sa place.
+        // La plage est passée, l’action reste à faire : deux lignes, chacune à sa place.
         assertEquals(listOf("Écrire"), s.today.map { it.title })
         assertEquals(listOf("Bloc du matin", "Courses"), s.done.map { it.title })
         assertEquals(listOf("Midi"), s.done[1].meta)

@@ -19,9 +19,9 @@ import java.util.concurrent.TimeUnit
  *
  * Règles du Mac (journal du contrat, 2026-12-09 05:15Z et 05:26Z) :
  * - `Host` = hôte:port du QR, `Content-Type: application/json` sur chaque POST, jamais d'`Origin`.
- * - Une requête par connexion, et deux connexions ouvertes au plus pour toute l'app (le Mac ferme la
- *   5e d'une même adresse sans répondre).
- * - Corps de 8 Ko au plus, sauf l'envoi d'usage (2 Mo) : un corps trop grand ne part pas.
+ * - Une requête par connexion, et deux connexions ouvertes au plus pour toute l’app (le Mac ferme la
+ *   5e d’une même adresse sans répondre).
+ * - Corps de 8 Ko au plus, sauf l’envoi d’usage (2 Mo) : un corps trop grand ne part pas.
  * - Le Mac abandonne une requête en attente après 10 s sans rien appliquer : 503 « timedOut » (journal
  *   10:55Z). Le téléphone attend plus longtemps que lui (lecture : 12 s) et rend « busy » : la demande se
  *   réessaie sans risque. Repli pour un Mac plus ancien (503 « disabled ») : un 503 reçu tard.
@@ -33,7 +33,7 @@ class GoalongApi(
     private val gate: LinkGate,
     private val connectTimeoutMs: Int = 6_000,
     private val readTimeoutMs: Int = READ_TIMEOUT_MS,
-    /** Repli (Mac sans « timedOut ») : un 503 reçu après ce délai vient d'une requête que le Mac a laissée attendre, puis abandonnée. */
+    /** Repli (Mac sans « timedOut ») : un 503 reçu après ce délai vient d’une requête que le Mac a laissée attendre, puis abandonnée. */
     private val busyAfterMs: Long = 9_000,
 ) {
     private val base = "http://$host:$port"
@@ -54,14 +54,14 @@ class GoalongApi(
 
     fun blockLists(): List<BlockList> = GoalongJson.blockLists(call("GET", "/v1/block-lists"))
 
-    /** Plan du jour, ou null si le Mac n'en a pas (404 notFound). */
+    /** Plan du jour, ou null si le Mac n’en a pas (404 notFound). */
     fun plan(day: String?): DayPlan? = try {
         GoalongJson.plan(call("GET", "/v1/plan" + dayQuery(day)))
     } catch (e: GoalongApiException) {
         if (e.code == "notFound") null else throw e
     }
 
-    /** Corps = contrat 1 de r59 (fichier d'usage, schéma 1). */
+    /** Corps = contrat 1 de r59 (fichier d’usage, schéma 1). */
     fun sendUsage(report: JSONObject): UsageUploadResult =
         GoalongJson.usageUpload(call("POST", "/v1/device-usage", report, maxBodyBytes = MAX_USAGE_BYTES))
 
@@ -88,7 +88,7 @@ class GoalongApi(
         maxBodyBytes: Int = MAX_BODY_BYTES,
     ): JSONObject {
         val bytes = body?.toString()?.toByteArray(Charsets.UTF_8)
-        // Le Mac refuserait ce corps (413) : on ne l'envoie pas.
+        // Le Mac refuserait ce corps (413) : on ne l’envoie pas.
         if (bytes != null && bytes.size > maxBodyBytes) {
             throw GoalongApiException(TOO_LARGE, GoalongJson.defaultMessage(TOO_LARGE), 0)
         }
@@ -126,8 +126,8 @@ class GoalongApi(
             connection.readTimeout = readTimeoutMs
             connection.requestMethod = method
             connection.setRequestProperty("Accept", "application/json")
-            // Contrat : Host = hôte:port du QR, exactement (sinon 400). C'est déjà ce que met la connexion
-            // pour un port autre que 80 ; on l'écrit pour que ce soit vrai aussi pour le port 80.
+            // Contrat : Host = hôte:port du QR, exactement (sinon 400). C’est déjà ce que met la connexion
+            // pour un port autre que 80 ; on l’écrit pour que ce soit vrai aussi pour le port 80.
             // (La JVM des tests ignore cette ligne : elle met elle-même hôte:port.)
             connection.setRequestProperty("Host", "$host:$port")
             // Contrat : une requête par connexion, aucune connexion gardée ouverte.
@@ -138,7 +138,7 @@ class GoalongApi(
                 // Contrat : chaque POST porte ce type, sinon 400.
                 connection.setRequestProperty("Content-Type", "application/json")
                 // Corps mis en mémoire puis envoyé avec Content-Length (le Mac refuse le « chunked »).
-                // Pas de mode flux : sur la JVM, un 401 en mode flux masque le corps d'erreur.
+                // Pas de mode flux : sur la JVM, un 401 en mode flux masque le corps d’erreur.
                 connection.outputStream.use { it.write(bytes) }
             }
             val status = connection.responseCode
@@ -152,7 +152,7 @@ class GoalongApi(
                 }
             }
             val error = GoalongJson.error(status, text, connection.getHeaderField("Retry-After"))
-            // Le Mac a laissé attendre la requête puis l'a abandonnée : rien n'est appliqué. Il le dit
+            // Le Mac a laissé attendre la requête puis l’a abandonnée : rien n’est appliqué. Il le dit
             // (« timedOut ») ; un Mac plus ancien répond 503 « disabled », reconnu au temps écoulé.
             val late = status == 503 && (System.nanoTime() - started) / 1_000_000 >= busyAfterMs
             if (error.code == TIMED_OUT || late) throw GoalongApiException(BUSY, GoalongJson.defaultMessage(BUSY), status)
@@ -192,7 +192,7 @@ class GoalongApi(
     companion object {
         private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
-        /** Corps d'un POST : 8 Ko au plus (413 au-delà), sauf l'envoi d'usage. */
+        /** Corps d’un POST : 8 Ko au plus (413 au-delà), sauf l’envoi d’usage. */
         const val MAX_BODY_BYTES = 8 * 1024
         const val MAX_USAGE_BYTES = 2 * 1024 * 1024
         const val MAX_PASSWORD_BYTES = 4096
@@ -200,7 +200,7 @@ class GoalongApi(
         /** Le Mac abandonne après 10 s : le téléphone ne doit jamais abandonner avant lui. */
         const val READ_TIMEOUT_MS = 12_000
 
-        /** Le Mac accepte 4 connexions par adresse ; l'app (écran et envoi de fond) n'en ouvre jamais plus de 2. */
+        /** Le Mac accepte 4 connexions par adresse ; l’app (écran et envoi de fond) n’en ouvre jamais plus de 2. */
         const val MAX_CONNECTIONS = 2
         private val SLOTS = Semaphore(MAX_CONNECTIONS, true)
         private const val SLOT_WAIT_SECONDS = 30L
@@ -208,7 +208,7 @@ class GoalongApi(
         const val TOO_LARGE = "tooLarge"
         const val BUSY = "busy"
 
-        /** Code du Mac pour une requête restée en attente plus de 10 s. L'app le rend en « busy ». */
+        /** Code du Mac pour une requête restée en attente plus de 10 s. L’app le rend en « busy ». */
         const val TIMED_OUT = "timedOut"
         private val DAY = Regex("""\d{4}-\d{2}-\d{2}""")
 

@@ -7,7 +7,7 @@ import ai.goalong.companion.data.PlanProcess
 
 enum class PlanRowKind { SLOT, ITEM, PROCESS }
 
-/** Ce qu'une ligne attend de vous, ou son état quand le titre de la section ne le dit pas. Mots du Mac. */
+/** Ce qu’une ligne attend de vous, ou son état quand le titre de la section ne le dit pas. Mots du Mac. */
 enum class PlanBadge(val label: String, val needsYou: Boolean) {
     WAITING("Attend votre réponse", true),
     REVIEW("À relire", true),
@@ -16,7 +16,7 @@ enum class PlanBadge(val label: String, val needsYou: Boolean) {
     UNSCHEDULED("À replacer", false),
 }
 
-/** Une ligne de l'écran « À faire » : une plage de l'agenda, une action, ou un processus en parallèle. */
+/** Une ligne de l’écran « À faire » : une plage de l’agenda, une action, ou un processus en parallèle. */
 data class PlanRow(
     val key: String,
     val kind: PlanRowKind,
@@ -33,7 +33,7 @@ data class PlanRow(
 /**
  * Le plan du jour rangé par état, pas par type :
  * - now (« En cours ») : la plage active, son action, les processus qui tournent ou qui vous attendent ;
- * - today (« Aujourd'hui ») : ce qui reste à faire ;
+ * - today (« Aujourd’hui ») : ce qui reste à faire ;
  * - done (« Faites ») ;
  * - aside : reporté, abandonné, annulé.
  */
@@ -85,10 +85,10 @@ object PlanLayout {
         val shownWithSlot = mutableSetOf<String>()
         val rows = mutableListOf<Pair<Section, PlanRow>>()
 
-        // 1. Agenda, par heure ; une plage « à replacer » n'a plus d'heure valable : après les autres.
+        // 1. Agenda, par heure ; une plage « à replacer » n’a plus d’heure valable : après les autres.
         plan.agenda.sortedBy { it.state == "unscheduled" }.forEachIndexed { index, s ->
             val section = sectionOf(s)
-            // La plage et son action dans la même section : une seule ligne, avec l'heure et le détail de l'action.
+            // La plage et son action dans la même section : une seule ligne, avec l’heure et le détail de l’action.
             val item = s.itemId?.let(itemsById::get)?.takeIf { sectionOf(it, activeItemIds) == section && shownWithSlot.add(it.id) }
             val timed = s.state != "unscheduled"
             val open = item != null && item.status != "done" && section != Section.ASIDE
@@ -108,7 +108,7 @@ object PlanLayout {
             )
         }
 
-        // 2. Actions qui n'ont pas déjà leur ligne avec une plage, dans l'ordre du plan.
+        // 2. Actions qui n’ont pas déjà leur ligne avec une plage, dans l’ordre du plan.
         plan.items.forEachIndexed { index, i ->
             if (i.id in shownWithSlot) return@forEachIndexed
             val section = sectionOf(i, activeItemIds)
@@ -123,7 +123,7 @@ object PlanLayout {
             )
         }
 
-        // 3. Processus en parallèle ; ceux qui vous attendent d'abord.
+        // 3. Processus en parallèle ; ceux qui vous attendent d’abord.
         val badges = mapOf("waitingForYou" to PlanBadge.WAITING, "readyForReview" to PlanBadge.REVIEW, "failed" to PlanBadge.BLOCKED, "queued" to PlanBadge.QUEUED)
         plan.processes.withIndex().sortedBy { (_, p) -> badges[p.status]?.needsYou != true }.forEach { (index, p) ->
             rows += sectionOf(p) to PlanRow(

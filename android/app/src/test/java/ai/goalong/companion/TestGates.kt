@@ -36,7 +36,7 @@ object PlainSealer : TokenSealer {
     override fun open(sealed: String) = sealed.removePrefix("clair:")
 }
 
-/** Keystore en panne : l'enregistrement du jeton lève. */
+/** Keystore en panne : l’enregistrement du jeton lève. */
 object BrokenSealer : TokenSealer {
     override fun seal(plain: String): String = throw IllegalStateException("Keystore en panne")
     override fun open(sealed: String): String? = null

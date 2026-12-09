@@ -42,13 +42,13 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         val data = intent?.data
         if (data != null && data.scheme == "goalong-link") vm.onLink(data.toString())
-        // Build de test seulement : ouvrir un onglet (captures d'écran sur l'émulateur).
+        // Build de test seulement : ouvrir un onglet (captures d’écran sur l’émulateur).
         if (BuildConfig.DEBUG) {
             intent?.getStringExtra("goalong.tab")?.let { name -> Tab.entries.firstOrNull { it.name == name }?.let(vm::selectTab) }
         }
     }
 
-    /** Scanner de Google Play services : l'image reste sur le téléphone, pas de permission caméra. */
+    /** Scanner de Google Play services : l’image reste sur le téléphone, pas de permission caméra. */
     private fun scanQr() {
         val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         GmsBarcodeScanning.getClient(this, options).startScan()

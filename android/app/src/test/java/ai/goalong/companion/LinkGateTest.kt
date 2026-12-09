@@ -67,7 +67,7 @@ class LinkGateTest {
         val vpn = FakeVpn { it.routeTo(server.port) }
         val status = GoalongApi(mac, server.port, "jeton", release(vpn)).status()
         assertEquals("Mac", status.macName)
-        // L'URL demandée au réseau VPN est bien celle du Mac ; la requête est arrivée par ce chemin, et par lui seul.
+        // L’URL demandée au réseau VPN est bien celle du Mac ; la requête est arrivée par ce chemin, et par lui seul.
         assertEquals("http://$mac:${server.port}/v1/status", vpn.opened.single().toString())
         assertEquals("Bearer jeton", server.requests.single().headers["authorization"])
     }

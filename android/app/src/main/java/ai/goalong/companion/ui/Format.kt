@@ -28,7 +28,7 @@ object Format {
     fun parse(iso: String?): ZonedDateTime? =
         iso?.let { runCatching { OffsetDateTime.parse(it).toZonedDateTime() }.getOrNull() }
 
-    /** « 14:30 » aujourd'hui, « demain 08:00 », sinon « 12 déc. 08:00 », dans le fuseau du téléphone. */
+    /** « 14:30 » aujourd’hui, « demain 08:00 », sinon « 12 déc. 08:00 », dans le fuseau du téléphone. */
     fun clock(iso: String?, zone: ZoneId = ZoneId.systemDefault(), now: ZonedDateTime = ZonedDateTime.now(zone)): String? {
         val t = parse(iso)?.withZoneSameInstant(zone) ?: return null
         return relative(t, now)
@@ -60,7 +60,7 @@ object Format {
         return if (m == 0L) "$h\u00A0h" else "$h\u00A0h\u00A0" + m.toString().padStart(2, '0')
     }
 
-    /** « Réessaie dans 42 s. » ; pour une heure ou plus, l'heure du nouvel essai en plus : « … 23 h 58 (demain 14:32). » */
+    /** « Réessayez dans 42 s. » ; pour une heure ou plus, l’heure du nouvel essai en plus : « … 23 h 58 (demain 14:32). » */
     fun retryIn(
         waitSeconds: Long,
         retryAtMillis: Long?,
@@ -68,12 +68,12 @@ object Format {
         now: ZonedDateTime = ZonedDateTime.now(zone),
     ): String {
         val at = retryAtMillis?.takeIf { waitSeconds >= 3600 }?.let { clockAt(it, zone, now) }
-        return "Réessaie dans " + wait(waitSeconds) + (at?.let { " ($it)." } ?: ".")
+        return "Réessayez dans " + wait(waitSeconds) + (at?.let { " ($it)." } ?: ".")
     }
 
     /** « 2026-12-09 » → « Mercredi 9 décembre ». */
     fun dayTitle(day: String?): String {
-        val d = day?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return "Aujourd'hui"
+        val d = day?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return "Aujourd’hui"
         return d.format(DAY_TITLE).replaceFirstChar { it.titlecase(FR) }
     }
 
@@ -94,11 +94,11 @@ object Format {
         return list.joinToString(", ") { SHORT_DAYS[it - 1] }
     }
 
-    /** « à l'instant », « il y a 5 min », « il y a 2 h », sinon l'heure. */
+    /** « à l’instant », « il y a 5 min », « il y a 2 h », sinon l’heure. */
     fun ago(millis: Long, nowMillis: Long = System.currentTimeMillis()): String {
         val s = (nowMillis - millis) / 1000
         return when {
-            s < 60 -> "à l'instant"
+            s < 60 -> "à l’instant"
             s < 3600 -> "il y a " + (s / 60) + " min"
             s < 86_400 -> "il y a " + (s / 3600) + " h"
             else -> "il y a " + (s / 86_400) + " j"

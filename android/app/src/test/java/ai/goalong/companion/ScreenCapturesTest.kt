@@ -44,7 +44,7 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Rend chaque écran avec des données réalistes et l'enregistre en PNG (rendu natif Robolectric, taille Pixel).
+ * Rend chaque écran avec des données réalistes et l’enregistre en PNG (rendu natif Robolectric, taille Pixel).
  * Sert aussi de test de fumée : un écran qui plante fait échouer le test.
  * Dossier : propriété goalong.captures.dir, sinon build/captures.
  */
@@ -100,7 +100,7 @@ class ScreenCapturesTest {
              {"id":"s2","title":"Relire le diff Android","start":"14:00","end":"15:30","state":"active","fixed":false,"itemId":"a1"},
              {"id":"s3","title":"Sport","start":"18:00","end":"19:00","state":"planned","fixed":true}],
            "processes":[{"id":"p1","title":"Lot A : liaison Mac","project":"Goalong","status":"running"},
-                        {"id":"p2","title":"Lot B : app Android","project":"Goalong","status":"waitingForYou","question":"Installer l'APK sur le Pixel ?"}]}
+                        {"id":"p2","title":"Lot B : app Android","project":"Goalong","status":"waitingForYou","question":"Installer l’APK sur le Pixel ?"}]}
         """))
         return UiState(
             pairing = pairing,
@@ -140,7 +140,7 @@ class ScreenCapturesTest {
     private fun text(value: String) = compose.onNodeWithText(value, substring = true).assertExists()
 
     private fun panel(base: UiState, dialog: RequestDialog, password: String, dark: Boolean = false) {
-        // Compte à rebours : l'horloge de test n'avance pas toute seule (sinon l'attente ne finit pas).
+        // Compte à rebours : l’horloge de test n’avance pas toute seule (sinon l’attente ne finit pas).
         compose.mainClock.autoAdvance = dialog.retryAtMillis == null
         compose.setContent {
             GoalongTheme(dark = dark) {
@@ -171,11 +171,20 @@ class ScreenCapturesTest {
         shot("03-relier-erreur")
     }
 
-    @Test fun aujourdhui() { render(linkedState(Tab.TODAY)); text("Mis à jour il y a 1 min"); shot("04-aujourdhui") }
+    @Test fun aujourdhui() {
+        render(linkedState(Tab.TODAY))
+        text("Mis à jour il y a 1 min")
+        compose.onNodeWithText("Voir les limites").assertHasClickAction()
+        // Le plan en deux lignes sous les limites ; le détail est dans l'onglet.
+        text("14:00 · Relire le diff Android")
+        text("1 action faite sur 3 · 1 processus vous attend")
+        compose.onNodeWithText("Voir le plan").assertHasClickAction()
+        shot("04-aujourdhui")
+    }
 
     @Test fun limites() {
         render(linkedState(Tab.LIMITS))
-        // La protection a sa ligne ; « verrouillée » n'est écrit qu'une fois par limite.
+        // La protection a sa ligne ; « verrouillée » n’est écrit qu’une fois par limite.
         text("Autorise seulement quelques apps et sites")
         text("Bloque tous les sites")
         compose.onNodeWithText("tous les sites").assertDoesNotExist()
@@ -188,7 +197,7 @@ class ScreenCapturesTest {
         val dialog = RequestDialog(base.today!!.lists.first(), RequestKind.PAUSE_15, error = "Mot de passe incorrect. Essais restants : 4.")
         panel(base, dialog, "Test123")
         text("Mot de passe incorrect. Essais restants : 4.")
-        // Un seul message d'erreur : l'aide sur les majuscules se tait quand le Mac a répondu.
+        // Un seul message d’erreur : l’aide sur les majuscules se tait quand le Mac a répondu.
         compose.onNodeWithText("majuscules", substring = true).assertDoesNotExist()
         shot("06-pause-mot-de-passe")
     }
@@ -203,7 +212,7 @@ class ScreenCapturesTest {
         assertTrue(compose.onAllNodesWithText("Relire le diff Android").fetchSemanticsNodes().size == 1)
         text("Attend votre réponse")
         shot("07-a-faire")
-        // Rien ne se coche ni ne s'ouvre : aucune ligne du plan n'est cliquable.
+        // Rien ne se coche ni ne s’ouvre : aucune ligne du plan n’est cliquable.
         compose.onNodeWithText("Relire le diff Android").assertHasNoClickAction()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Le plan se modifie dans Goalong sur le Mac", substring = true))
         text("Faites · 2")
@@ -243,7 +252,7 @@ class ScreenCapturesTest {
     }
 
     @Test fun aFairePlanIllisible() {
-        // Le reste a été lu, pas le plan : pas de bandeau commun, le message est dans l'onglet.
+        // Le reste a été lu, pas le plan : pas de bandeau commun, le message est dans l’onglet.
         render(linkedState(Tab.PLAN).copy(planError = "Réponse illisible du Mac."))
         text("Le plan n’a pas pu être lu.")
         text("Ce qui suit date de la lecture d’avant.")
@@ -290,7 +299,7 @@ class ScreenCapturesTest {
             error = GoalongJson.defaultMessage("throttled"), retryAtMillis = System.currentTimeMillis() + 42_000,
         )
         panel(base, dialog, "test123")
-        text("Réessaie dans 4")
+        text("Réessayez dans 4")
         text("\u00A0s.")
         compose.onNodeWithText("Valider").assertIsNotEnabled()
         shot("14-trop-d-essais-429")
@@ -305,15 +314,15 @@ class ScreenCapturesTest {
 
     @Test fun accesUsageNonDonne() {
         render(linkedState(Tab.SETTINGS).copy(usageAccess = false, lastUploadMillis = 0))
-        text("Rien n'est envoyé pour l'instant")
-        compose.onNodeWithText("Donner l'accès").assertHasClickAction()
+        text("Rien n’est envoyé pour l’instant")
+        compose.onNodeWithText("Donner l’accès").assertHasClickAction()
         shot("16-acces-usage-non-donne")
     }
 
     @Test fun aucunAppareil() {
         val base = linkedState(Tab.TODAY)
         render(base.copy(today = base.today!!.copy(devices = emptyList(), totalActiveSeconds = 0)))
-        text("Aucun usage de téléphone reçu aujourd'hui")
+        text("Aucun usage de téléphone reçu aujourd’hui")
         shot("17-aucun-appareil")
     }
 
@@ -331,7 +340,7 @@ class ScreenCapturesTest {
                 errorRetryAtMillis = System.currentTimeMillis() + 30_000,
             ),
         )
-        text("Réessaie dans ")
+        text("Réessayez dans ")
         compose.onNodeWithText("Réessayer").assertIsNotEnabled()
         shot("19-trop-de-demandes-429")
     }
@@ -350,14 +359,14 @@ class ScreenCapturesTest {
     }
 
     @Test fun cinqMotsDePasseFaux24h() {
-        // Journal 05:26Z : 5 mots de passe faux par 24 h et par appareil, puis attente jusqu'à 24 h.
+        // Journal 05:26Z : 5 mots de passe faux par 24 h et par appareil, puis attente jusqu’à 24 h.
         val base = linkedState(Tab.LIMITS)
         val retryAt = System.currentTimeMillis() + 86_280_000L
         val dialog = RequestDialog(base.today!!.lists.first(), RequestKind.PAUSE_15, error = AppViewModel.THROTTLED_TEXT, retryAtMillis = retryAt)
         panel(base.copy(requestRetryAtMillis = retryAt), dialog, "test123")
         text("Même le bon mot de passe doit attendre.")
-        // L'attente est écrite dans le dialogue et sur la liste derrière lui.
-        assertTrue(compose.onAllNodesWithText("Réessaie dans 23\u00A0h\u00A058 (demain ", substring = true).fetchSemanticsNodes().size >= 2)
+        // L’attente est écrite dans le dialogue et sur la liste derrière lui.
+        assertTrue(compose.onAllNodesWithText("Réessayez dans 23\u00A0h\u00A058 (demain ", substring = true).fetchSemanticsNodes().size >= 2)
         compose.onNodeWithText("Valider").assertIsNotEnabled()
         shot("25-cinq-mots-de-passe-faux-24h")
     }
@@ -365,7 +374,7 @@ class ScreenCapturesTest {
     @Test fun limitesEnAttente() {
         compose.mainClock.autoAdvance = false
         render(linkedState(Tab.LIMITS).copy(requestRetryAtMillis = System.currentTimeMillis() + 86_280_000L))
-        text("Trop de mots de passe faux. Réessaie dans 23\u00A0h\u00A058 (demain ")
+        text("Trop de mots de passe faux. Réessayez dans 23\u00A0h\u00A058 (demain ")
         compose.onNodeWithText("Pause 5 min").assertIsNotEnabled()
         compose.onNodeWithText("Arrêter cette fois").assertIsNotEnabled()
         shot("26-limites-en-attente")
@@ -375,7 +384,7 @@ class ScreenCapturesTest {
         val base = linkedState(Tab.SETTINGS)
         compose.setContent { GoalongTheme { Box { GoalongContent(base, vm, onScan = {}); UnpairPanel(base.pairing!!.macName) } } }
         text("Retirer la liaison ?")
-        text("Retire-le aussi sur le Mac")
+        text("Retirez-le aussi sur le Mac")
         shot("27-retirer-la-liaison")
     }
 
@@ -388,7 +397,7 @@ class ScreenCapturesTest {
 
     @Test fun macOccupe503() {
         render(linkedState(Tab.TODAY).copy(error = GoalongJson.defaultMessage(GoalongApi.BUSY), errorCode = GoalongApi.BUSY))
-        text("Le Mac n'a pas répondu à temps. Dernières données : il y a 1 min.")
+        text("Le Mac n’a pas répondu à temps. Dernières données : il y a 1 min.")
         compose.onNodeWithText("Réessayer").assertHasClickAction()
         shot("29-mac-occupe-503")
     }

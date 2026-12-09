@@ -86,7 +86,7 @@ class GoalongJsonTest {
         assertEquals(660, plan.agenda[0].endMinute)
         assertEquals(1440, plan.agenda[1].endMinute)
         assertEquals("OK ?", plan.processes.single().question)
-        // Lot I : la plage dit quelle action elle sert ; l'action dit quand elle est finie.
+        // Lot I : la plage dit quelle action elle sert ; l’action dit quand elle est finie.
         assertEquals("i1", plan.agenda[0].itemId)
         assertNull(plan.agenda[1].itemId)
         assertEquals("PR ouverte", plan.items.single().doneWhen)

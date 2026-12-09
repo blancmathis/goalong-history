@@ -60,7 +60,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
         item {
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Monogram("M", scheme.secondaryContainer, scheme.onSecondaryContainer)
+                    DeviceGlyph(DeviceKind.MAC)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(state.status?.macName ?: pairing.macName, style = MaterialTheme.typography.titleLarge)
@@ -79,14 +79,14 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
             }
         }
 
-        item { SectionTitle("Temps d'écran du téléphone") }
+        item { SectionTitle("Temps d’écran du téléphone") }
         item {
             SectionCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Envoyer au Mac", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Temps d'écran, déverrouillages et apps utilisées, toutes les 15 min, par Tailscale.",
+                            "Temps d’écran, déverrouillages et apps utilisées, toutes les 15 min, par Tailscale.",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -97,12 +97,12 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
                 if (state.usageEnabled) {
                     if (!state.usageAccess) {
                         Notice(
-                            "Rien n'est envoyé pour l'instant : Android doit d'abord autoriser Goalong à lire l'usage des apps (Réglages → Accès aux données d'utilisation → Goalong).",
+                            "Rien n’est envoyé pour l’instant : Android doit d’abord autoriser Goalong à lire l’usage des apps (Réglages › Accès aux données d’utilisation › Goalong).",
                             action = {
                                 TextButton(onClick = {
                                     try { context.startActivity(UsageAccess.settingsIntent(context)) }
                                     catch (e: ActivityNotFoundException) { context.startActivity(UsageAccess.fallbackIntent()) }
-                                }) { Text("Donner l'accès") }
+                                }) { Text("Donner l’accès") }
                             },
                         )
                     } else {
@@ -125,7 +125,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
         item {
             SectionCard {
                 Text("Les échanges avec le Mac passent seulement par Tailscale, qui les chiffre. Si Tailscale est coupé sur ce téléphone, rien ne part.", style = MaterialTheme.typography.bodyMedium)
-                Text("Ton mot de passe Goalong n'est jamais gardé sur ce téléphone. Il sert une fois, pour la demande en cours.", style = MaterialTheme.typography.bodyMedium)
+                Text("Votre mot de passe Goalong n’est jamais gardé sur ce téléphone. Il sert une fois, pour la demande en cours.", style = MaterialTheme.typography.bodyMedium)
                 Text("Les limites se modifient sur le Mac. Ici, on les lit et on peut demander une pause.", style = MaterialTheme.typography.bodyMedium)
             }
         }
@@ -162,8 +162,8 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
 private const val UNPAIR_TITLE = "Retirer la liaison ?"
 
 private fun unpairText(macName: String) =
-    "Ce téléphone oubliera « $macName » et n'enverra plus son usage. " +
-        "Retire-le aussi sur le Mac : Goalong → Téléphone → appareils reliés."
+    "Ce téléphone oubliera « $macName » et n’enverra plus son usage. " +
+        "Retirez-le aussi sur le Mac : Goalong › Téléphone › appareils reliés."
 
 @Composable
 private fun UnpairButton(onClick: () -> Unit) {
@@ -172,7 +172,7 @@ private fun UnpairButton(onClick: () -> Unit) {
 }
 
 /**
- * Le dialogue « Retirer la liaison ? » dessiné dans l'écran, sur un voile. Sert aux captures : Robolectric
+ * Le dialogue « Retirer la liaison ? » dessiné dans l’écran, sur un voile. Sert aux captures : Robolectric
  * ne rend pas les fenêtres de dialogue. Même titre, même texte, mêmes boutons, mêmes formes M3.
  */
 @Composable

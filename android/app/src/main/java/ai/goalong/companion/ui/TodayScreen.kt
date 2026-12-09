@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 fun TodayScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues) {
     val scheme = MaterialTheme.colorScheme
     val today = state.today
+    val sections = remember(state.plan) { state.plan?.let(PlanLayout::sections) }
     LazyColumn(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -48,7 +50,7 @@ fun TodayScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues)
                 Text(Format.duration(today.totalActiveSeconds), style = MaterialTheme.typography.displaySmall, color = scheme.onPrimaryContainer)
                 val withMac = today.devices.any { isMacDevice(it) }
                 Text(
-                    if (withMac) "d'écran aujourd'hui, Mac et appareils" else "d'écran aujourd'hui sur tes appareils",
+                    if (withMac) "d’écran aujourd’hui, Mac et appareils" else "d’écran aujourd’hui sur vos appareils",
                     style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onPrimaryContainer,
                 )
@@ -59,7 +61,7 @@ fun TodayScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues)
         }
         if (today.devices.isEmpty()) {
             item {
-                Notice("Aucun usage de téléphone reçu aujourd'hui. Active « Envoyer au Mac » dans Réglages.")
+                Notice("Aucun usage de téléphone reçu aujourd’hui. Activez « Envoyer au Mac » dans Réglages.")
             }
         } else {
             item { SectionTitle("Par appareil") }
@@ -71,16 +73,20 @@ fun TodayScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues)
             }
         }
         val notable = today.lists.filter { it.blockingNow || it.pausedUntil != null || it.quota != null }
-        item { SectionTitle("Limites") }
+        item { SectionTitle("Limites", action = "Voir les limites", onAction = { vm.selectTab(Tab.LIMITS) }) }
         item {
             SectionCard {
                 if (notable.isEmpty()) {
-                    Text("Aucune limite active pour l'instant.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                    Text("Aucune limite active pour l’instant.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 } else {
                     notable.forEach { ListSummaryRow(it) }
                 }
-                TextButton(onClick = { vm.selectTab(Tab.LIMITS) }, modifier = Modifier.align(Alignment.End)) { Text("Voir les limites") }
             }
+        }
+        // Le plan du jour en deux lignes ; le détail est dans l'onglet « À faire ».
+        if (sections != null && !sections.isEmpty) {
+            item { SectionTitle("À faire", action = "Voir le plan", onAction = { vm.selectTab(Tab.PLAN) }) }
+            item { PlanSummaryCard(sections) }
         }
         item { Spacer(Modifier.height(8.dp)) }
     }
@@ -91,11 +97,7 @@ private fun DeviceRow(d: DeviceToday, max: Long) {
     val scheme = MaterialTheme.colorScheme
     val isMac = isMacDevice(d)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Monogram(
-            if (isMac) "M" else d.name.firstOrNull()?.uppercase() ?: "T",
-            if (isMac) scheme.tertiaryContainer else scheme.secondaryContainer,
-            if (isMac) scheme.onTertiaryContainer else scheme.onSecondaryContainer,
-        )
+        DeviceGlyph(deviceKind(d.platform, d.name, d.id))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -113,7 +115,7 @@ private fun DeviceRow(d: DeviceToday, max: Long) {
             )
             Format.clock(d.asOf)?.let {
                 Spacer(Modifier.height(4.dp))
-                Text("Compté jusqu'à $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text("Compté jusqu’à $it", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
         }
     }
@@ -130,7 +132,35 @@ private fun ListSummaryRow(l: ListToday) {
     }
 }
 
-private fun isMacDevice(d: DeviceToday) = d.platform == "mac" || d.platform == "macos" || d.id == "mac"
+private fun isMacDevice(d: DeviceToday) = deviceKind(d.platform, d.name, d.id) == DeviceKind.MAC
+
+/** Ce qui est en cours (sinon ce qui vient), l'avancement, et ce qui attend une réponse. */
+@Composable
+private fun PlanSummaryCard(sections: PlanSections) {
+    val scheme = MaterialTheme.colorScheme
+    val current = sections.now.firstOrNull { it.kind != PlanRowKind.PROCESS }
+    val next = sections.today.firstOrNull()
+    val row = current ?: next
+    SectionCard {
+        if (row != null) {
+            Column {
+                Text(if (current != null) "En cours" else "Ensuite", style = MaterialTheme.typography.bodySmall, color = if (current != null) scheme.primary else scheme.onSurfaceVariant)
+                Text(
+                    (row.startMinute?.let { Format.minuteOfDay(it) + " · " } ?: "") + row.title,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+        } else if (sections.done.isNotEmpty() && sections.now.isEmpty()) {
+            Text("Tout est fait pour aujourd’hui.", style = MaterialTheme.typography.bodyLarge)
+        }
+        val waiting = sections.now.count { it.badge?.needsYou == true }
+        val facts = listOfNotNull(
+            PlanLayout.progressText(sections.doneItems, sections.countedItems).takeIf { sections.countedItems > 0 },
+            when (waiting) { 0 -> null; 1 -> "1 processus vous attend"; else -> "$waiting processus vous attendent" },
+        )
+        if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+    }
+}
 
 @Composable
 fun LoadingOrEmpty(state: UiState) {
@@ -157,7 +187,7 @@ fun Banners(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
     val error = state.error
     if (state.revoked) {
         Notice(
-            "« " + (state.pairing?.macName ?: "Le Mac") + " » a retiré ce téléphone. Relie-le à nouveau pour revoir ta journée et tes limites.",
+            "« " + (state.pairing?.macName ?: "Le Mac") + " » a retiré ce téléphone. Reliez-le à nouveau pour revoir votre journée et vos limites.",
             modifier = modifier,
             tone = NoticeTone.WARNING,
             action = { Button(onClick = vm::relink) { Text("Relier à nouveau") } },
@@ -173,15 +203,15 @@ fun Banners(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
         "unreachable" -> ("Mac injoignable.$last") to
             "Le Mac est peut-être en veille ou éteint. Sinon : Tailscale est coupé sur le Mac, ou « Liaison téléphone » est coupée dans Goalong sur le Mac."
         LinkGate.VPN_OFF -> ("Tailscale est coupé sur ce téléphone.$last") to
-            "Ouvre l'app Tailscale et active-la. Tant qu'elle est coupée, Goalong n'envoie rien et ne lit rien."
+            "Ouvrez l’app Tailscale et activez-la. Tant qu’elle est coupée, Goalong n’envoie rien et ne lit rien."
         LinkGate.VPN_NO_ROUTE -> ("Tailscale ne mène pas à ce Mac.$last") to
-            "Vérifie que Tailscale est actif sur ce téléphone, et que le Mac est dans le même compte Tailscale."
+            "Vérifiez que Tailscale est actif sur ce téléphone, et que le Mac est dans le même compte Tailscale."
         "disabled" -> ("La liaison téléphone est coupée sur le Mac.$last") to
-            "Pour la remettre : sur le Mac, Goalong → Téléphone → activer la liaison."
-        "throttled" -> ("Trop de demandes d'un coup." + (if (waitSeconds > 0) " " + Format.retryIn(waitSeconds, state.errorRetryAtMillis) else "") + last) to null
-        // 503 tardif : le Mac a laissé attendre la demande plus de 10 s, puis l'a abandonnée.
-        GoalongApi.BUSY -> ("Le Mac n'a pas répondu à temps.$last") to
-            "Le Mac est occupé ou sort de veille. Réessaie dans un instant."
+            "Pour la remettre : sur le Mac, Goalong › Téléphone › activer la liaison."
+        "throttled" -> ("Trop de demandes d’un coup." + (if (waitSeconds > 0) " " + Format.retryIn(waitSeconds, state.errorRetryAtMillis) else "") + last) to null
+        // 503 tardif : le Mac a laissé attendre la demande plus de 10 s, puis l’a abandonnée.
+        GoalongApi.BUSY -> ("Le Mac n’a pas répondu à temps.$last") to
+            "Le Mac est occupé ou sort de veille. Réessayez dans un instant."
         else -> null to null
     }
     if (text == null) {
