@@ -223,6 +223,16 @@ class CapabilityManifestTests(unittest.TestCase):
         self.fails(lambda value: value["network"]["declaredDestinations"].append({"purpose": "passive-upload"}))
         self.fails(lambda value: value["dataAccess"]["newInstallDefaults"].update(websiteSubmission=True))
 
+    def test_phone_link_stays_inbound_opt_in_and_bounded(self):
+        for key in self.value["network"]["phoneLink"]:
+            with self.subTest(field=key):
+                self.fails(lambda value: value["network"]["phoneLink"].pop(key))
+        for key, replacement in [("defaultEnabled", True), ("wildcardBind", True), ("localWiFi", True),
+                                 ("listEdits", True), ("outboundRequests", True)]:
+            with self.subTest(field=key):
+                self.fails(lambda value: value["network"]["phoneLink"].update({key: replacement}))
+        self.fails(lambda value: value["dataAccess"]["newInstallDefaults"].update(phoneLink=True))
+
     def test_new_sender_marker_is_distinct_from_retired_transport(self):
         self.assertNotEqual(generator.TRANSPORT_MARKERS["siteSubmission"], generator.TRANSPORT_MARKERS["commitmentUploader"])
         self.assertNotIn(b"URLSessionConfiguration.ephemeral", [generator.TRANSPORT_MARKERS["commitmentUploader"]])

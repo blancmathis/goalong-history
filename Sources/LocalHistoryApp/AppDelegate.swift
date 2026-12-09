@@ -436,6 +436,8 @@ import AppleScreenTime
                 // A protected red-screen range arms the guard like a severe block (T-048 B4).
                 BraiseRuntime.shared.guardSink = { BlockingRuntime.shared.setRedScreenGuard(until: $0, lock: $1) }
                 BraiseRuntime.shared.start()
+                // T-c1: listens only when « Liaison téléphone » is on (off by default).
+                PhoneLinkRuntime.shared.start()
                 KeyboardBacklightLimiter.shared.start()
                 let panel = MenuBarPanelModel(
                     state: captureState, modules: .shared, concentration: { ConcentrationRuntime.shared.controller },
@@ -931,6 +933,7 @@ import AppleScreenTime
             MainActor.assumeIsolated {
                 ConcentrationRuntime.shared.flushForTermination(); BraiseRuntime.shared.shutdown(); KeyboardBacklightLimiter.shared.stop()
                 MenuBarHelperHost.shared.stop()
+                PhoneLinkRuntime.shared.shutdown()
             }
             SoftwareUpdateManager.shared.stop()
             permissionTimer?.invalidate()

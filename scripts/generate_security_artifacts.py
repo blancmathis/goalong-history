@@ -26,6 +26,7 @@ FORBIDDEN_LOCAL_ENTITLEMENTS = {
     "com.apple.security.cs.disable-library-validation",
     "com.apple.security.get-task-allow",
 }
+PHONE_LINK_ROUTES = ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage"]
 TRANSPORT_MARKERS = {
     "codexAppServer": b"app-server",
     "managedOAuth": b"account/login/start",
@@ -409,6 +410,27 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
             "softwareUpdates": manifest_policy(info),
             "osEnforcedDeny": False,
             "jevClassification": {'trigger': 'explicit-jev-consent-and-computer-history', 'destination': 'https://api.typesafe.ai/v1/systemone', 'model': 'jev-1.13.0', 'method': 'POST', 'intervalSeconds': 15, 'windowSeconds': 15, 'consecutiveWarnings': 1, 'skipInactive': True, 'timedBreakSuspends': True, 'privateBrowsing': 'never-sent', 'requestMaximumBytes': 1600, 'acceptedInputTokensMaximum': 999, 'providerTokenizerKnown': False, 'responseMaximumBytes': 65536, 'resourceTimeoutSeconds': 12, 'redirects': 'refused', 'automaticRetry': False, 'authentication': 'user-owned-0600-api-key-file', 'payloadRetention': 'bounded-memory-only', 'extraVisibleText': 'separate-opt-in-with-existing-local-consent', 'workReference': 'explicitly-saved-800-byte-work-and-procrastination-criteria-owner-only', 'relevancePolicy': 'owner-work-and-procrastination-v4'},
+            # T-c1: inbound phone link (« Liaison téléphone »), off by default; see docs/NETWORK.md.
+            "phoneLink": {
+                "direction": "inbound",
+                "defaultEnabled": False,
+                "trigger": "explicit-member-switch",
+                "bindAddresses": ["tailscale-ipv4-100.64.0.0/10-on-utun", "127.0.0.1"],
+                "wildcardBind": False,
+                "localWiFi": False,
+                "port": 47731,
+                "developmentPort": 47732,
+                "transport": "HTTP/1.1-JSON-inside-Tailscale-WireGuard",
+                "peers": "tailscale-100.64.0.0/10-or-loopback-only",
+                "pairing": "single-use-8-symbol-code-600s-cancelled-after-5-failures",
+                "authentication": "per-device-bearer-token-32-random-bytes",
+                "tokenStorage": "sha256-only-0600-file",
+                "requestBodyMaximumBytes": 2 * 1024 * 1024,
+                "routes": PHONE_LINK_ROUTES,
+                "writes": "own-device-usage-days-only",
+                "listEdits": False,
+                "outboundRequests": False,
+            },
             "sitePairing": {"trigger": "native-confirmed-goalong-history-link", "path": "/api/goalong/v1/native/pairing/claim", "method": "POST", "codeLifetimeSeconds": 300, "singleUse": True, "redirects": "refused", "responseMaximumBytes": 8192, "tokenStorage": "user-owned-0600-file", "activityDataSent": False},
             "siteSubmission": {
                 "triggers": ["send-site", "native-reviewed-send-button", "native-consented-health-send-button", "native-reviewed-opt-in-schedule"],
@@ -460,6 +482,7 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
                 "websiteSubmission": False,
                 "remoteVerification": False,
                 "launchAtLogin": False,
+                "phoneLink": False,
             },
             "enforcement": "reviewed source policy and runtime validation; not an App Sandbox path allowlist",
         },

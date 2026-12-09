@@ -128,6 +128,18 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
         "timedBreakStopsRecorder": False,
     }:
         fail("Jev intervention safety contract differs from bounded opt-in local overlays")
+    expected_phone_link = {
+        "direction": "inbound", "defaultEnabled": False, "trigger": "explicit-member-switch",
+        "bindAddresses": ["tailscale-ipv4-100.64.0.0/10-on-utun", "127.0.0.1"], "wildcardBind": False, "localWiFi": False,
+        "port": 47731, "developmentPort": 47732, "transport": "HTTP/1.1-JSON-inside-Tailscale-WireGuard",
+        "peers": "tailscale-100.64.0.0/10-or-loopback-only", "pairing": "single-use-8-symbol-code-600s-cancelled-after-5-failures",
+        "authentication": "per-device-bearer-token-32-random-bytes", "tokenStorage": "sha256-only-0600-file",
+        "requestBodyMaximumBytes": 2 * 1024 * 1024,
+        "routes": ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage"],
+        "writes": "own-device-usage-days-only", "listEdits": False, "outboundRequests": False,
+    }
+    if value.get("network", {}).get("phoneLink") != expected_phone_link:
+        fail("phone link differs from the reviewed inbound opt-in contract")
     destinations = value.get("network", {}).get("declaredDestinations", [])
     if len(destinations) != 6 or {item.get("purpose") for item in destinations} != {
         "opt-in-jev-activity-classification", "managed-ChatGPT-analysis-after-explicit-consent", "explicit-selected-website-import", "explicit-website-pairing", "signed-software-updates", "explicit-ambiance-pack-download"

@@ -1,0 +1,330 @@
+#if os(macOS)
+import Foundation
+import LocalHistoryQueryCLI
+
+/// T-c1: answers the phone's requests (contract `.orchestrateur/T-c1-liaison-contrat.md`). No network here: the server
+/// hands it parsed requests, tests call it directly. Pairing, tokens and devices live here; data comes from the running
+/// controllers, read the same way as the pages and the CLI.
+@MainActor final class PhoneLinkService {
+    static let linkVersion = 1
+
+    struct Environment {
+        /// Wall time: pairing expiry, `lastSeen`, `now`. Blocking dates come from the controller's own clock.
+        var wallClock: () -> Date = Date.init // wall: shown times and the code's 10 min, never a block
+        var timeZone: () -> TimeZone = { TimeZone.autoupdatingCurrent }
+        var macName: () -> String = { PhoneLinkService.defaultMacName }
+        var goalongVersion: String = ProductIdentity.shortVersion ?? "dev"
+        var blocking: @MainActor () -> BlockingController? = { BlockingRuntime.shared.controller }
+        /// Where `device-usage/<appareil>/<jour>.json` lives (same folder as `goalong device-usage import`).
+        var usageRoot: URL = AppPaths.applicationSupportDirectory
+    }
+
+    private(set) var state: PhoneLinkState
+    private(set) var pairing: PhoneLinkPairingCode?
+    /// Any change the page shows: a device linked, removed or seen, the code used or cancelled.
+    var onChange: (() -> Void)?
+    var environment: Environment
+    private let store: PhoneLinkStore?
+    /// `lastSeen` is written at most once a minute per device (kept in memory meanwhile).
+    private var lastSavedSeen: [String: Date] = [:]
+
+    init(environment: Environment = Environment(), store: PhoneLinkStore? = .standard) {
+        self.environment = environment
+        self.store = store
+        state = store?.load(now: environment.wallClock()) ?? .fresh()
+    }
+
+    nonisolated static var defaultMacName: String {
+        let name = Host.current().localizedName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "Mac" : String(name.prefix(100))
+    }
+
+    var devices: [PhoneLinkDevice] { state.devices }
+
+    // MARK: Pairing (Mac side)
+
+    /// « Relier un téléphone »: a new single-use code for 10 min. Replaces any code still shown.
+    @discardableResult
+    func startPairing() -> PhoneLinkPairingCode? {
+        guard let code = PhoneLinkSecrets.newCode() else { return nil }
+        pairing = PhoneLinkPairingCode(code: code, expires: environment.wallClock().addingTimeInterval(PhoneLinkPairingCode.lifetime))
+        onChange?()
+        return pairing
+    }
+
+    func cancelPairing() {
+        guard pairing != nil else { return }
+        pairing = nil
+        onChange?()
+    }
+
+    /// The code still valid now, or nil (none, expired).
+    var currentPairing: PhoneLinkPairingCode? {
+        guard let pairing, pairing.expires > environment.wallClock() else { return nil }
+        return pairing
+    }
+
+    /// « Retirer »: its token stops working at once (401).
+    @discardableResult
+    func removeDevice(_ id: String) -> Bool {
+        let before = state.devices.count
+        state.devices.removeAll { $0.id == id }
+        guard state.devices.count != before else { return false }
+        persist()
+        onChange?()
+        return true
+    }
+
+    /// The pairing link the QR code holds.
+    func pairingURL(host: String, port: UInt16) -> String? {
+        guard let pairing = currentPairing else { return nil }
+        var components = URLComponents()
+        components.scheme = "goalong-link"; components.host = "pair"
+        components.queryItems = [
+            .init(name: "v", value: "\(Self.linkVersion)"), .init(name: "host", value: host), .init(name: "port", value: "\(port)"),
+            .init(name: "code", value: pairing.code), .init(name: "mac", value: environment.macName()),
+        ]
+        return components.string
+    }
+
+    // MARK: Requests
+
+    func handle(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
+        switch (request.method, request.path) {
+        case ("POST", "/v1/pair"): return pair(request)
+        case (_, "/v1/pair"): return .error(.notFound, "Route inconnue.")
+        default: break
+        }
+        guard let device = authenticate(request) else {
+            return .error(.unauthorized, "Téléphone non relié, ou retiré sur le Mac : reliez-le de nouveau.")
+        }
+        switch (request.method, request.path) {
+        case ("GET", "/v1/status"): return status(device)
+        case ("GET", "/v1/today"): return today(request)
+        case ("GET", "/v1/block-lists"): return blockLists()
+        case ("POST", "/v1/device-usage"): return deviceUsage(request, device: device)
+        default: return .error(.notFound, "Route inconnue.")
+        }
+    }
+
+    private func pair(_ request: PhoneLinkRequest) -> PhoneLinkResponse {
+        guard let body = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] else {
+            return .error(.badRequest, "JSON attendu.")
+        }
+        guard var pairing = currentPairing else {
+            self.pairing = nil
+            return .error(.notPaired, "Aucun code en cours : sur le Mac, ouvrez Téléphone › Relier un téléphone.")
+        }
+        guard let typed = body["code"] as? String, let code = PhoneLinkSecrets.normalizedCode(typed),
+              PhoneLinkSecrets.constantTimeEqual(code, pairing.code) else {
+            pairing.failures += 1
+            if pairing.failures >= PhoneLinkPairingCode.maximumFailures {
+                self.pairing = nil
+                onChange?()
+                return .error(.notPaired, "Code faux 5 fois : ce code est annulé. Créez-en un nouveau sur le Mac.")
+            }
+            self.pairing = pairing
+            return .error(.notPaired, "Code faux.", extra: ["remainingAttempts": PhoneLinkPairingCode.maximumFailures - pairing.failures])
+        }
+        guard let rawID = body["deviceId"] as? String, let uuid = UUID(uuidString: rawID) else {
+            return .error(.badRequest, "deviceId (uuid) manquant ou invalide.")
+        }
+        guard let platform = body["platform"] as? String, PhoneLinkDevice.platforms.contains(platform) else {
+            return .error(.badRequest, "platform doit valoir android, ios ou web.")
+        }
+        let name = Self.cleanText(body["deviceName"] as? String, maximum: 100) ?? Self.defaultName(platform)
+        let appVersion = Self.cleanText(body["appVersion"] as? String, maximum: 40)
+        let id = uuid.uuidString.lowercased()
+        guard state.devices.contains(where: { $0.id == id }) || state.devices.count < PhoneLinkState.maximumDevices else {
+            return .error(.badRequest, "Déjà \(PhoneLinkState.maximumDevices) appareils reliés : retirez-en un sur le Mac.")
+        }
+        guard let token = PhoneLinkSecrets.newToken() else { return .error(.disabled, "Le Mac n’a pas pu créer de jeton. Réessayez.") }
+        let now = environment.wallClock()
+        let device = PhoneLinkDevice(id: id, name: name, platform: platform, appVersion: appVersion,
+                                     tokenHash: PhoneLinkSecrets.tokenHash(token), pairedAt: now, lastSeen: now)
+        var next = state
+        next.devices.removeAll { $0.id == id }   // the same phone linked again: its old token stops working
+        next.devices.append(device)
+        // Single use: the code is gone whatever happens next.
+        self.pairing = nil
+        guard save(next) else {
+            onChange?()
+            return .error(.disabled, "Le Mac n’a pas pu enregistrer l’appareil. Créez un nouveau code.")
+        }
+        state = next
+        lastSavedSeen[id] = now
+        onChange?()
+        return .json(["deviceToken": token, "macId": state.macId, "macName": environment.macName(),
+                      "goalongVersion": environment.goalongVersion, "linkVersion": Self.linkVersion])
+    }
+
+    /// The device whose token this is (constant-time on the hash), and its `lastSeen` moved to now.
+    private func authenticate(_ request: PhoneLinkRequest) -> PhoneLinkDevice? {
+        guard let token = request.bearerToken, token.count <= 128 else { return nil }
+        let hash = PhoneLinkSecrets.tokenHash(token)
+        var found: Int?
+        for (index, device) in state.devices.enumerated() where PhoneLinkSecrets.constantTimeEqual(device.tokenHash, hash) { found = index }
+        guard let index = found else { return nil }
+        let now = environment.wallClock()
+        state.devices[index].lastSeen = now
+        let id = state.devices[index].id
+        if lastSavedSeen[id].map({ now.throttleElapsed(since: $0) >= 60 }) ?? true {
+            lastSavedSeen[id] = now
+            persist()
+            onChange?()
+        }
+        return state.devices[index]
+    }
+
+    // MARK: Routes
+
+    private func status(_ device: PhoneLinkDevice) -> PhoneLinkResponse {
+        let zone = environment.timeZone()
+        return .json([
+            "macName": environment.macName(), "goalongVersion": environment.goalongVersion, "linkVersion": Self.linkVersion,
+            "now": iso(environment.wallClock()), "timeZone": zone.identifier,
+            "device": ["id": device.id, "name": device.name, "lastSeen": device.lastSeen.map(iso) ?? NSNull()] as [String: Any],
+        ])
+    }
+
+    private func today(_ request: PhoneLinkRequest) -> PhoneLinkResponse {
+        let blocking = environment.blocking()
+        blocking?.refresh(enforceLast: false)
+        let todayKey = blocking?.todayUsage().day ?? GoalongDeviceUsageFile.dayString(environment.wallClock(), calendar: calendar)
+        guard let day = Self.day(request.query["day"], today: todayKey) else {
+            return .error(.badRequest, "day doit être une date AAAA-MM-JJ.")
+        }
+        let devices = GoalongDeviceUsageStore.days(on: day, root: environment.usageRoot).map { value -> [String: Any] in
+            ["id": value.device.id, "name": value.device.name, "platform": value.device.platform,
+             "activeSeconds": Int(value.screenOnSeconds.rounded()), "asOf": value.generatedAt ?? value.importedAt]
+        }
+        let total = devices.reduce(0) { $0 + ($1["activeSeconds"] as? Int ?? 0) }
+        var lists: [[String: Any]] = []
+        if let blocking, day == todayKey { lists = blocking.lists.map { todayRow($0, blocking: blocking) } }
+        return .json(["day": day, "devices": devices, "totalActiveSeconds": total, "lists": lists])
+    }
+
+    /// One list as it stands now: running, until when, next range, quota, pause.
+    private func todayRow(_ list: BlockList, blocking: BlockingController) -> [String: Any] {
+        let now = blocking.now, usage = blocking.todayUsage()
+        let over = blocking.activeBlocks.filter { $0.listIDs.contains(list.id) }
+        let windows = BlockingSchedule.windows(of: list.program, at: now, calendar: blocking.civilCalendar)
+        let next = windows.first { $0.start > now }
+        var row: [String: Any] = ["id": list.id.uuidString, "name": list.name, "mode": list.mode.rawValue,
+                                  "activeNow": !over.isEmpty]
+        let lock: BlockLock? = over.isEmpty
+            ? (next.flatMap { window in list.program.ranges.first { $0.id == window.rangeID }?.effectiveLock } ?? Self.strongestLock(list))
+            : over.map(\.lock).max { $0.strength < $1.strength }
+        row["protection"] = Self.protection(lock)
+        if let end = over.map(\.end).max() { row["activeUntil"] = iso(blocking.wallFrame(end)) }
+        if let next { row["nextRange"] = ["start": iso(blocking.wallFrame(next.start)), "end": iso(blocking.wallFrame(next.end))] }
+        if let limit = BlockingRules.effectiveQuotaSeconds(list, usage: usage) {
+            let used = BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage)
+            row["quota"] = ["limitSeconds": Int(limit.rounded()), "usedSecondsTotal": Int(used.rounded()),
+                            "remainingSeconds": max(0, Int((limit - used).rounded()))]
+        }
+        if let pause = blocking.pauseEnd(of: list.id, at: now) { row["pausedUntil"] = iso(blocking.wallFrame(pause)) }
+        return row
+    }
+
+    private func blockLists() -> PhoneLinkResponse {
+        guard let blocking = environment.blocking() else { return .json(["lists": [[String: Any]]()]) }
+        let lists = blocking.lists.map { list -> [String: Any] in
+            var row: [String: Any] = [
+                "id": list.id.uuidString, "name": list.name, "mode": list.mode.rawValue,
+                "protection": Self.protection(Self.strongestLock(list)),
+                "ranges": list.program.ranges.map { range -> [String: Any] in
+                    ["weekdays": range.weekdays.sorted(), "start": Self.clock(range.startMinute), "end": Self.clock(range.endMinute),
+                     "protection": Self.protection(range.effectiveLock)]
+                },
+                "apps": list.apps.map(\.bundleIdentifier).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } },
+                "sites": list.sites.map(\.pattern),
+            ]
+            if let minutes = list.quotaMinutesPerDay { row["quotaSecondsPerDay"] = minutes * 60 }
+            return row
+        }
+        return .json(["lists": lists])
+    }
+
+    /// The phone's day(s), stored as `goalong device-usage import` would; then the shared quota (r59 contract 3).
+    private func deviceUsage(_ request: PhoneLinkRequest, device: PhoneLinkDevice) -> PhoneLinkResponse {
+        let value: GoalongDeviceUsageImport
+        do { value = try GoalongDeviceUsageFile.parse(request.body, importedAt: environment.wallClock()) }
+        catch { return .error(.badRequest, String(describing: error)) }
+        // A phone writes only its own days: never another device's file.
+        guard value.device.id == device.id else {
+            return .error(.badRequest, "device.id doit être l’identifiant de ce téléphone (\(device.id)).")
+        }
+        do { try GoalongDeviceUsageStore.save(value, root: environment.usageRoot) }
+        catch { return .error(.disabled, String(describing: error)) }
+        let blocking = environment.blocking()
+        blocking?.refreshOtherDevices()
+        var quotas: [[String: Any]] = []
+        if let blocking {
+            let usage = blocking.todayUsage()
+            let own = value.days.first { $0.day == usage.day }
+            let asOf = iso(environment.wallClock())
+            for list in blocking.lists where list.quotaMinutesPerDay != nil {
+                let mine = own?.listUsage.first { $0.listId == list.id }?.seconds ?? 0
+                let others = max(0, BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage) - mine)
+                quotas.append(["listId": list.id.uuidString, "otherDevicesUsedSeconds": Int(others.rounded()), "asOf": asOf])
+            }
+        }
+        onChange?()
+        return .json(["accepted": true, "quotas": quotas])
+    }
+
+    // MARK: Helpers
+
+    private var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian); value.timeZone = environment.timeZone()
+        return value
+    }
+
+    private func iso(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = environment.timeZone()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.string(from: date)
+    }
+
+    /// Absent = today; else `YYYY-MM-DD`.
+    static func day(_ raw: String?, today: String) -> String? {
+        guard let raw, !raw.isEmpty else { return today }
+        return GoalongDeviceUsageFile.validDay(raw) ? raw : nil
+    }
+
+    static func clock(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60, minute % 60) }
+
+    /// The contract's three levels: « Libre » and « Difficile » are `none` (the phone cannot stop them anyway).
+    static func protection(_ lock: BlockLock?) -> String {
+        switch lock {
+        case .password: return "password"
+        case .locked: return "locked"
+        default: return "none"
+        }
+    }
+
+    static func strongestLock(_ list: BlockList) -> BlockLock? {
+        list.program.ranges.map(\.effectiveLock).max { $0.strength < $1.strength }
+    }
+
+    static func defaultName(_ platform: String) -> String {
+        switch platform { case "android": return "Android"; case "ios": return "iPhone"; default: return "Navigateur" }
+    }
+
+    static func cleanText(_ value: String?, maximum: Int) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines).filter { !$0.isNewline }
+        let clean = String(trimmed.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.map(Character.init))
+        return clean.isEmpty ? nil : String(clean.prefix(maximum))
+    }
+
+    private func persist() { _ = save(state) }
+
+    private func save(_ value: PhoneLinkState) -> Bool {
+        guard let store else { return true }
+        do { try store.save(value); return true } catch { return false }
+    }
+}
+#endif

@@ -126,6 +126,28 @@ The response is capped at 8 KiB. Goalong accepts only a token with scope `upload
 for the same origin. It saves the token in a private `0700` folder as a `0600` file. A failed
 or expired claim is not retried.
 
+### Phone link — inbound, opt-in
+
+« Liaison téléphone » lets the member's own phone read the day and send its screen time. It is off by
+default and listens only after the member switches it on in the page **Téléphone**. Then
+`PhoneLinkServer.swift` binds two exact addresses, never `0.0.0.0` and never the local Wi-Fi: the Mac's
+Tailscale IPv4 (100.64.0.0/10 on a `utun` interface) and `127.0.0.1`, port 47731 (47732 for Goalong
+Dev). A peer outside 100.64.0.0/10 or loopback is closed without an answer. Encryption comes from
+Tailscale's WireGuard tunnel; Goalong never uses Tailscale Funnel or a public `tailscale serve`. The
+macOS firewall may ask once whether Goalong may accept incoming connections.
+
+The exchange is HTTP/1.1 with JSON, one request per connection, a body of at most 2 MiB and
+`Content-Length` only. Pairing uses a single-use 8-symbol code, valid 10 minutes and shown only on the
+Mac (also as a QR code); 5 wrong codes cancel it. A paired device then sends a 32-byte random bearer
+token. The Mac keeps only its SHA-256, in `PhoneLink/devices.json` (folder `0700`, file `0600`).
+Removing a device on the Mac revokes it at once. Each peer is limited to 120 requests a minute.
+
+Routes: `POST /v1/pair`, `GET /v1/status`, `GET /v1/today` (devices' active time, lists, quotas,
+pauses), `GET /v1/block-lists` (read-only lists) and `POST /v1/device-usage` (the phone's own days,
+stored as `goalong device-usage import` would; a phone cannot write another device's file). Goalong
+sends nothing on its own: it only answers. The exact contract is kept with the task notes
+(`.orchestrateur/T-c1-liaison-contrat.md`); the security inventory lists it as `network.phoneLink`.
+
 ## Honest limitation
 
 The main app is not App-Sandboxed. Source-level restrictions on these reviewed paths are not an
