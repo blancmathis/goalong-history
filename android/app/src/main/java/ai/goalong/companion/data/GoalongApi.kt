@@ -13,11 +13,13 @@ import java.net.URL
 /**
  * Client HTTP du contrat « Liaison téléphone » v1. Appels bloquants : à lancer hors du fil principal.
  * Pas de redirection, pas de cache, réponse limitée à 2 Mo.
+ * Toute connexion passe par LinkGate : adresse Tailscale seulement, liée au VPN du téléphone.
  */
 class GoalongApi(
     private val host: String,
     private val port: Int,
     private val token: String? = null,
+    private val gate: LinkGate,
     private val connectTimeoutMs: Int = 6_000,
     private val readTimeoutMs: Int = 12_000,
 ) {
@@ -62,7 +64,8 @@ class GoalongApi(
 
     private fun call(method: String, path: String, body: JSONObject? = null, auth: Boolean = true): JSONObject {
         val connection = try {
-            URL(base + path).openConnection() as HttpURLConnection
+            // Lève « vpnOff » / « badHost » avant toute ouverture : dans ce cas, aucun octet ne part.
+            gate.open(host, URL(base + path))
         } catch (e: IOException) {
             throw unreachable(e)
         }
@@ -111,9 +114,9 @@ class GoalongApi(
     private fun unreachable(e: IOException) = GoalongApiException(
         code = "unreachable",
         message = if (e is SocketTimeoutException) {
-            "Le Mac ne répond pas. Vérifie que Tailscale est actif sur ce téléphone et que le Mac est allumé."
+            "Le Mac ne répond pas."
         } else {
-            "Mac injoignable. Vérifie Tailscale sur ce téléphone, que le Mac est allumé et que « Liaison téléphone » est activée dans Goalong."
+            "Mac injoignable."
         },
         httpStatus = 0,
     )

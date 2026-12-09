@@ -1,9 +1,13 @@
 package ai.goalong.companion.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
@@ -16,6 +20,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -133,13 +138,25 @@ fun GoalongContent(state: UiState, vm: AppViewModel, onScan: () -> Unit) {
             onDismissRequest = vm::cancelLink,
             title = { Text("Relier à un autre Mac ?") },
             text = {
-                Text(
-                    "Ce téléphone est relié à « " + state.pairing.macName + " ». Le relier à « " +
-                        (link.macName ?: link.host) + " » remplacera cette liaison.",
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Ce téléphone est relié à « " + state.pairing.macName + " ». Le relier à « " +
+                            (link.macName ?: link.host) + " » remplacera cette liaison.",
+                    )
+                    // Un refus du Mac (code faux, Mac injoignable…) s'affiche ici : l'écran « Relier » n'est pas visible.
+                    state.pairError?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodyMedium) }
+                }
             },
-            confirmButton = { Button(onClick = { vm.confirmPair(link) }, enabled = !state.pairBusy) { Text("Remplacer") } },
-            dismissButton = { TextButton(onClick = vm::cancelLink) { Text("Annuler") } },
+            confirmButton = {
+                Button(onClick = { vm.confirmPair(link) }, enabled = !state.pairBusy) {
+                    if (state.pairBusy) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (state.pairError != null && !state.pairBusy) "Réessayer" else "Remplacer")
+                }
+            },
+            dismissButton = { TextButton(onClick = vm::cancelLink, enabled = !state.pairBusy) { Text("Annuler") } },
         )
     }
 }

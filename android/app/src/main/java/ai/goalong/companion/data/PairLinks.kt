@@ -45,6 +45,7 @@ object PairLinks {
         if (colon > 0 && trimmed.count { it == ':' } == 1) {
             host = trimmed.substring(0, colon)
             port = trimmed.substring(colon + 1).toIntOrNull() ?: return Result.failure(IllegalArgumentException("Port invalide."))
+            if (port !in 1..65535) return Result.failure(IllegalArgumentException("Port invalide."))
         } else {
             host = trimmed
             port = DEFAULT_PORT
@@ -70,10 +71,15 @@ object PairLinks {
 /** Le téléphone ne parle qu'à une adresse Tailscale (100.64.0.0/10). En debug : aussi l'émulateur et la boucle locale. */
 object HostPolicy {
     fun isAllowed(host: String, allowDevHosts: Boolean): Boolean {
-        val octets = parseIpv4(host) ?: return false
-        if (octets[0] == 100 && octets[1] in 64..127) return true
+        if (isTailscale(host)) return true
         if (allowDevHosts && (host == "127.0.0.1" || host == "10.0.2.2")) return true
         return false
+    }
+
+    /** Adresse de la plage Tailscale 100.64.0.0/10. */
+    fun isTailscale(host: String): Boolean {
+        val octets = parseIpv4(host) ?: return false
+        return octets[0] == 100 && octets[1] in 64..127
     }
 
     fun parseIpv4(host: String): IntArray? {
@@ -81,7 +87,8 @@ object HostPolicy {
         if (parts.size != 4) return null
         val values = IntArray(4)
         for ((i, p) in parts.withIndex()) {
-            if (p.isEmpty() || p.length > 3 || !p.all(Char::isDigit)) return null
+            // Chiffres ASCII seulement, sans zéro en tête (« 064 » peut être lu en octal ailleurs).
+            if (p.isEmpty() || p.length > 3 || !p.all { c -> c in '0'..'9' } || (p.length > 1 && p[0] == '0')) return null
             val v = p.toInt()
             if (v > 255) return null
             values[i] = v

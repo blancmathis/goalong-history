@@ -53,13 +53,13 @@ class MockMacIntegrationTest {
         assertNotNull(link)
         val deviceId = "4f1c2a8e-0000-4000-8000-00000000abcd"
 
-        val wrong = runCatching { GoalongApi(link!!.host, link.port).pair("ZZZZZZZZ", deviceId, "Pixel", "0.1.0") }.exceptionOrNull() as GoalongApiException
+        val wrong = runCatching { GoalongApi(link!!.host, link.port, gate = TestGates.direct).pair("ZZZZZZZZ", deviceId, "Pixel", "0.1.0") }.exceptionOrNull() as GoalongApiException
         assertEquals("notPaired", wrong.code)
         assertEquals(4, wrong.remainingAttempts)
 
-        val paired = GoalongApi(link!!.host, link.port).pair(link.code, deviceId, "Pixel 11", "0.1.0")
+        val paired = GoalongApi(link!!.host, link.port, gate = TestGates.direct).pair(link.code, deviceId, "Pixel 11", "0.1.0")
         assertEquals("MacBook de test", paired.macName)
-        val api = GoalongApi(link.host, link.port, paired.deviceToken)
+        val api = GoalongApi(link.host, link.port, paired.deviceToken, TestGates.direct)
 
         val status = api.status()
         assertEquals(deviceId, status.device?.id)

@@ -3,7 +3,9 @@ package ai.goalong.companion.work
 import ai.goalong.companion.data.DeviceIdentity
 import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongApiException
+import ai.goalong.companion.data.LinkGate
 import ai.goalong.companion.data.PairingStore
+import ai.goalong.companion.data.forApp
 import ai.goalong.companion.data.UsageEvent
 import ai.goalong.companion.data.UsageReportBuilder
 import android.app.AppOpsManager
@@ -73,33 +75,55 @@ class UsageCollector(private val context: Context) {
     }
 }
 
+/** Ce qu'un envoi a fait : envoyé, rien envoyé (avec la raison), ou erreur. */
+sealed interface UploadOutcome {
+    data object Sent : UploadOutcome
+    data class Skipped(val reason: String) : UploadOutcome
+    data class Failed(val message: String) : UploadOutcome
+}
+
 /** Envoie l'usage du jour au Mac toutes les 15 min (minimum de WorkManager), si le réseau est là. */
 class UsageUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = upload(applicationContext).let { Result.success() }
+    override suspend fun doWork(): Result {
+        val store = PairingStore(applicationContext)
+        upload(applicationContext, store)
+        // Appareil retiré sur le Mac (401) : plus d'envoi toutes les 15 min. Le travail repart à l'appairage.
+        if (store.revoked) cancel(applicationContext)
+        return Result.success()
+    }
 
     companion object {
         private const val PERIODIC = "goalong-usage-upload"
         private const val NOW = "goalong-usage-upload-now"
 
-        /** Envoi immédiat (bloquant). Retourne null si tout va bien, sinon le message d'erreur. */
-        fun upload(context: Context): String? {
-            val store = PairingStore(context)
-            val pairing = store.load() ?: return null
-            if (!store.usageEnabled) return null
-            if (!UsageAccess.granted(context)) return "Accès aux données d'utilisation non donné."
+        /** Envoi immédiat (bloquant). Ne lit l'usage et n'ouvre le réseau que si l'envoi peut partir. */
+        fun upload(
+            context: Context,
+            store: PairingStore = PairingStore(context),
+            gate: LinkGate = LinkGate.forApp(context),
+        ): UploadOutcome {
+            val pairing = store.load() ?: return UploadOutcome.Skipped("Rien envoyé : ce téléphone n'est pas relié à un Mac.")
+            // Après un 401, le jeton est mort : ni lecture de l'usage, ni envoi du jeton.
+            if (store.revoked) return UploadOutcome.Skipped("Rien envoyé : ce téléphone a été retiré sur le Mac.")
+            if (!store.usageEnabled) return UploadOutcome.Skipped("Rien envoyé : « Envoyer au Mac » est coupé.")
+            if (!UsageAccess.granted(context)) {
+                return UploadOutcome.Skipped("Rien envoyé : Android n'a pas encore donné à Goalong l'accès aux données d'utilisation.")
+            }
             return try {
+                // Tailscale coupé : on s'arrête avant de lire 8 jours d'évènements.
+                gate.check(pairing.host)
                 val report = UsageCollector(context).collect(DeviceIdentity(store.deviceId, store.deviceName))
-                GoalongApi(pairing.host, pairing.port, pairing.token).sendUsage(report)
+                GoalongApi(pairing.host, pairing.port, pairing.token, gate).sendUsage(report)
                 store.recordUpload(true, null)
-                null
+                UploadOutcome.Sent
             } catch (e: GoalongApiException) {
                 if (e.code == "unauthorized") store.revoked = true
                 store.recordUpload(false, e.message)
-                e.message
+                UploadOutcome.Failed(e.message)
             } catch (e: RuntimeException) {
                 val message = "Lecture de l'usage impossible."
                 store.recordUpload(false, message)
-                message
+                UploadOutcome.Failed(message)
             }
         }
 

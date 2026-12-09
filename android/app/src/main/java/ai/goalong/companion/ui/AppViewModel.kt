@@ -5,6 +5,7 @@ import ai.goalong.companion.data.BlockList
 import ai.goalong.companion.data.DayPlan
 import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongApiException
+import ai.goalong.companion.data.LinkGate
 import ai.goalong.companion.data.ListToday
 import ai.goalong.companion.data.MacStatus
 import ai.goalong.companion.data.PairLink
@@ -13,11 +14,15 @@ import ai.goalong.companion.data.Pairing
 import ai.goalong.companion.data.PairingStore
 import ai.goalong.companion.data.RequestKind
 import ai.goalong.companion.data.Today
+import ai.goalong.companion.data.UsageReportBuilder
+import ai.goalong.companion.data.forApp
+import ai.goalong.companion.work.UploadOutcome
 import ai.goalong.companion.work.UsageAccess
 import ai.goalong.companion.work.UsageUploadWorker
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -51,6 +56,10 @@ data class UiState(
     val planLoaded: Boolean = false,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** Code de la dernière erreur de lecture : « unreachable », « vpnOff », « disabled », « throttled »… */
+    val errorCode: String? = null,
+    /** Après un 429 : pas de nouvel essai avant cette heure. */
+    val errorRetryAtMillis: Long? = null,
     val revoked: Boolean = false,
     val lastRefreshMillis: Long? = null,
     val usageEnabled: Boolean = true,
@@ -62,14 +71,19 @@ data class UiState(
     val message: String? = null,
 )
 
-class AppViewModel(app: Application) : AndroidViewModel(app) {
-    private val store = PairingStore(app)
+class AppViewModel @JvmOverloads constructor(
+    app: Application,
+    private val store: PairingStore = PairingStore(app),
+    private val gate: LinkGate = LinkGate.forApp(app),
+) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState(pairing = store.load(), revoked = store.revoked))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init { readLocal() }
 
-    private fun api(p: Pairing) = GoalongApi(p.host, p.port, p.token)
+    private var refreshAgain = false
+
+    private fun api(p: Pairing) = GoalongApi(p.host, p.port, p.token, gate)
 
     fun onResume() {
         readLocal()
@@ -98,9 +112,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Relier ----------
     fun onLink(raw: String) {
         val link = PairLinks.parse(raw, allowDevHosts = BuildConfig.DEBUG)
+        val invalid = "Ce QR code n'est pas un lien Goalong valide (il faut l'adresse Tailscale du Mac)."
         _state.update {
-            if (link == null) it.copy(pairError = "Ce QR code n'est pas un lien Goalong valide (il faut l'adresse Tailscale du Mac).")
-            else it.copy(pendingLink = link, pairError = null)
+            when {
+                link != null -> it.copy(pendingLink = link, pairError = null)
+                // Déjà relié : l'écran « Relier » n'est pas affiché, le message passe en bas de l'écran.
+                it.pairing != null -> it.copy(message = invalid)
+                else -> it.copy(pairError = invalid)
+            }
         }
     }
 
@@ -127,7 +146,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    GoalongApi(link.host, link.port).pair(link.code, store.deviceId, store.deviceName, BuildConfig.VERSION_NAME)
+                    // Contrat : nom de 100 signes au plus, sinon le Mac répond 400.
+                    val name = UsageReportBuilder.cleanText(store.deviceName, 100) ?: "Android"
+                    GoalongApi(link.host, link.port, gate = gate).pair(link.code, store.deviceId, name, BuildConfig.VERSION_NAME)
                 }
                 val pairing = Pairing(
                     host = link.host,
@@ -138,7 +159,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     goalongVersion = result.goalongVersion,
                     pairedAtMillis = System.currentTimeMillis(),
                 )
-                withContext(Dispatchers.IO) { store.save(pairing) }
+                try {
+                    withContext(Dispatchers.IO) { store.save(pairing) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Le Mac a accepté, mais le jeton n'a pas pu être rangé (Keystore) : le code est déjà consommé.
+                    _state.update { it.copy(pairBusy = false, pairError = "Enregistrement impossible. Crée un nouveau code sur le Mac.") }
+                    return@launch
+                }
                 _state.update {
                     UiState(pairing = pairing, message = "Relié à « " + result.macName + " ».")
                 }
@@ -151,10 +180,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: GoalongApiException) {
                 val text = when (e.code) {
                     "notPaired" -> e.message + (e.remainingAttempts?.let { " Essais restants : $it." } ?: " Crée un nouveau code sur le Mac si besoin.")
-                    "notFound", "badRequest" -> "Code refusé : il est faux ou a expiré (10 min). Crée un nouveau code sur le Mac."
+                    // Pas encore de jeton : un 401 sans détail veut dire « code refusé », pas « appareil retiré ».
+                    "unauthorized" -> "Code refusé : il est faux ou a expiré (10 min). Crée un nouveau code sur le Mac."
+                    "notFound" -> "Ce Mac ne connaît pas la liaison téléphone. Mets Goalong à jour sur le Mac."
+                    "unreachable" -> e.message + " Vérifie que le Mac est allumé et que « Liaison téléphone » est activée dans Goalong."
+                    // badRequest et le reste : le message du Mac dit ce qui ne va pas.
                     else -> e.message
                 }
                 _state.update { it.copy(pairBusy = false, pairError = text) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(pairBusy = false, pairError = "Réponse illisible du Mac. Réessaie.") }
             }
         }
     }
@@ -162,7 +199,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Données ----------
     fun refresh() {
         val pairing = _state.value.pairing ?: return
-        if (_state.value.refreshing) return
+        // Déjà en cours : on relira une fois à la fin (une pause vient peut-être d'être acceptée).
+        if (_state.value.refreshing) { refreshAgain = true; return }
+        // Après « trop de demandes » (429), on attend l'heure donnée par le Mac.
+        _state.value.errorRetryAtMillis?.let { if (System.currentTimeMillis() < it) return }
         _state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
             try {
@@ -177,11 +217,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         Loaded(status, today.await(), lists.await(), plan.await())
                     }
                 }
-                if (store.revoked) store.revoked = false
+                if (store.revoked) {
+                    store.revoked = false
+                    if (store.usageEnabled) UsageUploadWorker.schedule(getApplication())
+                }
                 _state.update {
                     it.copy(
                         refreshing = false,
                         error = null,
+                        errorCode = null,
+                        errorRetryAtMillis = null,
                         revoked = false,
                         status = loaded.status,
                         today = loaded.today,
@@ -193,10 +238,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: GoalongApiException) {
                 val revoked = e.code == "unauthorized"
-                if (revoked) store.revoked = true
-                _state.update { it.copy(refreshing = false, error = e.message, revoked = revoked || it.revoked) }
+                if (revoked) markRevoked()
+                val retryAt = e.retryAfterSeconds?.takeIf { it > 0 }?.let { System.currentTimeMillis() + it * 1000L }
+                _state.update {
+                    it.copy(refreshing = false, error = e.message, errorCode = e.code, errorRetryAtMillis = retryAt, revoked = revoked || it.revoked)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(refreshing = false, error = "Réponse illisible du Mac.", errorCode = "badResponse", errorRetryAtMillis = null) }
+            }
+            if (refreshAgain) {
+                refreshAgain = false
+                refresh()
             }
         }
+    }
+
+    /** 401 : le Mac a retiré ce téléphone. Plus aucun envoi d'usage avec ce jeton. */
+    private fun markRevoked() {
+        store.revoked = true
+        runCatching { UsageUploadWorker.cancel(getApplication()) }
     }
 
     private data class Loaded(val status: MacStatus, val today: Today, val lists: List<BlockList>?, val plan: Result<DayPlan?>)
@@ -220,8 +282,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _state.update { it.copy(dialog = null, message = text) }
                 refresh()
-            } catch (e: GoalongApiException) {
-                if (e.code == "unauthorized") store.revoked = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e !is GoalongApiException) {
+                    _state.update { it.copy(dialog = it.dialog?.copy(busy = false, error = "Réponse illisible du Mac. Réessaie.")) }
+                    return@launch
+                }
+                if (e.code == "unauthorized") markRevoked()
                 val retryAt = e.retryAfterSeconds?.takeIf { it > 0 }?.let { System.currentTimeMillis() + it * 1000L }
                 val text = when {
                     e.code == "wrongPassword" && e.remainingAttempts != null && !e.message.contains("essai") ->
@@ -240,10 +308,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Réglages ----------
     fun unpair() {
-        UsageUploadWorker.cancel(getApplication())
-        store.clear()
+        forget()
         _state.value = UiState(message = "Liaison retirée de ce téléphone.")
         readLocal()
+    }
+
+    /** Appareil retiré sur le Mac : une seule étape, on oublie l'ancienne liaison et l'écran « Relier » s'ouvre. */
+    fun relink() {
+        forget()
+        _state.value = UiState()
+        readLocal()
+    }
+
+    private fun forget() {
+        runCatching { UsageUploadWorker.cancel(getApplication()) }
+        store.clear()
     }
 
     fun setUsageEnabled(enabled: Boolean) {
@@ -261,9 +340,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.uploadBusy) return
         _state.update { it.copy(uploadBusy = true) }
         viewModelScope.launch {
-            val error = withContext(Dispatchers.IO) { UsageUploadWorker.upload(getApplication()) }
+            val outcome = withContext(Dispatchers.IO) { UsageUploadWorker.upload(getApplication(), store, gate) }
             readLocal()
-            _state.update { it.copy(uploadBusy = false, message = error ?: "Usage du téléphone envoyé au Mac.") }
+            val text = when (outcome) {
+                UploadOutcome.Sent -> "Usage du téléphone envoyé au Mac."
+                is UploadOutcome.Skipped -> outcome.reason
+                is UploadOutcome.Failed -> outcome.message
+            }
+            _state.update { it.copy(uploadBusy = false, message = text) }
         }
     }
 }

@@ -19,7 +19,7 @@ class GoalongApiTest {
 
     @After fun close() = server.close()
 
-    private fun api(token: String? = "jeton-de-test") = GoalongApi("127.0.0.1", server.port, token)
+    private fun api(token: String? = "jeton-de-test") = GoalongApi("127.0.0.1", server.port, token, TestGates.direct)
 
     private fun expectError(block: () -> Unit): GoalongApiException {
         try { block() } catch (e: GoalongApiException) { return e }
@@ -153,7 +153,7 @@ class GoalongApiTest {
     @Test fun closedPortIsUnreachable() {
         val port = server.port
         server.close()
-        val e = expectError { GoalongApi("127.0.0.1", port, "t", connectTimeoutMs = 1000).status() }
+        val e = expectError { GoalongApi("127.0.0.1", port, "t", TestGates.direct, connectTimeoutMs = 1000).status() }
         assertEquals("unreachable", e.code)
         assertEquals(0, e.httpStatus)
     }
