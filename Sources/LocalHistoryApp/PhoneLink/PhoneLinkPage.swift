@@ -19,7 +19,10 @@ struct PhoneLinkPage: View {
             VStack(alignment: .leading, spacing: 22) {
                 PageHeader(title: "Téléphone", subtitle: Self.subtitle)
                 linkGroup
-                if runtime.isEnabled { pairingGroup }
+                if runtime.isEnabled {
+                    pairingGroup
+                    webGroup
+                }
                 devicesGroup
                 if runtime.removalNotSaved { removalNotSaved }
                 rightsGroup
@@ -124,7 +127,7 @@ struct PhoneLinkPage: View {
                 }
                 Text("Scannez le QR code avec l’app Goalong du téléphone, ou tapez le code.")
                     .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
-                if let address = Self.webAddress(runtime.status, port: runtime.port) {
+                if let address = Self.webAddress(runtime.status, port: runtime.port, https: runtime.httpsHost) {
                     Text("iPhone ou autre navigateur : ouvrez \(address) dans Safari, puis tapez le code.")
                         .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled).accessibilityIdentifier("phone-link-web-address")
@@ -189,9 +192,56 @@ struct PhoneLinkPage: View {
 
     /// The address of the web page (T-c1 H), when the link listens. The address itself, never a name: the listener
     /// refuses any other `Host`.
-    static func webAddress(_ status: PhoneLinkRuntime.Status, port: UInt16) -> String? {
+    /// T-c1 J: the HTTPS address once chosen (the plain one no longer serves browsers).
+    static func webAddress(_ status: PhoneLinkRuntime.Status, port: UInt16, https: String? = nil) -> String? {
         guard case .listening(let address) = status else { return nil }
+        if let https { return PhoneLinkWeb.httpsOrigin(https) }
         return PhoneLinkWeb.origin(host: address, port: port)
+    }
+
+    // MARK: Web page (T-c1 J)
+
+    static let httpsOnText = "Adresse HTTPS par Tailscale : visible seulement de votre réseau Tailscale, jamais d’Internet (pas de Funnel). Si Tailscale est coupé sur le téléphone, la page ne s’ouvre pas : rien ne part vers un autre appareil."
+    static let httpsOffText = "Sans HTTPS, la page s’ouvre à l’adresse http. Utilisez-la seulement avec Tailscale connecté sur le téléphone : sinon, un autre appareil du réseau mobile pourrait recevoir votre mot de passe."
+
+    /// What « Activer l’adresse HTTPS » runs, shown before the click.
+    static func httpsCommand(httpsPort: UInt16, target: String) -> String {
+        "tailscale " + PhoneLinkTailscaleServe.enableArguments(httpsPort: httpsPort, target: target).joined(separator: " ")
+    }
+
+    private var webGroup: some View {
+        GoalongSettingsGroup(title: "Page web (iPhone)") {
+            VStack(alignment: .leading, spacing: 10) {
+                if let https = runtime.httpsHost {
+                    Text("Ouvrez \(PhoneLinkWeb.httpsOrigin(https)) dans Safari.")
+                        .font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("phone-link-https-address")
+                    Text(Self.httpsOnText).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Retirer l’adresse HTTPS") { Task { await runtime.disableHTTPS() } }
+                        .buttonStyle(LHSecondaryButtonStyle()).disabled(runtime.httpsBusy)
+                        .accessibilityIdentifier("phone-link-https-off")
+                } else {
+                    Label(Self.httpsOffText, systemImage: "exclamationmark.triangle")
+                        .font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
+                    if let target = runtime.httpsTarget {
+                        Text("Goalong lancera : \(Self.httpsCommand(httpsPort: runtime.httpsPort, target: target)). Réseau Tailscale seulement, jamais Funnel ; vos autres réglages Tailscale ne changent pas. Les navigateurs déjà reliés devront se relier de nouveau.")
+                            .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button("Activer l’adresse HTTPS") { Task { await runtime.enableHTTPS() } }
+                        .buttonStyle(LHSecondaryButtonStyle()).disabled(runtime.httpsBusy || runtime.httpsTarget == nil)
+                        .accessibilityIdentifier("phone-link-https-on")
+                }
+                if runtime.httpsBusy {
+                    Text("Tailscale…").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                }
+                if let message = runtime.httpsMessage {
+                    Text(message).font(.system(size: 12)).foregroundStyle(LHTheme.warning)
+                        .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("phone-link-https-message")
+                }
+            }
+        }
     }
 
     static func platformName(_ platform: String) -> String {

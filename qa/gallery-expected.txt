@@ -3291,3 +3291,4 @@ blocking-surfaces/demande-mot-de-passe-faux-verr-maj   # T-c1 F : nouveau rendu,
 programme/mot-de-passe-verr-maj   # T-c1 F : nouveau rendu, « Verr. Maj activé » dans « Arrêter avec le mot de passe… »
 programme/mot-de-passe-regle-verr-maj   # T-c1 F : nouveau rendu, arrêt d’une règle
 braise/arret-mot-de-passe-faux-verr-maj   # T-c1 F : nouveau rendu, arrêt de l’écran rouge
+telephone/code-et-appareil-   # T-c1 J : groupe « Page web (iPhone) » : adresse HTTPS, bouton Activer/Retirer

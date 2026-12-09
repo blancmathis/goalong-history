@@ -1,4 +1,5 @@
 #if os(macOS)
+import CryptoKit
 import Foundation
 
 /// T-c1 H: the web page the phone link serves itself, for a phone without the app (iPhone, any browser).
@@ -17,6 +18,30 @@ enum PhoneLinkWeb {
     /// The origin a browser names for the page this listener serves. A request's `Origin` is accepted only when it
     /// is exactly this text (see `PhoneLinkServer.refusal`).
     static func origin(host: String, port: UInt16) -> String { "http://\(host):\(port)" }
+
+    /// T-c1 J: the origin of the page served over HTTPS by `tailscale serve` (tailnet only), from its
+    /// `<name>.ts.net:<port>` (see `PhoneLinkTailscaleServe`).
+    static func httpsOrigin(_ hostPort: String) -> String { "https://\(hostPort)" }
+
+    /// T-c1 J: once the member chose HTTPS, the plain address no longer serves the page. A browser that opens it
+    /// (an old bookmark, Tailscale connected) gets this one: it empties the storage of the plain origin (the token
+    /// of a browser linked over HTTP) and goes to the HTTPS address. `hostPort` comes from `tailscale status`, checked
+    /// by `PhoneLinkTailscaleServe.isHostPort`; anything else gets no script.
+    static func movedResponse(to hostPort: String) -> PhoneLinkResponse {
+        let target = PhoneLinkTailscaleServe.isHostPort(hostPort) ? httpsOrigin(hostPort) + "/" : nil
+        let script = target.map { "try{localStorage.clear()}catch(e){}location.replace(\"\($0)\")" } ?? ""
+        let hash = "'sha256-" + Data(SHA256.hash(data: Data(script.utf8))).base64EncodedString() + "'"
+        let link = target.map { "<p><a href=\"\($0)\">\($0)</a></p>" } ?? ""
+        let html = """
+        <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">\
+        <title>Goalong</title></head><body><p>Goalong s’ouvre maintenant en HTTPS.</p>\(link)\
+        \(script.isEmpty ? "" : "<script>\(script)</script>")</body></html>
+        """
+        return PhoneLinkResponse(status: 200, body: Data(html.utf8), contentType: "text/html; charset=utf-8", headers: [
+            "Content-Security-Policy: default-src 'none'; script-src \(hash); base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "Referrer-Policy: no-referrer", "X-Frame-Options: DENY",
+        ])
+    }
 
     /// The page or one of its files, or nil for any other request.
     static func response(_ request: PhoneLinkRequest) -> PhoneLinkResponse? {

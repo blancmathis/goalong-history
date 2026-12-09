@@ -139,7 +139,8 @@ of the link's own page (`http://<address>:<port>` of the listener; see « Web pa
 other than the listener's own `<address>:<port>`, a `/v1/` request the browser marks as not
 `same-origin` (`Sec-Fetch-Site`), or a `POST` that is not `application/json` is refused before anything
 is read from it, and no CORS header is ever sent. Encryption comes from
-Tailscale's WireGuard tunnel; Goalong never uses Tailscale Funnel or a public `tailscale serve`. The
+Tailscale's WireGuard tunnel; Goalong never uses Tailscale Funnel or a public `tailscale serve` (the
+optional HTTPS of the web page, below, is a tailnet-only `tailscale serve` the member turns on). The
 macOS firewall may ask once whether Goalong may accept incoming connections.
 
 The exchange is HTTP/1.1 with JSON, one request per connection and `Content-Length` only. A body is at
@@ -179,8 +180,34 @@ may still offer to save it, which the member should decline. Consequences the me
   clear towards another machine at that address, and that machine could serve its own page under the
   same origin. The page is never cached (`no-store`), so it does not open without the Mac; the member
   should use it with Tailscale connected only. The Android app refuses to speak without the VPN; a web
-  page has no such check. Serving the page over HTTPS on the tailnet name would close this risk and is
-  not done in v1.
+  page has no such check. « Activer l’adresse HTTPS » (below) closes this risk.
+
+Web page over HTTPS (T-c1 J). Off by default. In Réglages › Téléphone, « Activer l’adresse HTTPS » runs,
+once, the Tailscale app's own CLI (`/Applications/Tailscale.app/Contents/MacOS/tailscale`, no shell, at
+most 20 s each): `status --json` (this Mac's `<name>.ts.net`), `serve status --json`, then
+`serve --bg --https=47733 http://<tailscale address>:47731` (Goalong Dev: 47734 → 47732), then
+`serve status --json` again. Tailscale then answers `https://<name>.ts.net:47733` inside the tailnet with
+its own certificate and passes each request to the link's listener, keeping the `Host`. Goalong never
+runs `tailscale funnel`, never `serve reset`, and never touches another entry: a port already in the
+configuration (the member's own 443, 8443, a Funnel port…) is refused before anything is run; after the
+change the new entry must not be open to Funnel and every other entry, Funnel included, must be exactly
+as before, otherwise the page says so. « Retirer l’adresse HTTPS » runs `serve --https=47733 off`
+with the same checks. The other machines of the tailnet reach the same listener as before; nothing is
+open to the Internet.
+- Once HTTPS is on, the listener accepts the `Host` `<name>.ts.net:47733` and the `Origin`
+  `https://<name>.ts.net:47733`, and refuses the plain page's `Origin` (`http://<address>:<port>`):
+  no browser speaks to the link over plain HTTP any more. The Android app (no `Origin`, the address of
+  the QR code, VPN checked by the app) is unchanged. `GET /` at the plain address returns a short page
+  that empties the plain origin's `localStorage` and goes to the HTTPS address. Browsers linked before
+  (their token sits in the plain origin) are removed on the Mac; they pair again at the HTTPS address.
+- Why this closes the risk: with Tailscale off, `<name>.ts.net` does not lead to this Mac, and no other
+  machine holds its certificate, so the browser stops before sending a token or a password. Open the
+  page at the HTTPS address only (a home-screen icon made from the plain address must be made again).
+- All browsers arrive through Tailscale's proxy, i.e. from this Mac's own Tailscale address: that one
+  address may hold all 16 connections, and the 120 requests a minute are shared by them.
+- Not checked on a real Mac (a test must not change the member's Tailscale): the CLI's exact output,
+  the peer address the proxy uses, and Safari on a real iPhone. If the proxy's requests were refused,
+  the page fails closed; « Retirer l’adresse HTTPS » restores the plain address.
 - On an iPhone, the page added to the home screen has its own storage: it is paired on its own, and
   shows as a second device on the Mac.
 
