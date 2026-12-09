@@ -1,6 +1,7 @@
 package ai.goalong.companion.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
@@ -55,9 +56,17 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, action: String? = 
         Text(text, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, modifier = modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp))
         return
     }
-    Row(modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Toute la ligne se touche (cible large), sans la hauteur d'un bouton : même écart que les autres titres.
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.small)
+            .clickable(role = Role.Button, onClick = onAction)
+            .padding(start = 4.dp, end = 4.dp, top = 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Text(text, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        TextButton(onClick = onAction) { Text(action) }
+        Text(action, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
     }
 }
 

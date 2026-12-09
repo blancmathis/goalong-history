@@ -13,7 +13,7 @@ Téléphone (cette app)                         Mac (Goalong)
 - **Relier** : QR (scanner Google Play services, sans permission caméra), lien `goalong-link://pair?…` collé ou ouvert, ou adresse Tailscale + code `ABCD-EFGH`.
 - **Aujourd'hui** : temps d'écran du jour (Mac + téléphones), par appareil, limites actives.
 - **Limites** : état de chaque liste, quota commun, plages. Pause 5 / 15 min ou « Arrêter cette fois » avec le mot de passe Goalong (listes « Mot de passe » seulement).
-- **À faire** : plan du jour du Mac (intention, agenda, actions, agents), en lecture.
+- **À faire** : plan du jour du Mac, en lecture seule, rangé par état (En cours, Aujourd’hui, Faites, puis reportées ou abandonnées). Rien ne se coche ni ne s’ouvre. Résumé sur l’accueil.
 - **Réglages** : Mac relié, envoi de l'usage, retrait de la liaison.
 
 ## Règles
