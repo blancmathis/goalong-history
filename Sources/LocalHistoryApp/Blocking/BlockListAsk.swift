@@ -28,8 +28,10 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         var lines: [String]
         var weaker: String
         var passwordWords: String
+        /// Who asks: an agent (the CLI), or a linked phone named by the link (T-c1 M).
+        var requester = "Un agent"
         var text: String {
-            (["Un agent demande de modifier la liste « \(listName) ».", lines.map { "• " + $0 }.joined(separator: "\n"),
+            (["\(requester) demande de modifier la liste « \(listName) ».", lines.map { "• " + $0 }.joined(separator: "\n"),
               "Plus faible : " + weaker,
               "Entrez \(passwordWords) pour accepter. « Refuser » ne change rien."]).joined(separator: "\n\n")
         }
@@ -44,9 +46,12 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         var lastSeen: TimeInterval
         var outcome: Outcome?
         var presenter: BlockListAskPresenting?
-        init(id: UUID, request: GoalongFocusRequest, controller: BlockingController, prompt: Prompt, deadline: TimeInterval, now: TimeInterval) {
+        /// A phone's ask (T-c1 M): no poll keeps it alive (the phone may sleep), and its end goes to the link at once.
+        let onEnd: (@MainActor (UUID, GoalongFocusError?) -> Void)?
+        init(id: UUID, request: GoalongFocusRequest, controller: BlockingController, prompt: Prompt, deadline: TimeInterval, now: TimeInterval,
+             onEnd: (@MainActor (UUID, GoalongFocusError?) -> Void)? = nil) {
             self.id = id; self.request = request; self.controller = controller; self.prompt = prompt
-            self.deadline = deadline; self.lastSeen = now
+            self.deadline = deadline; self.lastSeen = now; self.onEnd = onEnd
         }
     }
 
@@ -72,8 +77,45 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         guard Self.timeoutRange.contains(timeout) else { throw GoalongFocusError.invalidArgument }
         var plain = request
         plain.flags.remove("--ask"); plain.options["--ask-timeout"] = nil; plain.wipeSecret()
+        switch try begin(plain, original: request, controller: controller, timeout: timeout, requester: nil, onEnd: nil) {
+        case .applied(let data): return data
+        case .asked(let ask): return try Self.pendingPayload(ask, now: uptime())
+        }
+    }
+
+    /// T-c1 M: the same ask for a linked phone (`POST /v1/requests`, kind `change`). `plain` is a `block-list put`
+    /// without `--ask` nor a password, built by the link from the phone's change. Same steps, same window (it names
+    /// the phone), same budget of windows as the agents'. The phone holds no lease: the ask lives until its deadline,
+    /// and `onEnd` (ask id, nil = applied) gives its end to the link.
+    enum PhoneStart: Equatable { case applied, pending(id: UUID, secondsLeft: Int) }
+    static let phoneTimeout = 300
+    func start(phone name: String, _ plain: GoalongFocusRequest, controller: BlockingController,
+               onEnd: @escaping @MainActor (UUID, GoalongFocusError?) -> Void) throws -> PhoneStart {
+        guard plain.command == "block-list put", !plain.flags.contains("--ask"), plain.secret == nil else { throw GoalongFocusError.invalidArgument }
+        let short = String(name.prefix(40))
+        switch try begin(plain, original: plain, controller: controller, timeout: Self.phoneTimeout,
+                         requester: "Le téléphone « \(short) »", onEnd: onEnd) {
+        case .applied: return .applied
+        case .asked(let ask): return .pending(id: ask.id, secondsLeft: max(0, Int((ask.deadline - uptime()).rounded(.up))))
+        }
+    }
+
+    /// Seconds before a new ask can open its window: another ask is open, the pause after a refusal, the hourly cap.
+    var secondsBeforeNextAsk: Int {
+        expire()
+        let now = uptime()
+        var wait = max(0, pauseUntil - now)
+        if let ask = pending { wait = max(wait, ask.outcome == nil ? ask.deadline - now : Self.leaseSeconds - (now - ask.lastSeen)) }
+        let recent = shown.filter { now - $0 < 3_600 }
+        if recent.count >= Self.perHour, let oldest = recent.min() { wait = max(wait, 3_600 - (now - oldest)) }
+        return max(1, Int(wait.rounded(.up)))
+    }
+
+    private enum Begin { case applied(Data), asked(Pending) }
+    private func begin(_ plain: GoalongFocusRequest, original request: GoalongFocusRequest, controller: BlockingController, timeout: Int,
+                       requester: String?, onEnd: (@MainActor (UUID, GoalongFocusError?) -> Void)?) throws -> Begin {
         // 1. A change no stop protects: applied now, as without --ask.
-        do { return try GoalongBlockingConfiguration.handle(plain, controller: controller) }
+        do { return .applied(try GoalongBlockingConfiguration.handle(plain, controller: controller)) }
         catch GoalongFocusError.locked {}
         // 2. What `--password-stdin` could do, without trying a password.
         let keys: Set<UUID?>
@@ -81,6 +123,12 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
             _ = try GoalongBlockingConfiguration.handle(plain, controller: controller, probe: true)
             throw GoalongFocusError.locked
         } catch BlockListAskProbe.needsPassword(let value) { keys = value }
+        // A phone weakens a list only when « Mot de passe » is its one protection (contract T-c1 M): with a
+        // « Difficile » or « Verrouillé » range in the list, the change is made on the Mac. Stricter than the agents' ask.
+        if onEnd != nil, let list = Self.envelopeList(plain.body).flatMap({ controller.list($0.id) }),
+           list.program.ranges.contains(where: { $0.effectiveLock == .typing || $0.effectiveLock == .locked }) {
+            throw GoalongFocusError.locked
+        }
         expire()
         let now = uptime()
         guard pending == nil, now >= pauseUntil else { throw GoalongFocusError.busy }
@@ -90,15 +138,16 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         let current = id.flatMap(controller.list) ?? Self.envelopeList(plain.body).flatMap { controller.list($0.id) }
         guard let current else { throw GoalongFocusError.locked }
         let next = plain.command == "block-list delete" ? nil : Self.envelopeList(plain.body)
-        let prompt = Self.prompt(current: current, next: next, keys: keys, profileName: controller.passwordProfileName)
-        let ask = Pending(id: UUID(), request: plain, controller: controller, prompt: prompt, deadline: now + Double(timeout), now: now)
+        var prompt = Self.prompt(current: current, next: next, keys: keys, profileName: controller.passwordProfileName)
+        if let requester { prompt.requester = requester }
+        let ask = Pending(id: UUID(), request: plain, controller: controller, prompt: prompt, deadline: now + Double(timeout), now: now, onEnd: onEnd)
         pending = ask; shown.append(now)
         let askID = ask.id
         ask.presenter = present(prompt, { [weak self] in self?.accept(askID, password: $0) }, { [weak self] in self?.decline(askID) })
         if runsTimer, timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { BlockListAsk.shared.expire() } }
         }
-        return try Self.pendingPayload(ask, now: now)
+        return .asked(ask)
     }
 
     /// `block-list ask-status ID`: pending, or the final answer once (then the ask is gone).
@@ -159,7 +208,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
     func expire() {
         guard let ask = pending else { stopTimerIfIdle(); return }
         let now = uptime()
-        if ask.outcome == nil, now >= ask.deadline || now - ask.lastSeen >= Self.leaseSeconds {
+        if ask.outcome == nil, now >= ask.deadline || (ask.onEnd == nil && now - ask.lastSeen >= Self.leaseSeconds) {
             finish(ask, .failed(.askTimeout), pause: true)
         }
         if ask.outcome != nil, now - ask.lastSeen >= Self.leaseSeconds { pending = nil }
@@ -177,6 +226,11 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         ask.outcome = outcome
         ask.presenter?.close(); ask.presenter = nil
         if pause { pauseUntil = uptime() + Self.pauseSeconds }
+        // A phone's ask: nobody polls this side, the link keeps the answer.
+        guard let onEnd = ask.onEnd else { return }
+        if pending === ask { pending = nil }
+        stopTimerIfIdle()
+        if case .failed(let error) = outcome { onEnd(ask.id, error) } else { onEnd(ask.id, nil) }
     }
     private func stopTimerIfIdle() {
         if pending == nil { timer?.invalidate(); timer = nil }

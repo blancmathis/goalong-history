@@ -82,7 +82,7 @@ import SwiftUI
         panel.level = .statusBar; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
-        panel.contentView = NSHostingView(rootView: BlockListAskBanner(listName: prompt.listName) { [weak self] in self?.showWindow() })
+        panel.contentView = NSHostingView(rootView: BlockListAskBanner(listName: prompt.listName, requester: prompt.requester) { [weak self] in self?.showWindow() })
         panel.orderFrontRegardless()
         banner = panel
     }
@@ -99,6 +99,7 @@ import SwiftUI
 /// The quiet banner shown over a full-screen app: no activation, no keyboard; « Voir » opens the window.
 struct BlockListAskBanner: View {
     let listName: String
+    var requester = "Un agent"
     let open: () -> Void
     static let height: CGFloat = 64
 
@@ -108,7 +109,7 @@ struct BlockListAskBanner: View {
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Demande de modification").font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text("Un agent demande de modifier « \(listName) ».")
+                Text("\(requester) demande de modifier « \(listName) ».")
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.85)
             }
             Spacer(minLength: 8)

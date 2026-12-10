@@ -50,11 +50,14 @@ import LocalHistoryQueryCLI
     /// The last wait the password check answered: the same wait again is not a new try.
     private var lastPasswordWait: Date?
     private let usageWriter = PhoneLinkUsageWriter()
+    /// T-c1 M: list changes asked from a phone and accepted on the Mac.
+    let changes = PhoneLinkChangeRequests()
 
     init(environment: Environment = Environment(), store: PhoneLinkStore? = .standard) {
         self.environment = environment
         self.store = store
         state = store?.load(now: environment.wallClock()) ?? .fresh()
+        changes.onChange = { [weak self] in self?.onChange?() }
     }
 
     nonisolated static var defaultMacName: String {
@@ -97,6 +100,7 @@ import LocalHistoryQueryCLI
         state.devices.removeAll { $0.id == id }
         lastSavedSeen[id] = nil
         wrongPasswords[id] = nil
+        changes.forget(deviceID: id)
         let saved = save(state)
         if !saved { unsavedRemoval = true }
         onChange?()
@@ -160,7 +164,13 @@ import LocalHistoryQueryCLI
         case ("POST", "/v1/requests"): return await release(request, device: device)
         case ("GET", "/v1/plan"): return plan(request)
         case ("POST", "/v1/unpair"): return unpair(device)
-        default: return .error(.notFound, "Route inconnue.")
+        default:
+            // A change request by its id: read it, or cancel it.
+            if let route = PhoneLinkChangeRequests.route(request.path) {
+                if request.method == "GET", !route.cancel { return changes.status(route.id, device: device) }
+                if request.method == "POST", route.cancel { return changes.cancel(route.id, device: device) }
+            }
+            return .error(.notFound, "Route inconnue.")
         }
     }
 
@@ -301,8 +311,8 @@ import LocalHistoryQueryCLI
                 "id": list.id.uuidString, "name": list.name, "mode": list.mode.rawValue,
                 "protection": Self.protection(Self.strongestLock(list)),
                 "ranges": list.program.ranges.map { range -> [String: Any] in
-                    ["weekdays": range.weekdays.sorted(), "start": Self.clock(range.startMinute), "end": Self.clock(range.endMinute),
-                     "protection": Self.protection(range.effectiveLock)]
+                    ["id": range.id.uuidString, "weekdays": range.weekdays.sorted(), "start": Self.clock(range.startMinute),
+                     "end": Self.clock(range.endMinute), "protection": Self.protection(range.effectiveLock)]
                 },
                 "apps": list.apps.map(\.bundleIdentifier).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } },
                 "sites": list.sites.map(\.pattern),
@@ -355,6 +365,8 @@ import LocalHistoryQueryCLI
         guard let body = (try? JSONSerialization.jsonObject(with: request.body)) as? [String: Any] else {
             return .error(.badRequest, "JSON attendu.")
         }
+        // T-c1 M: a list change takes its own path (no password from the phone, the Mac asks in its window).
+        if body["kind"] as? String == "change" { return changes.post(body, device: device, blocking: environment.blocking()) }
         guard let rawList = body["listId"] as? String, let listID = UUID(uuidString: rawList) else {
             return .error(.badRequest, "listId manquant ou invalide.")
         }
@@ -370,7 +382,7 @@ import LocalHistoryQueryCLI
             }
             what = .minutes(minutes)
         case "stopOnce": what = .stop
-        default: return .error(.badRequest, "kind doit valoir pause ou stopOnce.")
+        default: return .error(.badRequest, "kind doit valoir pause, stopOnce ou change.")
         }
         guard let blocking = environment.blocking() else { return .error(.disabled, "Le module Blocages est coupé sur le Mac.") }
         blocking.refresh(enforceLast: false)

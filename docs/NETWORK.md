@@ -128,7 +128,8 @@ or expired claim is not retried.
 
 ### Phone link — inbound, opt-in
 
-« Liaison téléphone » lets the member's own phone read the day and send its screen time. It is off by
+« Liaison téléphone » lets the member's own phone read the day, send its screen time, and ask for a list
+change that the Mac accepts (see « List changes » below). It is off by
 default and listens only after the member switches it on in the page **Téléphone**. Then
 `PhoneLinkServer.swift` binds one exact address, never `0.0.0.0` and never the local Wi-Fi: the Mac's
 Tailscale IPv4 (100.64.0.0/10 on a `utun` interface), port 47731. Without Tailscale nothing listens.
@@ -213,12 +214,31 @@ open to the Internet.
 
 Routes: `GET /`, `GET /manifest.webmanifest`, `GET /icon.svg`, `GET /apple-touch-icon.png` (the page,
 no data), `POST /v1/unpair` (the device removes itself), `POST /v1/pair`, `GET /v1/status`, `GET /v1/today` (devices' active time, lists, quotas,
-pauses), `GET /v1/block-lists` (read-only lists), `GET /v1/plan` (the day's items, agenda and agent
+pauses), `GET /v1/block-lists` (the lists, read), `GET /v1/plan` (the day's items, agenda and agent
 processes, without links or instructions) and `POST /v1/device-usage` (the phone's own days, stored as
 `goalong device-usage import` would; a phone cannot write another device's file). `POST /v1/requests`
 asks for a 5 or 15 minute pause, or « Arrêter cette fois », on a « Mot de passe » block only: the typed
 password goes through the block screen's own check (same tries and waits), and each device also has its
-own budget of 5 wrong passwords a day; a « Verrouillé » block is never lifted, and lists cannot be edited.
+own budget of 5 wrong passwords a day; a « Verrouillé » block is never lifted.
+
+List changes (T-c1 M): `POST /v1/requests` with `kind: "change"` asks to add a range (« Libre » or « Mot de
+passe »), remove a range, or set the daily quota of one list. It gives the phone no new power: the change
+becomes the `block-list put` an agent would send and takes the path of `goalong block-list put --ask`.
+- A change that only hardens, or that nothing protects, is applied at once (200), as without a password.
+- A change that weakens a « Mot de passe » list answers `202 pending` and opens the « Demande de
+  modification » window on the Mac. The window names the phone and says the change; the member types the
+  password **on the Mac** (same tries and waits as in the app). Nothing changes before « Accepter ». The
+  window stays 300 seconds, whether the phone reads or sleeps.
+- The phone never sends a password on this path: a `password` field is refused (400) and never tried.
+- Never by this path: removing a « Verrouillé » range, creating one, weakening a list that has a
+  « Verrouillé » or « Difficile » range, weakening a list while it blocks or under a program lock (403).
+  It never lifts a running block.
+- One window at a time, 60 seconds after a refusal, an expiry or a cancel, 6 windows an hour at most,
+  shared with the agents' asks (429 with the wait).
+- `GET /v1/requests/<id>` reads the request (`pending`, `applied`, `declined`, `expired`, `failed`) and
+  `POST /v1/requests/<id>/cancel` closes it. Requests are kept in memory only, for the phone that made
+  them, one hour after their end; removing the phone closes its open request.
+
 Uploaded days are accepted from 62 days back to tomorrow. Goalong sends nothing on its own: it only answers. The exact contract is kept with the task notes
 (`.orchestrateur/T-c1-liaison-contrat.md`); the security inventory lists it as `network.phoneLink`.
 
