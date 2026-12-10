@@ -158,10 +158,18 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
         },
         "wrongPasswordsPerDevicePerDay": 5,
         "routes": ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
-                   "POST /v1/requests", "GET /v1/plan", "POST /v1/unpair"],
-        "writes": "own-device-usage-days-and-password-checked-releases",
+                   "POST /v1/requests", "GET /v1/requests/<id>", "POST /v1/requests/<id>/cancel", "GET /v1/plan", "POST /v1/unpair"],
+        "writes": "own-device-usage-days-password-checked-releases-and-list-changes-accepted-on-the-mac",
         "releases": "pause-5-or-15-min-or-stop-once-password-lists-only-same-tries-and-waits-as-block-screen",
-        "listEdits": False, "outboundRequests": False,
+        "listEdits": {
+            "route": "POST /v1/requests kind=change", "changes": ["addRange", "removeRange", "setQuota"],
+            "path": "same-as-goalong-block-list-put-ask", "hardening": "applied-at-once-when-the-app-allows-it",
+            "weakening": "mac-window-password-typed-on-the-mac-300-seconds", "passwordFromPhone": "refused",
+            "lockedRanges": "never-weakened-never-created-from-a-phone", "runningBlock": "never-weakened-never-lifted",
+            "windows": "one-at-a-time-60-seconds-after-a-refusal-6-per-hour-shared-with-agents",
+            "requestStorage": "memory-only-one-hour-own-device-only",
+        },
+        "outboundRequests": False,
     }
     if value.get("network", {}).get("phoneLink") != expected_phone_link:
         fail("phone link differs from the reviewed inbound opt-in contract")

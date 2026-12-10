@@ -27,7 +27,20 @@ FORBIDDEN_LOCAL_ENTITLEMENTS = {
     "com.apple.security.get-task-allow",
 }
 PHONE_LINK_ROUTES = ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
-                     "POST /v1/requests", "GET /v1/plan", "POST /v1/unpair"]
+                     "POST /v1/requests", "GET /v1/requests/<id>", "POST /v1/requests/<id>/cancel", "GET /v1/plan", "POST /v1/unpair"]
+# T-c1 M: a list change asked from a phone, accepted on the Mac; see docs/NETWORK.md « Phone link ».
+PHONE_LINK_LIST_EDITS = {
+    "route": "POST /v1/requests kind=change",
+    "changes": ["addRange", "removeRange", "setQuota"],
+    "path": "same-as-goalong-block-list-put-ask",
+    "hardening": "applied-at-once-when-the-app-allows-it",
+    "weakening": "mac-window-password-typed-on-the-mac-300-seconds",
+    "passwordFromPhone": "refused",
+    "lockedRanges": "never-weakened-never-created-from-a-phone",
+    "runningBlock": "never-weakened-never-lifted",
+    "windows": "one-at-a-time-60-seconds-after-a-refusal-6-per-hour-shared-with-agents",
+    "requestStorage": "memory-only-one-hour-own-device-only",
+}
 # T-c1 H: the web page the link serves itself (no data, no token).
 PHONE_LINK_WEB_FILES = ["GET /", "GET /manifest.webmanifest", "GET /icon.svg", "GET /apple-touch-icon.png"]
 TRANSPORT_MARKERS = {
@@ -461,9 +474,9 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
                 },
                 "wrongPasswordsPerDevicePerDay": 5,
                 "routes": PHONE_LINK_ROUTES,
-                "writes": "own-device-usage-days-and-password-checked-releases",
+                "writes": "own-device-usage-days-password-checked-releases-and-list-changes-accepted-on-the-mac",
                 "releases": "pause-5-or-15-min-or-stop-once-password-lists-only-same-tries-and-waits-as-block-screen",
-                "listEdits": False,
+                "listEdits": PHONE_LINK_LIST_EDITS,
                 "outboundRequests": False,
             },
             "sitePairing": {"trigger": "native-confirmed-goalong-history-link", "path": "/api/goalong/v1/native/pairing/claim", "method": "POST", "codeLifetimeSeconds": 300, "singleUse": True, "redirects": "refused", "responseMaximumBytes": 8192, "tokenStorage": "user-owned-0600-file", "activityDataSent": False},
