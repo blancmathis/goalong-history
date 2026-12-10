@@ -269,7 +269,8 @@ import XCTest
         let blocked = text("quotaHint(1800, 45, true, false, true)")
         XCTAssertEqual(blocked, "Plus de temps permis affaiblirait la limite : impossible tant qu’elle bloque. Réessayez après la fin du blocage.")
         XCTAssertFalse(blocked.contains("validerez"))
-        XCTAssertFalse(text("quotaHint(null, 30, true, false, true)").contains("validerez"))
+        XCTAssertEqual(text("quotaHint(null, 30, true, false, true)"),
+                       "Un quota donnerait du temps permis chaque jour : la limite serait affaiblie. Impossible tant qu’elle bloque. Réessayez après la fin du blocage.")
         XCTAssertEqual(text("quotaHint(1800, 15, true, false, true)"), "Moins de temps permis : la limite est renforcée, appliqué tout de suite.", "what hardens still passes during the block")
         XCTAssertEqual(text("[quotaButton(1800, 45, true, false), quotaButton(1800, 45, true, true), quotaButton(1800, 45, false, false), quotaButton(1800, 15, true, false), quotaButton(null, 30, true, true)].join('|')"),
                        "Demander ce quota|Régler ce quota|Régler ce quota|Régler ce quota|Régler ce quota")

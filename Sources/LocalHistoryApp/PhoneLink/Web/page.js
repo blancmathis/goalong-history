@@ -308,7 +308,10 @@
     if (currentSeconds !== null && draft < currentSeconds) return 'Moins de temps permis : la limite est renforcée, appliqué tout de suite.';
     if (locked) return 'Plus de temps permis affaiblirait la limite : impossible par une demande, elle a une plage verrouillée.';
     // No promise of a window on the Mac: it would refuse the request.
-    if (blocking) return 'Plus de temps permis affaiblirait la limite : impossible tant qu’elle bloque. Réessayez après la fin du blocage.';
+    if (blocking) {
+      return (currentSeconds === null ? 'Un quota donnerait du temps permis chaque jour : la limite serait affaiblie. Impossible'
+        : 'Plus de temps permis affaiblirait la limite : impossible') + ' tant qu’elle bloque. Réessayez après la fin du blocage.';
+    }
     if (currentSeconds === null) return 'Un quota donne du temps permis chaque jour : la limite est affaiblie, ' + after;
     return 'Plus de temps permis : la limite est affaiblie, ' + after;
   }
