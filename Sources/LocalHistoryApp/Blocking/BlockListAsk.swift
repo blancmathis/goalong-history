@@ -124,7 +124,8 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
             throw GoalongFocusError.locked
         } catch BlockListAskProbe.needsPassword(let value) { keys = value }
         // A phone weakens a list only when « Mot de passe » is its one protection (contract T-c1 M): with a
-        // « Difficile » or « Verrouillé » range in the list, the change is made on the Mac. Stricter than the agents' ask.
+        // « Difficile » or « Verrouillé » range in the list, the change is made on the Mac. Since T-c1 R the probe
+        // above refuses the same lists for the agents' ask; this second check keeps the phone's rule in its own words.
         if onEnd != nil, let list = Self.envelopeList(plain.body).flatMap({ controller.list($0.id) }),
            list.program.ranges.contains(where: { $0.effectiveLock == .typing || $0.effectiveLock == .locked }) {
             throw GoalongFocusError.locked

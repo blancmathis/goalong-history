@@ -147,6 +147,29 @@ import XCTest
         XCTAssertEqual(c.snapshot.passwordLock?.failedAttempts, 0, "a refusal by lock never spends an attempt")
     }
 
+    /// T-c1 R: a list that mixes « Difficile » and « Mot de passe » keeps both stops. The password alone neither
+    /// deletes it nor weakens it (same rule as a phone's request), and the refusal spends no try.
+    func testAListWithADifficileRangeIsNeverWeakenedByThePasswordAlone() throws {
+        let mixed = list("Mêlée", [range(18, 20, .password), range(21, 23, .typing)])
+        let c = controller(try document([mixed]))
+        assertError(.locked) { try self.delete(mixed.id, c, password: "global-word") }
+        for change in [{ (value: inout BlockList) in value.program.ranges[0].lock = .free },
+                       { (value: inout BlockList) in value.program.ranges.remove(at: 0) },
+                       { (value: inout BlockList) in value.program.ranges[0].endMinute = 19 * 60 }] {
+            var weaker = mixed; change(&weaker)
+            let body = try JSONSerialization.data(withJSONObject: ["list": JSONSerialization.jsonObject(with: FocusJSON.encode(weaker))])
+            let args = ["put", "--if-match", try show(mixed.id, c), "--file", "/private/tmp/list.json"]
+            assertError(.locked) { _ = try GoalongBlockingConfiguration.handle(self.request(args, "global-word", file: body), controller: c) }
+        }
+        XCTAssertEqual(c.list(mixed.id), mixed)
+        XCTAssertEqual(c.snapshot.passwordLock?.failedAttempts, 0, "a refusal by lock never spends an attempt")
+        // The same list without its « Difficile » range: the password passes, as before.
+        let plain = list("Soir", [range(18, 20, .password)])
+        let other = controller(try document([plain]))
+        try delete(plain.id, other, password: "global-word")
+        XCTAssertNil(other.list(plain.id))
+    }
+
     // MARK: put
 
     func testPutCanWeakenAProtectedRangeOnlyWithThePassword() throws {

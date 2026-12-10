@@ -353,10 +353,12 @@ import XCTest
         let typing = list("Difficile", [range(21, 23, .typing)])
         let locked = list("Verrouillé", [range(21, 23, .locked)])
         let running = list("En cours", [range(9, 12, .password)])
-        let c = controller(try document([typing, locked, running]))
+        // T-c1 R: « Mot de passe » beside « Difficile ». The password alone no longer weakens the list (its first range here).
+        let mixed = list("Mêlée", [range(18, 20, .password), range(21, 23, .typing)])
+        let c = controller(try document([typing, locked, running, mixed]))
         XCTAssertTrue(c.activeBlocks.contains { $0.listIDs.contains(running.id) }, "fixture: the range runs at 10:00")
         var cases: [(String, () throws -> GoalongFocusRequest, (String?, String) throws -> GoalongFocusRequest)] = []
-        for item in [typing, locked] {
+        for item in [typing, locked, mixed] {
             cases.append(("delete \(item.name)", { try self.deleteRequest(item.id, c, "--ask") },
                           { mode, pw in try self.deleteRequest(item.id, c, mode, password: pw) }))
             var weaker = item; weaker.program.ranges[0].lock = .free
@@ -372,8 +374,13 @@ import XCTest
         }
         XCTAssertTrue(presented.isEmpty)
         XCTAssertEqual(c.snapshot.passwordLock?.failedAttempts, 0)
-        XCTAssertEqual(c.list(typing.id), typing); XCTAssertEqual(c.list(locked.id), locked)
+        XCTAssertEqual(c.list(typing.id), typing); XCTAssertEqual(c.list(locked.id), locked); XCTAssertEqual(c.list(mixed.id), mixed)
         XCTAssertEqual(c.list(running.id)?.program.ranges.first?.lock, .password)
+        // What makes the list stricter still passes, with or without the password.
+        var stricter = mixed; stricter.program.ranges.append(range(13, 14, .password))
+        _ = try send(putRequest(stricter, show(mixed.id, c), "--password-stdin", password: "global-word"), c)
+        XCTAssertEqual(c.list(mixed.id)?.program.ranges.count, 3)
+        XCTAssertTrue(presented.isEmpty)
     }
 }
 #endif
