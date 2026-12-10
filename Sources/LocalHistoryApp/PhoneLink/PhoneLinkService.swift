@@ -293,6 +293,19 @@ import LocalHistoryQueryCLI
             ? (next.flatMap { window in list.program.ranges.first { $0.id == window.rangeID }?.effectiveLock } ?? Self.strongestLock(list))
             : over.map(\.lock).max { $0.strength < $1.strength }
         row["protection"] = Self.protection(lock)
+        // Lot R: what the Mac knows beside the three levels. New keys only: an older phone ignores them.
+        row["lock"] = Self.lock(lock)
+        row["cover"] = list.effectiveAction == .cover
+        let stopped = blocking.stoppedProgramRangeEnds
+        if let end = list.program.ranges.compactMap({ stopped[$0.id] }).max() { row["stoppedUntil"] = iso(blocking.wallFrame(end)) }
+        if var soft = Self.softLimit(list) {
+            soft["warnedToday"] = usage.softWarned?.contains(list.id) == true
+            soft["graceUsedToday"] = usage.graceStarts?[list.id] != nil
+            if BlockingRules.graceRunning(list, usage: usage, at: now), let end = BlockingRules.graceEnd(list, usage: usage) {
+                soft["graceUntil"] = iso(blocking.wallFrame(end))
+            }
+            row["softLimit"] = soft
+        }
         if let end = over.map(\.end).max() { row["activeUntil"] = iso(blocking.wallFrame(end)) }
         if let next { row["nextRange"] = ["start": iso(blocking.wallFrame(next.start)), "end": iso(blocking.wallFrame(next.end))] }
         if let limit = BlockingRules.effectiveQuotaSeconds(list, usage: usage) {
@@ -306,19 +319,35 @@ import LocalHistoryQueryCLI
 
     private func blockLists() -> PhoneLinkResponse {
         guard let blocking = environment.blocking() else { return .json(["lists": [[String: Any]]()]) }
+        let stopped = blocking.stoppedProgramRangeEnds
         let lists = blocking.lists.map { list -> [String: Any] in
             var row: [String: Any] = [
                 "id": list.id.uuidString, "name": list.name, "mode": list.mode.rawValue,
                 "protection": Self.protection(Self.strongestLock(list)),
                 "ranges": list.program.ranges.map { range -> [String: Any] in
-                    ["id": range.id.uuidString, "weekdays": range.weekdays.sorted(), "start": Self.clock(range.startMinute),
-                     "end": Self.clock(range.endMinute), "protection": Self.protection(range.effectiveLock)]
+                    var row: [String: Any] = [
+                        "id": range.id.uuidString, "weekdays": range.weekdays.sorted(), "start": Self.clock(range.startMinute),
+                        "end": Self.clock(range.endMinute), "protection": Self.protection(range.effectiveLock),
+                        "lock": Self.lock(range.effectiveLock)]
+                    // Stopped for this time: the range does not block until the end of this occurrence.
+                    if let end = stopped[range.id] { row["stoppedUntil"] = iso(blocking.wallFrame(end)) }
+                    return row
                 },
                 "apps": list.apps.map(\.bundleIdentifier).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } },
                 "sites": list.sites.map(\.pattern),
                 "androidPackages": PhoneLinkAndroidPackages.packages(list),
+                // Lot R, new keys only (an older phone ignores them).
+                "lock": Self.lock(Self.strongestLock(list)),
+                "cover": list.effectiveAction == .cover,
+                // An exception lets a site through a blocking list only; in « autoriser seulement » the sites are the allowed ones.
+                "exceptions": list.mode == .block ? (list.exceptions ?? []).map(\.pattern) : [],
+                "androidParts": PhoneLinkAndroidPackages.parts(list).map { ["package": $0.package, "part": $0.part] },
             ]
             if let minutes = list.quotaMinutesPerDay { row["quotaSecondsPerDay"] = minutes * 60 }
+            if var soft = Self.softLimit(list) {
+                soft["graceSites"] = list.softLimit?.graceSites.map(\.pattern) ?? []
+                row["softLimit"] = soft
+            }
             return row
         }
         return .json(["lists": lists])
@@ -509,6 +538,18 @@ import LocalHistoryQueryCLI
         case .locked: return "locked"
         default: return "none"
         }
+    }
+
+    /// Lot R: the exact stop (« Libre », « Difficile », « Mot de passe », « Verrouillé »), beside `protection`.
+    static func lock(_ lock: BlockLock?) -> String { (lock ?? .free).rawValue }
+
+    /// Lot R: the times of a quota list's soft limit, in seconds. Nil = none (no quota, or neither time is set).
+    static func softLimit(_ list: BlockList) -> [String: Any]? {
+        guard list.quotaMinutesPerDay != nil, let soft = list.softLimit, soft.warnMinutes != nil || soft.graceMinutes != nil else { return nil }
+        var value: [String: Any] = [:]
+        if let warn = soft.warnMinutes { value["warnSeconds"] = warn * 60 }
+        if let grace = soft.graceMinutes { value["graceSeconds"] = grace * 60 }
+        return value
     }
 
     static func strongestLock(_ list: BlockList) -> BlockLock? {

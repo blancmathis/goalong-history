@@ -335,6 +335,154 @@ import XCTest
         XCTAssertEqual(PhoneLinkAndroidPackages.siteApps("x.com"), [], "x.com alone is not in the table: only its feeds are")
     }
 
+    // MARK: Lot R — what the Mac knows of a list beside the three levels
+
+    /// The `lists` of `GET /v1/block-lists` or `GET /v1/today`.
+    private func listRows(_ path: String, _ service: PhoneLinkService, token: String) async throws -> [[String: Any]] {
+        let value = try object(await service.handle(request("GET", path, token: token)))
+        return try XCTUnwrap(value["lists"] as? [[String: Any]])
+    }
+
+    /// « Difficile » is no longer read as « Libre »; the older key keeps its three values for an older phone.
+    func testListsGiveTheExactLockBesideTheOlderProtection() async throws {
+        func range(_ start: Int, _ lock: BlockLock?) -> BlockProgramRange {
+            BlockProgramRange(weekdays: Set(1...7), startMinute: start * 60, endMinute: (start + 1) * 60, lock: lock)
+        }
+        let hard = BlockList(name: "Difficile", sites: [.init(pattern: "video.example")], program: BlockProgram(ranges: [range(9, .typing), range(20, nil)]))
+        let mixed = BlockList(name: "Mêlée", sites: [.init(pattern: "tube.example")],
+                              program: BlockProgram(ranges: [range(13, .typing), range(15, .password), range(17, .locked), range(19, .free)]))
+        let empty = BlockList(name: "Sans plage", sites: [.init(pattern: "jeu.example")])
+        let service = service(try controller([hard, mixed, empty]))
+        let token = try await pair(service)
+        let rows = try await listRows("/v1/block-lists", service, token: token)
+        func row(_ list: BlockList, in rows: [[String: Any]]) throws -> [String: Any] { try XCTUnwrap(rows.first { $0["id"] as? String == list.id.uuidString }) }
+        func ranges(_ row: [String: Any], _ key: String) -> [String] { (row["ranges"] as? [[String: Any]] ?? []).compactMap { $0[key] as? String } }
+        XCTAssertEqual(try row(hard, in: rows)["lock"] as? String, "typing")
+        XCTAssertEqual(try row(hard, in: rows)["protection"] as? String, "none", "the older key keeps its three values")
+        XCTAssertEqual(ranges(try row(hard, in: rows), "lock"), ["typing", "free"])
+        XCTAssertEqual(ranges(try row(hard, in: rows), "protection"), ["none", "none"])
+        XCTAssertEqual(try row(mixed, in: rows)["lock"] as? String, "locked")
+        XCTAssertEqual(ranges(try row(mixed, in: rows), "lock"), ["typing", "password", "locked", "free"])
+        XCTAssertEqual(ranges(try row(mixed, in: rows), "protection"), ["none", "password", "locked", "none"])
+        XCTAssertEqual(try row(empty, in: rows)["lock"] as? String, "free")
+        // Today (10:00): the lock of the next range, as `protection` does; of the running block at 13:30.
+        var today = try await listRows("/v1/today", service, token: token)
+        XCTAssertEqual(try row(mixed, in: today)["lock"] as? String, "typing")
+        XCTAssertEqual(try row(mixed, in: today)["protection"] as? String, "none")
+        XCTAssertEqual(try row(hard, in: today)["lock"] as? String, "free", "its next range, at 20:00, is « Libre »")
+        XCTAssertEqual(try row(empty, in: today)["lock"] as? String, "free")
+        clock.now = ISO8601DateFormatter().date(from: "2026-11-25T15:30:00Z")!
+        today = try await listRows("/v1/today", service, token: token)
+        XCTAssertEqual(try row(mixed, in: today)["activeNow"] as? Bool, true)
+        XCTAssertEqual(try row(mixed, in: today)["lock"] as? String, "password")
+        XCTAssertEqual(try row(mixed, in: today)["protection"] as? String, "password")
+    }
+
+    func testListsGiveCoverExceptionsSoftLimitAndShortsAlone() async throws {
+        var videos = BlockList(name: "Vidéos", sites: ["youtube.com/shorts", "instagram.com"].map { .init(pattern: $0) },
+                               quotaMinutesPerDay: 30, action: .cover, exceptions: [.init(pattern: "instagram.com/direct")],
+                               softLimit: BlockSoftLimit(warnMinutes: 5, graceMinutes: 2, graceSites: [.init(pattern: "instagram.com/direct")]))
+        videos.program = BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...7), startMinute: 9 * 60, endMinute: 12 * 60, lock: .free)])
+        // The whole app is blocked too: the tab is not named a second time.
+        let all = BlockList(name: "Tout YouTube", sites: ["youtube.com", "youtube.com/shorts"].map { .init(pattern: $0) })
+        // Allowed sites are not exceptions, an allowed tab blocks nothing, and a soft limit without quota does nothing.
+        let work = BlockList(name: "Travail", mode: .allowOnly, sites: [.init(pattern: "youtube.com/shorts")],
+                             exceptions: [.init(pattern: "docs.example")], softLimit: BlockSoftLimit(warnMinutes: 5))
+        // The day's quota of « Vidéos » is already used on the Mac.
+        let clock = clock
+        var document = BlockingDocument(lists: [videos, all, work], passwordLock: try XCTUnwrap(BlockPasswordLock.make("code", at: clock.now)))
+        document.usage = BlockDayUsage(day: "2026-11-25", quotaSecondsUsed: [videos.id: 1800])
+        let blocking = BlockingController(document: document, clock: { clock.now }, store: nil, calendar: utc,
+            continuous: { clock.now.timeIntervalSince1970 }, boot: { "phone-link-test" }, runsTimers: false, runningApps: { [] })
+        addTeardownBlock { @MainActor in blocking.shutdown() }
+        let service = service(blocking)
+        let token = try await pair(service)
+        let rows = try await listRows("/v1/block-lists", service, token: token)
+        func row(_ list: BlockList, in rows: [[String: Any]]) throws -> [String: Any] { try XCTUnwrap(rows.first { $0["id"] as? String == list.id.uuidString }) }
+        let first = try row(videos, in: rows)
+        XCTAssertEqual(first["cover"] as? Bool, true)
+        XCTAssertEqual(first["exceptions"] as? [String], ["instagram.com/direct"])
+        XCTAssertEqual(first["androidPackages"] as? [String], ["com.instagram.android"], "unchanged: never a part in the older key")
+        XCTAssertEqual(first["androidParts"] as? [[String: String]], [["package": "com.google.android.youtube", "part": "shorts"]])
+        let soft = try XCTUnwrap(first["softLimit"] as? [String: Any])
+        XCTAssertEqual(soft["warnSeconds"] as? Int, 300)
+        XCTAssertEqual(soft["graceSeconds"] as? Int, 120)
+        XCTAssertEqual(soft["graceSites"] as? [String], ["instagram.com/direct"])
+        let second = try row(all, in: rows)
+        XCTAssertEqual(second["cover"] as? Bool, false)
+        XCTAssertEqual(second["exceptions"] as? [String], [])
+        XCTAssertEqual(second["androidPackages"] as? [String], ["com.google.android.youtube"])
+        XCTAssertEqual((second["androidParts"] as? [Any])?.count, 0)
+        XCTAssertNil(second["softLimit"])
+        let third = try row(work, in: rows)
+        XCTAssertEqual(third["exceptions"] as? [String], [])
+        XCTAssertEqual((third["androidParts"] as? [Any])?.count, 0)
+        XCTAssertNil(third["softLimit"], "a soft limit belongs to a quota")
+        // Today: the same times, and the day's state on the Mac.
+        var today = try row(videos, in: try await listRows("/v1/today", service, token: token))
+        XCTAssertEqual(today["cover"] as? Bool, true)
+        var state = try XCTUnwrap(today["softLimit"] as? [String: Any])
+        XCTAssertEqual(state["warnSeconds"] as? Int, 300)
+        XCTAssertEqual(state["graceSeconds"] as? Int, 120)
+        XCTAssertEqual(state["warnedToday"] as? Bool, false)
+        XCTAssertEqual(state["graceUsedToday"] as? Bool, false)
+        XCTAssertNil(state["graceUntil"])
+        XCTAssertNil(state["graceSites"], "the sites are a setting: read in block-lists")
+        XCTAssertNil(today["stoppedUntil"])
+        // The member takes « Finir en cours » on the Mac.
+        XCTAssertTrue(blocking.startGrace(listID: videos.id))
+        today = try row(videos, in: try await listRows("/v1/today", service, token: token))
+        state = try XCTUnwrap(today["softLimit"] as? [String: Any])
+        XCTAssertEqual(state["graceUsedToday"] as? Bool, true)
+        XCTAssertEqual(state["graceUntil"] as? String, "2026-11-25T10:02:00Z")
+        clock.now = ISO8601DateFormatter().date(from: "2026-11-25T10:03:00Z")!
+        today = try row(videos, in: try await listRows("/v1/today", service, token: token))
+        state = try XCTUnwrap(today["softLimit"] as? [String: Any])
+        XCTAssertEqual(state["graceUsedToday"] as? Bool, true)
+        XCTAssertNil(state["graceUntil"], "only while the extra time runs")
+    }
+
+    /// « Arrêter cette fois »: the range does not block until its end of this time, and the phone can read it.
+    func testAStopForThisTimeIsReadOnBothRoutesUntilTheRangeEnds() async throws {
+        var night = nightList()
+        night.program.ranges.append(BlockProgramRange(weekdays: Set(1...7), startMinute: 20 * 60, endMinute: 22 * 60, lock: .password))
+        let blocking = try controller([night])
+        let service = service(blocking)
+        let token = try await pair(service)
+        func ranges() async throws -> [[String: Any]] {
+            let rows = try await listRows("/v1/block-lists", service, token: token)
+            return try XCTUnwrap(rows.first?["ranges"] as? [[String: Any]])
+        }
+        func today() async throws -> [String: Any] {
+            let rows = try await listRows("/v1/today", service, token: token)
+            return try XCTUnwrap(rows.first)
+        }
+        var before = try await ranges()
+        XCTAssertNil(before[0]["stoppedUntil"]); XCTAssertNil(before[1]["stoppedUntil"])
+        let running = try await today()
+        XCTAssertNil(running["stoppedUntil"])
+        let stop = await service.handle(request("POST", "/v1/requests", token: token,
+            json: ["kind": "stopOnce", "listId": night.id.uuidString, "password": "code"]))
+        XCTAssertEqual(stop.status, 200)
+        before = try await ranges()
+        XCTAssertEqual(before[0]["stoppedUntil"] as? String, "2026-11-25T12:00:00Z")
+        XCTAssertNil(before[1]["stoppedUntil"], "the evening range was not stopped")
+        var row = try await today()
+        XCTAssertEqual(row["activeNow"] as? Bool, false)
+        XCTAssertEqual(row["stoppedUntil"] as? String, "2026-11-25T12:00:00Z")
+        XCTAssertEqual(row["nextRange"] as? [String: String], ["start": "2026-11-25T20:00:00Z", "end": "2026-11-25T22:00:00Z"])
+        // After its end, nothing is left of the stop: the next occurrence blocks again.
+        clock.now = ISO8601DateFormatter().date(from: "2026-11-25T12:00:01Z")!
+        before = try await ranges()
+        XCTAssertNil(before[0]["stoppedUntil"])
+        row = try await today()
+        XCTAssertNil(row["stoppedUntil"])
+        clock.now = ISO8601DateFormatter().date(from: "2026-11-26T09:30:00Z")!
+        row = try await today()
+        XCTAssertEqual(row["activeNow"] as? Bool, true)
+        XCTAssertNil(row["stoppedUntil"])
+    }
+
     private func usageBody(device: String, name: String = "Pixel 11", seconds: Double, listID: UUID) -> [String: Any] {
         ["schema": 1, "device": ["id": device, "name": name, "platform": "android"],
          "generatedAt": "2026-11-25T09:59:00Z", "timeZone": "UTC",
