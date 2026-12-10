@@ -126,10 +126,10 @@ class UsageUploadWorker(context: Context, params: WorkerParameters) : CoroutineW
             }
             return try {
                 // Tailscale coupé : on s’arrête avant de lire 8 jours d’évènements.
-                gate.check(pairing.host)
+                gate.check(pairing.host, pairing.tls)
                 val collector = UsageCollector(context)
                 val device = DeviceIdentity(store.deviceId, store.deviceName)
-                val api = GoalongApi(pairing.host, pairing.port, pairing.token, gate)
+                val api = GoalongApi(pairing.host, pairing.port, pairing.token, gate, tls = pairing.tls)
                 // Quota commun : les listes à quota du Mac et leurs paquets Android, lus à chaque envoi (une
                 // liste changée sur le Mac compte dès l’envoi suivant). Si cette lecture échoue, rien ne part.
                 val lists = ListPackages.from(api.blockLists())

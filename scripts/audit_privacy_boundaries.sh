@@ -328,7 +328,8 @@ while IFS= read -r match; do
     failed=true
   fi
 done < <(grep -R -nE 'URLSession|HTTPURLResponse|URLRequest' "${CODE_ROOTS[@]}" || true)
-# T-c1: the only listener is the opt-in phone link, bound to its exact Tailscale address (loopback in Goalong Dev and tests only).
+# T-c1: the only listener is the opt-in phone link, bound to its exact Tailscale address (loopback in Goalong Dev and tests only),
+# and, on a second switch, to the exact private (RFC 1918) address of the Wi-Fi with TLS (T-c1 P).
 PHONE_LINK_SERVER="$ROOT_DIR/Sources/LocalHistoryApp/PhoneLink/PhoneLinkServer.swift"
 while IFS= read -r match; do
   file="${match%%:*}"
@@ -1018,4 +1019,4 @@ if [[ "$failed" == true ]]; then
   exit 1
 fi
 
-echo "Privacy-boundary audit passed: sensitive capture APIs remain prohibited; Apple Screen Time and Agent Activity sources remain direct-read and read-only; the CLI cannot bypass Goalong consent; Agent Activity persists only bounded metadata; Process execution is confined to the fixed Codex bridge, bundled one-shot self-relauncher, confirmed single-service Goalong permission reset and same-executable Braise restoration guardian; public gamma APIs are confined to the Braise driver; private DisplayServices brightness is confined to the brightness-lock driver; output-only Ambiance audio is confined to one file with microphone APIs and rights prohibited everywhere; first-party networking is confined to confirmed website pairing, reviewed sends, separately consented bounded Jev classification and explicit pinned Ambiance pack downloads; the only listener is the opt-in phone link on its exact Tailscale address (loopback in Goalong Dev only); retired uploaders remain absent; the only remote Swift dependency is exact-pinned Sparkle for signed, user-approved updates."
+echo "Privacy-boundary audit passed: sensitive capture APIs remain prohibited; Apple Screen Time and Agent Activity sources remain direct-read and read-only; the CLI cannot bypass Goalong consent; Agent Activity persists only bounded metadata; Process execution is confined to the fixed Codex bridge, bundled one-shot self-relauncher, confirmed single-service Goalong permission reset and same-executable Braise restoration guardian; public gamma APIs are confined to the Braise driver; private DisplayServices brightness is confined to the brightness-lock driver; output-only Ambiance audio is confined to one file with microphone APIs and rights prohibited everywhere; first-party networking is confined to confirmed website pairing, reviewed sends, separately consented bounded Jev classification and explicit pinned Ambiance pack downloads; the only listener is the opt-in phone link on its exact Tailscale address, and on its exact private Wi-Fi address with pinned TLS by a second switch (loopback in Goalong Dev only); retired uploaders remain absent; the only remote Swift dependency is exact-pinned Sparkle for signed, user-approved updates."

@@ -86,7 +86,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
                     Column(Modifier.weight(1f)) {
                         Text("Envoyer au Mac", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Temps d’écran, déverrouillages et apps utilisées, toutes les 15 min, par Tailscale.",
+                            "Temps d’écran, déverrouillages et apps utilisées, toutes les 15 min, chiffrés.",
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                         )
@@ -130,7 +130,7 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
         item { SectionTitle("Sécurité") }
         item {
             SectionCard {
-                Text("Les échanges avec le Mac passent seulement par Tailscale, qui les chiffre. Si Tailscale est coupé sur ce téléphone, rien ne part.", style = MaterialTheme.typography.bodyMedium)
+                Text("Les échanges avec le Mac sont chiffrés : par Tailscale, ou par le Wi-Fi avec le certificat du Mac vérifié. Sinon, rien ne part.", style = MaterialTheme.typography.bodyMedium)
                 Text("Votre mot de passe Goalong n’est jamais gardé sur ce téléphone. Il sert une fois, pour la demande en cours.", style = MaterialTheme.typography.bodyMedium)
                 Text("Les limites se modifient sur le Mac. Ici, on les lit et on peut demander une pause.", style = MaterialTheme.typography.bodyMedium)
             }

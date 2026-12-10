@@ -159,7 +159,7 @@ struct PhoneLinkStore {
 }
 
 /// The Mac's addresses the link may listen on: Tailscale (100.64.0.0/10 on a `utun` interface) and loopback.
-/// Never 0.0.0.0, never the local Wi-Fi in v1.
+/// Never 0.0.0.0. T-c1 P: the local Wi-Fi's private address too, with TLS only (`wifiIPv4`).
 enum PhoneLinkAddress {
     struct Interface: Equatable { var name: String; var ipv4: String }
 
@@ -170,6 +170,20 @@ enum PhoneLinkAddress {
     }
 
     static func isLoopback(_ ip: String) -> Bool { ip == "127.0.0.1" }
+
+    /// T-c1 P: a private address of RFC 1918 (10/8, 172.16/12, 192.168/16), the local Wi-Fi's.
+    static func isPrivateLAN(_ ip: String) -> Bool {
+        let parts = ip.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
+        guard parts.count == 4, let a = parts[0], let b = parts[1], parts.allSatisfy({ $0.map { (0...255).contains($0) } ?? false }) else { return false }
+        return a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+    }
+
+    /// T-c1 P: the RFC 1918 IPv4 of the first `en` interface (Wi-Fi or Ethernet; never `utun` nor `bridge`), or nil.
+    static func wifiIPv4(_ interfaces: [Interface]) -> String? {
+        func number(_ name: String) -> Int { Int(name.dropFirst(2)) ?? Int.max }
+        return interfaces.filter { $0.name.hasPrefix("en") && isPrivateLAN($0.ipv4) }
+            .min { (number($0.name), $0.ipv4) < (number($1.name), $1.ipv4) }?.ipv4
+    }
 
     /// The first Tailscale IPv4 on a `utun` interface, or nil (Tailscale off or absent).
     static func tailscaleIPv4(_ interfaces: [Interface]) -> String? {

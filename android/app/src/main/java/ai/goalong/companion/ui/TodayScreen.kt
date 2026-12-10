@@ -201,9 +201,13 @@ fun Banners(state: UiState, vm: AppViewModel, modifier: Modifier = Modifier) {
     var why by rememberSaveable(state.errorCode) { mutableStateOf(false) }
     val waitSeconds = rememberWaitSeconds(state.errorRetryAtMillis)
     val last = if (state.today != null) state.lastRefreshMillis?.let { " Dernières données : " + Format.ago(it) + "." } ?: "" else ""
+    val wifi = state.pairing?.tls != null
     val (text, causes) = when (state.errorCode) {
-        "unreachable" -> ("Mac injoignable.$last") to
+        "unreachable" -> ("Mac injoignable.$last") to if (wifi) {
+            "Le Mac est peut-être en veille ou éteint. Sinon : ce téléphone n’est pas sur le même Wi-Fi que le Mac, le Mac a changé d’adresse (reliez de nouveau ce téléphone), ou « Par le Wi-Fi » est coupé dans Goalong sur le Mac."
+        } else {
             "Le Mac est peut-être en veille ou éteint. Sinon : Tailscale est coupé sur le Mac, ou « Liaison téléphone » est coupée dans Goalong sur le Mac."
+        }
         LinkGate.VPN_OFF -> ("Tailscale est coupé sur ce téléphone.$last") to
             "Ouvrez l’app Tailscale et activez-la. Tant qu’elle est coupée, Goalong n’envoie rien et ne lit rien."
         LinkGate.VPN_NO_ROUTE -> ("Tailscale ne mène pas à ce Mac.$last") to

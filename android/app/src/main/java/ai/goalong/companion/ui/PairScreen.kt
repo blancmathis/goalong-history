@@ -84,7 +84,7 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
         // QR lu : les trois étapes sont faites, il reste à confirmer.
         if (pending == null) {
             SectionCard {
-                Step(1, "Activez Tailscale sur ce téléphone et sur le Mac.")
+                Step(1, "Activez Tailscale sur ce téléphone et sur le Mac, ou mettez-les sur le même Wi-Fi.")
                 Step(2, "Sur le Mac : Goalong › Téléphone › Relier un téléphone.")
                 Step(3, "Scannez le QR code, ou tapez l’adresse et le code affichés.")
             }
@@ -138,7 +138,7 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
                 onValueChange = { address = it.filter { c -> c.isDigit() || c == '.' || c == ':' }.take(21) },
                 label = { Text("Adresse Tailscale du Mac") },
                 placeholder = { Text("100.x.y.z") },
-                supportingText = { Text("Exemple : 100.x.y.z. Le Mac l’affiche avec le QR code.") },
+                supportingText = { Text("Exemple : 100.x.y.z. Le Mac l’affiche avec le QR code. Par le Wi-Fi : scannez le QR, la saisie ne suffit pas.") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
@@ -174,7 +174,7 @@ fun PairScreen(state: UiState, vm: AppViewModel, onScan: () -> Unit, modifier: M
         }
 
         Text(
-            "Les échanges avec le Mac passent seulement par Tailscale, qui les chiffre. Si Tailscale est coupé, rien ne part de ce téléphone. Votre mot de passe Goalong n’est jamais gardé ici.",
+            "Les échanges avec le Mac sont chiffrés : par Tailscale, ou par le Wi-Fi avec le certificat du Mac vérifié (QR « Wi-Fi »). Sinon, rien ne part de ce téléphone. Votre mot de passe Goalong n’est jamais gardé ici.",
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
         )

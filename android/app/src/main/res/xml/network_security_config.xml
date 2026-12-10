@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Le Mac répond en HTTP sur son adresse Tailscale (100.64.0.0/10) : le chiffrement vient de WireGuard.
      Android ne sait pas limiter le HTTP en clair à une plage d'adresses : l'app refuse elle-même tout
-     autre hôte (voir HostPolicy). Aucun autre serveur n'est contacté en HTTP. -->
+     autre hôte (voir HostPolicy). Aucun autre serveur n'est contacté en HTTP.
+     Lien « Wi-Fi » (T-c1 P) : HTTPS vers une adresse privée du Wi-Fi ; la connexion a son propre contrôle
+     (PinnedTls : seul le certificat dont le QR donne l'empreinte est accepté), ces ancres ne servent pas. -->
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
     <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration">
         <trust-anchors>

@@ -4,6 +4,7 @@ import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
 import java.net.URLConnection
+import javax.net.ssl.HttpsURLConnection
 
 /** Réponse à « quel réseau VPN du téléphone mène à cet hôte ? ». */
 sealed interface VpnLookup {
@@ -28,23 +29,37 @@ fun interface VpnRoutes {
  * - La connexion est donc liée au réseau VPN du téléphone. Pas de VPN, ou pas de route : rien n’est
  *   ouvert, aucun octet ne part, et l’erreur dit que Tailscale est coupé.
  * - Build debug seulement : 127.0.0.1 et 10.0.2.2 (tests, émulateur) passent par le réseau ordinaire.
+ * - Lien « Wi-Fi » (T-c1 P, `pin` donné) : adresse privée (RFC 1918) seulement, HTTPS seulement, par le réseau
+ *   ordinaire sans proxy, et seul le certificat dont le QR donne l’empreinte est accepté (PinnedTls).
  */
 class LinkGate(private val allowDevHosts: Boolean, private val vpn: VpnRoutes) {
     /** Lève GoalongApiException si l’hôte est refusé ou si aucun VPN n’y mène. Ne touche pas au réseau. */
-    fun check(host: String) {
-        route(host)
+    fun check(host: String, pin: String? = null) {
+        route(host, pin)
     }
 
     /** Connexion HTTP vers l’hôte, pas encore ouverte. Sans proxy. */
-    fun open(host: String, url: URL): HttpURLConnection {
+    fun open(host: String, url: URL, pin: String? = null): HttpURLConnection {
         if (url.host != host) throw refused()
+        if (pin != null) {
+            route(host, pin)
+            if (!url.protocol.equals("https", ignoreCase = true)) throw refused()
+            val secure = url.openConnection(Proxy.NO_PROXY) as? HttpsURLConnection ?: throw refused()
+            secure.sslSocketFactory = PinnedTls.socketFactory(pin)
+            secure.hostnameVerifier = PinnedTls.hostnameVerifier(host)
+            return secure
+        }
         val opener = route(host)
         val connection = if (opener != null) opener(url) else url.openConnection(Proxy.NO_PROXY)
         return connection as? HttpURLConnection ?: throw refused()
     }
 
     /** Ouvreur lié au VPN, ou null pour un hôte de test (debug) qui passe par le réseau ordinaire. */
-    private fun route(host: String): ((URL) -> URLConnection)? {
+    private fun route(host: String, pin: String? = null): ((URL) -> URLConnection)? {
+        if (pin != null) {
+            if (PinnedTls.normalize(pin) != pin || !HostPolicy.isAllowedPinned(host, allowDevHosts)) throw refused()
+            return null
+        }
         if (!HostPolicy.isAllowed(host, allowDevHosts)) throw refused()
         if (!HostPolicy.isTailscale(host)) return null
         return when (val found = vpn.lookup(host)) {

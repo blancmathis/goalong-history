@@ -139,7 +139,7 @@ class AppViewModel @JvmOverloads constructor(
 
     private var refreshAgain = false
 
-    private fun api(p: Pairing) = GoalongApi(p.host, p.port, p.token, gate)
+    private fun api(p: Pairing) = GoalongApi(p.host, p.port, p.token, gate, tls = p.tls)
 
     fun onResume() {
         readLocal()
@@ -180,7 +180,7 @@ class AppViewModel @JvmOverloads constructor(
     // ---------- Relier ----------
     fun onLink(raw: String) {
         val link = PairLinks.parse(raw, allowDevHosts = BuildConfig.DEBUG)
-        val invalid = "Ce QR code n’est pas un lien Goalong valide (il faut l’adresse Tailscale du Mac)."
+        val invalid = "Ce QR code n’est pas un lien Goalong valide (il faut le QR « Tailscale » ou « Wi-Fi » affiché par Goalong sur le Mac)."
         _state.update {
             when {
                 link != null -> it.copy(pendingLink = link, pairError = null)
@@ -216,7 +216,7 @@ class AppViewModel @JvmOverloads constructor(
                 val result = withContext(Dispatchers.IO) {
                     // Contrat : nom de 100 signes au plus, sinon le Mac répond 400.
                     val name = UsageReportBuilder.cleanText(store.deviceName, 100) ?: "Android"
-                    GoalongApi(link.host, link.port, gate = gate).pair(link.code, store.deviceId, name, BuildConfig.VERSION_NAME)
+                    GoalongApi(link.host, link.port, gate = gate, tls = link.tls).pair(link.code, store.deviceId, name, BuildConfig.VERSION_NAME)
                 }
                 val pairing = Pairing(
                     host = link.host,
@@ -226,6 +226,7 @@ class AppViewModel @JvmOverloads constructor(
                     macName = result.macName,
                     goalongVersion = result.goalongVersion,
                     pairedAtMillis = System.currentTimeMillis(),
+                    tls = link.tls,
                 )
                 try {
                     withContext(Dispatchers.IO) { store.save(pairing) }

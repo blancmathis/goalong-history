@@ -286,8 +286,8 @@ object NoticeRefresh {
         if (store.revoked) return
         if (!NoticeStore(context).anyEnabled && !TodayWidget.hasInstances(context) && !GuardStore(context).enabled) return
         try {
-            gate.check(pairing.host)
-            val api = GoalongApi(pairing.host, pairing.port, pairing.token, gate)
+            gate.check(pairing.host, pairing.tls)
+            val api = GoalongApi(pairing.host, pairing.port, pairing.token, gate, tls = pairing.tls)
             // Jour absent = aujourd’hui du Mac.
             val today = api.today(null)
             val lists = runCatching { api.blockLists() }.getOrNull()

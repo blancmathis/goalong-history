@@ -75,4 +75,33 @@ class PairLinksTest {
         assertEquals(true, HostPolicy.isTailscale("100.127.255.255"))
         assertEquals(false, HostPolicy.isTailscale("127.0.0.1"))
     }
+
+    // T-c1 P : lien « Wi-Fi ».
+    @Test fun parsesTheWifiLinkWithItsFingerprint() {
+        val tls = "AB".repeat(32)
+        val link = PairLinks.parse("goalong-link://pair?v=1&host=192.168.1.20&port=47735&code=ABCDEFGH&mac=Mac&tls=$tls")
+        assertEquals("192.168.1.20", link?.host)
+        assertEquals(47735, link?.port)
+        assertEquals("ab".repeat(32), link?.tls)
+        assertNull(PairLinks.parse("goalong-link://pair?host=100.111.37.125&code=ABCDEFGH")?.tls)
+    }
+
+    @Test fun aPrivateAddressNeedsAValidFingerprint() {
+        val tls = "ab".repeat(32)
+        assertNull(PairLinks.parse("goalong-link://pair?host=192.168.1.20&port=47735&code=ABCDEFGH"))
+        assertNull(PairLinks.parse("goalong-link://pair?host=192.168.1.20&code=ABCDEFGH&tls=abc"))
+        assertNull(PairLinks.parse("goalong-link://pair?host=192.168.1.20&code=ABCDEFGH&tls="))
+        assertNull(PairLinks.parse("goalong-link://pair?host=100.111.37.125&code=ABCDEFGH&tls=$tls"))
+        assertNull(PairLinks.parse("goalong-link://pair?host=8.8.8.8&code=ABCDEFGH&tls=$tls"))
+        assertNull(PairLinks.parse("goalong-link://pair?host=127.0.0.1&code=ABCDEFGH&tls=$tls"))
+        assertNotNull(PairLinks.parse("goalong-link://pair?host=127.0.0.1&code=ABCDEFGH&tls=$tls", allowDevHosts = true))
+        assertTrue(PairLinks.manual("192.168.1.20", "ABCDEFGH").isFailure)
+    }
+
+    @Test fun privateLanRanges() {
+        for (ip in listOf("10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.1.20")) assertTrue(ip, HostPolicy.isPrivateLan(ip))
+        for (ip in listOf("172.15.0.1", "172.32.0.1", "192.169.0.1", "100.64.0.1", "127.0.0.1", "8.8.8.8", "192.168.01.1")) {
+            assertFalse(ip, HostPolicy.isPrivateLan(ip))
+        }
+    }
 }

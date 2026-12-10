@@ -19,6 +19,10 @@ import LocalHistoryQueryCLI
     static let developmentHTTPSPort: UInt16 = 47734
     /// `<name>.ts.net:<port>` once the member chose HTTPS and `tailscale serve` said yes.
     static let httpsHostKey = "goalong.phoneLink.httpsHost"
+    /// T-c1 P: « Par le Wi-Fi (sans Tailscale) », off by default; acts only while the link is on.
+    static let wifiEnabledKey = "goalong.phoneLink.wifi.enabled"
+    static let releaseWifiPort: UInt16 = 47735
+    static let developmentWifiPort: UInt16 = 47736
 
     enum Status: Equatable {
         case off
@@ -26,6 +30,16 @@ import LocalHistoryQueryCLI
         case starting
         /// On, but no Tailscale address on this Mac: nothing the phone can reach (in a release, nothing listens).
         case noTailscale
+        case listening(address: String)
+        case failed(String)
+    }
+
+    /// T-c1 P: the Wi-Fi listener (TLS, RFC 1918 address).
+    enum WifiStatus: Equatable {
+        case off
+        case starting
+        /// No private address on an `en` interface: the Mac is not on a local network.
+        case noNetwork
         case listening(address: String)
         case failed(String)
     }
@@ -40,6 +54,15 @@ import LocalHistoryQueryCLI
     @Published private(set) var httpsBusy = false
     /// The last HTTPS step's result, for the page (nil = nothing to say).
     @Published private(set) var httpsMessage: String?
+    /// T-c1 P: the member's Wi-Fi switch and its listener.
+    @Published private(set) var isWifiEnabled: Bool
+    @Published private(set) var wifiStatus: WifiStatus = .off
+    /// SHA-256 of the Mac's certificate, once the Wi-Fi listener has it (the QR code carries it).
+    @Published private(set) var wifiFingerprint: String?
+    let wifiPort: UInt16
+    private let tlsIdentity: () throws -> PhoneLinkTLSIdentity
+    private var wifiServer: PhoneLinkServer?
+    private var wifiState: PhoneLinkServer.State?
 
     let port: UInt16
     let httpsPort: UInt16
@@ -62,8 +85,14 @@ import LocalHistoryQueryCLI
     init(defaults: UserDefaults = GoalongDefaults.standard, port: UInt16? = nil, loopback: Bool? = nil,
          interfaces: @escaping () -> [PhoneLinkAddress.Interface] = PhoneLinkAddress.interfaces,
          makeService: @escaping @MainActor () -> PhoneLinkService = { PhoneLinkService() },
-         httpsPort: UInt16? = nil, tailscaleServe: PhoneLinkTailscaleServe = PhoneLinkTailscaleServe()) {
+         httpsPort: UInt16? = nil, tailscaleServe: PhoneLinkTailscaleServe = PhoneLinkTailscaleServe(),
+         wifiPort: UInt16? = nil, tlsIdentity: (() throws -> PhoneLinkTLSIdentity)? = nil) {
         self.defaults = defaults
+        self.wifiPort = wifiPort ?? (GoalongBuildChannel.current.isDevelopment ? Self.developmentWifiPort : Self.releaseWifiPort)
+        // Made (keychain) only when the Wi-Fi listener first starts.
+        let store = tlsIdentity == nil ? PhoneLinkTLSIdentityStore() : nil
+        self.tlsIdentity = tlsIdentity ?? { try store!.identity() } // swiftlint:disable:this force_unwrapping
+        isWifiEnabled = defaults.bool(forKey: Self.wifiEnabledKey)
         self.port = port ?? (GoalongBuildChannel.current.isDevelopment ? Self.developmentPort : Self.releasePort)
         self.httpsPort = httpsPort ?? (GoalongBuildChannel.current.isDevelopment ? Self.developmentHTTPSPort : Self.releaseHTTPSPort)
         self.tailscaleServe = tailscaleServe
@@ -91,6 +120,15 @@ import LocalHistoryQueryCLI
     }
 
     /// At launch: listens only when the member switched the link on.
+    /// T-c1 P: the Wi-Fi switch. Off stops the Wi-Fi listener only; the phones already linked by Wi-Fi stay linked
+    /// (they are refused nothing, they just cannot reach the Mac until it is on again).
+    func setWifiEnabled(_ on: Bool) {
+        defaults.set(on, forKey: Self.wifiEnabledKey)
+        isWifiEnabled = on
+        syncWifi()
+        revision += 1
+    }
+
     func start() {
         started = true
         if isEnabled { begin() }
@@ -99,7 +137,7 @@ import LocalHistoryQueryCLI
     func shutdown() { end(); retrySave(); saveRetryTimer?.invalidate(); saveRetryTimer = nil; started = false }
 
     /// The addresses with a listener now (tests, diagnostics).
-    var listenerHosts: [String] { [tailscaleServer, loopbackServer].compactMap { $0?.host } }
+    var listenerHosts: [String] { [tailscaleServer, loopbackServer, wifiServer].compactMap { $0?.host } }
 
     /// The Tailscale address the phone should use, when there is one.
     var tailscaleAddress: String? { PhoneLinkAddress.tailscaleIPv4(interfaces()) }
@@ -108,6 +146,12 @@ import LocalHistoryQueryCLI
     var pairingURL: String? {
         guard case .listening(let address) = status else { return nil }
         return service.pairingURL(host: address, port: port)
+    }
+
+    /// T-c1 P: the Wi-Fi pairing link, with the certificate's fingerprint; nil without a code or a Wi-Fi listener.
+    var wifiPairingURL: String? {
+        guard case .listening(let address) = wifiStatus, let wifiFingerprint else { return nil }
+        return service.pairingURL(host: address, port: wifiPort, fingerprint: wifiFingerprint)
     }
 
     // MARK: HTTPS (T-c1 J)
@@ -227,6 +271,7 @@ import LocalHistoryQueryCLI
         tailscaleServer?.stop(); tailscaleServer = nil
         loopbackServer?.stop(); loopbackServer = nil
         tailscaleState = nil; loopbackState = nil
+        stopWifi()
         serviceStorage?.cancelPairing()
         status = .off
     }
@@ -245,6 +290,65 @@ import LocalHistoryQueryCLI
             if let address { tailscaleServer = makeServer(host: address, tailscale: true) }
         }
         updateStatus()
+        syncWifi()
+    }
+
+    // MARK: Wi-Fi (T-c1 P)
+
+    /// Same rhythm as Tailscale: a failed listener or a new address gets a new listener at the next look (30 s).
+    private func syncWifi() {
+        guard isEnabled, isWifiEnabled else { stopWifi(); return }
+        let address = PhoneLinkAddress.wifiIPv4(interfaces())
+        if wifiServer == nil || wifiServer?.host != address {
+            wifiServer?.stop(); wifiServer = nil; wifiState = nil
+            if let address { wifiServer = makeWifiServer(host: address) }
+        }
+        updateWifiStatus()
+    }
+
+    private func stopWifi() {
+        wifiServer?.stop(); wifiServer = nil; wifiState = nil
+        wifiStatus = .off
+    }
+
+    private func updateWifiStatus() {
+        let address = wifiServer?.host ?? (wifiState == nil ? nil : PhoneLinkAddress.wifiIPv4(interfaces()))
+        wifiStatus = Self.wifiStatus(enabled: isEnabled && isWifiEnabled, address: address, state: wifiState)
+    }
+
+    static func wifiStatus(enabled: Bool, address: String?, state: PhoneLinkServer.State?) -> WifiStatus {
+        guard enabled else { return .off }
+        if case .failed(let message) = state { return .failed(message) }
+        guard let address else { return .noNetwork }
+        switch state {
+        case .ready: return .listening(address: address)
+        case .waiting(let message): return .failed(message)
+        case .starting, .failed, nil: return .starting
+        }
+    }
+
+    private func makeWifiServer(host: String) -> PhoneLinkServer? {
+        let identity: PhoneLinkTLSIdentity
+        do { identity = try tlsIdentity() } catch {
+            wifiState = .failed((error as? PhoneLinkTLSError)?.message ?? "Certificat du Mac indisponible.")
+            return nil
+        }
+        wifiFingerprint = identity.fingerprint
+        let server = PhoneLinkServer(host: host, port: wifiPort, tls: identity.identity) { [weak self] request, _ in
+            guard let self else { return .error(.disabled, "Liaison coupée.") }
+            return await self.answer(request)
+        }
+        server.onState = { [weak self, weak server] state in
+            Task { @MainActor in
+                guard let self, let server else { return }
+                self.serverState(state, from: server)
+            }
+        }
+        do { try server.start() } catch {
+            wifiState = .failed("Écoute impossible sur \(host).")
+            return nil
+        }
+        return server
     }
 
     private func updateStatus() {
@@ -297,6 +401,11 @@ import LocalHistoryQueryCLI
         } else if server === loopbackServer {
             loopbackState = state
             if case .failed = state { server.stop(); loopbackServer = nil }
+        } else if server === wifiServer {
+            wifiState = state
+            if case .failed = state { server.stop(); wifiServer = nil }
+            updateWifiStatus()
+            return
         } else {
             return
         }

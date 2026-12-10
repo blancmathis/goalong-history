@@ -162,7 +162,7 @@ class ScreenCapturesTest {
     @Test fun relier() {
         render(UiState())
         text("Exemple : 100.x.y.z")
-        text("Si Tailscale est coupé, rien ne part de ce téléphone")
+        text("Sinon, rien ne part de ce téléphone")
         compose.onNodeWithText("47731", substring = true).assertDoesNotExist()
         shot("01-relier")
     }
