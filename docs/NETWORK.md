@@ -167,7 +167,11 @@ What the page keeps, and the risk. After pairing, the page keeps the device toke
 id in the browser's `localStorage` for the origin `http://<address>:<port>`. It uses no cookie (a
 cookie would go to every port of the Mac) and no service worker. The password typed for a pause is never
 kept: the page sends it once in `POST /v1/requests` and empties the field before the answer; the browser
-may still offer to save it, which the member should decline. Consequences the member should know:
+may still offer to save it, which the member should decline. A list change asked from the page (« Demander
+une modification », see « List changes » below) carries no password at all: it is typed on the Mac. While
+such a request waits on the Mac, the page also keeps its follow-up in `localStorage` (the request id, the
+list id and name, the change in words, the deadline), so a page opened again goes on reading it; the page
+removes it when the request ends or the link goes. Consequences the member should know:
 - Anyone who holds the unlocked phone can open the page and read the day, the lists and the plan. They
   cannot lift a block without the password. « Retirer » on the Mac, or « Retirer la liaison » on the
   phone, ends it at once.

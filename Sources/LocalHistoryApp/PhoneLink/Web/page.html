@@ -32,7 +32,7 @@
 
   <section id="view-pair" hidden aria-labelledby="pair-title">
     <h1 id="pair-title">Relier ce téléphone</h1>
-    <p class="lead">Voyez votre journée, vos limites et votre plan. Demandez une pause avec votre mot de passe Goalong.</p>
+    <p class="lead">Voyez votre journée, vos limites et votre plan. Demandez une pause ou une modification d’une limite.</p>
     <ol class="steps">
       <li>Sur le Mac, ouvrez Goalong, puis Réglages › Téléphone.</li>
       <li>Cliquez « Relier un téléphone ». Un code à 8 caractères apparaît.</li>
@@ -65,6 +65,14 @@
     <div id="limits-body"></div>
   </section>
 
+  <section id="view-change" hidden aria-labelledby="change-title">
+    <button type="button" class="quiet back" id="change-back" aria-label="Retour aux limites">‹ Limites</button>
+    <h1 id="change-title">Demander une modification</h1>
+    <p class="list-name" id="change-list"></p>
+    <p class="lead">Ce qui renforce la limite est appliqué tout de suite. Ce qui l’affaiblit se valide sur votre Mac, avec votre mot de passe : il ne passe jamais par ce téléphone.</p>
+    <div id="change-body"></div>
+  </section>
+
   <section id="view-link" hidden aria-labelledby="link-title">
     <h1 id="link-title">Liaison</h1>
     <div id="link-body"></div>
@@ -74,7 +82,7 @@
     </div>
     <div class="card">
       <h2>Ce que cette page garde</h2>
-      <p class="body">Elle garde seulement un jeton de liaison, dans ce navigateur. Elle ne garde jamais votre mot de passe : il part vers le Mac, puis il est effacé.</p>
+      <p class="body">Elle garde seulement un jeton de liaison, dans ce navigateur, et le suivi d’une demande de modification tant qu’elle attend sur le Mac. Elle ne garde jamais votre mot de passe : pour une pause, il part vers le Mac, puis il est effacé ; pour une modification, il se tape sur le Mac.</p>
       <p class="body">Toute personne qui a ce téléphone déverrouillé peut voir ces pages. Elle ne peut pas lever un blocage sans le mot de passe.</p>
     </div>
     <div class="card">

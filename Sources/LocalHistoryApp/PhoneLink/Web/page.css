@@ -110,6 +110,42 @@ details ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size
 .agenda .active .name { color: var(--accent); }
 .question { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 15px; }
 .empty { color: var(--muted); }
+.back { margin: 0 0 0 -10px; }
+#view-change > h1 { margin: 0 0 4px; }
+.list-name { font-weight: 600; margin-bottom: 8px; }
+.link-end { display: block; margin: 6px -10px -8px auto; }
+.calm { background: var(--track); color: var(--text); }
+.banner p + p { margin-top: 4px; }
+.busy { margin: 0 0 12px; }
+.ticket h2 { margin-bottom: 6px; }
+.ticket .what { font-weight: 600; margin-bottom: 6px; }
+.ticket.pending { background: var(--warn-bg); border-color: transparent; }
+.ticket.applied h2 { color: var(--ok); }
+.ticket.bad { background: var(--danger-bg); border-color: transparent; }
+.ticket.bad h2 { color: var(--danger); }
+.ticket .left { font-weight: 600; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.ticket .meter { background: rgba(127, 127, 127, .28); }
+.ticket .meter > span { background: var(--warn); transition: none; }
+.choices { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 12px; }
+.choices button { padding: 10px 14px; }
+.choices .primary { width: auto; }
+.choices .spread { margin-right: auto; margin-left: -10px; }
+.range-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.range-row .name { font-weight: 600; }
+.card > .wide { width: 100%; margin-top: 12px; }
+.add-form { border-top: 1px solid var(--line); margin-top: 12px; }
+.label { font-size: 14px; font-weight: 600; color: var(--muted); margin-top: 12px; }
+.days { display: flex; justify-content: space-between; margin-top: 10px; }
+.days button { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: var(--track); color: var(--muted); }
+.days button[aria-pressed="true"], .chips button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); border-color: transparent; }
+.two { display: flex; gap: 12px; }
+.two > div { flex: 1; min-width: 0; }
+.two input { text-align: center; font-variant-numeric: tabular-nums; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chips button { min-height: 44px; padding: 8px 14px; border-color: var(--line); border-radius: 999px; font-size: 15px; }
+.stepper { display: flex; align-items: center; gap: 12px; margin: 12px 0 4px; }
+.stepper button { width: 56px; padding: 0; border-color: var(--line); font-size: 22px; }
+.stepper .amount { flex: 1; text-align: center; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--group); border-top: 1px solid var(--line);
   padding: 6px max(8px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 6px) max(8px, env(safe-area-inset-left));
