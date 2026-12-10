@@ -79,6 +79,8 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
+        // Demande de modification en attente sur le Mac, ou son résultat pas encore lu.
+        state.ticket?.let { ticket -> item(key = "ticket") { ChangeTicketCard(ticket, vm) } }
         if (todayLists.isEmpty() && others.isEmpty()) {
             item {
                 if (state.today == null) LoadingOrEmpty(state)
@@ -89,7 +91,7 @@ fun LimitsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValues
         items(ordered, key = { it.id }) { list -> ListCard(list, byId[list.id], vm, waitSeconds, state.requestRetryAtMillis) }
         if (others.isNotEmpty()) {
             item { SectionTitle("Autres limites") }
-            items(others, key = { "o-" + it.id }) { b -> OtherListCard(b) }
+            items(others, key = { "o-" + it.id }) { b -> OtherListCard(b, vm) }
         }
         item { Spacer(Modifier.height(8.dp)) }
     }
@@ -214,8 +216,17 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel, waitSe
                     )
                 }
             }
-            else -> Text("Sans mot de passe : modifiez-la sur le Mac.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            else -> Text("Sans mot de passe : pas de pause depuis ce téléphone.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
+        details?.let { ChangeLink(it, vm) }
+    }
+}
+
+/** Ouvre « Demander une modification » : plages et quota du jour de cette liste. */
+@Composable
+private fun ChangeLink(list: BlockList, vm: AppViewModel) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = { vm.openChange(list.id) }) { Text("Demander une modification") }
     }
 }
 
@@ -243,11 +254,12 @@ private fun RangesText(b: BlockList, shownProtection: String) {
 }
 
 @Composable
-private fun OtherListCard(b: BlockList) {
+private fun OtherListCard(b: BlockList, vm: AppViewModel) {
     SectionCard {
         Text(b.name, style = MaterialTheme.typography.titleMedium)
         ModeAndProtection(b.mode, b.protection, b)
         RangesText(b, b.protection)
+        ChangeLink(b, vm)
     }
 }
 

@@ -1,5 +1,6 @@
 package ai.goalong.companion
 
+import ai.goalong.companion.data.ChangeStatus
 import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongJson
 import ai.goalong.companion.data.LinkGate
@@ -7,8 +8,14 @@ import ai.goalong.companion.data.LinkedDevice
 import ai.goalong.companion.data.MacStatus
 import ai.goalong.companion.data.PairLink
 import ai.goalong.companion.data.Pairing
+import ai.goalong.companion.data.Protection
 import ai.goalong.companion.data.RequestKind
+import ai.goalong.companion.data.WeeklyRange
 import ai.goalong.companion.ui.AppViewModel
+import ai.goalong.companion.ui.ChangeFormState
+import ai.goalong.companion.ui.ChangeScreen
+import ai.goalong.companion.ui.ChangeText
+import ai.goalong.companion.ui.ChangeTicket
 import ai.goalong.companion.ui.GoalongContent
 import ai.goalong.companion.ui.GoalongTheme
 import ai.goalong.companion.ui.RequestDialog
@@ -117,8 +124,8 @@ class ScreenCapturesTest {
         )
     }
 
-    private fun render(state: UiState, dark: Boolean = false) {
-        compose.setContent { GoalongTheme(dark = dark) { GoalongContent(state, vm, onScan = {}) } }
+    private fun render(state: UiState, dark: Boolean = false, form: ChangeFormState? = null) {
+        compose.setContent { GoalongTheme(dark = dark) { GoalongContent(state, vm, onScan = {}, changeForm = form) } }
         compose.waitForIdle()
     }
 
@@ -446,6 +453,237 @@ class ScreenCapturesTest {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Un seul avis par plage", substring = true))
         shot("46-reglages-avis-sombre")
     }
+
+    // ---- Lot N : demander une modification d’une liste, et suivre la demande ----
+
+    private val gamesRange = "9a000000-0000-4000-8000-000000000501"
+
+    /**
+     * « Jeux » : protégée par mot de passe, pas de blocage en cours. L’affaiblir se valide sur le Mac.
+     * removed : la plage du week-end vient d’être retirée (demande acceptée).
+     */
+    private fun changeState(tab: Tab = Tab.LIMITS, listId: String? = "l5", removed: Boolean = false, quota: Long = 2700): UiState {
+        val base = linkedState(tab)
+        val games = GoalongJson.listToday(JSONObject("""
+            {"id":"l5","name":"Jeux","mode":"block","protection":"password","activeNow":false,
+             "nextRange":{"start":"${at(20, 0)}","end":"${at(21, 0)}"},
+             "quota":{"limitSeconds":$quota,"usedSecondsTotal":600,"remainingSeconds":${quota - 600}}}
+        """))
+        val weekend = WeeklyRange(listOf(6, 7), "10:00", "12:00", Protection.PASSWORD, gamesRange)
+        val evening = WeeklyRange(listOf(3), "20:00", "21:00", Protection.NONE, "9a000000-0000-4000-8000-000000000502")
+        val lists = base.blockLists.map { l ->
+            l.copy(ranges = l.ranges.mapIndexed { i, r -> r.copy(id = "9a000000-0000-4000-8000-0000000000" + l.id.last() + i, protection = r.protection ?: l.protection) })
+        } + base.blockLists.first().copy(
+            id = "l5", name = "Jeux", protection = Protection.PASSWORD, ranges = if (removed) listOf(evening) else listOf(weekend, evening),
+            apps = listOf("com.valvesoftware.steam"), sites = emptyList(), quotaSecondsPerDay = quota,
+        )
+        val name = lists.firstOrNull { it.id == listId }?.name
+        return base.copy(
+            today = base.today!!.copy(lists = base.today!!.lists + games),
+            blockLists = lists,
+            change = if (listId != null && name != null) ChangeScreen(listId, name) else null,
+        )
+    }
+
+    private fun ticket(status: String, summary: String = "Retirer la plage week-end · 10:00–12:00", asked: Boolean = true, message: String? = null, cancelled: Boolean = false) =
+        ChangeTicket(
+            listId = "l5", listName = "Jeux", summary = summary, requestId = "7B0D8024-4D51-4EC6-B43A-D6ED6C843FBC", status = status,
+            deadlineMillis = if (status == ChangeStatus.PENDING) System.currentTimeMillis() + 272_000 else null,
+            message = message, askedOnMac = asked, cancelled = cancelled,
+        )
+
+    private fun count(value: String) = compose.onAllNodesWithText(value, substring = true).fetchSemanticsNodes().size
+
+    @Test fun limitesOuvrentLaDemande() {
+        render(changeState(listId = null))
+        // Chaque limite dont le détail est connu ouvre « Demander une modification ».
+        assertTrue(count("Demander une modification") >= 1)
+        compose.onNodeWithText("Sans mot de passe : modifiez-la sur le Mac.").assertDoesNotExist()
+    }
+
+    @Test fun modification() {
+        render(changeState())
+        text("Limite « Jeux »")
+        text("Ce qui renforce la limite est appliqué tout de suite.")
+        text("il ne passe jamais par ce téléphone")
+        text("week-end · 10:00–12:00")
+        text("mer. · 20:00–21:00")
+        assertTrue(count("Retirer") >= 2)
+        compose.onNodeWithText("Ajouter une plage").assertHasClickAction()
+        text("Temps permis par jour : 45 min.")
+        text("C’est le quota actuel.")
+        // Rien à régler tant que le quota proposé est le quota actuel.
+        compose.onNodeWithText("Régler ce quota").assertIsNotEnabled()
+        // Aucun champ de mot de passe sur cet écran.
+        compose.onNodeWithText("Mot de passe Goalong").assertDoesNotExist()
+        shot("50-modification")
+    }
+
+    @Test fun modificationAjouterUnePlage() {
+        render(changeState(), form = ChangeFormState(addOpen = true, start = "0900", end = "1800", protection = Protection.PASSWORD))
+        text("Nouvelle plage")
+        text("lun.–ven. · 09:00–18:00. Une plage en plus renforce la limite : elle est ajoutée tout de suite.")
+        text("Elle ne se retirera qu’avec votre mot de passe, sur le Mac.")
+        compose.onNodeWithText("Ajouter la plage").assertHasClickAction()
+        shot("51-modification-ajouter-une-plage")
+    }
+
+    @Test fun modificationAjouterUnePlageIncomplete() {
+        render(changeState(), form = ChangeFormState(addOpen = true, days = emptySet(), start = "09"))
+        text("Choisissez au moins un jour.")
+        compose.onNodeWithText("Ajouter la plage").assertIsNotEnabled()
+    }
+
+    @Test fun modificationRetirerUnePlage() {
+        render(changeState(), form = ChangeFormState(removing = gamesRange))
+        text("Retirer cette plage affaiblit la limite : vous validerez sur votre Mac, avec votre mot de passe.")
+        compose.onNodeWithText("Demander le retrait").assertHasClickAction()
+        compose.onNodeWithText("Garder la plage").assertHasClickAction()
+        shot("52-modification-retirer-une-plage")
+    }
+
+    @Test fun modificationQuota() {
+        render(changeState(), form = ChangeFormState(quotaMinutes = 60))
+        text("Plus de temps permis : la limite est affaiblie, vous validerez sur votre Mac, avec votre mot de passe.")
+        compose.onNodeWithText("Demander ce quota").assertHasClickAction()
+        shot("53-modification-quota")
+    }
+
+    @Test fun modificationEnAttente() {
+        compose.mainClock.autoAdvance = false
+        render(changeState().copy(ticket = ticket(ChangeStatus.PENDING)))
+        text("En attente sur votre Mac")
+        text("« Jeux » · Retirer la plage week-end · 10:00–12:00")
+        text("Validez sur votre Mac")
+        text("Rien ne change avant.")
+        text("Encore 4\u00A0min")
+        compose.onNodeWithText("Annuler la demande").assertHasClickAction()
+        // Une demande à la fois : le reste attend.
+        compose.onNodeWithText("Ajouter une plage").assertIsNotEnabled()
+        shot("54-modification-en-attente")
+    }
+
+    @Test fun modificationEnAttenteSombre() {
+        compose.mainClock.autoAdvance = false
+        render(changeState().copy(ticket = ticket(ChangeStatus.PENDING)), dark = true)
+        shot("55-modification-en-attente-sombre")
+    }
+
+    @Test fun modificationAcceptee() {
+        render(changeState(removed = true).copy(ticket = ticket(ChangeStatus.APPLIED)))
+        text("Acceptée sur votre Mac")
+        text("La limite est modifiée.")
+        compose.onNodeWithText("OK").assertHasClickAction()
+        assertTrue(count("week-end · 10:00–12:00") == 1)
+        shot("56-modification-acceptee")
+    }
+
+    @Test fun modificationRefusee() {
+        render(changeState().copy(ticket = ticket(ChangeStatus.DECLINED, message = "Refusé sur le Mac. Rien n’a changé.")))
+        text("Refusée sur votre Mac")
+        text("Refusé sur le Mac. Rien n’a changé.")
+        shot("57-modification-refusee")
+    }
+
+    @Test fun modificationExpiree() {
+        render(changeState().copy(ticket = ticket(ChangeStatus.EXPIRED, message = "Pas de réponse sur le Mac à temps. Rien n’a changé.")))
+        text("Demande expirée")
+        text("Pas de réponse sur le Mac à temps. Rien n’a changé.")
+        shot("58-modification-expiree")
+    }
+
+    @Test fun modificationAnnulee() {
+        render(changeState().copy(ticket = ticket(ChangeStatus.EXPIRED, message = "Demande annulée depuis le téléphone. Rien n’a changé.", cancelled = true)))
+        // Le titre dit « annulée », pas « expirée » ; le texte du Mac suit.
+        compose.onNodeWithText("Demande annulée").assertExists()
+        text("Demande annulée depuis le téléphone. Rien n’a changé.")
+        shot("59-modification-annulee")
+    }
+
+    @Test fun modificationAppliqueeToutDeSuite() {
+        render(changeState(quota = 1800).copy(ticket = ticket(ChangeStatus.APPLIED, summary = "Quota du jour : 30 min au lieu de 45 min", asked = false)))
+        text("Appliquée tout de suite")
+        text("Rien à valider sur le Mac.")
+        text("Temps permis par jour : 30 min.")
+        shot("60-modification-appliquee-tout-de-suite")
+    }
+
+    @Test fun modificationNonAppliquee() {
+        val message = "La liste a changé sur le Mac pendant la demande. Rien n’a été appliqué : relisez la liste, puis redemandez."
+        render(changeState().copy(ticket = ticket(ChangeStatus.FAILED, message = message)))
+        text("Acceptée, mais pas appliquée")
+        text(message)
+        shot("61-modification-non-appliquee")
+    }
+
+    @Test fun modificationRefus403() {
+        // Blocage en cours : la liste ne s’affaiblit pas par ce chemin. Le Mac le dit, rien ne s’ouvre.
+        val base = changeState(listId = "l1")
+        val refusal = "« Réseaux sociaux » ne s’affaiblit pas par une demande : plage « Verrouillé » ou « Difficile », blocage en cours ou programme verrouillé. Rien n’a changé."
+        render(base.copy(change = base.change!!.copy(error = refusal)))
+        text("Limite « Réseaux sociaux »")
+        text(refusal)
+        assertTrue(base.ticket == null)
+        shot("62-modification-refus-403")
+    }
+
+    @Test fun modificationPendantUnBlocage() {
+        // Dit avant toute demande : pendant le blocage, seul ce qui renforce passe.
+        render(changeState(listId = "l1"))
+        text(ChangeText.BLOCKING_NOTE)
+        compose.onNodeWithText("Ajouter une plage").assertHasClickAction()
+        shot("68-modification-pendant-un-blocage")
+    }
+
+    @Test fun modificationListeVerrouillee() {
+        // Plage « Verrouillé » : rien ne se retire, plus de temps permis ne se demande pas ; renforcer reste possible.
+        render(changeState(listId = "l2"), form = ChangeFormState(quotaMinutes = 30))
+        text("Limite « Sas de nuit »")
+        text(ChangeText.LOCKED_NOTE)
+        assertTrue(count("Retirer") == 0)
+        text("impossible par une demande, elle a une plage verrouillée")
+        compose.onNodeWithText("Régler ce quota").assertIsNotEnabled()
+        compose.onNodeWithText("Ajouter une plage").assertHasClickAction()
+        shot("69-modification-liste-verrouillee")
+    }
+
+    @Test fun modificationAttente429() {
+        compose.mainClock.autoAdvance = false
+        val base = changeState()
+        val refusal = "Une autre demande est ouverte sur le Mac, ou une demande vient d’être refusée. Réessayez après l’attente."
+        render(base.copy(change = base.change!!.copy(error = refusal), changeRetryAtMillis = System.currentTimeMillis() + 52_000))
+        text(refusal)
+        text("Réessayez dans 5")
+        text("Ce qui renforce la limite passe sans attendre.")
+        // L’attente ne bloque pas ce qui renforce.
+        compose.onNodeWithText("Ajouter une plage").assertHasClickAction()
+        shot("63-modification-attente-429")
+    }
+
+    @Test fun modificationMacInjoignablePendantLAttente() {
+        compose.mainClock.autoAdvance = false
+        render(changeState().copy(ticket = ticket(ChangeStatus.PENDING).copy(readError = "Mac injoignable.")))
+        text("Mac injoignable. Nouvelle lecture dans un instant.")
+        shot("64-modification-en-attente-mac-injoignable")
+    }
+
+    @Test fun limitesDemandeEnAttente() {
+        compose.mainClock.autoAdvance = false
+        render(changeState(listId = null).copy(ticket = ticket(ChangeStatus.PENDING)))
+        // Écran quitté : la demande reste visible en haut de « Limites », avec « Annuler la demande ».
+        text("En attente sur votre Mac")
+        compose.onNodeWithText("Annuler la demande").assertHasClickAction()
+        shot("65-limites-demande-en-attente")
+    }
+
+    @Test fun limitesDemandeRefusee() {
+        render(changeState(listId = null).copy(ticket = ticket(ChangeStatus.DECLINED, message = "Refusé sur le Mac. Rien n’a changé.")))
+        text("Refusée sur votre Mac")
+        compose.onNodeWithText("OK").assertHasClickAction()
+        shot("66-limites-demande-refusee")
+    }
+
+    @Test fun modificationSombre() { render(changeState(), dark = true, form = ChangeFormState(addOpen = true, start = "2230", end = "0700")); shot("67-modification-sombre") }
 
     @Test fun relierTailscaleCoupe() {
         render(UiState(pairError = LinkGate.VPN_OFF_MESSAGE))
