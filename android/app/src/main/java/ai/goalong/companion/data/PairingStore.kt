@@ -6,6 +6,7 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONObject
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -76,6 +77,8 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
             .remove("lastUpload").remove("lastUploadError")
             // Relier de nouveau remet à zéro, sur le Mac, le compteur de mots de passe faux de ce téléphone.
             .remove(KEY_REQUEST_RETRY_AT)
+            // Une demande de modification appartient à la liaison qui l’a faite.
+            .remove(KEY_PENDING_CHANGE)
             .apply()
     }
 
@@ -84,6 +87,7 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
             .remove("host").remove("port").remove("token").remove("macId").remove("macName")
             .remove("goalongVersion").remove("pairedAt").remove("revoked")
             .remove("lastUpload").remove("lastUploadError").remove(KEY_REQUEST_RETRY_AT)
+            .remove(KEY_PENDING_CHANGE)
             .apply()
     }
 
@@ -105,6 +109,29 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
             e.apply()
         }
 
+    /**
+     * Demande de modification en attente sur le Mac. Gardée ici pour la retrouver si l’app est fermée
+     * pendant l’attente (la fenêtre du Mac reste ouverte 300 s). Ni mot de passe, ni contenu de liste.
+     */
+    var pendingChange: StoredChange?
+        get() = prefs.getString(KEY_PENDING_CHANGE, null)?.let { raw ->
+            runCatching {
+                val o = JSONObject(raw)
+                StoredChange(o.getString("requestId"), o.getString("listId"), o.getString("listName"), o.getString("summary"), o.getLong("deadline"))
+            }.getOrNull()
+        }
+        set(value) {
+            val e = prefs.edit()
+            if (value == null) {
+                e.remove(KEY_PENDING_CHANGE)
+            } else {
+                val o = JSONObject().put("requestId", value.requestId).put("listId", value.listId)
+                    .put("listName", value.listName).put("summary", value.summary).put("deadline", value.deadlineMillis)
+                e.putString(KEY_PENDING_CHANGE, o.toString())
+            }
+            e.apply()
+        }
+
     var usageEnabled: Boolean
         get() = prefs.getBoolean("usageEnabled", true)
         set(value) = prefs.edit().putBoolean("usageEnabled", value).apply()
@@ -121,9 +148,13 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
     private companion object {
         const val KEY_DEVICE_ID = "deviceId"
         const val KEY_REQUEST_RETRY_AT = "requestRetryAt"
+        const val KEY_PENDING_CHANGE = "pendingChange"
         val ID_LOCK = Any()
     }
 }
+
+/** Demande de modification en attente : de quoi la suivre et la nommer à l’écran. */
+data class StoredChange(val requestId: String, val listId: String, val listName: String, val summary: String, val deadlineMillis: Long)
 
 /** Chiffre le jeton avant de l’écrire dans les préférences. */
 interface TokenSealer {

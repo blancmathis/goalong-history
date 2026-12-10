@@ -10,8 +10,22 @@ Depuis l'émulateur Android, le Mac de test est 10.0.2.2.
     python3 android/tools/mock_mac.py --stall-requests 10   # /v1/requests attend 10 s, puis 503 timedOut : rien n'est appliqué
     python3 android/tools/mock_mac.py --stall-requests 10 --old-mac   # Mac d'avant 10:55Z : 503 disabled
     python3 android/tools/mock_mac.py --usage-write-fails   # /v1/device-usage répond 503 (écriture impossible)
+    python3 android/tools/mock_mac.py --auto-answer accept --auto-after 8   # une demande de modification en attente est acceptée après 8 s
+    python3 android/tools/mock_mac.py --ask-seconds 20 --ask-cooldown 5     # fenêtre de 20 s, 5 s d'attente après un refus
 
-Suit le journal du contrat jusqu'au 2026-12-09 10:55Z :
+Suit le journal du contrat jusqu'au 2026-12-09 22:25Z (lot M), sauf la page web du lot H (15:20Z : `GET /`,
+Origin de la page, `POST /v1/unpair`), que l'app Android n'utilise pas :
+- 22:25Z : demande de modification d'une liste. `id` sur chaque plage de /v1/block-lists ;
+  `POST /v1/requests` `{"kind":"change","listId","change":{addRange|removeRange|setQuota}}` sans mot de passe
+  (400 s'il est envoyé) → 200 applied (le changement renforce, ou rien ne protège ce qu'il affaiblit) ou
+  202 pending (+ secondsLeft) ; `GET /v1/requests/<id>` ; `POST /v1/requests/<id>/cancel`. Refus dans l'ordre
+  400, 503, 404, 403 locked (plage « Verrouillé », liste à plage « Verrouillé », blocage en cours), 429 (une
+  demande déjà ouverte, 60 s après un refus / une expiration / une annulation, 6 fenêtres par heure).
+  Ici, « sur le Mac » = `POST /__mock/change/accept|decline|fail`, ou `--auto-answer`.
+  La liste « Jeux » (mot de passe, pas de blocage en cours) sert à l'essai : y retirer la plage ou monter le
+  quota → en attente ; y ajouter une plage ou baisser le quota → appliqué tout de suite.
+
+Avant cela :
 - 10:55Z : requête restée en attente → 503 timedOut ; `androidPackages` dans /v1/block-lists ; `listUsage`
   contrôlé (listId uuid, une fois, secondes de 0 à 90000).
 - 00:25Z, 00:40Z : code faux → 401 notPaired + remainingAttempts, appareils importés seulement dans /v1/today,
@@ -24,7 +38,8 @@ Suit le journal du contrat jusqu'au 2026-12-09 10:55Z :
   remet à zéro).
 
 Routes de test (boucle locale seulement) : POST /__mock/revoke (oublie tous les appareils),
-POST /__mock/new-code (nouveau code d'appairage), GET /__mock/usage (dernier envoi d'usage reçu).
+POST /__mock/new-code (nouveau code d'appairage), GET /__mock/usage (dernier envoi d'usage reçu),
+POST /__mock/change/accept|decline|fail (réponse du Mac à la demande de modification ouverte).
 """
 import argparse
 import datetime as dt
@@ -48,6 +63,11 @@ MAX_CONNECTIONS = 16
 MAX_PER_ADDRESS = 4
 USAGE_PAST_DAYS = 62
 DEVICE_WRONG_PASSWORDS = 5
+ASKS_PER_HOUR = 6  # fenêtres « Demande de modification » par heure
+KEEP_REQUEST_SECONDS = 3600  # une demande finie reste lisible 1 h
+QUOTA_MIN, QUOTA_MAX = 60, 43200
+CLOCK = re.compile(r"^(\d{2}):(\d{2})$")
+REQUEST_PATH = re.compile(r"^/v1/requests/([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(/cancel)?$")
 JSON_TYPE = re.compile(r"^application/json(\s*;\s*charset=utf-8)?$", re.IGNORECASE)
 
 
@@ -81,6 +101,10 @@ class State:
         self.stopped = set()
         self.usage = None
         self.lists = sample_lists()
+        # Demandes de modification (en mémoire seulement, comme sur le Mac).
+        self.requests = {}  # requestId (majuscules) -> demande
+        self.ask_times = []  # ouvertures de fenêtre de la dernière heure (horloge monotone)
+        self.ask_blocked_until = 0.0  # 60 s après un refus, une expiration ou une annulation
 
     def new_code(self):
         self.code = "".join(secrets.choice(ALPHABET) for _ in range(8))
@@ -92,21 +116,27 @@ class State:
 def sample_lists():
     return [
         {"id": "6f1d2c1e-1111-4a6b-9c3e-0a0000000001", "name": "Réseaux sociaux", "mode": "block", "protection": "password",
-         "ranges": [{"weekdays": [1, 2, 3, 4, 5], "start": "09:00", "end": "18:00", "protection": "password"}],
+         "ranges": [{"id": "9a000000-0000-4000-8000-000000000101", "weekdays": [1, 2, 3, 4, 5], "start": "09:00", "end": "18:00", "protection": "password"}],
          "apps": ["com.twitter.twitter-mac"], "sites": ["x.com", "*.instagram.com"], "quotaSecondsPerDay": 3600,
          "androidPackages": ["com.instagram.android"],
          "_active": True, "_until": (18, 0), "_used": 2100},
         {"id": "6f1d2c1e-1111-4a6b-9c3e-0a0000000002", "name": "Sas de nuit", "mode": "block", "protection": "locked",
-         "ranges": [{"weekdays": [1, 2, 3, 4, 5, 6, 7], "start": "22:30", "end": "07:00", "protection": "locked"}],
+         "ranges": [{"id": "9a000000-0000-4000-8000-000000000201", "weekdays": [1, 2, 3, 4, 5, 6, 7], "start": "22:30", "end": "07:00", "protection": "locked"}],
          "apps": [], "sites": ["*"], "androidPackages": [], "_active": False, "_next": ((22, 30, 0), (7, 0, 1))},
         {"id": "6f1d2c1e-1111-4a6b-9c3e-0a0000000003", "name": "Travail profond", "mode": "allowOnly", "protection": "password",
-         "ranges": [{"weekdays": [1, 2, 3, 4], "start": "14:00", "end": "16:30", "protection": "password"}],
+         "ranges": [{"id": "9a000000-0000-4000-8000-000000000301", "weekdays": [1, 2, 3, 4], "start": "14:00", "end": "16:30", "protection": "password"}],
          "apps": ["com.microsoft.VSCode", "com.apple.Terminal"], "sites": ["github.com"], "androidPackages": [],
          "_active": True, "_until": (16, 30)},
         {"id": "6f1d2c1e-1111-4a6b-9c3e-0a0000000004", "name": "Vidéo", "mode": "block", "protection": "none",
          "ranges": [], "apps": [], "sites": ["youtube.com", "netflix.com"], "quotaSecondsPerDay": 1800,
          "androidPackages": ["com.google.android.youtube", "com.netflix.mediaclient"],
          "_active": False, "_used": 900},
+        # Protégée par mot de passe et sans blocage en cours : l'affaiblir ouvre une demande (202).
+        {"id": "6f1d2c1e-1111-4a6b-9c3e-0a0000000005", "name": "Jeux", "mode": "block", "protection": "password",
+         "ranges": [{"id": "9a000000-0000-4000-8000-000000000501", "weekdays": [6, 7], "start": "10:00", "end": "12:00", "protection": "password"},
+                    {"id": "9a000000-0000-4000-8000-000000000502", "weekdays": [3], "start": "20:00", "end": "21:00", "protection": "none"}],
+         "apps": ["com.valvesoftware.steam"], "sites": [], "quotaSecondsPerDay": 2700, "androidPackages": [],
+         "_active": False, "_used": 600},
     ]
 
 
@@ -158,6 +188,134 @@ def sample_plan(day):
              "question": "Installer l'APK sur le Pixel ?"},
         ],
     }
+
+
+# ---- Demande de modification d'une liste (journal 22:25Z) ----
+
+def whole(value):
+    """Entier JSON (jamais un booléen, jamais 1.5)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value):
+        return None
+    return int(value)
+
+
+def clock_minute(text):
+    m = CLOCK.match(text) if isinstance(text, str) else None
+    if not m:
+        return None
+    hour, minute = int(m.group(1)), int(m.group(2))
+    if minute >= 60 or hour > 24 or (hour == 24 and minute != 0):
+        return None
+    return hour * 60 + minute
+
+
+def parse_change(value):
+    """Rend (changement, None) ou (None, message du refus 400)."""
+    if not isinstance(value, dict) or not isinstance(value.get("type"), str):
+        return None, "change doit être un objet avec type."
+    kind = value["type"]
+    if kind == "addRange":
+        raw = value.get("weekdays")
+        if not isinstance(raw, list) or not 1 <= len(raw) <= 7:
+            return None, "weekdays : de 1 à 7 jours."
+        days = [whole(x) for x in raw]
+        if None in days or len(set(days)) != len(days) or not set(days) <= set(range(1, 8)):
+            return None, "weekdays : entiers de 1 (lundi) à 7 (dimanche), sans doublon."
+        start = clock_minute(value.get("start"))
+        if start is None or start >= 1440:
+            return None, "start doit valoir HH:MM, de 00:00 à 23:59."
+        if clock_minute(value.get("end")) is None:
+            return None, "end doit valoir HH:MM, de 00:00 à 24:00."
+        protection = value.get("protection", "none")
+        if protection == "locked":
+            return None, "Une plage « Verrouillé » se crée sur le Mac seulement."
+        if protection not in ("none", "password"):
+            return None, "protection doit valoir none ou password."
+        return {"type": kind, "weekdays": sorted(days), "start": value["start"], "end": value["end"], "protection": protection}, None
+    if kind == "removeRange":
+        try:
+            return {"type": kind, "rangeId": str(uuid.UUID(str(value.get("rangeId"))))}, None
+        except ValueError:
+            return None, "rangeId manquant ou invalide."
+    if kind == "setQuota":
+        if "quotaSecondsPerDay" not in value:
+            return None, "quotaSecondsPerDay manquant (un nombre, ou null)."
+        raw = value["quotaSecondsPerDay"]
+        if raw is None:
+            return {"type": kind, "quota": None}, None
+        seconds = whole(raw)
+        if seconds is None or seconds % 60 or not QUOTA_MIN <= seconds <= QUOTA_MAX:
+            return None, "quotaSecondsPerDay : un multiple de 60, de 60 à 43200, ou null."
+        return {"type": kind, "quota": seconds}, None
+    return None, "change.type doit valoir addRange, removeRange ou setQuota."
+
+
+def list_shape(lst):
+    """Ce qu'une demande peut changer : sert à voir qu'une liste a bougé pendant l'attente."""
+    return json.dumps({"ranges": lst["ranges"], "quota": lst.get("quotaSecondsPerDay")}, sort_keys=True)
+
+
+def apply_change(lst, change):
+    if change["type"] == "addRange":
+        lst["ranges"].append({"id": str(uuid.uuid4()), "weekdays": change["weekdays"], "start": change["start"],
+                              "end": change["end"], "protection": change["protection"]})
+    elif change["type"] == "removeRange":
+        lst["ranges"] = [r for r in lst["ranges"] if r["id"].lower() != change["rangeId"]]
+    elif change["quota"] is None:
+        lst.pop("quotaSecondsPerDay", None)
+    else:
+        lst["quotaSecondsPerDay"] = change["quota"]
+
+
+def finish_request(state, record, status, message=None):
+    record.update(status=status, message=message, deadline=None, ended=time.monotonic())
+    if status in ("declined", "expired"):
+        state.ask_blocked_until = time.monotonic() + state.args.ask_cooldown
+    print(f"[mock-mac] demande {record['id']} : {status}", flush=True)
+
+
+def answer_request(state, record, how):
+    """La réponse du membre dans la fenêtre du Mac (ici : route de test ou --auto-answer)."""
+    if how == "decline":
+        return finish_request(state, record, "declined", "Refusé sur le Mac. Rien n’a changé.")
+    lst = next((l for l in state.lists if l["id"] == record["listId"]), None)
+    if how == "fail" or lst is None or list_shape(lst) != record["shape"]:
+        return finish_request(state, record, "failed",
+                              "La liste a changé sur le Mac pendant la demande. Rien n’a été appliqué : relisez la liste, puis redemandez.")
+    apply_change(lst, record["change"])
+    return finish_request(state, record, "applied")
+
+
+def settle_requests(state):
+    """Expirations, réponse automatique, oubli des demandes finies depuis plus d'1 h."""
+    t = time.monotonic()
+    for record in list(state.requests.values()):
+        if record["status"] == "pending":
+            auto = state.args.auto_answer
+            if auto and t >= record["opened"] + state.args.auto_after:
+                answer_request(state, record, auto)
+            elif t >= record["deadline"]:
+                finish_request(state, record, "expired", "Pas de réponse sur le Mac à temps. Rien n’a changé.")
+        elif t - record["ended"] >= KEEP_REQUEST_SECONDS:
+            del state.requests[record["id"]]
+
+
+def cancel_requests_of(state, device_id=None):
+    """Appareil retiré : sa demande ouverte se ferme, ses demandes sont oubliées."""
+    for record in list(state.requests.values()):
+        if device_id is None or record["deviceId"] == device_id:
+            del state.requests[record["id"]]
+
+
+def request_payload(record, full=True):
+    out = {"requestId": record["id"], "status": record["status"]}
+    if full:
+        out.update(kind="change", listId=record["listId"])
+    if record["status"] == "pending":
+        out["secondsLeft"] = max(0, int(-(-(record["deadline"] - time.monotonic()) // 1)))
+    if record.get("message"):
+        out["message"] = record["message"]
+    return out
 
 
 class MockServer(ThreadingHTTPServer):
@@ -301,6 +459,9 @@ def make_handler(state):
                 d = self.device()
                 if d is None:
                     return self.error(401, "unauthorized", "Appareil inconnu : relie ce téléphone à nouveau.")
+                asked = REQUEST_PATH.match(url.path)
+                if asked and not asked.group(2):
+                    return self.change_status(d, asked.group(1), cancel=False)
                 day = (q.get("day") or [now().date().isoformat()])[0]
                 if not DAY.match(day):
                     return self.error(400, "badRequest", "Jour invalide.")
@@ -343,7 +504,16 @@ def make_handler(state):
             with state.lock:
                 if url.path == "/__mock/revoke" and self.loopback():
                     state.devices.clear()
+                    cancel_requests_of(state)
                     return self.send_json(200, {"ok": True})
+                if url.path.startswith("/__mock/change/") and self.loopback():
+                    how = url.path.rsplit("/", 1)[1]
+                    settle_requests(state)
+                    record = next((r for r in state.requests.values() if r["status"] == "pending"), None)
+                    if record is None or how not in ("accept", "decline", "fail"):
+                        return self.send_json(404, {"ok": False})
+                    answer_request(state, record, how)
+                    return self.send_json(200, {"ok": True, "status": record["status"]})
                 if url.path == "/__mock/new-code" and self.loopback():
                     return self.send_json(200, {"code": state.new_code()})
                 if state.args.disabled:
@@ -362,6 +532,9 @@ def make_handler(state):
                     return self.device_usage(d, payload)
                 if url.path == "/v1/requests":
                     return self.request_(d, payload)
+                asked = REQUEST_PATH.match(url.path)
+                if asked and asked.group(2):
+                    return self.change_status(d, asked.group(1), cancel=True)
             return self.error(404, "notFound", "Route inconnue.")
 
         def pair(self, p):
@@ -446,7 +619,92 @@ def make_handler(state):
                       for l in state.lists if "quotaSecondsPerDay" in l]
             return self.send_json(200, {"accepted": True, "quotas": quotas})
 
+        def change_(self, d, p):
+            """POST /v1/requests, kind « change » (journal 22:25Z). Ordre des refus : 400, 503, 404, 403, 429."""
+            settle_requests(state)
+            if "password" in p:
+                return self.error(400, "badRequest", "Le mot de passe se tape sur le Mac : ne l’envoyez pas dans une demande de modification.")
+            try:
+                list_id = str(uuid.UUID(str(p.get("listId"))))
+            except ValueError:
+                return self.error(400, "badRequest", "listId manquant ou invalide.")
+            change, problem = parse_change(p.get("change"))
+            if problem:
+                return self.error(400, "badRequest", problem)
+            lst = next((l for l in state.lists if l["id"] == list_id), None)
+            if lst is None:
+                return self.error(404, "notFound", "Liste inconnue sur le Mac.")
+            current = lst.get("quotaSecondsPerDay")
+            nothing = False  # rien à changer : la même demande renvoyée après une coupure
+            weakens = False  # le changement affaiblit la liste…
+            guarded = False  # … et un mot de passe protège ce qu'il affaiblit
+            if change["type"] == "addRange":
+                nothing = any(set(r["weekdays"]) == set(change["weekdays"]) and r["start"] == change["start"]
+                              and clock_minute(r["end"]) % 1440 == clock_minute(change["end"]) % 1440
+                              and r.get("protection", "none") == change["protection"] for r in lst["ranges"])
+            elif change["type"] == "removeRange":
+                rng = next((r for r in lst["ranges"] if r["id"].lower() == change["rangeId"]), None)
+                if rng is None:
+                    return self.error(404, "notFound", "Plage inconnue sur le Mac : relisez la liste.")
+                if rng.get("protection") == "locked":
+                    return self.error(403, "locked", "Une plage « Verrouillé » ne se retire jamais par une demande. Rien n’a changé.")
+                weakens = True
+                guarded = rng.get("protection") == "password"
+            else:
+                quota = change["quota"]
+                if quota is None and lst.get("_earn"):
+                    return self.error(400, "badRequest", "Cette liste a du temps gagné ou une alerte de fin de quota : retirez le quota sur le Mac.")
+                nothing = quota == current
+                # Le quota est un temps PERMIS : le monter ou le créer affaiblit, le baisser ou le retirer renforce.
+                weakens = quota is not None and (current is None or quota > current)
+                guarded = lst["protection"] == "password" or any(r.get("protection") == "password" for r in lst["ranges"])
+            if weakens and not nothing:
+                blocking = lst.get("_active") and lst["id"] not in state.stopped and lst["protection"] in ("password", "locked")
+                if blocking or any(r.get("protection") == "locked" for r in lst["ranges"]):
+                    return self.error(403, "locked", "« %s » ne s’affaiblit pas par une demande : plage « Verrouillé » ou « Difficile », "
+                                                     "blocage en cours ou programme verrouillé. Rien n’a changé." % lst["name"])
+            t = time.monotonic()
+            record = {"id": str(uuid.uuid4()).upper(), "deviceId": d["id"], "listId": lst["id"], "status": "applied", "message": None,
+                      "change": change, "shape": list_shape(lst), "opened": t, "deadline": None, "ended": t}
+            if weakens and guarded and not nothing:
+                # Une fenêtre à la fois ; 60 s après un refus, une expiration ou une annulation ; 6 par heure.
+                state.ask_times = [x for x in state.ask_times if t - x < 3600]
+                open_ = next((r for r in state.requests.values() if r["status"] == "pending"), None)
+                wait, text = None, "Une autre demande est ouverte sur le Mac, ou une demande vient d’être refusée. Réessayez après l’attente."
+                if open_ is not None:
+                    wait = open_["deadline"] - t
+                elif t < state.ask_blocked_until:
+                    wait = state.ask_blocked_until - t
+                elif len(state.ask_times) >= ASKS_PER_HOUR:
+                    wait = state.ask_times[0] + 3600 - t
+                    text = "Trop de demandes en une heure. Réessayez après l’attente, ou faites le changement sur le Mac."
+                if wait is not None:
+                    return self.error(429, "throttled", text, retry=max(1, int(-(-wait // 1))))
+                state.ask_times.append(t)
+                record.update(status="pending", deadline=t + state.args.ask_seconds, ended=None)
+                state.requests[record["id"]] = record
+                print(f"[mock-mac] demande {record['id']} de « {d['name']} » en attente : {json.dumps(change, ensure_ascii=False)} "
+                      f"sur « {lst['name']} » (POST /__mock/change/accept|decline)", flush=True)
+                return self.send_json(202, request_payload(record, full=False))
+            if not nothing:
+                apply_change(lst, change)
+                print(f"[mock-mac] appliqué tout de suite sur « {lst['name']} » : {json.dumps(change, ensure_ascii=False)}", flush=True)
+            state.requests[record["id"]] = record
+            return self.send_json(200, request_payload(record, full=False))
+
+        def change_status(self, d, request_id, cancel):
+            """GET /v1/requests/<id> et POST /v1/requests/<id>/cancel : la demande de ce téléphone, ou 404."""
+            settle_requests(state)
+            record = state.requests.get(request_id.upper())
+            if record is None or record["deviceId"] != d["id"]:
+                return self.error(404, "notFound", "Demande inconnue sur le Mac : relisez la liste pour connaître son état.")
+            if cancel and record["status"] == "pending":
+                finish_request(state, record, "expired", "Demande annulée depuis le téléphone. Rien n’a changé.")
+            return self.send_json(200, request_payload(record))
+
         def request_(self, d, p):
+            if p.get("kind") == "change":
+                return self.change_(d, p)
             kind = p.get("kind")
             lst = next((l for l in state.lists if l["id"] == p.get("listId")), None)
             if lst is None:
@@ -510,6 +768,12 @@ def main():
     ap.add_argument("--stall-requests", type=float, default=0, metavar="SECONDES",
                     help="/v1/requests attend ce temps puis répond 503 sans rien appliquer (le vrai Mac : 10 s)")
     ap.add_argument("--usage-write-fails", action="store_true", help="/v1/device-usage répond 503 (écriture impossible)")
+    ap.add_argument("--auto-answer", choices=("accept", "decline", "fail"),
+                    help="réponse donnée « sur le Mac » à une demande de modification en attente, après --auto-after secondes")
+    ap.add_argument("--auto-after", type=float, default=8, metavar="SECONDES")
+    ap.add_argument("--ask-seconds", type=float, default=300, metavar="SECONDES", help="durée de la fenêtre de demande (le vrai Mac : 300 s)")
+    ap.add_argument("--ask-cooldown", type=float, default=60, metavar="SECONDES",
+                    help="attente après un refus, une expiration ou une annulation (le vrai Mac : 60 s)")
     ap.add_argument("--old-mac", action="store_true", help="Mac d'avant le journal 10:55Z : une requête restée en attente répond 503 disabled")
     args = ap.parse_args()
     if args.host == "0.0.0.0":

@@ -1,14 +1,18 @@
 package ai.goalong.companion
 
 import ai.goalong.companion.TinyHttpServer.Response
+import ai.goalong.companion.data.ChangeStatus
 import ai.goalong.companion.data.LinkGate
+import ai.goalong.companion.data.ListChange
 import ai.goalong.companion.data.ListToday
 import ai.goalong.companion.data.RequestKind
 import ai.goalong.companion.data.PairLink
 import ai.goalong.companion.data.Pairing
 import ai.goalong.companion.data.PairingStore
+import ai.goalong.companion.data.StoredChange
 import ai.goalong.companion.data.VpnLookup
 import ai.goalong.companion.ui.AppViewModel
+import ai.goalong.companion.ui.ChangeText
 import android.app.Application
 import android.os.Looper
 import android.provider.Settings
@@ -16,6 +20,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -24,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 
 /** I2, I3, I4 de la revue : l’appairage ne plante pas et dit toujours ce qui s’est passé. */
 @RunWith(RobolectricTestRunner::class)
@@ -153,6 +159,216 @@ class AppViewModelTest {
         vm.submitRequest("test123")
         await { vm.state.value.dialog == null }
         assertEquals(2, requestsSent())
+    }
+
+    // ---- Lot N : demander une modification d’une liste (journal du contrat, 22:25Z) ----
+
+    private val requestId = "7B0D8024-4D51-4EC6-B43A-D6ED6C843FBC"
+    private val rangeId = "9a000000-0000-4000-8000-000000000501"
+    private val gamesJson = """{"lists":[{"id":"l5","name":"Jeux","mode":"block","protection":"password",
+        "ranges":[{"id":"$rangeId","weekdays":[6,7],"start":"10:00","end":"12:00","protection":"password"}],
+        "apps":[],"sites":[],"quotaSecondsPerDay":2700}]}"""
+    private val pendingAnswer = Response(202, """{"status":"pending","requestId":"$requestId","secondsLeft":300}""")
+
+    private fun read(status: String, extra: String = "") =
+        Response(200, """{"requestId":"$requestId","kind":"change","listId":"l5","status":"$status"$extra}""")
+
+    private fun changeReply(onRequest: (TinyHttpServer.Request) -> Response) {
+        reply = { r ->
+            when {
+                r.path == "/v1/block-lists" -> Response(200, gamesJson)
+                r.path.startsWith("/v1/requests") -> onRequest(r)
+                else -> Response(200, "{}")
+            }
+        }
+    }
+
+    /** Téléphone relié, listes lues, écran « Demander une modification » ouvert sur « Jeux ». */
+    private fun changeVm(store: PairingStore = linkedStore(), onRequest: (TinyHttpServer.Request) -> Response): AppViewModel {
+        changeReply(onRequest)
+        val vm = AppViewModel(app, store, gate, changePollMillis = 40)
+        vm.refresh()
+        await { vm.state.value.blockLists.isNotEmpty() && !vm.state.value.refreshing }
+        vm.openChange("l5")
+        assertEquals("Jeux", vm.state.value.change?.listName)
+        return vm
+    }
+
+    private fun changesSent() = server.requests.filter { it.method == "POST" && it.path == "/v1/requests" }
+    private fun statusReads() = server.requests.count { it.method == "GET" && it.path.startsWith("/v1/requests/") }
+
+    @Test fun aChangeThatWeakensWaitsOnTheMacAndIsFollowedUntilAccepted() {
+        val reads = AtomicInteger()
+        val store = linkedStore()
+        val vm = changeVm(store) { r ->
+            when {
+                r.method == "POST" -> pendingAnswer
+                reads.incrementAndGet() < 6 -> read("pending", ""","secondsLeft":290""")
+                else -> read("applied")
+            }
+        }
+        vm.submitChange(ListChange.RemoveRange(rangeId))
+        await { vm.state.value.ticket?.pending == true }
+        val pending = vm.state.value.ticket!!
+        assertEquals("Jeux", pending.listName)
+        assertEquals("Retirer la plage week-end · 10:00–12:00", pending.summary)
+        assertTrue(pending.askedOnMac)
+        assertEquals("En attente sur votre Mac", ChangeText.ticketTitle(pending))
+        assertTrue("environ 5 min", pending.deadlineMillis!! - System.currentTimeMillis() in 280_000L..300_000L)
+        // « Validez sur votre Mac » : la demande part sans mot de passe.
+        val sent = JSONObject(changesSent().single().body)
+        assertEquals("change", sent.getString("kind"))
+        assertEquals("l5", sent.getString("listId"))
+        assertFalse(sent.has("password"))
+        assertFalse(sent.getJSONObject("change").has("password"))
+
+        await { vm.state.value.ticket?.status == ChangeStatus.APPLIED }
+        assertEquals("Acceptée sur votre Mac", ChangeText.ticketTitle(vm.state.value.ticket!!))
+        assertNull("plus rien à reprendre", store.pendingChange)
+        assertTrue(statusReads() >= 6)
+        // La liste est relue après la fin de la demande.
+        await { server.requests.count { it.path == "/v1/block-lists" } >= 2 }
+        // Écran quitté : une modification appliquée n’a plus rien à dire.
+        vm.closeChange()
+        assertNull(vm.state.value.change)
+        assertNull(vm.state.value.ticket)
+    }
+
+    @Test fun aChangeThatHardensIsAppliedAtOnceWithNothingToFollow() {
+        val vm = changeVm { Response(200, """{"status":"applied","requestId":"$requestId"}""") }
+        vm.submitChange(ListChange.SetQuota(1800))
+        await { vm.state.value.ticket != null && vm.state.value.change?.busy == false }
+        val ticket = vm.state.value.ticket!!
+        assertEquals(ChangeStatus.APPLIED, ticket.status)
+        assertFalse(ticket.askedOnMac)
+        assertEquals("Appliquée tout de suite", ChangeText.ticketTitle(ticket))
+        assertEquals("Quota du jour : 30 min au lieu de 45 min", ticket.summary)
+        assertEquals(1, vm.state.value.change?.sent)
+        Thread.sleep(200)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, statusReads())
+    }
+
+    @Test fun aPendingRequestIsCancelledFromThePhoneAndOnlyOneIsOpenAtATime() {
+        val vm = changeVm { r ->
+            when {
+                r.path.endsWith("/cancel") -> read("expired", ""","message":"Demande annulée depuis le téléphone. Rien n’a changé."""")
+                r.method == "POST" -> pendingAnswer
+                else -> read("pending", ""","secondsLeft":250""")
+            }
+        }
+        vm.submitChange(ListChange.SetQuota(3600))
+        await { vm.state.value.ticket?.pending == true }
+        // Une demande à la fois : la seconde ne part pas.
+        vm.submitChange(ListChange.SetQuota(7200))
+        vm.dismissTicket()
+        assertTrue("une demande en attente ne s’écarte pas", vm.state.value.ticket?.pending == true)
+
+        vm.cancelChange()
+        await { vm.state.value.ticket?.pending == false }
+        val ticket = vm.state.value.ticket!!
+        assertEquals(ChangeStatus.EXPIRED, ticket.status)
+        assertTrue(ticket.cancelled)
+        assertEquals("Demande annulée", ChangeText.ticketTitle(ticket))
+        assertEquals("Demande annulée depuis le téléphone. Rien n’a changé.", ChangeText.ticketText(ticket))
+        assertEquals(1, changesSent().size)
+        assertEquals(1, server.requests.count { it.path == "/v1/requests/$requestId/cancel" })
+        // Écran quitté : un refus ou une annulation restent affichés jusqu’à « OK ».
+        vm.closeChange()
+        assertEquals(ChangeStatus.EXPIRED, vm.state.value.ticket?.status)
+        vm.dismissTicket()
+        assertNull(vm.state.value.ticket)
+    }
+
+    @Test fun declinedExpiredAndFailedRequestsShowTheMacMessage() {
+        var end = read("declined", ""","message":"Refusé sur le Mac. Rien n’a changé."""")
+        val vm = changeVm { r -> if (r.method == "POST") pendingAnswer else end }
+        vm.submitChange(ListChange.RemoveRange(rangeId))
+        await { vm.state.value.ticket?.status == ChangeStatus.DECLINED }
+        assertEquals("Refusée sur votre Mac", ChangeText.ticketTitle(vm.state.value.ticket!!))
+        assertEquals("Refusé sur le Mac. Rien n’a changé.", ChangeText.ticketText(vm.state.value.ticket!!))
+
+        end = read("expired", ""","message":"Pas de réponse sur le Mac à temps. Rien n’a changé."""")
+        vm.submitChange(ListChange.RemoveRange(rangeId))
+        await { vm.state.value.ticket?.status == ChangeStatus.EXPIRED }
+        assertFalse(vm.state.value.ticket!!.cancelled)
+        assertEquals("Demande expirée", ChangeText.ticketTitle(vm.state.value.ticket!!))
+
+        end = read("failed", ""","message":"La liste a changé sur le Mac pendant la demande. Rien n’a été appliqué : relisez la liste, puis redemandez."""")
+        vm.submitChange(ListChange.RemoveRange(rangeId))
+        await { vm.state.value.ticket?.status == ChangeStatus.FAILED }
+        assertEquals("Acceptée, mais pas appliquée", ChangeText.ticketTitle(vm.state.value.ticket!!))
+        assertEquals(3, changesSent().size)
+    }
+
+    @Test fun refusalsOpenNoRequestAndSayWhy() {
+        var answer = Response(403, """{"error":"locked","message":"« Jeux » ne s’affaiblit pas par une demande : blocage en cours. Rien n’a changé."}""")
+        val vm = changeVm { answer }
+        vm.submitChange(ListChange.SetQuota(3600))
+        await { vm.state.value.change?.error != null && vm.state.value.change?.busy == false }
+        assertEquals("« Jeux » ne s’affaiblit pas par une demande : blocage en cours. Rien n’a changé.", vm.state.value.change?.error)
+        assertNull(vm.state.value.ticket)
+        assertNull(vm.state.value.changeRetryAtMillis)
+
+        // 429 : une autre demande est ouverte, ou une demande vient d’être refusée. L’attente est écrite.
+        answer = Response(429, """{"error":"throttled","message":"Une autre demande est ouverte sur le Mac, ou une demande vient d’être refusée. Réessayez après l’attente.","retryAfterSeconds":212}""")
+        vm.submitChange(ListChange.SetQuota(3600))
+        await { vm.state.value.changeRetryAtMillis != null && vm.state.value.change?.busy == false }
+        assertTrue(vm.state.value.changeRetryAtMillis!! - System.currentTimeMillis() in 200_000L..212_000L)
+        assertTrue(vm.state.value.change?.error!!.startsWith("Une autre demande est ouverte"))
+        assertNull(vm.state.value.ticket)
+        // Ce qui renforce passe pendant l’attente : la demande suivante part quand même.
+        answer = Response(200, """{"status":"applied","requestId":"$requestId"}""")
+        vm.submitChange(ListChange.SetQuota(600))
+        await { vm.state.value.ticket?.status == ChangeStatus.APPLIED }
+        assertNull(vm.state.value.change?.error)
+        assertEquals(3, changesSent().size)
+    }
+
+    @Test fun aRequestTheMacForgotSendsBackToTheList() {
+        val vm = changeVm { r ->
+            if (r.method == "POST") pendingAnswer
+            else Response(404, """{"error":"notFound","message":"Demande inconnue sur le Mac : relisez la liste pour connaître son état."}""")
+        }
+        vm.submitChange(ListChange.RemoveRange(rangeId))
+        await { vm.state.value.ticket?.status == ChangeText.LOST }
+        assertEquals("Demande introuvable sur le Mac", ChangeText.ticketTitle(vm.state.value.ticket!!))
+        await { server.requests.count { it.path == "/v1/block-lists" } >= 2 }
+        vm.dismissTicket()
+        assertNull(vm.state.value.ticket)
+    }
+
+    @Test fun aRequestLeftPendingIsFoundAgainWhenTheAppReopens() {
+        val store = linkedStore()
+        store.pendingChange = StoredChange(requestId, "l5", "Jeux", "Retirer la plage week-end · 10:00–12:00", System.currentTimeMillis() + 120_000)
+        changeReply { read("declined", ""","message":"Refusé sur le Mac. Rien n’a changé."""") }
+        val vm = AppViewModel(app, store, gate, changePollMillis = 40)
+        val found = vm.state.value.ticket!!
+        assertTrue(found.pending)
+        assertEquals("Retirer la plage week-end · 10:00–12:00", found.summary)
+        assertEquals(0, statusReads())
+
+        vm.recheckChange()
+        await { vm.state.value.ticket?.status == ChangeStatus.DECLINED }
+        assertNull(store.pendingChange)
+        // Relier de nouveau, ou retirer la liaison : la demande de l’ancienne liaison est oubliée.
+        store.pendingChange = StoredChange(requestId, "l5", "Jeux", "x", 1L)
+        store.save(store.load()!!)
+        assertNull(store.pendingChange)
+    }
+
+    @Test fun aPhoneRemovedWhileItWaitsDropsItsRequest() {
+        val store = linkedStore()
+        val vm = changeVm(store) { r ->
+            if (r.method == "POST") pendingAnswer
+            else Response(401, """{"error":"unauthorized","message":"Appareil inconnu."}""")
+        }
+        vm.submitChange(ListChange.RemoveRange(rangeId))
+        await { vm.state.value.revoked }
+        assertNull(vm.state.value.ticket)
+        assertNull(vm.state.value.change)
+        assertNull(store.pendingChange)
+        assertTrue(store.revoked)
     }
 
     @Test fun aFailedRelinkWhileAlreadyLinkedKeepsTheDialogAndShowsTheError() {

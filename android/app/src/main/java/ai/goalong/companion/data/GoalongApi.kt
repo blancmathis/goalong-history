@@ -78,6 +78,39 @@ class GoalongApi(
         return GoalongJson.requestResult(call("POST", "/v1/requests", body))
     }
 
+    /**
+     * Demande de modification d’une liste (journal 22:25Z). 200 « applied » : fait tout de suite (le changement
+     * renforce, ou rien ne protège ce qu’il affaiblit). 202 « pending » : à valider sur le Mac, où le mot de
+     * passe se tape. Le corps ne porte jamais de mot de passe (le Mac répondrait 400).
+     */
+    fun requestChange(listId: String, change: ListChange): ChangeRequest {
+        val body = JSONObject().put("kind", "change").put("listId", listId).put("change", GoalongJson.changeBody(change))
+        val result = GoalongJson.changeRequest(call("POST", "/v1/requests", body))
+        // Sans identifiant, une demande en attente ne pourrait ni se suivre ni s’annuler.
+        if (result.pending && !REQUEST_ID.matches(result.requestId)) {
+            throw GoalongApiException("badResponse", "Réponse incomplète du Mac (requestId).", 202)
+        }
+        return result
+    }
+
+    /** État d’une demande. null : le Mac ne la connaît plus (404) ; relire les listes pour savoir. */
+    fun changeStatus(requestId: String): ChangeRequest? = knownOrNull { call("GET", requestPath(requestId)) }
+
+    /** Annule une demande en attente (elle devient « expired », la fenêtre du Mac se ferme). Finie : inchangée. */
+    fun cancelChange(requestId: String): ChangeRequest? = knownOrNull { call("POST", requestPath(requestId) + "/cancel", JSONObject()) }
+
+    private fun knownOrNull(read: () -> JSONObject): ChangeRequest? = try {
+        GoalongJson.changeRequest(read())
+    } catch (e: GoalongApiException) {
+        if (e.code == "notFound") null else throw e
+    }
+
+    /** L’identifiant vient du Mac et entre dans le chemin : un uuid, rien d’autre. */
+    private fun requestPath(requestId: String): String {
+        if (!REQUEST_ID.matches(requestId)) throw GoalongApiException("badRequest", "Identifiant de demande invalide.", 0)
+        return "/v1/requests/$requestId"
+    }
+
     private fun dayQuery(day: String?) = if (day != null && DAY.matches(day)) "?day=$day" else ""
 
     private fun call(
@@ -211,6 +244,7 @@ class GoalongApi(
         /** Code du Mac pour une requête restée en attente plus de 10 s. L’app le rend en « busy ». */
         const val TIMED_OUT = "timedOut"
         private val DAY = Regex("""\d{4}-\d{2}-\d{2}""")
+        private val REQUEST_ID = Regex("""[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}""")
 
         /** Jour local du Mac, lu dans « now » de /v1/status (ISO avec fuseau du Mac). */
         fun macDay(status: MacStatus?): String? = status?.now?.take(10)?.takeIf { DAY.matches(it) }

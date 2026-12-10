@@ -1,5 +1,6 @@
 package ai.goalong.companion.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
@@ -65,7 +67,7 @@ fun GoalongRoot(vm: AppViewModel, onScan: () -> Unit) {
 /** Tout l’écran pour un état donné (séparé pour les captures et les tests). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GoalongContent(state: UiState, vm: AppViewModel, onScan: () -> Unit) {
+fun GoalongContent(state: UiState, vm: AppViewModel, onScan: () -> Unit, changeForm: ChangeFormState? = null) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.message) {
         state.message?.let { snackbar.showSnackbar(it); vm.consumeMessage() }
@@ -80,7 +82,33 @@ fun GoalongContent(state: UiState, vm: AppViewModel, onScan: () -> Unit) {
     }
 
     val spec = TABS.first { it.tab == state.tab }
-    Scaffold(
+    val change = state.change
+    // « Demander une modification » : un écran à part, avec retour. Appareil retiré : on revient au bandeau.
+    if (change != null && !state.revoked) {
+        BackHandler(onBack = vm::closeChange)
+        Scaffold(
+            containerColor = scheme.background,
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("Demander une modification", style = MaterialTheme.typography.titleLarge)
+                            Text("Limite « " + change.listName + " »", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = vm::closeChange) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour") }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = scheme.background),
+                )
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                ChangeRequestScreen(state, vm, PaddingValues(top = 4.dp, bottom = 16.dp), changeForm)
+            }
+        }
+    } else Scaffold(
         containerColor = scheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {

@@ -2,10 +2,13 @@ package ai.goalong.companion.ui
 
 import ai.goalong.companion.BuildConfig
 import ai.goalong.companion.data.BlockList
+import ai.goalong.companion.data.ChangeRequest
+import ai.goalong.companion.data.ChangeStatus
 import ai.goalong.companion.data.DayPlan
 import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongApiException
 import ai.goalong.companion.data.LinkGate
+import ai.goalong.companion.data.ListChange
 import ai.goalong.companion.data.ListToday
 import ai.goalong.companion.data.MacStatus
 import ai.goalong.companion.data.PairLink
@@ -13,6 +16,7 @@ import ai.goalong.companion.data.PairLinks
 import ai.goalong.companion.data.Pairing
 import ai.goalong.companion.data.PairingStore
 import ai.goalong.companion.data.RequestKind
+import ai.goalong.companion.data.StoredChange
 import ai.goalong.companion.data.Today
 import ai.goalong.companion.data.UsageReportBuilder
 import ai.goalong.companion.data.forApp
@@ -28,8 +32,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +83,12 @@ data class UiState(
     /** Après « trop d’essais » (429) sur une pause : aucun nouvel essai avant cette heure, pour toutes les listes. */
     val requestRetryAtMillis: Long? = null,
     val message: String? = null,
+    /** Écran « Demander une modification » ouvert pour une liste. */
+    val change: ChangeScreen? = null,
+    /** Dernière demande de modification : en attente sur le Mac, ou finie et pas encore écartée. */
+    val ticket: ChangeTicket? = null,
+    /** Après un 429 sur une demande de modification : le Mac ne rouvre pas de fenêtre avant cette heure. */
+    val changeRetryAtMillis: Long? = null,
     /** Avis « 5 min avant une plage ». */
     val rangeNotices: Boolean = true,
     /** Avis « quota presque épuisé ». */
@@ -96,9 +108,20 @@ class AppViewModel @JvmOverloads constructor(
     app: Application,
     private val store: PairingStore = PairingStore(app),
     private val gate: LinkGate = LinkGate.forApp(app),
+    /** Demande en attente : son état est relu à ce rythme (contrat : toutes les 2 à 5 s). */
+    private val changePollMillis: Long = 3_000,
 ) : AndroidViewModel(app) {
     private val notices = NoticeStore(app)
-    private val _state = MutableStateFlow(UiState(pairing = store.load(), revoked = store.revoked))
+    private val _state = MutableStateFlow(
+        UiState(
+            pairing = store.load(),
+            revoked = store.revoked,
+            // Demande laissée en attente quand l’app a été fermée : son suivi reprend à l’ouverture.
+            ticket = store.pendingChange?.let {
+                ChangeTicket(it.listId, it.listName, it.summary, it.requestId, ChangeStatus.PENDING, it.deadlineMillis, askedOnMac = true)
+            },
+        ),
+    )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init { readLocal() }
@@ -111,6 +134,7 @@ class AppViewModel @JvmOverloads constructor(
         readLocal()
         if (_state.value.pairing == null) return
         refresh()
+        if (_state.value.ticket?.pending == true) followChange(now = true)
         // Accès à l’usage tout juste donné, ou dernier envoi ancien : envoyer sans attendre les 15 min.
         val s = _state.value
         if (s.usageEnabled && s.usageAccess && System.currentTimeMillis() - s.lastUploadMillis > 5 * 60_000L) {
@@ -291,6 +315,7 @@ class AppViewModel @JvmOverloads constructor(
     /** 401 : le Mac a retiré ce téléphone. Plus aucun envoi d’usage avec ce jeton. */
     private fun markRevoked() {
         store.revoked = true
+        store.pendingChange = null
         runCatching { UsageUploadWorker.cancel(getApplication()) }
         runCatching { NoticeRefresh.cancelAll(getApplication()); TodayWidget.updateAll(getApplication()) }
     }
@@ -361,9 +386,189 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
+    // ---------- Demander une modification ----------
+    private var followJob: Job? = null
+
+    fun openChange(listId: String) {
+        val name = _state.value.blockLists.firstOrNull { it.id == listId }?.name ?: return
+        _state.update {
+            it.copy(change = ChangeScreen(listId, name), changeRetryAtMillis = it.changeRetryAtMillis?.takeIf { t -> t > System.currentTimeMillis() })
+        }
+    }
+
+    /** Une modification appliquée n’a plus rien à dire une fois l’écran quitté ; un refus ou une attente restent affichés. */
+    fun closeChange() = _state.update {
+        it.copy(change = null, ticket = it.ticket?.takeIf { t -> t.status != ChangeStatus.APPLIED })
+    }
+
+    fun dismissTicket() = _state.update { if (it.ticket?.pending == true) it else it.copy(ticket = null) }
+
+    /**
+     * Envoie la demande. Le Mac décide : 200 = appliqué tout de suite (le changement renforce, ou rien ne
+     * protège ce qu’il affaiblit) ; 202 = en attente, à valider sur le Mac. Jamais de mot de passe ici.
+     */
+    fun submitChange(change: ListChange) {
+        val s = _state.value
+        val pairing = s.pairing ?: return
+        val screen = s.change ?: return
+        // Une demande à la fois : le Mac n’ouvre qu’une fenêtre.
+        if (screen.busy || s.ticket?.pending == true) return
+        val summary = ChangeText.summary(change, s.blockLists.firstOrNull { it.id == screen.listId })
+        _state.update { it.copy(change = screen.copy(busy = true, error = null)) }
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { api(pairing).requestChange(screen.listId, change) }
+                val deadline = if (result.pending) {
+                    System.currentTimeMillis() + (result.secondsLeft ?: ChangeStatus.WINDOW_SECONDS) * 1000L
+                } else {
+                    null
+                }
+                val ticket = ChangeTicket(
+                    listId = screen.listId,
+                    listName = screen.listName,
+                    summary = summary,
+                    requestId = result.requestId.takeIf { it.isNotEmpty() },
+                    status = result.status,
+                    deadlineMillis = deadline,
+                    message = result.message,
+                    askedOnMac = result.pending,
+                )
+                store.pendingChange = if (deadline != null) StoredChange(result.requestId, screen.listId, screen.listName, summary, deadline) else null
+                _state.update {
+                    it.copy(change = it.change?.let { c -> c.copy(busy = false, error = null, sent = c.sent + 1) }, ticket = ticket, changeRetryAtMillis = null)
+                }
+                if (result.pending) followChange() else refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e !is GoalongApiException) {
+                    _state.update { it.copy(change = it.change?.copy(busy = false, error = "Réponse illisible du Mac. Regardez la limite avant de redemander.")) }
+                    refresh()
+                    return@launch
+                }
+                if (e.code == "unauthorized") { dropAfterRevoke(); return@launch }
+                // Une autre demande est ouverte, une demande vient d’être refusée, ou 6 fenêtres dans l’heure.
+                val retryAt = e.retryAfterSeconds?.takeIf { it > 0 && e.code == "throttled" }
+                    ?.let { System.currentTimeMillis() + it.coerceAtMost(MAX_WAIT_SECONDS) * 1000L }
+                val text = when (e.code) {
+                    "unreachable" -> e.message + " La demande n’est peut-être pas arrivée : regardez la limite avant de redemander."
+                    else -> e.message
+                }
+                _state.update {
+                    it.copy(change = it.change?.copy(busy = false, error = text), changeRetryAtMillis = retryAt ?: it.changeRetryAtMillis)
+                }
+                // Réponse non lue, ou liste / plage inconnue du Mac : la liste relue dit où on en est.
+                if (e.code == "unreachable" || e.code == "notFound" || e.code == GoalongApi.BUSY) refresh()
+            }
+        }
+    }
+
+    /** Relit l’état de la demande en attente jusqu’à sa fin. Elle n’en dépend pas : le Mac garde sa fenêtre 300 s. */
+    private fun followChange(now: Boolean = false) {
+        if (followJob?.isActive == true) return
+        followJob = viewModelScope.launch {
+            var wait = if (now) 0L else changePollMillis
+            while (true) {
+                val s = _state.value
+                val pairing = s.pairing ?: break
+                val id = s.ticket?.takeIf { it.pending }?.requestId ?: break
+                val read = withContext(Dispatchers.IO) {
+                    delay(wait)
+                    runCatching { api(pairing).changeStatus(id) }
+                }
+                wait = changePollMillis
+                // Finie ou remplacée pendant la lecture : ce résultat ne compte plus.
+                val current = _state.value.ticket
+                if (current?.requestId != id || !current.pending) break
+                // Annulation en cours : sa réponse dira l’état.
+                if (current.cancelling) continue
+                val failure = read.exceptionOrNull()
+                if (failure == null) {
+                    onChangeRead(read.getOrNull())
+                    continue
+                }
+                if (failure is CancellationException) throw failure
+                val refused = failure as? GoalongApiException
+                if (refused?.code == "unauthorized") { dropAfterRevoke(); break }
+                // Mac muet : sa fenêtre reste ouverte, on relit. Délai passé depuis un moment : le suivi s’arrête.
+                val late = current.deadlineMillis?.let { System.currentTimeMillis() > it + FOLLOW_GRACE_MILLIS } ?: true
+                _state.update { it.copy(ticket = it.ticket?.copy(readError = refused?.message ?: "Réponse illisible du Mac.", stalled = late)) }
+                if (late) break
+            }
+        }
+    }
+
+    /** read = null : le Mac ne connaît plus la demande (404). */
+    private fun onChangeRead(read: ChangeRequest?, cancelled: Boolean = false) {
+        if (read != null && read.pending) {
+            val deadline = read.secondsLeft?.let { System.currentTimeMillis() + it * 1000L }
+            _state.update {
+                it.copy(ticket = it.ticket?.let { t -> t.copy(deadlineMillis = deadline ?: t.deadlineMillis, cancelling = false, readError = null, stalled = false) })
+            }
+            return
+        }
+        store.pendingChange = null
+        _state.update {
+            it.copy(
+                ticket = it.ticket?.copy(
+                    status = read?.status?.takeIf { s -> s.isNotEmpty() } ?: ChangeText.LOST,
+                    deadlineMillis = null,
+                    message = read?.message,
+                    cancelling = false,
+                    cancelled = cancelled && read?.status == ChangeStatus.EXPIRED,
+                    readError = null,
+                    stalled = false,
+                ),
+            )
+        }
+        // Acceptée, refusée, expirée ou inconnue : la liste relue dit ce qu’il en est.
+        refresh()
+    }
+
+    fun cancelChange() {
+        val pairing = _state.value.pairing ?: return
+        val ticket = _state.value.ticket?.takeIf { it.pending && !it.cancelling } ?: return
+        val id = ticket.requestId ?: return
+        _state.update { it.copy(ticket = ticket.copy(cancelling = true, readError = null)) }
+        viewModelScope.launch {
+            try {
+                val read = withContext(Dispatchers.IO) { api(pairing).cancelChange(id) }
+                if (_state.value.ticket?.requestId == id) onChangeRead(read, cancelled = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val api = e as? GoalongApiException
+                if (api?.code == "unauthorized") { dropAfterRevoke(); return@launch }
+                _state.update {
+                    it.copy(
+                        ticket = it.ticket?.copy(
+                            cancelling = false,
+                            readError = (api?.message ?: "Réponse illisible du Mac.") + " La demande n’est pas annulée : sa fenêtre reste ouverte sur le Mac.",
+                        ),
+                    )
+                }
+                followChange()
+            }
+        }
+    }
+
+    /** « Relire » : le suivi s’était arrêté (délai passé, Mac muet). */
+    fun recheckChange() {
+        _state.update { it.copy(ticket = it.ticket?.copy(readError = null, stalled = false)) }
+        followChange(now = true)
+    }
+
+    private fun dropAfterRevoke() {
+        markRevoked()
+        _state.update { it.copy(revoked = true, change = null, ticket = null) }
+    }
+
     companion object {
         const val THROTTLED_TEXT = "Trop d’essais. Même le bon mot de passe doit attendre."
         private const val MAX_WAIT_SECONDS = 24 * 3600
+
+        /** Après la fin de la fenêtre du Mac, le suivi d’une demande dont l’état ne se lit pas s’arrête. */
+        private const val FOLLOW_GRACE_MILLIS = 30_000L
     }
 
     // ---------- Réglages ----------

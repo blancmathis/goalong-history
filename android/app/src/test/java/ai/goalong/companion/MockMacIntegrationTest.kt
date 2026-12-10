@@ -3,6 +3,7 @@ package ai.goalong.companion
 import ai.goalong.companion.data.DeviceIdentity
 import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongApiException
+import ai.goalong.companion.data.ListChange
 import ai.goalong.companion.data.ListPackages
 import ai.goalong.companion.data.PairLinks
 import ai.goalong.companion.data.RequestKind
@@ -13,6 +14,7 @@ import org.junit.After
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -210,6 +212,141 @@ class MockMacIntegrationTest {
         val e = error { slow.request(RequestKind.PAUSE_5, list.id, "test123") }
         assertEquals("busy", e.code)
         assertEquals(null, paired.today(null).lists.first { it.id == list.id }.pausedUntil)
+    }
+
+    // ---- Journal du contrat, 2026-12-09 22:25Z : demande de modification d’une liste ----
+
+    private fun relaunch(vararg extra: String) {
+        process?.destroy()
+        process?.waitFor()
+        launch(*extra)
+    }
+
+    /** « Jeux » : protégée par mot de passe, pas de blocage en cours. L’affaiblir ouvre une demande sur le Mac. */
+    private fun games(api: GoalongApi) = api.blockLists().first { it.name == "Jeux" }
+
+    /** La réponse du membre dans la fenêtre du Mac. */
+    private fun onTheMac(how: String) = assertEquals(200, statusOf(raw("POST", "/__mock/change/$how", "{}")))
+
+    @Test fun aChangeThatHardensIsAppliedAtOnceAndOneThatWeakensWaitsForTheMac() {
+        val paired = pair()
+        val before = games(paired)
+        assertTrue("chaque plage a son id", before.ranges.all { it.id != null })
+
+        // Renforcer : appliqué tout de suite.
+        assertEquals("applied", paired.requestChange(before.id, ListChange.AddRange(listOf(1, 2), "08:00", "09:00")).status)
+        assertEquals(before.ranges.size + 1, games(paired).ranges.size)
+        // La même demande renvoyée (réponse perdue) : rien à changer, pas de doublon.
+        assertEquals("applied", paired.requestChange(before.id, ListChange.AddRange(listOf(2, 1), "08:00", "09:00")).status)
+        assertEquals(before.ranges.size + 1, games(paired).ranges.size)
+        assertEquals("applied", paired.requestChange(before.id, ListChange.SetQuota(1800)).status)
+        assertEquals(1800L, games(paired).quotaSecondsPerDay)
+
+        // Affaiblir : en attente sur le Mac. Rien ne change avant « Accepter ».
+        val asked = paired.requestChange(before.id, ListChange.SetQuota(3600))
+        assertTrue(asked.pending)
+        assertEquals(300, asked.secondsLeft)
+        assertEquals(1800L, games(paired).quotaSecondsPerDay)
+        val read = paired.changeStatus(asked.requestId)!!
+        assertTrue(read.pending)
+        assertTrue(read.secondsLeft!! in 295..300)
+        // Une fenêtre à la fois.
+        val busy = error { paired.requestChange(before.id, ListChange.RemoveRange(before.ranges.first().id!!)) }
+        assertEquals("throttled", busy.code)
+        assertTrue(busy.retryAfterSeconds!! in 1..300)
+
+        onTheMac("accept")
+        val done = paired.changeStatus(asked.requestId)!!
+        assertEquals("applied", done.status)
+        assertNull(done.message)
+        assertEquals(3600L, games(paired).quotaSecondsPerDay)
+    }
+
+    @Test fun declinedAndCancelledRequestsChangeNothing() {
+        relaunch("--ask-cooldown", "0")
+        val paired = pair()
+        val list = games(paired)
+        val rangeId = list.ranges.first { it.protection == "password" }.id!!
+
+        val first = paired.requestChange(list.id, ListChange.RemoveRange(rangeId))
+        assertTrue(first.pending)
+        onTheMac("decline")
+        val declined = paired.changeStatus(first.requestId)!!
+        assertEquals("declined", declined.status)
+        assertEquals("Refusé sur le Mac. Rien n’a changé.", declined.message)
+
+        val second = paired.requestChange(list.id, ListChange.RemoveRange(rangeId))
+        val cancelled = paired.cancelChange(second.requestId)!!
+        assertEquals("expired", cancelled.status)
+        assertTrue(cancelled.message!!.contains("annulée"))
+        // Une demande finie reste telle quelle.
+        assertEquals("expired", paired.cancelChange(second.requestId)!!.status)
+        assertEquals("declined", paired.cancelChange(first.requestId)!!.status)
+        assertEquals(list.ranges.size, games(paired).ranges.size)
+
+        // Accepté sur le Mac mais pas appliqué : un état à part, avec son message.
+        val third = paired.requestChange(list.id, ListChange.RemoveRange(rangeId))
+        onTheMac("fail")
+        val failed = paired.changeStatus(third.requestId)!!
+        assertEquals("failed", failed.status)
+        assertNotNull(failed.message)
+        assertEquals(list.ranges.size, games(paired).ranges.size)
+
+        assertNull("demande inconnue : 404", paired.changeStatus("00000000-0000-4000-8000-000000000000"))
+        // Appareil retiré : ses demandes sont oubliées, son jeton ne passe plus.
+        raw("POST", "/__mock/revoke", "{}")
+        assertEquals("unauthorized", error { paired.changeStatus(first.requestId) }.code)
+    }
+
+    @Test fun anUnansweredRequestExpiresAndTheMacAsksToWaitBeforeTheNextOne() {
+        relaunch("--ask-seconds", "1", "--ask-cooldown", "30")
+        val paired = pair()
+        val list = games(paired)
+        val asked = paired.requestChange(list.id, ListChange.SetQuota(7200))
+        assertTrue(asked.pending)
+        Thread.sleep(1_300)
+        val expired = paired.changeStatus(asked.requestId)!!
+        assertEquals("expired", expired.status)
+        assertNotNull(expired.message)
+        val wait = error { paired.requestChange(list.id, ListChange.SetQuota(7200)) }
+        assertEquals("throttled", wait.code)
+        assertEquals(429, wait.httpStatus)
+        assertTrue(wait.retryAfterSeconds!! in 1..30)
+        // Ce qui renforce n’ouvre pas de fenêtre : il passe pendant l’attente.
+        assertEquals("applied", paired.requestChange(list.id, ListChange.SetQuota(600)).status)
+        assertEquals(600L, games(paired).quotaSecondsPerDay)
+    }
+
+    @Test fun lockedListsRunningBlocksAndPasswordsAreRefusedWithoutAWindow() {
+        val token = pairToken()
+        val paired = api(token)
+        val lists = paired.blockLists()
+        val night = lists.first { it.protection == "locked" }
+        val lockedRange = error { paired.requestChange(night.id, ListChange.RemoveRange(night.ranges.first().id!!)) }
+        assertEquals("locked", lockedRange.code)
+        assertEquals(403, lockedRange.httpStatus)
+        // Renforcer une liste verrouillée reste permis.
+        assertEquals("applied", paired.requestChange(night.id, ListChange.AddRange(listOf(7), "12:00", "13:00")).status)
+
+        // Blocage en cours : la liste ne s’affaiblit pas par ce chemin.
+        val social = lists.first { it.name == "Réseaux sociaux" }
+        assertEquals("locked", error { paired.requestChange(social.id, ListChange.SetQuota(7200)) }.code)
+        assertEquals(3600L, paired.blockLists().first { it.id == social.id }.quotaSecondsPerDay)
+
+        // Un mot de passe envoyé avec « change » : 400, même pour un changement qui renforce.
+        val withPassword = """{"kind":"change","listId":"${social.id}","password":"test123","change":{"type":"setQuota","quotaSecondsPerDay":60}}"""
+        val refused = raw("POST", "/v1/requests", withPassword, mapOf("Authorization" to "Bearer $token"))
+        assertEquals(400, statusOf(refused))
+        assertEquals(3600L, paired.blockLists().first { it.id == social.id }.quotaSecondsPerDay)
+
+        // Une plage « Verrouillé » se crée sur le Mac seulement ; une plage inconnue : 404.
+        assertEquals("badRequest", error { paired.requestChange(social.id, ListChange.AddRange(listOf(1), "09:00", "10:00", "locked")) }.code)
+        assertEquals("notFound", error { paired.requestChange(social.id, ListChange.RemoveRange("00000000-0000-4000-8000-000000000000")) }.code)
+        // Rien ne protège la plage : retirée tout de suite, sans fenêtre.
+        val games = games(paired)
+        val free = games.ranges.first { it.protection == "none" }
+        assertEquals("applied", paired.requestChange(games.id, ListChange.RemoveRange(free.id!!)).status)
+        assertEquals(games.ranges.size - 1, games(paired).ranges.size)
     }
 
     @Test fun fullPhoneFlow() {

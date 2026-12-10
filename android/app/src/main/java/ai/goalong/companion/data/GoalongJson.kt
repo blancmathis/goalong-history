@@ -70,6 +70,7 @@ object GoalongJson {
                     start = r.str("start") ?: "00:00",
                     end = r.str("end") ?: "24:00",
                     protection = r.str("protection"),
+                    id = r.str("id")?.takeIf { it.isNotBlank() },
                 )
             },
             apps = l.optJSONArray("apps")?.strings() ?: emptyList(),
@@ -80,6 +81,27 @@ object GoalongJson {
     }
 
     fun requestResult(o: JSONObject) = RequestResult(status = o.str("status") ?: "applied", pausedUntil = o.str("pausedUntil"))
+
+    /** Corps « change » d’une demande de modification. Aucun mot de passe n’y entre jamais. */
+    fun changeBody(change: ListChange): JSONObject = when (change) {
+        is ListChange.AddRange -> JSONObject()
+            .put("type", "addRange")
+            .put("weekdays", JSONArray(change.weekdays.filter { it in 1..7 }.distinct().sorted()))
+            .put("start", change.start)
+            .put("end", change.end)
+            .put("protection", change.protection)
+        is ListChange.RemoveRange -> JSONObject().put("type", "removeRange").put("rangeId", change.rangeId)
+        is ListChange.SetQuota -> JSONObject().put("type", "setQuota").put("quotaSecondsPerDay", change.quotaSecondsPerDay ?: JSONObject.NULL)
+    }
+
+    /** Réponse de POST /v1/requests (kind « change »), de GET /v1/requests/<id> et de …/cancel. */
+    fun changeRequest(o: JSONObject) = ChangeRequest(
+        requestId = o.str("requestId") ?: "",
+        status = o.str("status") ?: "",
+        secondsLeft = o.int("secondsLeft")?.coerceIn(0, 3600),
+        message = o.str("message")?.takeIf { it.isNotBlank() },
+        listId = o.str("listId"),
+    )
 
     fun usageUpload(o: JSONObject) = UsageUploadResult(
         accepted = o.optBoolean("accepted", false),
