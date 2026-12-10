@@ -368,6 +368,40 @@ import XCTest
         XCTAssertNil(blocking.error, "the phone's refusal is not shown on the Mac's pages")
     }
 
+    func testADifficileRangeIsNeverWeakenedFromThePhone() async throws {
+        let night = list("Nuit", [range(20, 22, .typing), range(6, 7, .password)])
+        let blocking = try controller([night])
+        let service = service(blocking), token = try await pair(service)
+        for id in night.program.ranges.map(\.id) {
+            let response = await change(service, token, night.id, ["type": "removeRange", "rangeId": id.uuidString])
+            XCTAssertEqual(response.status, 403, "\(id)")
+        }
+        XCTAssertTrue(presented.isEmpty)
+        XCTAssertEqual(blocking.list(night.id), night)
+    }
+
+    func testAtMostSixWindowsAnHourThenTheWaitIsSaid() async throws {
+        let evening = list("Soir", [range(20, 22, .password)])
+        let blocking = try controller([evening])
+        let service = service(blocking), token = try await pair(service)
+        let remove: [String: Any] = ["type": "removeRange", "rangeId": evening.program.ranges[0].id.uuidString]
+        for _ in 0..<BlockListAsk.perHour {
+            let id = try pendingID(await change(service, token, evening.id, remove))
+            let cancelled = await service.handle(request("POST", "/v1/requests/\(id)/cancel", token: token, json: [String: Any]()))
+            XCTAssertEqual(cancelled.status, 200)
+            t += 61
+        }
+        let seventh = await change(service, token, evening.id, remove)
+        XCTAssertEqual(seventh.status, 429)
+        XCTAssertEqual(try object(seventh)["error"] as? String, "throttled")
+        XCTAssertEqual(seventh.retryAfterSeconds, 3_600 - 61 * BlockListAsk.perHour)
+        XCTAssertEqual(presented.count, BlockListAsk.perHour)
+        XCTAssertEqual(blocking.list(evening.id), evening)
+        // Hardening needs no window: it is not counted.
+        let add = await change(service, token, evening.id, ["type": "addRange", "weekdays": [1], "start": "08:00", "end": "09:00"])
+        XCTAssertEqual(add.status, 200)
+    }
+
     // MARK: Whose request
 
     func testOnlyTheAskingPhoneReadsOrCancelsItsRequest() async throws {
@@ -407,6 +441,20 @@ import XCTest
         XCTAssertNil(BlockListAsk.shared.currentPrompt)
         accept?("code")
         XCTAssertEqual(blocking.list(evening.id), evening, "a late « Accepter » does nothing")
+    }
+
+    func testUnpairingFromThePhoneClosesItsOpenRequest() async throws {
+        let evening = list("Soir", [range(20, 22, .password)])
+        let blocking = try controller([evening])
+        let service = service(blocking), token = try await pair(service)
+        let id = try pendingID(await change(service, token, evening.id, ["type": "removeRange", "rangeId": evening.program.ranges[0].id.uuidString]))
+        let unpaired = await service.handle(request("POST", "/v1/unpair", token: token, json: [String: Any]()))
+        XCTAssertEqual(unpaired.status, 200)
+        XCTAssertEqual(windows.first?.closed, true)
+        XCTAssertNil(BlockListAsk.shared.currentPrompt)
+        let after = await read(service, token, id)
+        XCTAssertEqual(after.status, 401, "the token is gone with the device")
+        XCTAssertEqual(blocking.list(evening.id), evening)
     }
 }
 #endif
