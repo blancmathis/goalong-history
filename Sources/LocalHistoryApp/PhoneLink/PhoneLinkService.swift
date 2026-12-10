@@ -117,7 +117,8 @@ import LocalHistoryQueryCLI
     }
 
     /// The pairing link the QR code holds.
-    func pairingURL(host: String, port: UInt16) -> String? {
+    /// T-c1 P: `fingerprint` (Wi-Fi listener) adds `tls=<SHA-256 of the certificate>`, the pin the phone keeps.
+    func pairingURL(host: String, port: UInt16, fingerprint: String? = nil) -> String? {
         guard let pairing = currentPairing else { return nil }
         var components = URLComponents()
         components.scheme = "goalong-link"; components.host = "pair"
@@ -125,6 +126,7 @@ import LocalHistoryQueryCLI
             .init(name: "v", value: "\(Self.linkVersion)"), .init(name: "host", value: host), .init(name: "port", value: "\(port)"),
             .init(name: "code", value: pairing.code), .init(name: "mac", value: environment.macName()),
         ]
+        if let fingerprint { components.queryItems?.append(.init(name: "tls", value: fingerprint)) }
         return components.string
     }
 

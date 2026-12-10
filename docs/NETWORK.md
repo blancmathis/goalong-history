@@ -131,8 +131,9 @@ or expired claim is not retried.
 « Liaison téléphone » lets the member's own phone read the day, send its screen time, and ask for a list
 change that the Mac accepts (see « List changes » below). It is off by
 default and listens only after the member switches it on in the page **Téléphone**. Then
-`PhoneLinkServer.swift` binds one exact address, never `0.0.0.0` and never the local Wi-Fi: the Mac's
-Tailscale IPv4 (100.64.0.0/10 on a `utun` interface), port 47731. Without Tailscale nothing listens.
+`PhoneLinkServer.swift` binds one exact address, never `0.0.0.0`: the Mac's
+Tailscale IPv4 (100.64.0.0/10 on a `utun` interface), port 47731. Without Tailscale nothing listens
+there. The local Wi-Fi is a second, separate switch (« Local Wi-Fi » below).
 Goalong Dev (port 47732) and the tests also bind `127.0.0.1`; a release never does, so no local page or
 other account reaches the link through loopback. A peer outside 100.64.0.0/10 is closed without an answer.
 A foreign web page never reaches it either: a request whose `Origin` header is not exactly the origin
@@ -243,6 +244,26 @@ becomes the `block-list put` an agent would send and takes the path of `goalong 
 - `GET /v1/requests/<id>` reads the request (`pending`, `applied`, `declined`, `expired`, `failed`) and
   `POST /v1/requests/<id>/cancel` closes it. Requests are kept in memory only, for the phone that made
   them, one hour after their end; removing the phone closes its open request.
+
+Local Wi-Fi (T-c1 P). For a phone without Tailscale. Off by default; the switch « Par le Wi-Fi (sans
+Tailscale) » appears once the link is on, and acts only while it is on. A second listener then binds the
+exact private address (RFC 1918: 10/8, 172.16/12, 192.168/16) of the first `en` interface that has one,
+never `0.0.0.0`, a `utun` or a `bridge`, port 47735 (Goalong Dev: 47736). It follows the address
+(checked every 30 s); without a private address nothing listens. Only private peers are served.
+- Encryption: TLS 1.2 or later, with a self-signed ECDSA P-256 certificate made once on the Mac
+  (common name « Goalong <name of the Mac> », 10 years, written in DER by `PhoneLinkTLS.swift`). Its key is
+  made in the login keychain, not extractable, and never leaves it. Tests use a keychain of their own.
+- The pairing QR code carries the SHA-256 of the certificate (`tls=`, 64 hex digits). The Android app
+  pins it: any other certificate is refused, with no system authority and no name check. The code is
+  shown only on the Mac, so a machine on the same Wi-Fi cannot get it.
+- Same routes, tokens, limits and refusals as the Tailscale listener, and `Host` must be exactly
+  `<address>:<port>`. A request with any `Origin` is refused (400) and the web page and its files are not
+  served (404): a browser cannot pin a certificate, so the web page (iPhone) stays Tailscale only; the
+  page says so.
+- Limits: a phone linked by Wi-Fi works only on the same local network. If the router gives the Mac a
+  new address, the phone must be paired again (the page advises reserving the Mac's address in the
+  router). If the certificate is lost (keychain reset), a new one is made and the phones pair again.
+  The macOS firewall may ask once more for the new port.
 
 Uploaded days are accepted from 62 days back to tomorrow. Goalong sends nothing on its own: it only answers. The exact contract is kept with the task notes
 (`.orchestrateur/T-c1-liaison-contrat.md`); the security inventory lists it as `network.phoneLink`.

@@ -8,6 +8,7 @@ import Network
 /// waiting for the handler at 10 s is answered `timedOut`; one the handler has begun gets its real answer (10 s more
 /// at most).
 /// Only peers in 100.64.0.0/10 are served (loopback peers on the loopback listener only); others are closed without a word.
+/// T-c1 P: the Wi-Fi listener (an RFC 1918 address, TLS with Goalong's own certificate) serves RFC 1918 peers only.
 final class PhoneLinkServer: @unchecked Sendable {
     typealias Handler = @Sendable (PhoneLinkRequest, String) async -> PhoneLinkResponse
     /// `waiting`: Network will retry by itself (no network yet); `failed`: this listener is over.
@@ -41,14 +42,26 @@ final class PhoneLinkServer: @unchecked Sendable {
     private let httpsLock = NSLock()
     private var httpsStorage: String?
 
-    init(host: String, port: UInt16, handler: @escaping Handler) {
-        self.host = host; self.requestedPort = port; self.handler = handler
+    /// T-c1 P: the certificate of the Wi-Fi listener; nil = plain TCP (Tailscale, loopback).
+    private let tls: SecIdentity?
+
+    init(host: String, port: UInt16, tls: SecIdentity? = nil, handler: @escaping Handler) {
+        self.host = host; self.requestedPort = port; self.tls = tls; self.handler = handler
         queue = DispatchQueue(label: "ai.goalong.phone-link.\(host)")
     }
 
     /// Binds `host:port` (port 0 = any, for tests). The state arrives through `onState`.
     func start() throws {
-        let parameters = NWParameters.tcp
+        let parameters: NWParameters
+        if let tls {
+            let options = NWProtocolTLS.Options()
+            guard let identity = sec_identity_create(tls) else { throw PhoneLinkStoreError.unavailable("Certificat invalide.") }
+            sec_protocol_options_set_local_identity(options.securityProtocolOptions, identity)
+            sec_protocol_options_set_min_tls_protocol_version(options.securityProtocolOptions, .TLSv12)
+            parameters = NWParameters(tls: options, tcp: NWProtocolTCP.Options())
+        } else {
+            parameters = .tcp
+        }
         parameters.allowLocalEndpointReuse = true
         parameters.acceptLocalOnly = false
         guard let port = NWEndpoint.Port(rawValue: requestedPort) else { throw PhoneLinkStoreError.unavailable("Port invalide.") }
@@ -86,8 +99,10 @@ final class PhoneLinkServer: @unchecked Sendable {
     }
 
     /// Tailscale peers on every listener; a loopback peer only on the loopback listener (Goalong Dev, tests).
+    /// T-c1 P: on the Wi-Fi listener, RFC 1918 peers only.
     static func serves(peer: String, host: String) -> Bool {
-        PhoneLinkAddress.isTailscale(peer) || (PhoneLinkAddress.isLoopback(host) && PhoneLinkAddress.isLoopback(peer))
+        if PhoneLinkAddress.isPrivateLAN(host) { return PhoneLinkAddress.isPrivateLAN(peer) }
+        return PhoneLinkAddress.isTailscale(peer) || (PhoneLinkAddress.isLoopback(host) && PhoneLinkAddress.isLoopback(peer))
     }
 
     /// Room for one more connection of `peer`, given the peers of the open ones.
@@ -109,8 +124,14 @@ final class PhoneLinkServer: @unchecked Sendable {
     /// requests with that `Host` (kept by the proxy) and the `Origin` `https://<name>.ts.net:<port>`; the plain
     /// page's `Origin` is then refused (no browser speaks over plain HTTP any more). The app sends no `Origin` and
     /// keeps the address of the QR code.
+    /// T-c1 P: the Wi-Fi listener serves the Android app only (a browser cannot pin the certificate): any `Origin`
+    /// is refused there, and the web page's files are not found.
     static func refusal(_ request: PhoneLinkRequest, host: String, port: UInt16, https: String? = nil) -> PhoneLinkResponse? {
         let plain = "\(host):\(port)"
+        let wifi = PhoneLinkAddress.isPrivateLAN(host)
+        if wifi, request.headers["origin"] != nil {
+            return .error(.badRequest, "Requête venue d’une page web : refusée (Wi-Fi : app Android seulement).")
+        }
         let named = request.headers["host"]?.lowercased()
         let viaHTTPS = https != nil && named == https?.lowercased()
         let pageOrigin = viaHTTPS ? https.map { PhoneLinkWeb.httpsOrigin($0.lowercased()) }
@@ -120,6 +141,9 @@ final class PhoneLinkServer: @unchecked Sendable {
         }
         guard request.headers["host"] == plain || viaHTTPS else {
             return .error(.badRequest, "En-tête Host inattendu : utilisez l’adresse et le port du QR code.")
+        }
+        if wifi, !request.path.hasPrefix("/v1/") {
+            return .error(.notFound, "Page web par Tailscale seulement.")
         }
         if request.path.hasPrefix("/v1/"), let site = request.headers["sec-fetch-site"], site != "same-origin" {
             return .error(.badRequest, "Requête venue d’une autre page web : refusée.")
