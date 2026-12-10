@@ -105,10 +105,10 @@ class GuardCapturesTest {
         {"id":"l5","name":"Apps Mac seulement","mode":"block","protection":"none","ranges":[],"apps":["com.apple.Music"],"sites":[]}]}
     """))
 
-    private fun settings(state: UiState, dark: Boolean = false) {
+    private fun settings(state: UiState, dark: Boolean = false, usageAccess: Boolean = true) {
         val base = UiState(pairing = pairing, tab = Tab.SETTINGS, blockLists = lists, usageEnabled = true, usageAccess = true,
             lastUploadMillis = System.currentTimeMillis() - 4 * 60_000, lastRefreshMillis = System.currentTimeMillis() - 60_000)
-        val s = base.copy(guardEnabled = state.guardEnabled, guardService = state.guardService, folioActive = state.folioActive, usageAccess = state.usageAccess)
+        val s = base.copy(guardEnabled = state.guardEnabled, guardService = state.guardService, folioActive = state.folioActive, usageAccess = usageAccess)
         compose.setContent { GoalongTheme(dark = dark) { GoalongContent(s, vm, onScan = {}) } }
         compose.waitForIdle()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(GuardText.TITLE))
@@ -129,7 +129,7 @@ class GuardCapturesTest {
     }
 
     @Test fun reglageActif() {
-        settings(UiState(guardEnabled = true, guardService = true, usageAccess = false))
+        settings(UiState(guardEnabled = true, guardService = true), usageAccess = false)
         compose.onNodeWithText(GuardText.active(2)).assertExists()
         compose.onNodeWithText(GuardText.QUOTA_WITHOUT_USAGE).assertExists()
         shot("77-reglage-blocage-actif")
