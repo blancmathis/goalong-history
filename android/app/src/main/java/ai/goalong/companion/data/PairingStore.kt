@@ -22,6 +22,8 @@ data class Pairing(
     val macName: String,
     val goalongVersion: String,
     val pairedAtMillis: Long,
+    /** Lien « Wi-Fi » (T-c1 P) : empreinte du certificat du Mac ; null par Tailscale. */
+    val tls: String? = null,
 )
 
 /**
@@ -59,6 +61,7 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
             macName = prefs.getString("macName", "Mac") ?: "Mac",
             goalongVersion = prefs.getString("goalongVersion", "") ?: "",
             pairedAtMillis = prefs.getLong("pairedAt", 0),
+            tls = prefs.getString("tls", null)?.let { PinnedTls.normalize(it) },
         )
     }
 
@@ -73,6 +76,7 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
             .putString("macName", p.macName)
             .putString("goalongVersion", p.goalongVersion)
             .putLong("pairedAt", p.pairedAtMillis)
+            .also { e -> if (p.tls != null) e.putString("tls", p.tls) else e.remove("tls") }
             .putBoolean("revoked", false)
             .remove("lastUpload").remove("lastUploadError")
             // Relier de nouveau remet à zéro, sur le Mac, le compteur de mots de passe faux de ce téléphone.
@@ -85,7 +89,7 @@ class PairingStore(context: Context, private val sealer: TokenSealer = TokenCiph
     fun clear() {
         prefs.edit()
             .remove("host").remove("port").remove("token").remove("macId").remove("macName")
-            .remove("goalongVersion").remove("pairedAt").remove("revoked")
+            .remove("goalongVersion").remove("pairedAt").remove("revoked").remove("tls")
             .remove("lastUpload").remove("lastUploadError").remove(KEY_REQUEST_RETRY_AT)
             .remove(KEY_PENDING_CHANGE)
             .apply()

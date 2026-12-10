@@ -28,12 +28,16 @@ object PairLinks {
         val version = query["v"]?.toIntOrNull() ?: 1
         if (version != 1) return null
         val host = query["host"]?.trim() ?: return null
-        if (!HostPolicy.isAllowed(host, allowDevHosts)) return null
+        // T-c1 P : un lien « Wi-Fi » porte l’empreinte du certificat du Mac. Sans elle, Tailscale seulement ;
+        // avec elle, une adresse privée du Wi-Fi seulement (jamais une adresse Tailscale).
+        val tls = query["tls"]?.let { PinnedTls.normalize(it) ?: return null }
+        if (tls == null && !HostPolicy.isAllowed(host, allowDevHosts)) return null
+        if (tls != null && !HostPolicy.isAllowedPinned(host, allowDevHosts)) return null
         val port = query["port"]?.toIntOrNull() ?: DEFAULT_PORT
         if (port !in 1..65535) return null
         val code = normalizeCode(query["code"] ?: return null) ?: return null
         val mac = query["mac"]?.trim()?.take(100)?.takeIf { it.isNotEmpty() }
-        return PairLink(host, port, code, mac)
+        return PairLink(host, port, code, mac, tls)
     }
 
     /** Saisie à la main : adresse (avec ou sans « :port ») et code. */
@@ -68,12 +72,27 @@ object PairLinks {
     }.toMap()
 }
 
-/** Le téléphone ne parle qu’à une adresse Tailscale (100.64.0.0/10). En debug : aussi l’émulateur et la boucle locale. */
+/**
+ * Le téléphone ne parle qu’à une adresse Tailscale (100.64.0.0/10), ou, par un lien « Wi-Fi » (T-c1 P), à une
+ * adresse privée du Wi-Fi (RFC 1918) dont le certificat est épinglé. En debug : aussi l’émulateur et la boucle locale.
+ */
 object HostPolicy {
     fun isAllowed(host: String, allowDevHosts: Boolean): Boolean {
         if (isTailscale(host)) return true
         if (allowDevHosts && (host == "127.0.0.1" || host == "10.0.2.2")) return true
         return false
+    }
+
+    /** Hôte d’un lien « Wi-Fi » : adresse privée seulement, jamais sans l’empreinte du certificat. */
+    fun isAllowedPinned(host: String, allowDevHosts: Boolean): Boolean {
+        if (isPrivateLan(host)) return true
+        return allowDevHosts && (host == "127.0.0.1" || host == "10.0.2.2")
+    }
+
+    /** 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16. */
+    fun isPrivateLan(host: String): Boolean {
+        val o = parseIpv4(host) ?: return false
+        return o[0] == 10 || (o[0] == 172 && o[1] in 16..31) || (o[0] == 192 && o[1] == 168)
     }
 
     /** Adresse de la plage Tailscale 100.64.0.0/10. */

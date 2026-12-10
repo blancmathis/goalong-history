@@ -1,7 +1,8 @@
 package ai.goalong.companion.data
 
 /** Contenu du lien du QR (« goalong-link://pair?… ») ou de la saisie à la main. */
-data class PairLink(val host: String, val port: Int, val code: String, val macName: String?)
+/** `tls` : empreinte SHA-256 du certificat du Mac (lien « Wi-Fi », T-c1 P), null pour un lien Tailscale. */
+data class PairLink(val host: String, val port: Int, val code: String, val macName: String?, val tls: String? = null)
 
 data class PairResult(
     val deviceToken: String,

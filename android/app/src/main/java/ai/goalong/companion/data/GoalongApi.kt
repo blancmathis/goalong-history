@@ -35,8 +35,10 @@ class GoalongApi(
     private val readTimeoutMs: Int = READ_TIMEOUT_MS,
     /** Repli (Mac sans « timedOut ») : un 503 reçu après ce délai vient d’une requête que le Mac a laissée attendre, puis abandonnée. */
     private val busyAfterMs: Long = 9_000,
+    /** T-c1 P : empreinte du certificat du Mac (lien « Wi-Fi ») : HTTPS épinglé au lieu de HTTP dans Tailscale. */
+    private val tls: String? = null,
 ) {
-    private val base = "http://$host:$port"
+    private val base = (if (tls != null) "https" else "http") + "://$host:$port"
 
     fun pair(code: String, deviceId: String, deviceName: String, appVersion: String): PairResult {
         val body = JSONObject()
@@ -148,7 +150,7 @@ class GoalongApi(
         val started = System.nanoTime()
         val connection = try {
             // Lève « vpnOff » / « badHost » avant toute ouverture : dans ce cas, aucun octet ne part.
-            gate.open(host, URL(base + path))
+            gate.open(host, URL(base + path), tls)
         } catch (e: IOException) {
             throw unreachable(e)
         }
@@ -200,7 +202,9 @@ class GoalongApi(
         }
     }
 
-    private fun unreachable(e: IOException) = GoalongApiException(
+    private fun unreachable(e: IOException) = if (PinnedTls.isMismatch(e)) {
+        GoalongApiException(BAD_CERTIFICATE, BAD_CERTIFICATE_MESSAGE, 0)
+    } else GoalongApiException(
         code = "unreachable",
         message = if (e is SocketTimeoutException) {
             "Le Mac ne répond pas."
@@ -240,6 +244,10 @@ class GoalongApi(
 
         const val TOO_LARGE = "tooLarge"
         const val BUSY = "busy"
+
+        /** Le Mac (ou une autre machine du Wi-Fi) présente un autre certificat que celui du QR : rien n’est parti. */
+        const val BAD_CERTIFICATE = "badCertificate"
+        const val BAD_CERTIFICATE_MESSAGE = "Ce Mac ne présente pas le certificat attendu. Reliez de nouveau ce téléphone."
 
         /** Code du Mac pour une requête restée en attente plus de 10 s. L’app le rend en « busy ». */
         const val TIMED_OUT = "timedOut"
