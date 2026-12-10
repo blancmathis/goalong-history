@@ -45,10 +45,17 @@ class MainActivity : ComponentActivity() {
         if (data != null && data.scheme == "goalong-link") vm.onLink(data.toString())
         // Avis « plage » ou « quota » touché : l’onglet Limites s’ouvre.
         if (intent?.getStringExtra(GoalongNotifier.EXTRA_TAB) == Tab.LIMITS.name) vm.selectTab(Tab.LIMITS)
+        // Écran de blocage › « Demander sur le Mac ».
+        intent?.getStringExtra(EXTRA_ASK_LIST)?.let { vm.askMac(it); intent.removeExtra(EXTRA_ASK_LIST) }
         // Build de test seulement : ouvrir un onglet (captures d’écran sur l’émulateur).
         if (BuildConfig.DEBUG) {
             intent?.getStringExtra("goalong.tab")?.let { name -> Tab.entries.firstOrNull { it.name == name }?.let(vm::selectTab) }
         }
+    }
+
+    companion object {
+        /** Liste « Mot de passe » montrée par l’écran de blocage : Limites s’ouvre pour demander une pause au Mac. */
+        const val EXTRA_ASK_LIST = "goalong.askList"
     }
 
     /** Scanner de Google Play services : l’image reste sur le téléphone, pas de permission caméra. */

@@ -17,6 +17,12 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Blocage sur ce téléphone : écran d'accueil par défaut (jamais couvert) et Folio (qui bloque déjà s'il est l'accueil). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <package android:name="com.mccal.folio.dev" />
     </queries>
 
     <application
@@ -48,6 +54,32 @@
                 <data android:scheme="goalong-link" android:host="pair" />
             </intent-filter>
         </activity>
+
+        <!-- Écran qui couvre une app bloquée par une liste du Mac. Hors des apps récentes, tâche à part. -->
+        <activity
+            android:name=".block.BlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="ai.goalong.companion.block"
+            android:theme="@style/Theme.Goalong" />
+
+        <!--
+          Blocage sur ce téléphone (réglage « Bloquer sur ce téléphone », coupé par défaut). Le service lit seulement
+          le nom du paquet de l'app qui passe au premier plan ; jamais le contenu de l'écran ni la frappe ; rien n'est envoyé.
+        -->
+        <service
+            android:name=".block.BlockService"
+            android:exported="false"
+            android:label="@string/block_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/block_service" />
+        </service>
 
         <!-- Alarme « 5 min avant une plage » (posée par le travail de fond). -->
         <receiver

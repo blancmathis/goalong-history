@@ -1,6 +1,10 @@
 package ai.goalong.companion.ui
 
 import ai.goalong.companion.BuildConfig
+import ai.goalong.companion.block.BlockService
+import ai.goalong.companion.block.GuardEnv
+import ai.goalong.companion.block.GuardRefresh
+import ai.goalong.companion.block.GuardStore
 import ai.goalong.companion.data.BlockList
 import ai.goalong.companion.data.ChangeRequest
 import ai.goalong.companion.data.ChangeStatus
@@ -97,6 +101,12 @@ data class UiState(
     val notificationsAllowed: Boolean = true,
     /** « Plus tard » touché sur la carte « Être prévenu ? » d’Aujourd’hui. */
     val noticePromptDismissed: Boolean = false,
+    /** Réglage « Bloquer sur ce téléphone » (coupé par défaut). */
+    val guardEnabled: Boolean = false,
+    /** Le service d’accessibilité de Goalong est allumé dans les Réglages Android. */
+    val guardService: Boolean = false,
+    /** Folio est l’écran d’accueil : il applique déjà les limites, Goalong ne bloque pas en plus. */
+    val folioActive: Boolean = false,
 ) {
     /** Un avis est voulu mais Android ne l’affichera pas. */
     val noticesBlocked: Boolean get() = (rangeNotices || quotaNotices) && !notificationsAllowed
@@ -112,6 +122,7 @@ class AppViewModel @JvmOverloads constructor(
     private val changePollMillis: Long = 3_000,
 ) : AndroidViewModel(app) {
     private val notices = NoticeStore(app)
+    private val guard = GuardStore(app)
     private val _state = MutableStateFlow(
         UiState(
             pairing = store.load(),
@@ -154,6 +165,9 @@ class AppViewModel @JvmOverloads constructor(
             quotaNotices = notices.quotaEnabled,
             notificationsAllowed = GoalongNotifier.allowed(getApplication()),
             noticePromptDismissed = notices.promptDismissed,
+            guardEnabled = guard.enabled,
+            guardService = GuardEnv.serviceEnabled(getApplication()),
+            folioActive = GuardEnv.folioActive(getApplication()),
         )
     }
 
@@ -589,6 +603,31 @@ class AppViewModel @JvmOverloads constructor(
         runCatching { UsageUploadWorker.cancel(getApplication()) }
         store.clear()
         runCatching { NoticeRefresh.forgetLink(getApplication()) }
+    }
+
+    // ---------- Bloquer sur ce téléphone ----------
+    fun setGuardEnabled(enabled: Boolean) {
+        guard.enabled = enabled
+        val s = _state.value
+        // Règles tout de suite, sans attendre la prochaine lecture (le travail de fond les relit ensuite).
+        if (enabled && s.today != null && s.pairing != null && !s.revoked) {
+            runCatching { GuardRefresh.apply(getApplication(), s.today, s.blockLists.takeIf { it.isNotEmpty() }) }
+        }
+        BlockService.rulesChanged()
+        runCatching { UsageUploadWorker.sync(getApplication(), store) }
+        readLocal()
+    }
+
+    /** Écran de blocage › « Demander sur le Mac » : Limites, où la pause passe par le mot de passe vérifié sur le Mac. */
+    fun askMac(listId: String) {
+        val name = _state.value.today?.lists?.firstOrNull { it.id == listId }?.name
+            ?: _state.value.blockLists.firstOrNull { it.id == listId }?.name
+        _state.update {
+            it.copy(
+                tab = Tab.LIMITS,
+                message = name?.let { n -> "Choisissez une pause pour « $n » : le Mac vérifie votre mot de passe." },
+            )
+        }
     }
 
     fun setUsageEnabled(enabled: Boolean) {
