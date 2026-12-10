@@ -49,7 +49,14 @@ data class ListToday(
 data class Today(val day: String, val devices: List<DeviceToday>, val totalActiveSeconds: Long, val lists: List<ListToday>)
 
 /** Jours ISO : 1 = lundi … 7 = dimanche. Heures « HH:MM » locales du Mac ; end <= start = finit le lendemain. */
-data class WeeklyRange(val weekdays: List<Int>, val start: String, val end: String, val protection: String? = null) {
+data class WeeklyRange(
+    val weekdays: List<Int>,
+    val start: String,
+    val end: String,
+    val protection: String? = null,
+    /** Identifiant de la plage sur le Mac (journal 22:25Z) : c’est lui qu’on envoie pour la retirer. Absent : Mac plus ancien. */
+    val id: String? = null,
+) {
     val overnight get() = end != "24:00" && end <= start
 }
 
@@ -67,6 +74,44 @@ data class BlockList(
 )
 
 data class RequestResult(val status: String, val pausedUntil: String?)
+
+/**
+ * Changement demandé pour une liste (journal du contrat, 2026-12-09 22:25Z). Jamais de mot de passe :
+ * ce qui affaiblit une liste protégée se valide sur le Mac.
+ */
+sealed interface ListChange {
+    /** Jours ISO (1 = lundi … 7 = dimanche), heures « HH:MM » ; protection : none ou password seulement. */
+    data class AddRange(val weekdays: List<Int>, val start: String, val end: String, val protection: String = Protection.NONE) : ListChange
+    data class RemoveRange(val rangeId: String) : ListChange
+    /** Temps permis par jour, en secondes (multiple de 60, de 60 à 43 200) ; null = plus de quota. */
+    data class SetQuota(val quotaSecondsPerDay: Long?) : ListChange
+}
+
+/** Réponse à une demande de modification, et lecture de son état. */
+data class ChangeRequest(
+    val requestId: String,
+    val status: String,
+    /** Seulement pour « pending » : temps restant avant que la fenêtre du Mac se ferme. */
+    val secondsLeft: Int? = null,
+    /** Texte du Mac à montrer, pour tout état fini sauf « applied ». */
+    val message: String? = null,
+    val listId: String? = null,
+) {
+    val pending get() = status == ChangeStatus.PENDING
+}
+
+object ChangeStatus {
+    const val PENDING = "pending"
+    const val APPLIED = "applied"
+    const val DECLINED = "declined"
+    const val EXPIRED = "expired"
+    /** Accepté sur le Mac mais pas appliqué (la liste a changé entre-temps, ou un blocage a commencé). */
+    const val FAILED = "failed"
+    val FINISHED = setOf(APPLIED, DECLINED, EXPIRED, FAILED)
+
+    /** Fenêtre du Mac : 300 s. */
+    const val WINDOW_SECONDS = 300
+}
 
 data class QuotaShare(val listId: String, val otherDevicesUsedSeconds: Long, val asOf: String?)
 
