@@ -78,7 +78,7 @@ import LocalHistoryQueryCLI
             if let password, !protectedList, !geometryKept || controller.weakeningStop(value) != nil {
                 // T-060: the page's stop for a list that does not run. Only a « Mot de passe » stop takes a password;
                 // the password of every « Mot de passe » range of the list is checked (several: each must pass).
-                guard controller.deletionStop(current.id) == .password else { throw GoalongFocusError.locked }
+                guard controller.deletionStop(current.id) == .password, passwordAloneStops(current) else { throw GoalongFocusError.locked }
                 grant = try passwordGrant(password, keys: controller.deletionKeys(current.id), controller: controller, probe: probe)
             } else if !geometryKept { throw GoalongFocusError.locked }
         }
@@ -99,7 +99,7 @@ import LocalHistoryQueryCLI
     /// list (locked now, a non-free range, a scheduled non-free session, the running focus session) is refused.
     /// With `--password-stdin` (T-060), the password passes the « Supprimer » stop of a list whose strongest stop is
     /// « Mot de passe », and first ends its running « Mot de passe » windows like « Arrêter avec le mot de passe… ».
-    /// Still refused: Difficile/Verrouillé, a program lock, a running block other than this list's own password
+    /// Still refused: Difficile/Verrouillé (even beside a « Mot de passe » range), a program lock, a running block other than this list's own password
     /// windows, a scheduled non-free session, the running focus session.
     private static func delete(_ request: GoalongFocusRequest, password: String?, controller: BlockingController, probe: Bool = false) throws -> Data {
         guard let id = request.options["id"].flatMap(UUID.init(uuidString:)), let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
@@ -120,7 +120,7 @@ import LocalHistoryQueryCLI
             guard block.lock == .password, block.listIDs == [id], case .program(let range) = block.origin else { return false }
             return ranges.contains(range)
         }
-        guard !list.program.isLocked(at: now), ownPasswordWindows, need == nil || need == .password else { throw GoalongFocusError.locked }
+        guard !list.program.isLocked(at: now), ownPasswordWindows, need == nil || need == .password, passwordAloneStops(list) else { throw GoalongFocusError.locked }
         var keys = need == nil ? [] : controller.deletionKeys(id)
         keys.formUnion(running.map(\.passwordProfileID))
         let grant = try passwordGrant(password, keys: keys, controller: controller, probe: probe)
@@ -134,6 +134,13 @@ import LocalHistoryQueryCLI
         controller.stopGrant = grant
         defer { controller.stopGrant = previous }
         return try remove(id, controller: controller)
+    }
+    /// T-c1 R: the password stands for a list's stop only when « Mot de passe » is its one protection. A list that
+    /// also has a « Difficile » range keeps that stop too: its text is retyped in the app, never sent by an agent
+    /// (`--password-stdin`) nor accepted in the ask window (`--ask`, a phone's request). « Verrouillé » is refused
+    /// before, by the strongest stop.
+    private static func passwordAloneStops(_ list: BlockList) -> Bool {
+        !list.program.ranges.contains { $0.effectiveLock == .typing }
     }
     private static func remove(_ id: UUID, controller: BlockingController) throws -> Data {
         controller.delete(id)

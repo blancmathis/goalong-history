@@ -63,5 +63,19 @@ enum PhoneLinkAndroidPackages {
         if list.mode == .block { result.formUnion(list.sites.flatMap { siteApps($0.pattern) }) }
         return result.filter { !$0.contains("#") }.sorted()
     }
+
+    /// Lot R (`androidParts`): the one-tab entries of a blocking list (« Shorts seul »: `youtube.com/shorts`), as
+    /// package and part. A package the list already blocks whole is not repeated. Sorted, each once.
+    static func parts(_ list: BlockList) -> [(package: String, part: String)] {
+        guard list.mode == .block else { return [] }
+        let whole = Set(packages(list))
+        var seen = Set<String>(), result: [(package: String, part: String)] = []
+        for entry in list.sites.flatMap({ siteApps($0.pattern) }).sorted() {
+            let pieces = entry.split(separator: "#", maxSplits: 1).map(String.init)
+            guard pieces.count == 2, !pieces[1].isEmpty, !whole.contains(pieces[0]), seen.insert(entry).inserted else { continue }
+            result.append((package: pieces[0], part: pieces[1]))
+        }
+        return result
+    }
 }
 #endif

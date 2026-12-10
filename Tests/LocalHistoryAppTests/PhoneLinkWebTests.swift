@@ -261,6 +261,19 @@ import XCTest
         XCTAssertEqual(text("quotaHint(1800, 45, true, false)"), "Plus de temps permis : la limite est affaiblie, vous validerez sur votre Mac, avec votre mot de passe.")
         XCTAssertEqual(text("quotaHint(null, 30, false, false)"), "Un quota donne du temps permis chaque jour : la limite est affaiblie, appliqué tout de suite si rien ne protège cette limite.")
         XCTAssertEqual(text("quotaHint(1800, 45, true, true)"), "Plus de temps permis affaiblirait la limite : impossible par une demande, elle a une plage verrouillée.")
+        // T-c1 R: a protected list that blocks now. The Mac would answer 403: no « vous validerez sur votre Mac », no « Demander ».
+        XCTAssertEqual(text("[blocksNow({ activeNow: true, protection: 'password' }), blocksNow({ activeNow: true, protection: 'locked' }), blocksNow({ activeNow: true, protection: 'none' }), blocksNow({ activeNow: false, protection: 'password' }), blocksNow(undefined)].join()"),
+                       "true,true,false,false,false", "an older Mac: `protection` alone")
+        XCTAssertEqual(text("[blocksNow({ activeNow: true, protection: 'none', lock: 'typing' }), blocksNow({ activeNow: true, protection: 'none', lock: 'free' }), blocksNow({ activeNow: true, protection: 'password', lock: 'password' }), blocksNow({ activeNow: false, protection: 'none', lock: 'typing' })].join()"),
+                       "true,false,true,false", "`lock` also names a « Difficile » block")
+        let blocked = text("quotaHint(1800, 45, true, false, true)")
+        XCTAssertEqual(blocked, "Plus de temps permis affaiblirait la limite : impossible tant qu’elle bloque. Réessayez après la fin du blocage.")
+        XCTAssertFalse(blocked.contains("validerez"))
+        XCTAssertEqual(text("quotaHint(null, 30, true, false, true)"),
+                       "Un quota donnerait du temps permis chaque jour : la limite serait affaiblie. Impossible tant qu’elle bloque. Réessayez après la fin du blocage.")
+        XCTAssertEqual(text("quotaHint(1800, 15, true, false, true)"), "Moins de temps permis : la limite est renforcée, appliqué tout de suite.", "what hardens still passes during the block")
+        XCTAssertEqual(text("[quotaButton(1800, 45, true, false), quotaButton(1800, 45, true, true), quotaButton(1800, 45, false, false), quotaButton(1800, 15, true, false), quotaButton(null, 30, true, true)].join('|')"),
+                       "Demander ce quota|Régler ce quota|Régler ce quota|Régler ce quota|Régler ce quota")
         XCTAssertEqual(text("[countdown(272), countdown(300), countdown(32), countdown(-4)].join('|')"), "4\u{a0}min\u{a0}32\u{a0}s|5\u{a0}min|32\u{a0}s|0\u{a0}s")
         XCTAssertEqual(text("retryIn(45, 0)"), "Réessayez dans 45 s.")
         XCTAssertEqual(text("retryIn(3600, Date.UTC(2026, 10, 25, 11, 0))"), "Réessayez dans 1 h (à 11:00).")

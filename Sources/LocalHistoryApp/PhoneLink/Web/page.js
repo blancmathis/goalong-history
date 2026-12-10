@@ -282,6 +282,11 @@
   function hasLockedRange(list) {
     return list.protection === 'locked' || (list.ranges || []).some(function (range) { return range.protection === 'locked'; });
   }
+  // A protected block runs over the list now: until it ends, the Mac answers 403 to all that weakens the list.
+  // `live` is the list's row of /v1/today. `lock` also names « Difficile »; an older Mac gives `protection` only.
+  function blocksNow(live) {
+    return !!live && live.activeNow === true && (typeof live.lock === 'string' ? live.lock !== 'free' : live.protection !== 'none');
+  }
   function removeNeedsMac(range, listProtection) { return (range.protection || listProtection) === 'password'; }
   function removeHint(range, listProtection) {
     return removeNeedsMac(range, listProtection)
@@ -296,14 +301,23 @@
   }
   // The quota is a time allowed: a higher or a new one weakens, a lower one hardens.
   function quotaWeakens(currentSeconds, draftMinutes) { return currentSeconds === null || draftMinutes * 60 > currentSeconds; }
-  function quotaHint(currentSeconds, draftMinutes, isGuarded, locked) {
+  function quotaHint(currentSeconds, draftMinutes, isGuarded, locked, blocking) {
     var draft = draftMinutes * 60;
     var after = isGuarded ? 'vous validerez sur votre Mac, avec votre mot de passe.' : 'appliqué tout de suite si rien ne protège cette limite.';
     if (draft === currentSeconds) return 'C’est le quota actuel.';
     if (currentSeconds !== null && draft < currentSeconds) return 'Moins de temps permis : la limite est renforcée, appliqué tout de suite.';
     if (locked) return 'Plus de temps permis affaiblirait la limite : impossible par une demande, elle a une plage verrouillée.';
+    // No promise of a window on the Mac: it would refuse the request.
+    if (blocking) {
+      return (currentSeconds === null ? 'Un quota donnerait du temps permis chaque jour : la limite serait affaiblie. Impossible'
+        : 'Plus de temps permis affaiblirait la limite : impossible') + ' tant qu’elle bloque. Réessayez après la fin du blocage.';
+    }
     if (currentSeconds === null) return 'Un quota donne du temps permis chaque jour : la limite est affaiblie, ' + after;
     return 'Plus de temps permis : la limite est affaiblie, ' + after;
+  }
+  // « Demander » only when the Mac will open its window: never for a request it would refuse.
+  function quotaButton(currentSeconds, draftMinutes, isGuarded, refused) {
+    return quotaWeakens(currentSeconds, draftMinutes) && isGuarded && !refused ? 'Demander ce quota' : 'Régler ce quota';
   }
   // The change in plain words, for the follow-up of the request.
   function changeSummary(what, list) {
@@ -711,29 +725,30 @@
     }
     // A protected list that blocks now: the Mac refuses (403) what weakens it. Said before the request.
     var live = ((state.today && state.today.lists) || []).filter(function (row) { return row.id === change.listId; })[0];
-    if (live && live.activeNow && live.protection !== 'none' && !change.error) body.appendChild(el('p', 'banner calm', BLOCKING_NOTE));
+    var blocking = blocksNow(live);
+    if (blocking && !change.error) body.appendChild(el('p', 'banner calm', BLOCKING_NOTE));
     if (change.busy) body.appendChild(el('p', 'sub busy', 'Envoi au Mac…'));
     if (!state.lists) {
       body.appendChild(add(card(), el('p', 'empty', state.offline ? 'Pas de données : le Mac ne répond pas.' : 'Chargement…')));
     } else if (!list) {
       body.appendChild(add(card(), el('p', 'body', 'Cette limite n’est plus sur le Mac.')));
     } else {
-      body.appendChild(rangesCard(list, enabled));
+      body.appendChild(rangesCard(list, enabled, blocking));
       // The daily quota belongs to a list that blocks.
-      if (list.mode !== 'allowOnly' || typeof list.quotaSecondsPerDay === 'number') body.appendChild(quotaCard(list, enabled));
+      if (list.mode !== 'allowOnly' || typeof list.quotaSecondsPerDay === 'number') body.appendChild(quotaCard(list, enabled, blocking));
     }
     updateAddForm();
     giveFocus(held);
   }
 
-  function rangesCard(list, enabled) {
+  function rangesCard(list, enabled, blocking) {
     var box = card('Plages'), ranges = list.ranges || [], locked = hasLockedRange(list), rows = el('ul', 'row-list');
     if (!ranges.length) box.appendChild(el('p', 'sub', 'Aucune plage pour le moment.'));
     ranges.forEach(function (range, index) {
       var item = el('li'), line = el('div', 'range-row'), words = el('div');
       var id = validId(range.id);
-      // A locked range in the list: the Mac refuses every removal (it weakens the list).
-      var removable = !!id && !locked;
+      // A locked range in the list, or a protected block running now: the Mac refuses every removal (it weakens the list).
+      var removable = !!id && !locked && !blocking;
       add(words, el('div', 'name', rangeLine(range)), el('div', 'sub', rangeProtection(range.protection || list.protection)));
       line.appendChild(words);
       if (removable && change.removing !== id) {
@@ -837,7 +852,7 @@
     send.disabled = !what || change.busy || !!(ticket && ticket.status === 'pending');
   }
 
-  function quotaCard(list, enabled) {
+  function quotaCard(list, enabled, blocking) {
     var current = typeof list.quotaSecondsPerDay === 'number' ? list.quotaSecondsPerDay : null;
     // A quota changed on the Mac (or applied just now): the setting starts again from the new value.
     if (change.draft === null || change.draftFor !== current) {
@@ -845,8 +860,8 @@
       change.draft = Math.min(MAX_QUOTA, Math.max(1, Math.round((current === null ? 1800 : current) / 60)));
     }
     var draft = change.draft, isGuarded = guarded(list), locked = hasLockedRange(list);
-    // A list with a locked range: the Mac refuses all that weakens it, so no more time allowed.
-    var refused = locked && quotaWeakens(current, draft);
+    // A list with a locked range, or one that blocks now: the Mac refuses all that weakens it, so no more time allowed.
+    var refused = (locked || blocking) && quotaWeakens(current, draft);
     var box = card('Quota du jour'), stepper = el('div', 'stepper'), row = el('div', 'choices');
     box.appendChild(el('p', 'sub', current !== null ? 'Temps permis par jour : ' + duration(current) + '.' : 'Pas de quota du jour pour cette limite.'));
     var less = button('−', null, function () { change.draft = nextQuota(change.draft, false); redraw('quota-less'); });
@@ -866,14 +881,14 @@
       drop.disabled = !enabled;
       add(box, el('p', 'help', REMOVE_QUOTA_HINT), add(row, keep, drop));
     } else {
-      box.appendChild(el('p', 'help', quotaHint(current, draft, isGuarded, locked)));
+      box.appendChild(el('p', 'help', quotaHint(current, draft, isGuarded, locked, blocking)));
       if (current !== null) {
         var ask = button('Retirer le quota', 'quiet spread', function () { closeForms(); change.removingQuota = true; redraw('quota-keep'); });
         ask.id = 'quota-drop';
         ask.disabled = !enabled;
         row.appendChild(ask);
       }
-      var set = button(quotaWeakens(current, draft) && isGuarded ? 'Demander ce quota' : 'Régler ce quota', 'primary',
+      var set = button(quotaButton(current, draft, isGuarded, refused), 'primary',
         function () { submitChange({ type: 'setQuota', quotaSecondsPerDay: change.draft * 60 }); });
       set.id = 'quota-set';
       set.disabled = !enabled || draft * 60 === current || refused;

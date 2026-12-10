@@ -13,9 +13,11 @@ import LocalHistoryQueryCLI
     @Published private(set) var lists: [BlockList]
     @Published private(set) var activeBlocks: [BlockingActiveBlock] = []
     /// Program ranges stopped by the member until their end (read by the page « Blocages »; no write).
-    var stoppedProgramRanges: Set<UUID> {
+    var stoppedProgramRanges: Set<UUID> { Set(stoppedProgramRangeEnds.keys) }
+    /// The same ranges, each with the end of its stop, in the controller's frame (read by the phone link; no write).
+    var stoppedProgramRangeEnds: [UUID: Date] {
         let now = clock()
-        return Set((document.programSkips ?? [:]).filter { $0.value > now }.keys)
+        return (document.programSkips ?? [:]).filter { $0.value > now }
     }
     @Published private(set) var scheduledBlocks: [BlockSession] = []
     @Published private(set) var hasPassword = false

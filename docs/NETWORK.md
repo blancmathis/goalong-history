@@ -218,7 +218,8 @@ open to the Internet.
 
 Routes: `GET /`, `GET /manifest.webmanifest`, `GET /icon.svg`, `GET /apple-touch-icon.png` (the page,
 no data), `POST /v1/unpair` (the device removes itself), `POST /v1/pair`, `GET /v1/status`, `GET /v1/today` (devices' active time, lists, quotas,
-pauses), `GET /v1/block-lists` (the lists, read), `GET /v1/plan` (the day's items, agenda and agent
+pauses), `GET /v1/block-lists` (the lists, read: names, ranges, apps, sites and their exceptions, quota and soft
+limit, the exact stop of each range, cover, a range stopped for this time), `GET /v1/plan` (the day's items, agenda and agent
 processes, without links or instructions) and `POST /v1/device-usage` (the phone's own days, stored as
 `goalong device-usage import` would; a phone cannot write another device's file). `POST /v1/requests`
 asks for a 5 or 15 minute pause, or « Arrêter cette fois », on a « Mot de passe » block only: the typed

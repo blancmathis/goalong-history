@@ -527,7 +527,8 @@ printf '%s\n' "$PASSWORD" | goalong block-list put --if-match FINGERPRINT --file
 
 The list then comes from a file (`--file -` is refused). The password is checked like « Arrêter avec le mot
 de passe… » (see Deleting a list) and allows the weakening or reshaping for this one write. A running list,
-« Difficile » and « Verrouillé » stay refused (locked).
+« Difficile » and « Verrouillé » stay refused (locked). A list that mixes « Difficile » and « Mot de passe »
+ranges is refused too: the password alone never weakens it (its text is retyped in the app).
 Changing the guide does not stop these rules. A quota alone does not activate a list: it needs a session
 or a programmed range. Personal lists and schedules belong in local private configuration, not source.
 
@@ -575,7 +576,8 @@ named password of each « Mot de passe » range of the list; every distinct pass
 with this one value (a list mixing two passwords cannot be deleted this way). A wrong password is refused
 (`wrongPassword`) and counts as a try; after 5 tries comes a wait (`passwordWait`). With it, a list whose
 « Mot de passe » range runs now is stopped then deleted, like « Arrêter avec le mot de passe… » then
-« Supprimer ». « Libre » ranges need nothing. Still refused (locked): « Difficile », « Verrouillé », a
+« Supprimer ». « Libre » ranges need nothing. Still refused (locked): « Difficile » (also beside a
+« Mot de passe » range of the same list), « Verrouillé », a
 program lock, a running non-password block, and any list a running or scheduled session uses.
 
 #### Explaining a decision: blocking evaluate
