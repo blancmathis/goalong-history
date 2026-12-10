@@ -3,4 +3,6 @@
     <string name="app_name">Goalong</string>
     <string name="widget_title">Aujourd’hui</string>
     <string name="widget_description">Temps d’écran du jour, prochaine plage et quota restant, lus sur le Mac.</string>
+    <string name="block_service_label">Goalong : bloquer sur ce téléphone</string>
+    <string name="block_service_description">Goalong couvre les apps bloquées par vos listes du Mac (plages, quotas, blocages lancés sur le Mac). Pour cela, le service lit seulement le nom de l’app qui s’ouvre. Il ne lit ni le contenu de l’écran, ni ce que vous tapez, et n’envoie rien. Il n’agit que si « Bloquer sur ce téléphone » est allumé dans Goalong › Réglages.</string>
 </resources>

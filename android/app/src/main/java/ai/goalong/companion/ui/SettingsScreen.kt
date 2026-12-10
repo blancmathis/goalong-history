@@ -121,6 +121,9 @@ fun SettingsScreen(state: UiState, vm: AppViewModel, contentPadding: PaddingValu
             }
         }
 
+        item { SectionTitle("Blocage") }
+        item { GuardSettings(state, vm) }
+
         item { SectionTitle("Avis") }
         item { NoticeSettings(state, vm) }
 

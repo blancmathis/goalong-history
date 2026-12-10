@@ -2,6 +2,9 @@ package ai.goalong.companion.work
 
 import ai.goalong.companion.MainActivity
 import ai.goalong.companion.R
+import ai.goalong.companion.block.BlockService
+import ai.goalong.companion.block.GuardRefresh
+import ai.goalong.companion.block.GuardStore
 import ai.goalong.companion.data.BlockList
 import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongApiException
@@ -222,6 +225,8 @@ object NoticeRefresh {
         if (widget) {
             store.snapshot = WidgetSnapshot.from(today, nowMillis)
             TodayWidget.updateAll(context)
+            // Lecture fraîche : règles du blocage sur ce téléphone (gardées même si le réglage est coupé, pour l’allumer sans attendre).
+            runCatching { GuardRefresh.apply(context, today, lists, nowMillis) }
         }
         // Sans la liste des paquets, on ne sait pas quelles listes touchent ce téléphone : pas d’avis (pas de bruit).
         val known = lists ?: return
@@ -279,7 +284,7 @@ object NoticeRefresh {
     ) {
         val pairing = store.load() ?: return
         if (store.revoked) return
-        if (!NoticeStore(context).anyEnabled && !TodayWidget.hasInstances(context)) return
+        if (!NoticeStore(context).anyEnabled && !TodayWidget.hasInstances(context) && !GuardStore(context).enabled) return
         try {
             gate.check(pairing.host)
             val api = GoalongApi(pairing.host, pairing.port, pairing.token, gate)
@@ -301,6 +306,8 @@ object NoticeRefresh {
     fun forgetLink(context: Context) {
         cancelAll(context)
         NoticeStore(context).forgetLink()
+        GuardStore(context).forgetLink()
+        BlockService.rulesChanged()
         TodayWidget.updateAll(context)
     }
 }

@@ -1,5 +1,6 @@
 package ai.goalong.companion.work
 
+import ai.goalong.companion.block.GuardStore
 import ai.goalong.companion.data.DeviceIdentity
 import ai.goalong.companion.data.GoalongApi
 import ai.goalong.companion.data.GoalongApiException
@@ -160,7 +161,7 @@ class UsageUploadWorker(context: Context, params: WorkerParameters) : CoroutineW
          */
         fun wanted(context: Context, store: PairingStore = PairingStore(context)): Boolean =
             store.paired && !store.revoked &&
-                (store.usageEnabled || NoticeStore(context).anyEnabled || TodayWidget.hasInstances(context))
+                (store.usageEnabled || NoticeStore(context).anyEnabled || TodayWidget.hasInstances(context) || GuardStore(context).enabled)
 
         /** Lance ou arrête le travail toutes les 15 min selon wanted. */
         fun sync(context: Context, store: PairingStore = PairingStore(context)) {
