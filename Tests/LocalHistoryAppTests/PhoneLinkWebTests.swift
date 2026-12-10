@@ -1,6 +1,7 @@
 #if os(macOS)
 import CryptoKit
 import Foundation
+import JavaScriptCore
 import XCTest
 @testable import LocalHistoryApp
 @testable import LocalHistoryQueryCLI
@@ -12,6 +13,44 @@ import XCTest
     private final class Clock { var now = ISO8601DateFormatter().date(from: "2026-11-25T10:00:00Z")! }
     private let clock = Clock()
     private var root: URL!
+    /// T-c1 O: the Mac's « Demande de modification » window, replaced by a fake one (see `fakeMacWindow`).
+    private var macUptime: TimeInterval = 1_000
+    private var prompts: [BlockListAsk.Prompt] = []
+    private var acceptOnMac: ((String) -> Void)?
+    private var declineOnMac: (() -> Void)?
+
+    final class FakeWindow: BlockListAskPresenting {
+        func show(message: String) {}
+        func close() {}
+    }
+
+    /// No test shows the Mac's window: the ask gives its prompt and its two answers to the test.
+    /// `live`: the ask's clock runs (the browser preview), plus the seconds the test adds; else it is fixed.
+    private func fakeMacWindow(live: Bool = false) {
+        let ask = BlockListAsk.shared, present = ask.present
+        ask.resetForTesting()
+        ask.runsTimer = false
+        ask.uptime = { [unowned self] in (live ? ProcessInfo.processInfo.systemUptime : 0) + self.macUptime }
+        ask.present = { [unowned self] prompt, accept, decline in
+            self.prompts.append(prompt); self.acceptOnMac = accept; self.declineOnMac = decline
+            return FakeWindow()
+        }
+        addTeardownBlock { @MainActor in
+            ask.resetForTesting()
+            ask.present = present
+            ask.uptime = { ProcessInfo.processInfo.systemUptime }
+        }
+    }
+
+    /// The part of page.js that holds its words and the rules of « Demander une modification », run as it is written.
+    private func pageRules() throws -> JSContext {
+        let script = try String(contentsOf: Self.sources.appendingPathComponent("page.js"), encoding: .utf8)
+        let start = try XCTUnwrap(script.range(of: "  // MARK: words")), end = try XCTUnwrap(script.range(of: "  // MARK: views"))
+        let context = try XCTUnwrap(JSContext())
+        context.exceptionHandler = { _, error in XCTFail("page.js: \(error?.toString() ?? "?")") }
+        context.evaluateScript("var state = { timeZone: 'UTC' };\n" + String(script[start.lowerBound..<end.lowerBound]))
+        return context
+    }
 
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("phone-link-web-\(UUID().uuidString)", isDirectory: true)
@@ -118,9 +157,19 @@ import XCTest
         // Kept in the browser: the link token and the device id, in localStorage, through one function. Never the password.
         for word in ["document.cookie", "sessionStorage", "indexedDB", "serviceWorker", "caches."] { XCTAssertFalse(script.contains(word), word) }
         XCTAssertEqual(Self.count("localStorage.setItem", in: script), 1)
-        XCTAssertEqual(Self.count("storageSet(", in: script), 4, "its definition, the device id, the link twice")
+        XCTAssertEqual(Self.count("storageSet(", in: script), 5, "its definition, the device id, the link twice, a pending list change")
         XCTAssertEqual(Self.count("storageSet(STORE_KEY, JSON.stringify(state.link))", in: script), 2)
         XCTAssertEqual(Self.count("storageSet(DEVICE_KEY, id)", in: script), 1)
+        // T-c1 O: a list change that waits on the Mac is kept (its id and its words) until its end, and nothing else.
+        XCTAssertEqual(Self.count("storageSet(CHANGE_KEY, ", in: script), 1)
+        XCTAssertEqual(Self.count("storageRemove(CHANGE_KEY)", in: script), 3, "at its end, when the link goes, at a start without one")
+        // The one password the page sends is the pause's. A list change goes through one builder, which has no such field.
+        XCTAssertEqual(Self.count("password:", in: script), 1)
+        XCTAssertTrue(script.contains("var body = { kind: pending.kind, listId: pending.listId, password: input.value };"))
+        XCTAssertTrue(script.contains("function changeBody(listId, what) { return { kind: 'change', listId: listId, change: what }; }"))
+        XCTAssertEqual(Self.count("kind: 'change'", in: script), 1)
+        XCTAssertEqual(Self.count("api('POST', '/v1/requests', changeBody(listId, what))", in: script), 1)
+        XCTAssertEqual(Self.count("api('POST', '/v1/requests'", in: script), 2, "the pause with its password, the change without one")
         XCTAssertFalse(script.contains("state.password"), "the password is not kept in the page's state")
         XCTAssertTrue(page.contains(#"id="password-input" type="password" autocomplete="off""#))
     }
@@ -168,6 +217,156 @@ import XCTest
         XCTAssertEqual(posted.status, 401)
         let unpair = await service.handle(request("POST", "/v1/unpair", json: [:]))
         XCTAssertEqual(unpair.status, 401)
+    }
+
+    // MARK: Asking for a list change (T-c1 O)
+
+    func testTheChangeRulesOfThePage() throws {
+        let js = try pageRules()
+        func text(_ code: String) -> String { js.evaluateScript("String(" + code + ")")?.toString() ?? "" }
+        // Four typed digits make an hour; only the end takes 24:00.
+        XCTAssertEqual(text("clockOf('0900', false)"), "09:00")
+        XCTAssertEqual(text("clockOf('2359', false)"), "23:59")
+        XCTAssertEqual(text("clockOf('2400', true)"), "24:00")
+        for bad in ["clockOf('2400', false)", "clockOf('2401', true)", "clockOf('0960', false)", "clockOf('900', false)", "clockOf('09:0', false)"] {
+            XCTAssertEqual(text(bad), "null", bad)
+        }
+        XCTAssertEqual(text("shownClock('0') + ' ' + shownClock('09') + ' ' + shownClock('090') + ' ' + shownClock('0900')"), "0 09 09:0 09:00")
+        XCTAssertEqual(text("rangeProblem([], '0900', '1000')"), "Choisissez au moins un jour.")
+        XCTAssertEqual(text("rangeProblem([1], '09', '1000')"), "Tapez le début et la fin en 4 chiffres : 0900 pour 09:00.")
+        XCTAssertEqual(text("rangeProblem([1], '2400', '1000')"), "Début : une heure de 00:00 à 23:59.")
+        XCTAssertEqual(text("rangeProblem([1], '0900', '2401')"), "Fin : une heure de 00:00 à 24:00.")
+        XCTAssertEqual(text("rangeProblem([1], '0900', '0900')"), "Le début et la fin sont identiques. Pour une journée entière : 00:00 à 24:00.")
+        XCTAssertEqual(text("rangeProblem([1], '0000', '2400')"), "null")
+        XCTAssertEqual(text("addRangeChange([], '0900', '1000', 'none')"), "null")
+        XCTAssertEqual(text("JSON.stringify(addRangeChange([7, 1, 7, 9], '2230', '0600', 'locked'))"),
+                       #"{"type":"addRange","weekdays":[1,7],"start":"22:30","end":"06:00","protection":"none"}"#, "never a locked range from here")
+        // The same words as the Android app.
+        XCTAssertEqual(text("weekdayWords([5, 1, 2, 3, 4])"), "lun.–ven.")
+        XCTAssertEqual(text("weekdayWords([6, 7])"), "week-end")
+        XCTAssertEqual(text("weekdayWords([1, 3])"), "lun., mer.")
+        XCTAssertEqual(text("weekdayWords([1, 2, 3, 4, 5, 6, 7])"), "tous les jours")
+        XCTAssertEqual(text("weekdayWords([])"), "aucun jour")
+        XCTAssertEqual(text("rangeLine({ weekdays: [1, 2, 3, 4, 5], start: '22:00', end: '06:00' })"), "lun.–ven. · 22:00–06:00 le lendemain")
+        XCTAssertEqual(text("rangeLine({ weekdays: [6, 7], start: '00:00', end: '24:00' })"), "week-end · 00:00–24:00")
+        XCTAssertEqual(text("[rangeProtection('password'), rangeProtection('locked'), rangeProtection('none'), rangeProtection(undefined)].join()"),
+                       "Avec mot de passe,Verrouillée,Sans mot de passe,Sans mot de passe")
+        // Quota: 5 min steps under 1 h, 15 min up to 3 h, 30 min after; from 5 min to 12 h.
+        XCTAssertEqual(text("[nextQuota(30, true), nextQuota(60, true), nextQuota(60, false), nextQuota(180, true), nextQuota(180, false), nextQuota(5, false), nextQuota(720, true), nextQuota(7, true), nextQuota(7, false)].join()"),
+                       "35,75,55,210,165,5,720,10,5")
+        // A quota is a time allowed: more of it weakens.
+        XCTAssertEqual(text("[quotaWeakens(null, 30), quotaWeakens(1800, 30), quotaWeakens(1800, 45), quotaWeakens(1800, 15)].join()"), "true,false,true,false")
+        XCTAssertEqual(text("quotaHint(1800, 30, true, false)"), "C’est le quota actuel.")
+        XCTAssertEqual(text("quotaHint(1800, 15, true, true)"), "Moins de temps permis : la limite est renforcée, appliqué tout de suite.")
+        XCTAssertEqual(text("quotaHint(1800, 45, true, false)"), "Plus de temps permis : la limite est affaiblie, vous validerez sur votre Mac, avec votre mot de passe.")
+        XCTAssertEqual(text("quotaHint(null, 30, false, false)"), "Un quota donne du temps permis chaque jour : la limite est affaiblie, appliqué tout de suite si rien ne protège cette limite.")
+        XCTAssertEqual(text("quotaHint(1800, 45, true, true)"), "Plus de temps permis affaiblirait la limite : impossible par une demande, elle a une plage verrouillée.")
+        XCTAssertEqual(text("[countdown(272), countdown(300), countdown(32), countdown(-4)].join('|')"), "4\u{a0}min\u{a0}32\u{a0}s|5\u{a0}min|32\u{a0}s|0\u{a0}s")
+        XCTAssertEqual(text("retryIn(45, 0)"), "Réessayez dans 45 s.")
+        XCTAssertEqual(text("retryIn(3600, Date.UTC(2026, 10, 25, 11, 0))"), "Réessayez dans 1 h (à 11:00).")
+        // The follow-up of a request, state by state.
+        XCTAssertEqual(text("['pending', 'applied', 'declined', 'expired', 'failed', 'lost', 'later'].map(function (status) { return ticketTitle({ status: status, asked: true }); }).join('|')"),
+                       "En attente sur votre Mac|Acceptée sur votre Mac|Refusée sur votre Mac|Demande expirée|Acceptée, mais pas appliquée|Demande introuvable sur le Mac|Réponse inconnue du Mac")
+        XCTAssertEqual(text("ticketTitle({ status: 'applied', asked: false }) + '|' + ticketTitle({ status: 'expired', cancelled: true })"), "Appliquée tout de suite|Demande annulée")
+        XCTAssertEqual(text("ticketText({ status: 'declined', message: 'Refusé sur le Mac. Rien n’a changé.' })"), "Refusé sur le Mac. Rien n’a changé.")
+        XCTAssertEqual(text("ticketText({ status: 'expired' })"), "Pas de réponse sur le Mac à temps. Rien n’a changé.")
+        XCTAssertTrue(text("ticketText({ status: 'pending' })").hasPrefix("Validez sur votre Mac :"))
+        XCTAssertEqual(text("changeSummary({ type: 'setQuota', quotaSecondsPerDay: 2700 }, { quotaSecondsPerDay: 1800 })"), "Quota du jour : 45 min au lieu de 30 min")
+        XCTAssertEqual(text("changeSummary({ type: 'setQuota', quotaSecondsPerDay: null }, { quotaSecondsPerDay: 1800 })"), "Retirer le quota du jour")
+        XCTAssertEqual(text("changeSummary({ type: 'removeRange', rangeId: 'x' }, { ranges: [] })"), "Retirer une plage")
+        XCTAssertEqual(text("validId('7A1C9E52-0B3D-4C8F-A611-0123456789AB')"), "7A1C9E52-0B3D-4C8F-A611-0123456789AB")
+        for bad in ["validId('../v1/unpair')", "validId('7a1c9e52-0b3d-4c8f-a611-0123456789ab/cancel')", "validId(12)", "validId(undefined)"] {
+            XCTAssertEqual(text(bad), "null", bad)
+        }
+    }
+
+    /// What the page builds goes to the real service: the Mac reads it, applies what hardens at once, and asks in its
+    /// own window for what weakens a « Mot de passe » list. The page never sends a password on this path.
+    func testWhatThePageAsksIsWhatTheMacReads() async throws {
+        fakeMacWindow()
+        let js = try pageRules()
+        let evening = BlockList(name: "Soir", sites: [.init(pattern: "video.example")],
+                                program: BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...7), startMinute: 20 * 60, endMinute: 22 * 60, lock: .password)]),
+                                quotaMinutesPerDay: 30)
+        let blocking = try controller([evening])
+        let service = service(blocking), token = try await pair(service, id: phoneID)
+        func text(_ code: String) -> String { js.evaluateScript("String(" + code + ")")?.toString() ?? "" }
+        /// The lists as the Mac gives them, read by the page's own rules.
+        func readLists() async throws {
+            let lists = await service.handle(request("GET", "/v1/block-lists", token: token))
+            js.setObject(String(decoding: lists.body, as: UTF8.self), forKeyedSubscript: "raw" as NSString)
+            js.evaluateScript("var list = JSON.parse(raw).lists[0];")
+        }
+        func ask(_ change: String) async throws -> (status: Int, answer: [String: Any]) {
+            let json = text("JSON.stringify(changeBody(list.id, \(change)))")
+            let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any], json)
+            XCTAssertEqual(Set(sent.keys), ["kind", "listId", "change"], "the list and the change: no password field")
+            XCTAssertNil((sent["change"] as? [String: Any])?["password"])
+            var posted = request("POST", "/v1/requests", token: token)
+            posted.body = Data(json.utf8)
+            let response = await service.handle(posted)
+            return (response.status, try object(response))
+        }
+        func state(_ id: String) async throws -> [String: Any] { try object(await service.handle(request("GET", "/v1/requests/\(id)", token: token))) }
+
+        try await readLists()
+        XCTAssertEqual(text("rangeLine(list.ranges[0])"), "tous les jours · 20:00–22:00")
+        XCTAssertEqual(text("[guarded(list), hasLockedRange(list), removeNeedsMac(list.ranges[0], list.protection)].join()"), "true,false,true")
+        XCTAssertEqual(text("validId(list.ranges[0].id)"), evening.program.ranges[0].id.uuidString)
+
+        // A range more hardens: applied at once, even with a password on the new range.
+        let added = try await ask("addRangeChange([7, 6], '2230', '0600', 'password')")
+        XCTAssertEqual(added.status, 200)
+        XCTAssertEqual(added.answer["status"] as? String, "applied")
+        let night = try XCTUnwrap(blocking.list(evening.id)?.program.ranges.last)
+        XCTAssertEqual(blocking.list(evening.id)?.program.ranges.count, 2)
+        XCTAssertEqual([night.weekdays.sorted(), [night.startMinute, night.endMinute % 1_440]], [[6, 7], [22 * 60 + 30, 6 * 60]])
+        XCTAssertEqual(night.effectiveLock, .password)
+        // Less time allowed hardens too.
+        XCTAssertEqual(text("quotaWeakens(list.quotaSecondsPerDay, nextQuota(30, false))"), "false")
+        let lower = try await ask("{ type: 'setQuota', quotaSecondsPerDay: nextQuota(30, false) * 60 }")
+        XCTAssertEqual(lower.status, 200)
+        XCTAssertEqual(blocking.list(evening.id)?.quotaMinutesPerDay, 25)
+        XCTAssertTrue(prompts.isEmpty, "no window for what hardens")
+
+        // More time allowed weakens a « Mot de passe » list: the page says « Demander ce quota », the Mac opens its window.
+        try await readLists()
+        XCTAssertEqual(text("quotaWeakens(list.quotaSecondsPerDay, 45) && guarded(list)"), "true")
+        XCTAssertEqual(text("changeSummary({ type: 'setQuota', quotaSecondsPerDay: 2700 }, list)"), "Quota du jour : 45 min au lieu de 25 min")
+        let higher = try await ask("{ type: 'setQuota', quotaSecondsPerDay: 45 * 60 }")
+        XCTAssertEqual(higher.status, 202)
+        XCTAssertEqual(higher.answer["status"] as? String, "pending")
+        XCTAssertEqual(higher.answer["secondsLeft"] as? Int, 300)
+        let first = try XCTUnwrap(higher.answer["requestId"] as? String)
+        XCTAssertEqual(text("validId('\(first)')"), first, "the id the page puts in the address of its reads")
+        XCTAssertEqual(prompts.count, 1)
+        XCTAssertEqual(prompts.last?.listName, "Soir")
+        XCTAssertTrue(prompts.last?.requester.contains("iPhone") ?? false, prompts.last?.requester ?? "")
+        XCTAssertEqual(blocking.list(evening.id)?.quotaMinutesPerDay, 25, "nothing changes before « Accepter »")
+        let waiting = try await state(first)
+        XCTAssertEqual(waiting["status"] as? String, "pending")
+        acceptOnMac?("code")
+        let accepted = try await state(first)
+        XCTAssertEqual(accepted["status"] as? String, "applied")
+        XCTAssertEqual(blocking.list(evening.id)?.quotaMinutesPerDay, 45)
+
+        // Removing a « Mot de passe » range: asked, refused on the Mac, nothing changed; the next one waits.
+        let removal = try await ask("{ type: 'removeRange', rangeId: validId(list.ranges[0].id) }")
+        XCTAssertEqual(removal.status, 202)
+        let second = try XCTUnwrap(removal.answer["requestId"] as? String)
+        declineOnMac?()
+        let refused = try await state(second)
+        XCTAssertEqual(refused["status"] as? String, "declined")
+        js.setObject(refused["message"] as? String, forKeyedSubscript: "message" as NSString)
+        XCTAssertEqual(text("ticketText({ status: 'declined', message: message })"), "Refusé sur le Mac. Rien n’a changé.")
+        XCTAssertEqual(blocking.list(evening.id)?.program.ranges.count, 2)
+        let again = try await ask("{ type: 'removeRange', rangeId: validId(list.ranges[0].id) }")
+        XCTAssertEqual(again.status, 429)
+        XCTAssertEqual(again.answer["error"] as? String, "throttled")
+        let wait = try XCTUnwrap(again.answer["retryAfterSeconds"] as? Int)
+        XCTAssertTrue((1...60).contains(wait), "\(wait)")
+        XCTAssertEqual(text("retryIn(\(wait), 0)"), wait == 60 ? "Réessayez dans 60 s." : "Réessayez dans \(wait) s.")
+        XCTAssertEqual(prompts.count, 2, "no window for a request refused")
     }
 
     // MARK: Origin
@@ -296,6 +495,9 @@ import XCTest
     /// Serves the real page on 127.0.0.1 with fixed data, for a headless browser (captures, T-c1 H).
     /// `GOALONG_PHONE_LINK_WEB_PREVIEW` = a folder: the test writes `port` and `code` there (a new code whenever the
     /// last one is used), and stops when `stop` appears, or after 10 min.
+    /// T-c1 O: the Mac's « Demande de modification » window is a fake one. Each prompt is written to `window`; the file
+    /// `answer` (`accept` or `decline`) answers it, and `advance` (seconds) moves the ask's clock: a wait or an expiry
+    /// without waiting.
     func testServeThePageForABrowser() async throws {
         guard let path = ProcessInfo.processInfo.environment["GOALONG_PHONE_LINK_WEB_PREVIEW"], !path.isEmpty else {
             throw XCTSkip("Opt-in: serves the phone link's page on 127.0.0.1 for a headless browser")
@@ -335,6 +537,7 @@ import XCTest
         question.question = "Garder les anciens réglages ou repartir de zéro ?"
         plan.processes = [review, question]
 
+        fakeMacWindow(live: true)
         let service = service(blocking)
         let fixed = plan
         service.environment.plan = { day in day == "2026-11-25" ? fixed : nil }
@@ -342,13 +545,30 @@ import XCTest
         defer { server.stop() }
         try "\(port)".write(to: folder.appendingPathComponent("port"), atomically: true, encoding: .utf8)
         let stop = folder.appendingPathComponent("stop").path
-        var shown: String?
+        var shown: String?, written = 0
+        let answer = folder.appendingPathComponent("answer"), advance = folder.appendingPathComponent("advance")
         let start = ContinuousClock.now
         while !FileManager.default.fileExists(atPath: stop), ContinuousClock.now - start < .seconds(600) {
             if service.currentPairing == nil { service.startPairing() }
             if let code = service.currentPairing?.code, code != shown {
                 shown = code
                 try code.write(to: folder.appendingPathComponent("code"), atomically: true, encoding: .utf8)
+            }
+            if prompts.count != written, let prompt = prompts.last {
+                written = prompts.count
+                try "\(written)\n\(prompt.text)".write(to: folder.appendingPathComponent("window"), atomically: true, encoding: .utf8)
+            }
+            if let text = try? String(contentsOf: answer, encoding: .utf8) {
+                try FileManager.default.removeItem(at: answer)
+                switch text.trimmingCharacters(in: .whitespacesAndNewlines) {
+                case "accept": acceptOnMac?("code")
+                case "decline": declineOnMac?()
+                default: break
+                }
+            }
+            if let text = try? String(contentsOf: advance, encoding: .utf8) {
+                try FileManager.default.removeItem(at: advance)
+                macUptime += TimeInterval(text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
             }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
