@@ -39,8 +39,16 @@ data class ListToday(
     val nextRange: TimeRange?,
     val quota: Quota?,
     val pausedUntil: String?,
+    /** Lot MP : le mot de passe qui lève le blocage en cours (sinon la prochaine plage) : « general » ou l’id d’un mot de passe nommé. Absent : Mac ancien (= general) ou deux mots de passe à la fois. */
+    val passwordId: String? = null,
+    /** Nom du mot de passe nommé (affichage seul). Absent : mot de passe général. */
+    val passwordName: String? = null,
+    /** Ids distincts des mots de passe des plages « Mot de passe » de la liste. */
+    val passwordIds: List<String> = emptyList(),
 ) {
     val isPassword get() = protection == Protection.PASSWORD
+    /** Bloquée en ce moment par deux mots de passe différents : le téléphone n’a qu’un champ, elle se lève sur le Mac. */
+    val twoPasswordsNow get() = activeNow && isPassword && passwordId == null && passwordIds.size > 1
     val isLocked get() = protection == Protection.LOCKED
     val quotaReached get() = quota != null && quota.remainingSeconds <= 0
     /** La liste bloque en ce moment (plage active ou quota atteint) et n’est pas en pause. */
@@ -57,6 +65,9 @@ data class WeeklyRange(
     val protection: String? = null,
     /** Identifiant de la plage sur le Mac (journal 22:25Z) : c’est lui qu’on envoie pour la retirer. Absent : Mac plus ancien. */
     val id: String? = null,
+    /** Lot MP : plage « Mot de passe » : « general » ou l’id du mot de passe nommé, et son nom (affichage seul). */
+    val passwordId: String? = null,
+    val passwordName: String? = null,
 ) {
     val overnight get() = end != "24:00" && end <= start
 }
@@ -72,6 +83,8 @@ data class BlockList(
     val quotaSecondsPerDay: Long?,
     /** Paquets Android qui tiennent lieu des apps et sites de la liste (table du Mac). Vide : Mac plus ancien, ou rien sur Android. */
     val androidPackages: List<String> = emptyList(),
+    /** Lot MP : ids distincts des mots de passe des plages « Mot de passe ». */
+    val passwordIds: List<String> = emptyList(),
 )
 
 data class RequestResult(val status: String, val pausedUntil: String?)
