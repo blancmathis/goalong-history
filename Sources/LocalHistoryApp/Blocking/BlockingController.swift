@@ -1158,6 +1158,16 @@ import LocalHistoryQueryCLI
         return storeFailed ? refusePassword("Le retrait du mot de passe n’a pas pu être enregistré.") : .ok
     }
 
+    /// T-c1 MP: the verifiers this Mac keeps (the general password, then each named one), for a linked phone that
+    /// checks the same password locally. Never the attempts or waits. A password missing or unreadable is nil.
+    func passwordVerifiers() -> (general: BlockPasswordLock?, profiles: [(id: UUID, name: String, lock: BlockPasswordLock?)]) {
+        let general = document.passwordLock.flatMap { $0.isValid ? $0 : nil }
+        let profiles = (document.passwordProfiles ?? []).map { profile in
+            (id: profile.id, name: profile.name, lock: profile.lock.flatMap { $0.isValid ? $0 : nil })
+        }
+        return (general, profiles)
+    }
+
     /// `goalong passwords`: names and uses only. Never a password, hash or salt.
     func passwordProfilesPayload() -> [String: Any] {
         let now = clock()

@@ -165,6 +165,7 @@ import LocalHistoryQueryCLI
         case ("POST", "/v1/device-usage"): return await deviceUsage(request, device: device)
         case ("POST", "/v1/requests"): return await release(request, device: device)
         case ("GET", "/v1/plan"): return plan(request)
+        case ("GET", "/v1/passwords"): return passwords(device)
         case ("POST", "/v1/unpair"): return unpair(device)
         default:
             // A change request by its id: read it, or cancel it.
@@ -297,6 +298,14 @@ import LocalHistoryQueryCLI
         row["protection"] = Self.protection(lock)
         // Lot R: what the Mac knows beside the three levels. New keys only: an older phone ignores them.
         row["lock"] = Self.lock(lock)
+        // Lot MP: which password lifts it (the running block's, else the next range's), and every password of its ranges.
+        row["passwordIds"] = Self.passwordIDs(list)
+        if lock == .password {
+            let keys = over.isEmpty
+                ? Set(next.flatMap { window in list.program.ranges.first { $0.id == window.rangeID } }.map { [$0.passwordProfileID] } ?? [])
+                : Set(over.filter { $0.lock == .password }.map(\.passwordProfileID))
+            if keys.count == 1, let key = keys.first { row.merge(Self.passwordFields(key, blocking: blocking)) { $1 } }
+        }
         row["cover"] = list.effectiveAction == .cover
         let stopped = blocking.stoppedProgramRangeEnds
         if let end = list.program.ranges.compactMap({ stopped[$0.id] }).max() { row["stoppedUntil"] = iso(blocking.wallFrame(end)) }
@@ -333,6 +342,8 @@ import LocalHistoryQueryCLI
                         "lock": Self.lock(range.effectiveLock)]
                     // Stopped for this time: the range does not block until the end of this occurrence.
                     if let end = stopped[range.id] { row["stoppedUntil"] = iso(blocking.wallFrame(end)) }
+                    // Lot MP: the password that lifts a « Mot de passe » range (its named one, else the general one).
+                    if range.effectiveLock == .password { row.merge(Self.passwordFields(range.passwordProfileID, blocking: blocking)) { $1 } }
                     return row
                 },
                 "apps": list.apps.map(\.bundleIdentifier).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } },
@@ -344,6 +355,7 @@ import LocalHistoryQueryCLI
                 // An exception lets a site through a blocking list only; in « autoriser seulement » the sites are the allowed ones.
                 "exceptions": list.mode == .block ? (list.exceptions ?? []).map(\.pattern) : [],
                 "androidParts": PhoneLinkAndroidPackages.parts(list).map { ["package": $0.package, "part": $0.part] },
+                "passwordIds": Self.passwordIDs(list),
             ]
             if let minutes = list.quotaMinutesPerDay { row["quotaSecondsPerDay"] = minutes * 60 }
             if var soft = Self.softLimit(list) {
@@ -421,6 +433,11 @@ import LocalHistoryQueryCLI
         guard blocking.activeBlocks.contains(where: { $0.listIDs.contains(listID) }) else {
             return .error(.badRequest, "« \(list.name) » ne bloque pas en ce moment : rien à lever.")
         }
+        // Lot MP: the phone has one field; running « Mot de passe » blocks under two different passwords cannot share it.
+        let running = blocking.activeBlocks.filter { $0.listIDs.contains(listID) }
+        if running.allSatisfy({ $0.lock == .password }), Set(running.map(\.passwordProfileID)).count > 1 {
+            return .error(.locked, "« \(list.name) » est bloquée par deux mots de passe différents : levez-la sur le Mac.")
+        }
         guard blocking.offersCodeRelease(listID: listID) else {
             return .error(.locked, "« \(list.name) » ne se lève pas avec le mot de passe (plage « Verrouillé », « Difficile » ou engagement).")
         }
@@ -432,6 +449,9 @@ import LocalHistoryQueryCLI
             let seconds = max(1, Int((Self.wrongPasswordWindow - now.throttleElapsed(since: oldest)).rounded(.up)))
             return .error(.throttled, "Trop de mots de passe faux depuis ce téléphone. Saisissez le mot de passe sur le Mac, ou réessayez plus tard.", retryAfter: seconds)
         }
+        // Lot MP: the password of the block (named one, else the general one) is named in the answers.
+        let profileName = running.first?.passwordProfileID.flatMap { blocking.passwordProfileName($0) }
+        let named = profileName.map { "Mot de passe « \($0) »" } ?? "Mot de passe"
         // A refusal of the phone's try is the phone's: the Mac's pages keep their own message.
         let shownOnMac = blocking.error
         let result = await blocking.releaseWithPasswordPrepared(password, listID: listID, what)
@@ -450,13 +470,49 @@ import LocalHistoryQueryCLI
             return .json(answer)
         case .wrong(let remaining):
             let next = remaining > 0 ? "Encore \(FrenchCount.count(remaining, "essai", "essais")) avant une attente." : "Prochain essai après une attente."
-            return .error(.wrongPassword, "Mot de passe faux. Attention aux majuscules. " + next, extra: ["remainingAttempts": remaining])
+            return .error(.wrongPassword, "\(named) faux. Attention aux majuscules. " + next, extra: ["remainingAttempts": remaining])
         case .wait(let until):
             let seconds = max(1, Int(until.timeIntervalSince(blocking.now).rounded(.up)))
-            return .error(.throttled, "Trop d’essais : attendez avant de réessayer.", retryAfter: seconds)
+            let text = profileName.map { "Trop d’essais pour le mot de passe « \($0) » : attendez avant de réessayer." }
+            return .error(.throttled, text ?? "Trop d’essais : attendez avant de réessayer.", retryAfter: seconds)
         case .refused(let reason):
             return .error(.locked, reason)
         }
+    }
+
+    /// Lot MP: `GET /v1/passwords`, the verifiers the Mac keeps, so the phone asks the same password as the Mac.
+    /// Never to a browser (`web`): a page cannot keep them safe. Never the password, the attempts or the waits.
+    private func passwords(_ device: PhoneLinkDevice) -> PhoneLinkResponse {
+        guard device.platform != "web" else {
+            return .error(.locked, "Un navigateur ne reçoit pas les mots de passe : utilisez l’app Goalong du téléphone.")
+        }
+        guard let blocking = environment.blocking() else { return .error(.disabled, "Le module Blocages est coupé sur le Mac.") }
+        let verifiers = blocking.passwordVerifiers()
+        let profiles = verifiers.profiles.map { profile -> [String: Any] in
+            var row: [String: Any] = ["id": profile.id.uuidString, "name": profile.name]
+            if let lock = profile.lock { row.merge(verifier(lock)) { $1 } }
+            return row
+        }
+        return .json(["general": verifiers.general.map(verifier) ?? NSNull(), "profiles": profiles])
+    }
+
+    private func verifier(_ lock: BlockPasswordLock) -> [String: Any] {
+        ["alg": "pbkdf2-sha256", "iterations": lock.iterations, "salt": lock.salt.base64EncodedString(),
+         "hash": lock.hash.base64EncodedString(), "changedAt": iso(lock.createdAt)]
+    }
+
+    /// Lot MP: `passwordId` (`general` or the profile's uuid) and, for a named password, `passwordName`.
+    static func passwordFields(_ key: UUID?, blocking: BlockingController) -> [String: Any] {
+        guard let key else { return ["passwordId": "general"] }
+        var fields: [String: Any] = ["passwordId": key.uuidString]
+        if let name = blocking.passwordProfileName(key) { fields["passwordName"] = name }
+        return fields
+    }
+
+    /// Lot MP: the distinct passwords of a list's « Mot de passe » ranges, in range order (`[]` when none).
+    static func passwordIDs(_ list: BlockList) -> [String] {
+        list.program.ranges.filter { $0.effectiveLock == .password }.map { $0.passwordProfileID?.uuidString ?? "general" }
+            .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
     }
 
     /// The day's things to do: items, agenda, agent processes (`goalong plan show`, without links or instructions).

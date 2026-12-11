@@ -201,8 +201,15 @@ private fun ListCard(l: ListToday, details: BlockList?, vm: AppViewModel, waitSe
                 Spacer(Modifier.width(8.dp))
                 Text("Verrouillée : elle ne se lève pas avant la fin.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
+            l.twoPasswordsNow -> Text(
+                "Bloquée par deux mots de passe à la fois : elle se lève sur le Mac.",
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+            )
             l.isPassword -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val canAsk = waitSeconds == 0L
+                l.passwordName?.let {
+                    Text("Avec le mot de passe « $it ».", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_5) }, enabled = canAsk, modifier = Modifier.weight(1f)) { Text("Pause 5 min") }
                     FilledTonalButton(onClick = { vm.openRequest(l, RequestKind.PAUSE_15) }, enabled = canAsk, modifier = Modifier.weight(1f)) { Text("Pause 15 min") }
@@ -263,6 +270,10 @@ private fun OtherListCard(b: BlockList, vm: AppViewModel) {
     }
 }
 
+/** Lot MP : le champ nomme le mot de passe que le Mac attend pour ce blocage (le nommé, sinon le général). */
+internal fun passwordFieldLabel(list: ListToday) =
+    list.passwordName?.let { "Mot de passe « $it »" } ?: "Mot de passe Goalong"
+
 /** État du formulaire de mot de passe (jamais enregistré). */
 class RequestFormState(initialPassword: String = "") {
     var password by mutableStateOf(initialPassword)
@@ -309,7 +320,7 @@ private fun RequestBody(dialog: RequestDialog, form: RequestFormState, canSubmit
         OutlinedTextField(
             value = form.password,
             onValueChange = { form.password = it },
-            label = { Text("Mot de passe Goalong") },
+            label = { Text(passwordFieldLabel(dialog.list)) },
             singleLine = true,
             visualTransformation = if (form.visible) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),

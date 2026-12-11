@@ -56,6 +56,9 @@ object GoalongJson {
             Quota(limit, used, q.long("remainingSeconds") ?: (limit - used).coerceAtLeast(0))
         },
         pausedUntil = o.str("pausedUntil"),
+        passwordId = o.str("passwordId"),
+        passwordName = o.str("passwordName")?.takeIf { it.isNotBlank() },
+        passwordIds = o.optJSONArray("passwordIds")?.strings() ?: emptyList(),
     )
 
     fun blockLists(o: JSONObject): List<BlockList> = o.objects("lists").map { l ->
@@ -71,12 +74,15 @@ object GoalongJson {
                     end = r.str("end") ?: "24:00",
                     protection = r.str("protection"),
                     id = r.str("id")?.takeIf { it.isNotBlank() },
+                    passwordId = r.str("passwordId"),
+                    passwordName = r.str("passwordName")?.takeIf { it.isNotBlank() },
                 )
             },
             apps = l.optJSONArray("apps")?.strings() ?: emptyList(),
             sites = l.optJSONArray("sites")?.strings() ?: emptyList(),
             quotaSecondsPerDay = l.long("quotaSecondsPerDay"),
             androidPackages = l.optJSONArray("androidPackages")?.strings() ?: emptyList(),
+            passwordIds = l.optJSONArray("passwordIds")?.strings() ?: emptyList(),
         )
     }
 

@@ -227,6 +227,25 @@ asks for a 5 or 15 minute pause, or « Arrêter cette fois », on a « Mot de pa
 password goes through the block screen's own check (same tries and waits), and each device also has its
 own budget of 5 wrong passwords a day; a « Verrouillé » block is never lifted.
 
+Same password as on the Mac (T-c1 MP). A « Mot de passe » range is lifted with its named password (T-060 L2
+profile) when it has one, else with the general password, on the Mac and on the phone alike.
+- `GET /v1/block-lists` and `GET /v1/today` name that password: `passwordId` (`general` or the profile's id),
+  `passwordName` (the profile's name, shown only) and, per list, `passwordIds`. Names only: never a secret.
+- `POST /v1/requests` (pause, « Arrêter cette fois ») checks the running block's own password, with that
+  password's tries and waits. A list blocked at once by two different passwords is refused (403): the phone
+  has one field; it is lifted on the Mac.
+- `GET /v1/passwords` gives a linked app the verifiers the Mac already keeps, so the phone can ask the same
+  password locally: for the general password and each named one, `pbkdf2-sha256`, the iteration count, the
+  16-byte salt, the 32-byte hash and the date it was set. Never the password, never the tries or waits. A
+  device linked as a browser (`platform: "web"`) is refused (403): a page cannot keep them safe. Blocking
+  module off → 503.
+- Risk, accepted: a stolen linked phone allows an offline guessing attack on these passwords. PBKDF2 with
+  200 000 rounds or more slows it down, it does not prevent it. Only devices holding a link token receive the
+  verifiers, through Tailscale (WireGuard) or the pinned-TLS Wi-Fi listener. A short password stays weak.
+  Removing the phone on the Mac stops new copies, not the copy already on the phone: change the password.
+- A password changed on the Mac reaches the phone at its next sync; until then the old one still lifts the
+  phone's own blocks (never the Mac's).
+
 List changes (T-c1 M): `POST /v1/requests` with `kind: "change"` asks to add a range (« Libre » or « Mot de
 passe »), remove a range, or set the daily quota of one list. It gives the phone no new power: the change
 becomes the `block-list put` an agent would send and takes the path of `goalong block-list put --ask`.

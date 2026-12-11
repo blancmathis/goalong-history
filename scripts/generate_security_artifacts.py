@@ -27,7 +27,17 @@ FORBIDDEN_LOCAL_ENTITLEMENTS = {
     "com.apple.security.get-task-allow",
 }
 PHONE_LINK_ROUTES = ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
-                     "POST /v1/requests", "GET /v1/requests/<id>", "POST /v1/requests/<id>/cancel", "GET /v1/plan", "POST /v1/unpair"]
+                     "POST /v1/requests", "GET /v1/requests/<id>", "POST /v1/requests/<id>/cancel", "GET /v1/plan", "POST /v1/unpair",
+                     "GET /v1/passwords"]
+# T-c1 MP: the phone asks the same password as the Mac; see docs/NETWORK.md « Same password as on the Mac ».
+PHONE_LINK_PASSWORDS = {
+    "route": "GET /v1/passwords",
+    "gives": "mac-stored-pbkdf2-sha256-verifiers-salt-hash-iterations-general-and-named",
+    "never": "password-tries-or-waits",
+    "browsers": "refused",
+    "releaseCheck": "running-blocks-own-password-two-passwords-at-once-refused",
+    "risk": "stolen-linked-phone-allows-offline-guessing",
+}
 # T-c1 M: a list change asked from a phone, accepted on the Mac; see docs/NETWORK.md « Phone link ».
 PHONE_LINK_LIST_EDITS = {
     "route": "POST /v1/requests kind=change",
@@ -493,6 +503,7 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
                 "writes": "own-device-usage-days-password-checked-releases-and-list-changes-accepted-on-the-mac",
                 "releases": "pause-5-or-15-min-or-stop-once-password-lists-only-same-tries-and-waits-as-block-screen",
                 "listEdits": PHONE_LINK_LIST_EDITS,
+                "passwords": PHONE_LINK_PASSWORDS,
                 "outboundRequests": False,
             },
             "sitePairing": {"trigger": "native-confirmed-goalong-history-link", "path": "/api/goalong/v1/native/pairing/claim", "method": "POST", "codeLifetimeSeconds": 300, "singleUse": True, "redirects": "refused", "responseMaximumBytes": 8192, "tokenStorage": "user-owned-0600-file", "activityDataSent": False},

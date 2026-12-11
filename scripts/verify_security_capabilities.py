@@ -173,7 +173,8 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
         },
         "wrongPasswordsPerDevicePerDay": 5,
         "routes": ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
-                   "POST /v1/requests", "GET /v1/requests/<id>", "POST /v1/requests/<id>/cancel", "GET /v1/plan", "POST /v1/unpair"],
+                   "POST /v1/requests", "GET /v1/requests/<id>", "POST /v1/requests/<id>/cancel", "GET /v1/plan", "POST /v1/unpair",
+                   "GET /v1/passwords"],
         "writes": "own-device-usage-days-password-checked-releases-and-list-changes-accepted-on-the-mac",
         "releases": "pause-5-or-15-min-or-stop-once-password-lists-only-same-tries-and-waits-as-block-screen",
         "listEdits": {
@@ -183,6 +184,13 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
             "lockedRanges": "never-weakened-never-created-from-a-phone", "runningBlock": "never-weakened-never-lifted",
             "windows": "one-at-a-time-60-seconds-after-a-refusal-6-per-hour-shared-with-agents",
             "requestStorage": "memory-only-one-hour-own-device-only",
+        },
+        "passwords": {
+            "route": "GET /v1/passwords",
+            "gives": "mac-stored-pbkdf2-sha256-verifiers-salt-hash-iterations-general-and-named",
+            "never": "password-tries-or-waits", "browsers": "refused",
+            "releaseCheck": "running-blocks-own-password-two-passwords-at-once-refused",
+            "risk": "stolen-linked-phone-allows-offline-guessing",
         },
         "outboundRequests": False,
     }
