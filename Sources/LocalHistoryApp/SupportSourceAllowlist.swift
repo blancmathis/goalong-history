@@ -24,6 +24,7 @@ enum SupportSourceAllowlist {
         "AnalysisEvidenceCapsuleStore.swift",
         "AnalysisProofStore.swift",
         "AppAttestManager.swift",
+        "AppDelegate+RunLoop.swift",
         "AppDelegate.swift",
         "AppPaths.swift",
         "AppleScreenTimeDashboardModel.swift",

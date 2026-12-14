@@ -808,19 +808,6 @@ import AppleScreenTime
             Self.terminateFromRunLoop()
         }
 
-        /// AppKit's `.terminateLater` waits for its reply in a nested run loop. Started from inside a main-queue block (the
-        /// SIGTERM source, a `DispatchQueue.main.async`), that loop can never drain the main queue: a reply sent through it
-        /// never comes and Goalong hangs in `terminate` with no window (seen 2026-11-22 with `make perso`). So programmatic
-        /// quits and the replies go through the main run loop, never through the main queue.
-        nonisolated static func onMainRunLoop(_ block: @escaping () -> Void) {
-            let modes = [CFRunLoopMode.commonModes.rawValue, RunLoop.Mode.modalPanel.rawValue as CFString] as CFArray
-            CFRunLoopPerformBlock(CFRunLoopGetMain(), modes, block)
-            CFRunLoopWakeUp(CFRunLoopGetMain())
-        }
-        nonisolated static func terminateFromRunLoop() {
-            onMainRunLoop { MainActor.assumeIsolated { NSApplication.shared.terminate(nil) } }
-        }
-
         /// True when an installer's refused SIGTERM may open the quit prompt: something the member can pass is asked
         /// (password or retyped text), and nothing « Verrouillé » refuses. Otherwise the signal stays ignored. Pure.
         static func signalQuitAsks(prompt: QuitPrompt, ruleStop: BlockLock?, jevStep: JevStopGate.Step) -> Bool {
