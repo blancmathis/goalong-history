@@ -1,18 +1,16 @@
 #!/bin/bash
-# make local: build this checkout as the owner's real Goalong, signed like a release, without GitHub.
+# make local: build this checkout as the owner's real Goalong, without pushing or publishing.
 # It replaces /Applications/Goalong History.app (same bundle ID, pinned certificate, release
 # entitlements, Sparkle on), so permissions carry over. Its build number is the try slot of the
 # newest release this Mac knows (scripts/build_number_policy.sh): Sparkle never reinstalls that
-# release over it, and the next published release upgrades it as usual.
+# release over it. Only a published release containing this commit can replace it.
 #   NO_INSTALL=1      build, sign and verify only; stop before any install or quit (agents, dry runs)
 #   OUT=/abs/dir      output folder (default .build/goalong-local/out)
-#   PERSO=1           make perso: also record this commit; the app then installs only a release that
+#   PERSO=1           make local: record this commit; the app then installs only a release that
 #                     contains it (PersoReleaseGate). Needs a committed tree. It runs make check (tests
 #                     of the files changed since the installed build, throwaway HOME, window guard) in
-#                     parallel with the build: a failure stops before install. Then it pushes the branch
-#                     `perso` if GitHub lacks the commit, and hands the build to Goalong.
+#                     parallel with the build: a failure stops before install.
 #   GOALONG_PERSO_TEST_FILTER=Regex   with PERSO=1: passed to make check as FILTER.
-# make local runs no tests: make check / make test before, CI on the PR.
 # Goalong closed at install time: it is installed (verified, rollback) but never opened (T-060).
 set -euo pipefail
 
@@ -38,22 +36,16 @@ source "$ROOT/scripts/build_number_policy.sh"
 [[ "${GITHUB_ACTIONS:-}" != true ]] || { echo "make local is for the owner's Mac, not CI." >&2; exit 1; }
 [[ "$PERSO" == 0 || "$PERSO" == 1 ]] || { echo "PERSO must be 0 or 1." >&2; exit 2; }
 MODE="make local"
-PERSO_COMMIT="" PERSO_BRANCH="" ON_REMOTE=1
+PERSO_COMMIT="" PERSO_BRANCH=""
 if [[ "$PERSO" == 1 ]]; then
-  MODE="make perso"
   # The recorded commit must be exactly what is built: a release "contains this build" only then.
   if [[ -n "$(git -C "$ROOT" status --porcelain --untracked-files=normal)" ]]; then
-    echo "make perso builds a commit: commit (or stash) your changes first. git status:" >&2
+    echo "make local builds a commit: commit (or stash) your changes first. git status:" >&2
     git -C "$ROOT" status --short >&2
     exit 1
   fi
   PERSO_COMMIT="$(git -C "$ROOT" rev-parse HEAD)"
   PERSO_BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)"
-  # Remote-tracking refs may cover main only (narrow fetch refspec): also accept a pushed branch tip.
-  if [[ -z "$(git -C "$ROOT" branch -r --contains "$PERSO_COMMIT" 2>/dev/null)" ]] \
-    && ! git -C "$ROOT" ls-remote --heads origin 2>/dev/null | grep "^${PERSO_COMMIT}[[:space:]]" >/dev/null; then
-    ON_REMOTE=0
-  fi
 fi
 
 started_all="$(date +%s)"
@@ -125,7 +117,7 @@ BASE_BUILD="${base_line%%|*}"
 VERSION="${base_line#*|}"
 TRY_BUILD="$(localhistory_local_try_build_number "$BASE_BUILD")"
 if [[ "$PERSO" == 1 ]]; then
-  echo "Perso build $VERSION ($TRY_BUILD) of $PERSO_BRANCH @ ${PERSO_COMMIT:0:8}, above release $BASE_BUILD; only a release that contains this commit replaces it."
+  echo "Local build $VERSION ($TRY_BUILD) of $PERSO_BRANCH @ ${PERSO_COMMIT:0:8}, above release $BASE_BUILD. Only a release that contains this commit replaces it."
 else
   echo "Local try $VERSION ($TRY_BUILD), above release $BASE_BUILD; the next release replaces it."
 fi
@@ -173,7 +165,7 @@ if [[ "$PERSO" == 1 ]]; then
   [[ -z "$tests_pid" ]] || { tests_done; step "Wait for tests" "$started"; }
   # The delivered commit must be the tested one.
   [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$PERSO_COMMIT" && -z "$(git -C "$ROOT" status --porcelain --untracked-files=normal)" ]] \
-    || { echo "The checkout changed during make perso (HEAD or files): nothing installed. Run it again." >&2; exit 1; }
+    || { echo "The checkout changed during make local (HEAD or files): nothing installed. Run it again." >&2; exit 1; }
 fi
 
 if [[ "$NO_INSTALL" == 1 ]]; then
@@ -191,7 +183,7 @@ if [[ "$PERSO" == 1 ]]; then
     "$PERSO_COMMIT" "$symbols_root" 3 || echo "Note: symbols of this perso build were not kept." >&2
 fi
 
-# make perso with a running perso Goalong that reported health: hand the bundle to it (it installs itself, also
+# make local with a running owner build that reported health: hand the bundle to it (it installs itself, also
 # during a locked block, at most once per 10 minutes then). It re-checks the signature against its own, swaps in
 # a few seconds and rolls back unless the new build starts. Any other case uses the installer below.
 perso_history_line() { # HISTORY_JSON REQUEST_ID EXPECTED_COMMIT
@@ -243,14 +235,6 @@ perso_handoff() {
     *) echo "No result from Goalong after the swap; check /Applications/$APP_NAME.app." >&2; return 1 ;;
   esac
 }
-if [[ "$PERSO" == 1 && "$ON_REMOTE" == 0 ]]; then
-  started="$(date +%s)"
-  if [[ "$PERSO_BRANCH" == perso ]] && git -C "$ROOT" push -q origin "$PERSO_COMMIT:refs/heads/perso"; then
-    step "Push perso" "$started"
-  else
-    echo "Note: commit ${PERSO_COMMIT:0:8} is on no remote branch. Push it: until GitHub knows it, every release is skipped." >&2
-  fi
-fi
 if [[ "$PERSO" == 1 ]]; then
   started="$(date +%s)"
   set +e; perso_handoff; handoff=$?; set -e

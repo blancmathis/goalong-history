@@ -1,7 +1,31 @@
 # Releasing the single Goalong app
 
-The public app is one universal Community Build (pinned Apple Development identity, team 2L5SSLPX46; not Apple-notarized). Every
-successful `main` push runs tests, builds arm64/x86_64 and publishes an authenticated update.
+The public app is one universal Community Build (pinned Apple Development identity, team 2L5SSLPX46; not Apple-notarized).
+
+## Sync code
+
+Keep one durable branch, `main`. Work locally and integrate through the required GitHub checks.
+A pull request can prepare a signed draft for the exact merge tree. It remains private.
+Pushing a branch, merging to `main`, and pushing a tag never publish a release.
+Installing locally with `make local` leaves the remote branches unchanged.
+
+## Publish only on explicit owner request
+
+Verify the current `main` revision and its checks. In Actions, select **Continuous Community macOS release**,
+choose **main**, enter the reviewed commit in **expected_sha** and check **publish**. Leaving **expected_sha**
+empty selects the revision GitHub assigns to that manual run. The equivalent command for a reviewed SHA is
+
+```sh
+gh workflow run continuous-release.yml --repo blancmathis/goalong-history --ref main -f publish=true -f "expected_sha=${REVIEWED_SHA:?Set the reviewed main commit}"
+```
+
+The workflow rechecks the remote revision. It promotes a matching verified private candidate or builds
+from source. If the hosted signing certificate is unavailable, follow [the local signing steps](FREE-UPDATES.md).
+Confirm the final public feed and archive verification before reporting delivery.
+For a separate stable GitHub release, use **Community macOS release** on **main**, supply **version** and
+confirm **publish**. The workflow creates the version tag at the approved commit.
+
+## Signing and verification
 
 Required GitHub secrets are `SPARKLE_PRIVATE_ED_KEY` and `SPARKLE_PUBLIC_ED_KEY` (the public
 key may alternatively be a repository variable for compatibility), plus `MACOS_SIGNING_CERTIFICATE_P12`

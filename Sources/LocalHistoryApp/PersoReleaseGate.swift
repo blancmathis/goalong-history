@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// `make perso`: the owner's daily build of a worktree, signed like a release, in /Applications.
+/// `make local`: the owner's daily build of a worktree, signed like a release, in /Applications.
 /// `scripts/build_app_core.sh` writes its exact source commit into Info.plist; releases have no key.
 struct PersoBuildInfo: Equatable, Sendable {
     static let commitKey = "GoalongPersoSourceCommit"
@@ -29,8 +29,8 @@ struct PersoBuildInfo: Equatable, Sendable {
 
     var shortCommit: String { String(commit.prefix(8)) }
 
-    /// "Build perso · feat/x · 1a2b3c4d"
-    var label: String { ["Build perso", branch, shortCommit].compactMap { $0 }.joined(separator: " · ") }
+    /// "Version locale · feat/x · 1a2b3c4d"
+    var label: String { ["Version locale", branch, shortCommit].compactMap { $0 }.joined(separator: " · ") }
 }
 
 /// Does a published release contain the perso commit? Each release tag points at the exact main commit

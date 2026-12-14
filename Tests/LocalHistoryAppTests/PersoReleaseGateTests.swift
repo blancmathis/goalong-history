@@ -16,9 +16,9 @@ final class PersoReleaseGateTests: XCTestCase {
                                                        PersoBuildInfo.branchKey: "feat/x",
                                                        PersoBuildInfo.builtAtKey: "unknown"]))
         XCTAssertEqual(info.shortCommit, "a1a1a1a1")
-        XCTAssertEqual(info.label, "Build perso · feat/x · a1a1a1a1")
+        XCTAssertEqual(info.label, "Version locale · feat/x · a1a1a1a1")
         XCTAssertNil(info.builtAt)
-        XCTAssertEqual(PersoBuildInfo(info: [PersoBuildInfo.commitKey: commit])?.label, "Build perso · a1a1a1a1")
+        XCTAssertEqual(PersoBuildInfo(info: [PersoBuildInfo.commitKey: commit])?.label, "Version locale · a1a1a1a1")
     }
 
     func testReleaseTagComesOnlyFromAnImmutableReleaseDownload() {

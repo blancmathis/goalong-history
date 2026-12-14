@@ -1,11 +1,13 @@
 name: Community macOS release
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
+      publish:
+        description: Publish a stable GitHub release from main
+        type: boolean
+        required: true
+        default: false
       version:
         description: Version without the leading v
         required: true
@@ -34,12 +36,13 @@ jobs:
           fetch-depth: 0
 
       - name: Refuse a manual release from a non-main or stale commit
-        if: github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
+          CONFIRM_PUBLICATION: ${{ inputs.publish }}
         run: |
           set -euo pipefail
+          python3 scripts/release_publication_policy.py
           if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
             echo "Invalid version: $INPUT_VERSION" >&2
             exit 1
@@ -68,17 +71,10 @@ jobs:
       - name: Resolve version
         id: version
         shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="${{ inputs.version }}"
-          fi
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
-            echo "Invalid version: $VERSION" >&2
-            exit 1
-          fi
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
           ./scripts/resolve_rolling_version.sh "$GITHUB_RUN_NUMBER" | grep '^build=' >> "$GITHUB_OUTPUT"
 
@@ -136,10 +132,13 @@ jobs:
             dist/sbom.spdx.json
             dist/release-manifest.json
 
+      - name: Recheck main immediately before publication
+        run: test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+
       - name: Publish GitHub release
         uses: softprops/action-gh-release@5113cdc90fd4d541c801c55356214017bf5ae34b # v3
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', steps.version.outputs.value) }}
+          tag_name: v${{ steps.version.outputs.value }}
           target_commitish: ${{ github.sha }}
           name: Goalong History ${{ steps.version.outputs.value }} Community Build
           body: |

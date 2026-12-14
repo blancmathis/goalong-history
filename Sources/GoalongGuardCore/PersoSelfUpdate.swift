@@ -58,7 +58,7 @@ public enum PersoUpdatePolicy {
                               secondsSinceLaunch: TimeInterval) -> PersoUpdateDecision {
         guard running.bundleIdentifier == PersoUpdate.releaseBundleIdentifier,
               candidate.bundleIdentifier == running.bundleIdentifier else { return .refuse("autre identifiant d’app") }
-        guard isFullCommit(candidate.commit), isFullCommit(running.commit) else { return .refuse("pas un build perso") }
+        guard isFullCommit(candidate.commit), isFullCommit(running.commit) else { return .refuse("commit de la version locale absent ou invalide") }
         guard let newBuild = candidate.buildNumber, let oldBuild = running.buildNumber,
               compareBuildNumbers(newBuild, oldBuild) != .orderedAscending else { return .refuse("numéro de build plus ancien") }
         guard let newAt = candidate.builtAt, let oldAt = running.builtAt, isTimestamp(newAt), isTimestamp(oldAt),

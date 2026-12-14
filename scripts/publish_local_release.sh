@@ -8,13 +8,15 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 RUN_ID=""
 PUBLISH=0
+CONFIRM_MAIN=""
 LOCAL_DIST=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --run-id) RUN_ID="${2:-}"; shift 2 ;;
     --publish) PUBLISH=1; shift ;;
+    --confirm-main) CONFIRM_MAIN="${2:-}"; shift 2 ;;
     --dist) LOCAL_DIST="${2:-}"; shift 2 ;;
-    *) echo 'Usage: scripts/publish_local_release.sh (--run-id RUN_ID | --dist DIST) [--publish]' >&2; exit 64 ;;
+    *) echo 'Usage: scripts/publish_local_release.sh (--run-id RUN_ID | --dist DIST) [--publish [--confirm-main SHA]]' >&2; exit 64 ;;
   esac
 done
 [[ -n "$LOCAL_DIST" || "$RUN_ID" =~ ^[0-9]+$ ]] || { echo 'An exact CI run ID or locally built distribution is required.' >&2; exit 64; }
@@ -22,6 +24,11 @@ done
 [[ "$(uname -s)" == Darwin ]] || { echo 'Local signing requires the owner’s Mac.' >&2; exit 1; }
 REPO=blancmathis/goalong-history
 REVISION="$(git rev-parse HEAD)"
+# Older launch agents pass --dist --publish without an owner-approved commit.
+if [[ "$PUBLISH" == 1 && -n "$LOCAL_DIST" && "$CONFIRM_MAIN" != "$REVISION" ]]; then
+  echo 'Publishing a local distribution requires --confirm-main with the exact main commit.' >&2
+  exit 64
+fi
 git diff --quiet && git diff --cached --quiet || { echo 'Commit tracked changes before publishing.' >&2; exit 1; }
 REMOTE="$(git ls-remote origin refs/heads/main | cut -f1)"
 [[ "$REMOTE" == "$REVISION" ]] || { echo 'Only the exact current origin/main revision can be published.' >&2; exit 1; }
@@ -113,7 +120,8 @@ gh release create "$STAGE" --repo "$REPO" --target "$REVISION" --draft --prerele
   --notes "Locally signed input for $REVISION. Awaiting independent CI checks and Ed25519 release signatures. No private signing key was exported." "$ZIP"
 GATES=false
 [[ -z "$LOCAL_DIST" ]] || GATES=true
-gh workflow run continuous-release.yml --repo "$REPO" --ref main -f "signed_stage=$STAGE" -f "signed_sha256=$SHA256" -f "local_gates=$GATES"
+gh workflow run continuous-release.yml --repo "$REPO" --ref main -f publish=true -f "expected_sha=$REVISION" \
+  -f "signed_stage=$STAGE" -f "signed_sha256=$SHA256" -f "local_gates=$GATES"
 echo "SIGNED_STAGE=$STAGE"
 echo "Publication requested for $REVISION; wait for CI and verify the public feed before claiming delivery."
 echo "CI verifies the final published feed and repackaged archive with the committed public key."

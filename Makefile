@@ -82,21 +82,15 @@ dev-stop:
 dev-status:
 	$(GOALONG_DEV_ENV) ./scripts/dev_app.sh status
 
-# make local: this checkout as the real Goalong in /Applications, signed like a release, without
-# GitHub (scripts/local_try.sh). NO_INSTALL=1 OUT=/abs/dir stops before install (agents, dry runs).
+# Test and install the current local commit. Never push or publish from this target.
+# FILTER=Regex as for make check. NO_INSTALL=1 OUT=/abs/dir stops before installation.
 local:
-	GOALONG_LOCAL_NO_INSTALL="$(call goalong_dev_setting,NO_INSTALL)" \
-	GOALONG_LOCAL_OUT="$(call goalong_dev_setting,OUT)" ./scripts/local_try.sh
-
-# make perso: the owner's daily build of this commit, in one command. make check (tests of the files
-# changed since the installed build) runs beside the release build; a failure installs nothing. Then it
-# pushes `perso` if needed and hands the build to Goalong (self-update, rollback). Sparkle installs only
-# a release that contains this commit. Committed tree only. FILTER=Regex as for make check;
-# NO_INSTALL=1 OUT=/abs/dir as for make local (no push, no install).
-perso:
 	GOALONG_LOCAL_PERSO=1 GOALONG_LOCAL_NO_INSTALL="$(call goalong_dev_setting,NO_INSTALL)" \
 	GOALONG_PERSO_TEST_FILTER="$(call goalong_dev_setting,FILTER)" \
 	GOALONG_LOCAL_OUT="$(call goalong_dev_setting,OUT)" ./scripts/local_try.sh
+
+# Compatibility with older owner scripts. No branch named "perso" is needed.
+perso: local
 
 dmg: app
 	./scripts/package_release.sh

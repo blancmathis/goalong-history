@@ -3,7 +3,7 @@ import Foundation
 import GoalongGuardCore
 import SwiftUI
 
-/// T-057 idées 5 et 6 (« simple et complet ») : one short line on the last `make perso` hand-off, with its phase
+/// T-057 idées 5 et 6 (« simple et complet ») : one short line on the last `make local` hand-off, with its phase
 /// while it runs and the commit really relaunched once done; the bounded history opens on demand. Status only:
 /// reads `PersoUpdate/history.json` (`PersoUpdateHistory`), never decides anything. Perso builds only.
 enum PersoUpdateStatusText {
@@ -12,26 +12,26 @@ enum PersoUpdateStatusText {
 
     static func line(_ entry: PersoUpdateHistory.Entry, runningCommit: String?, now: Date, calendar: Calendar = .current) -> String {
         let commit = entry.shortCommit.map { " \($0)" } ?? ""
-        guard let phase = entry.phase, let updated = entry.updatedAt else { return "Mise à jour perso\(commit) : état inconnu." }
+        guard let phase = entry.phase, let updated = entry.updatedAt else { return "Mise à jour locale\(commit) : état inconnu." }
         let when = moment(Date(timeIntervalSince1970: updated), now: now, calendar: calendar)
         let reason = entry.reason.map { " : \($0)" } ?? ""
         switch phase {
         case .done:
             let took = entry.duration.map { " en \(seconds($0))" } ?? ""
-            guard let short = entry.shortCommit else { return "Mise à jour perso terminée \(when)\(took)." }
+            guard let short = entry.shortCommit else { return "Mise à jour locale terminée \(when)\(took)." }
             if let running = runningCommit, let full = entry.commit, running != full {
-                return "Mise à jour perso terminée \(when) : \(short) installé, mais ce Goalong exécute \(String(running.prefix(8)))."
+                return "Mise à jour locale terminée \(when) : \(short) installé, mais ce Goalong exécute \(String(running.prefix(8)))."
             }
-            return "Mise à jour perso terminée \(when)\(took) : \(short) relancé et actif."
-        case .restored: return "Mise à jour perso\(commit) annulée \(when), ancienne version restaurée\(reason)."
-        case .failed: return "Mise à jour perso\(commit) en échec \(when), retour arrière impossible\(reason)."
-        case .refused: return "Mise à jour perso\(commit) refusée \(when)\(reason)."
+            return "Mise à jour locale terminée \(when)\(took) : \(short) relancé et actif."
+        case .restored: return "Mise à jour locale\(commit) annulée \(when), ancienne version restaurée\(reason)."
+        case .failed: return "Mise à jour locale\(commit) en échec \(when), retour arrière impossible\(reason)."
+        case .refused: return "Mise à jour locale\(commit) refusée \(when)\(reason)."
         case .received, .verified, .closing, .relaunching:
             if entry.isStale(now: now.timeIntervalSince1970) {
-                return "Mise à jour perso\(commit) interrompue \(when), à l’étape « \(phase.label) »."
+                return "Mise à jour locale\(commit) interrompue \(when), à l’étape « \(phase.label) »."
             }
             let step = (successPath.firstIndex(of: phase) ?? 0) + 1
-            return "Mise à jour perso\(commit) en cours : \(phase.label)… (étape \(step) sur \(successPath.count))"
+            return "Mise à jour locale\(commit) en cours : \(phase.label)… (étape \(step) sur \(successPath.count))"
         }
     }
 
@@ -120,7 +120,7 @@ enum PersoUpdateStatusText {
 
     var body: some View {
         if !model.entries.isEmpty {
-            GoalongDisclosureGroup("Historique des mises à jour perso", isExpanded: $expanded) {
+            GoalongDisclosureGroup("Historique des mises à jour locales", isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(model.entries, id: \.id) { entry in
                         VStack(alignment: .leading, spacing: 2) {

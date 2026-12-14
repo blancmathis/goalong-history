@@ -278,18 +278,22 @@ The free public Community Build is signed with a pinned Apple Development identi
 | Goal | Command | Effect |
 |---|---|---|
 | Try beside the real app | `make dev` | Separate Goalong Dev, own data copy, no Sparkle, nothing published. |
-| Try as the real app, without GitHub | `make local` | Replaces `/Applications/Goalong History.app`, signed like a release, numbered just above the newest release: Sparkle keeps it until the next real release. `NO_INSTALL=1` only builds and verifies. |
-| Publish | PR → CI → merge to `main` | Public Sparkle update for everyone. |
+| Install locally | `make local` | Tests the clean commit on the current branch and installs a signed app on this Mac. No Git push. |
+| Sync code | Integrate into `main` through the required GitHub checks | Updates the source on GitHub. No public release. |
+| Publish an update | Manually confirm the Community release workflow on `main` | Makes an authenticated Sparkle update available to users. |
+
+Use `main` as the single long-lived branch. Temporary branches can stay local.
+The older `make perso` command is an alias for `make local`. Sparkle waits for a release that
+contains the installed commit. Use `make local NO_INSTALL=1 OUT=/absolute/path` for a dry run.
 
 ## Release pipeline
 
-Every successful merge to `main` builds both architectures, verifies the single-app security
+An explicitly requested release on `main` uses both architectures, verifies the single-app security
 manifest, creates the branded Community DMG and ZIP, publishes checksums/manifests/SBOM, records a
 Sigstore-backed GitHub provenance attestation and replaces the `latest-main` prerelease. No Developer ID or
 notarization credential is required. The app checks the signed update feed at launch and hourly; you can
 turn checks off in Settings, installation always needs your confirmation, and the Ed25519 signature is
-verified (see [`docs/UPDATES_AND_MACOS_PERMISSIONS.md`](docs/UPDATES_AND_MACOS_PERMISSIONS.md)). Stable tags publish the same
-single Community Build through the separate stable-release workflow.
+verified (see [`docs/UPDATES_AND_MACOS_PERMISSIONS.md`](docs/UPDATES_AND_MACOS_PERMISSIONS.md)). The separate stable-release workflow also requires manual confirmation on `main`. Pushing a tag does not publish an app.
 
 Release credentials and the exact process are documented in [`docs/RELEASING.md`](docs/RELEASING.md). Installation design principles are documented in [`docs/INSTALLATION_UX.md`](docs/INSTALLATION_UX.md).
 

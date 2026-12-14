@@ -5,7 +5,7 @@ import SwiftUI
 import XCTest
 @testable import LocalHistoryApp
 
-/// T-057 idées 5 et 6: one status line for the last `make perso` hand-off, history on demand.
+/// T-057 idées 5 et 6: one status line for the last `make local` hand-off, history on demand.
 final class PersoUpdateStatusTests: XCTestCase {
     private let full = "1a2b3c4d" + String(repeating: "0", count: 32)
     private let other = "9f8e7d6c" + String(repeating: "0", count: 32)
@@ -23,22 +23,22 @@ final class PersoUpdateStatusTests: XCTestCase {
     }
 
     func testRunningPhasesSayWhichStep() {
-        XCTAssertEqual(line(entry([.received])), "Mise à jour perso 1a2b3c4d en cours : demande reçue… (étape 1 sur 5)")
-        XCTAssertEqual(line(entry([.received, .verified, .closing])), "Mise à jour perso 1a2b3c4d en cours : fermeture… (étape 3 sur 5)")
+        XCTAssertEqual(line(entry([.received])), "Mise à jour locale 1a2b3c4d en cours : demande reçue… (étape 1 sur 5)")
+        XCTAssertEqual(line(entry([.received, .verified, .closing])), "Mise à jour locale 1a2b3c4d en cours : fermeture… (étape 3 sur 5)")
         XCTAssertEqual(line(entry([.received, .verified, .closing, .relaunching])),
-                       "Mise à jour perso 1a2b3c4d en cours : redémarrage… (étape 4 sur 5)")
+                       "Mise à jour locale 1a2b3c4d en cours : redémarrage… (étape 4 sur 5)")
     }
 
     func testDoneConfirmsTheCommitRelaunched() {
         let done = entry([.received, .verified, .closing, .relaunching, .done])
         XCTAssertTrue(line(done).hasSuffix("en 12 s : 1a2b3c4d relancé et actif."), line(done))
-        XCTAssertTrue(line(done).hasPrefix("Mise à jour perso terminée à 14:05"), line(done))
+        XCTAssertTrue(line(done).hasPrefix("Mise à jour locale terminée à 14:05"), line(done))
         XCTAssertTrue(line(done, running: other).hasSuffix("1a2b3c4d installé, mais ce Goalong exécute 9f8e7d6c."), line(done, running: other))
     }
 
     func testFailuresSayWhyAndOldDaysShowTheirDate() {
         XCTAssertEqual(line(entry([.received, .refused], reason: "numéro de build plus ancien")),
-                       "Mise à jour perso 1a2b3c4d refusée à 14:05 : numéro de build plus ancien.")
+                       "Mise à jour locale 1a2b3c4d refusée à 14:05 : numéro de build plus ancien.")
         let restored = line(entry([.received, .verified, .closing, .relaunching, .restored], reason: "la nouvelle version n’a pas confirmé son démarrage"), after: 86_400 * 2)
         XCTAssertTrue(restored.contains("annulée le 27 nov. 2026 à 14:05, ancienne version restaurée : la nouvelle version"), restored)
         XCTAssertTrue(line(entry([.received, .verified, .closing, .relaunching, .failed], reason: "x")).contains("retour arrière impossible"))
@@ -46,7 +46,7 @@ final class PersoUpdateStatusTests: XCTestCase {
 
     func testAHandOffSilentForFiveMinutesIsInterrupted() {
         XCTAssertEqual(line(entry([.received, .verified, .closing]), after: 400),
-                       "Mise à jour perso 1a2b3c4d interrompue à 14:05, à l’étape « fermeture ».")
+                       "Mise à jour locale 1a2b3c4d interrompue à 14:05, à l’étape « fermeture ».")
     }
 
     func testHistoryRowListsThePhasesWithTheirOffsets() {
@@ -98,7 +98,7 @@ final class PersoUpdateStatusTests: XCTestCase {
             app.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); window.appearance = app.appearance
             let suffix = dark ? "dark" : "light"
             try render("perso-status-done-" + suffix, VStack(alignment: .leading, spacing: 8) {
-                Text("Build perso · perso · 1a2b3c4d").font(.system(size: 12, design: .monospaced))
+                Text("Version locale · main · 1a2b3c4d").font(.system(size: 12, design: .monospaced))
                 PersoUpdateStatusLine(model: model, runningCommit: full)
                 PersoUpdateHistoryList(model: model, initiallyExpanded: false)
             }, height: 150)
