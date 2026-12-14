@@ -129,9 +129,11 @@ final class BlockingFrictionTests: XCTestCase {
     @MainActor func testExtraBreakSheetSaysWhyAWrongPasswordFailed() {
         let purpose = BlockingPasswordSheet.Purpose.extraBreak(UUID(), what: "")
         XCTAssertEqual(BlockingPasswordSheet.wrongMessage(remaining: 4, purpose: purpose),
-                       "Mot de passe incorrect : pas de pause supplémentaire. Encore 4 essais avant une attente.")
-        XCTAssertEqual(BlockingPasswordSheet.wrongMessage(remaining: 0, purpose: purpose), "Mot de passe incorrect : pas de pause supplémentaire.")
-        XCTAssertEqual(BlockingPasswordSheet.wrongMessage(remaining: 1, purpose: .change), "Mot de passe incorrect. Encore 1 essai avant une attente.")
+                       "Mot de passe incorrect : pas de pause supplémentaire. Attention aux majuscules. Encore 4 essais avant une attente.")
+        XCTAssertEqual(BlockingPasswordSheet.wrongMessage(remaining: 0, purpose: purpose),
+                       "Mot de passe incorrect : pas de pause supplémentaire. Attention aux majuscules.")
+        XCTAssertEqual(BlockingPasswordSheet.wrongMessage(remaining: 1, purpose: .change),
+                       "Mot de passe incorrect. Attention aux majuscules. Encore 1 essai avant une attente.")
     }
 
     @MainActor func testPasswordSlowDownCannotBecomeEasierButKeepsChosenAllowance() throws {

@@ -133,6 +133,14 @@ goalong health 2026-09-07
 
 `import-health` is an explicit local-write command: it saves compact selected days under Goalong's `health/` directory (0700), with individual files in 0600. It replaces only matching Health dates, without copying the original XML or changing screen-time archives. `health` reads one saved day without refreshing or sending data. Inspect stdout before passing the exported JSON to the website's universal upload CLI.
 
+```bash
+goalong device-usage import --file ~/Downloads/pixel-usage.json
+goalong device-usage show 2026-11-24
+goalong blocking quota-usage --day 2026-11-24 --json
+```
+
+`device-usage import` is an explicit local-write command for another device (an Android phone, for example). It reads one JSON file (schema 1: `device{id,name,platform}`, `days[]` with `screenOnSeconds`, `pickups`, `hours`, `apps`, `sites`, `notifications`, `listUsage`), checks all of it, and writes nothing when one part is invalid. It replaces whole days of that device under Goalong's `device-usage/` directory (0700, files 0600) and prints `{"ok":true,"device":"pixel-11","days":8}`. The app never reads a phone itself (no network, no adb). `device-usage show` prints the saved days. A quota list counts this Mac plus each device's `listUsage` of the same day; within a day that count only goes up. Two imports with the same platform and the same device name are one phone (read over adb, then by its own app): each list counts once, at the highest of the two. `blocking quota-usage` prints, per quota list, `usedSecondsByDevice` (`mac` and each device), `usedSecondsTotal`, and `countedSecondsTotal` (what the quota counts).
+
 The native **Réglages → Avancé → Outils de partage et analyses → Importer Apple Santé…** sheet offers the file picker, dates, groups, source selection, readable daily preview, local save, protected JSON export and separately consented website send. Changing the selection invalidates its preview. Existing health imports can be reopened by date and moved to the Mac Trash individually. They remain local until explicitly removed; the general history retention window does not purge these deliberately saved Health days. Removing a local day does not remove the original Apple export or a previously uploaded website copy. Reopened files are validated against the compact Health contract before preview or sending. The original XML path is not stored in preferences.
 
 Metrics include sleep and stages, heart-rate sample mean/min/max, resting/walking heart rate, SDNN, respiratory rate, oxygen saturation, VO2 max, steps, movement distance, active energy, exercise/standing time, flights and workouts. Sleep is a union of intervals split at local midnight (including daylight-saving transitions). Means describe available samples, not a time-weighted full-day heart rate. Unknown data is omitted rather than made zero. One source is selected per group and day (largest sample count, deterministic name tie-break); the UI allows explicit source selection. Duplicate records and overlapping cumulative measurements are not added together. Cross-midnight cumulative measurements are omitted with a warning rather than proportionally invented.
@@ -182,7 +190,10 @@ These commands use the same owner-only `0600` Unix socket. The running app is th
 `Focus/` and `Blocking/`. They never launch Goalong, a process, an observer, a permission prompt or
 network access. Screen Time routes still check their own consent and global-pause gates even when
 the shared socket is available for these independent modules. Concentration data is excluded from
-`export-site`, `send-site`, ChatGPT recap and Jev.
+`export-site`, `send-site` and ChatGPT recap. A separate native setting, off by default, may add only
+the title and next action of the item linked to the current session to Jev within its existing
+context budget; the budget can omit it entirely. It never sends the process queue, questions or
+project documents. Routine/plan writes cannot enable this setting.
 
 ```bash
 goalong focus status
@@ -215,6 +226,7 @@ goalong commitment joker --day 2026-10-04
 goalong commitment declare --week 2026-W40
 goalong commitments --from 2026-10-01 --to 2026-10-31
 goalong block-lists
+goalong passwords
 goalong friction yesterday
 ```
 
@@ -253,7 +265,7 @@ after a broker restart. It does not sample the foreground. Interrupt the CLI to 
 ]}
 ```
 
-A plan has 1…10 items when explicitly saved. Title/intention/project are single-line text bounded
+Legacy plan set accepts 1…10 items. A revision-checked plan patch accepts 0…10 items. Title/intention/project are single-line text bounded
 to 140 characters; estimate is 5…600 minutes. Status is `open`, `done`, `dropped`, or `moved` with
 `toDay`. Missing plans show an empty plan without creating a file. Setting a shown plan round trips
 without changing IDs. Plan-linked work-phase minutes and project work minutes are separate facts;
@@ -279,8 +291,13 @@ replace an independently authored item with the same title.
 and `usesActiveTime`; daily/end-time warnings are once per day, weekly warnings once per week.
 They warn without refusing a session. Changes are made through the module settings/controller.
 
-`block-lists` returns `{schema:1,lists:[{id,name,mode,action,locked}]}` using only the Blocking module.
+`block-lists` returns `{schema:1,lists:[{id,name,mode,action,locked,graceUsedToday?}]}` using only the Blocking module.
+`graceUsedToday` appears on a list with a grace (softLimit.graceMinutes): true once today's grace was taken.
 `locked` means the list is stricter-only: frozen by a non-free active block (« Difficile », password, locked) or by a program lock.
+`passwords` returns `{schema:1,global:{defined},profiles:[{id,name,defined,ranges,sessions,activeBlocks,braiseRanges,braiseHolds}]}`
+(Blocking module only): the named passwords and how many `password` ranges, coming sessions, active blocks, red-screen ranges and held red-screen windows
+use each. It never prints a password, hash, salt or try count. Only `block-list put|delete --password-stdin`
+accepts a password, on stdin (see below).
 `friction DAY` returns the selected `BlockDayUsage`: `day` and optional per-list `slowDownShown`,
 `renounced`, `continued` counters. UUID-keyed dictionaries use Swift Codable's alternating key/value
 array encoding. Up to 366 historical usage days are retained in Blocking's existing schema-1 store.
@@ -288,13 +305,13 @@ A missing count means zero. Concentration can be off for both of these reads.
 
 All commands return JSON on stdout. `focus watch` is NDJSON; errors are sorted JSON on stderr with
 nonzero exit status and `error` equal to `appNotRunning`, `moduleDisabled`, `invalidArgument`,
-`locked`, `notFound`, `storageFailed`, `tooManyWatchers`, or `outcomeUnknown`. `appNotRunning` means the
+`locked`, `notFound`, `storageFailed`, `tooManyWatchers`, `conflict`, `requestConflict`, or `outcomeUnknown`. `appNotRunning` means the
 socket could not be reached, so nothing was sent. `outcomeUnknown` means the request was sent but no answer came
 within 10 seconds (or the connection dropped): the app may have applied it, so run `focus status` before retrying. For `outcomeUnknown` the stderr JSON also carries a `hint` string with this advice; `error` is always the bare code.
 Only unavailable `focus status`/`watch` use the stable success object above. `--file -` reads stdin; every JSON input is bounded to 64 KiB.
 Text control characters are rejected. A disabled module answers `moduleDisabled` before creating
-its controller, store, timer, observer or panel. Local module writes require the member's explicit
-instruction; plans, intentions and limits are never inferred by an agent.
+its controller, store, timer, observer or panel. Local module writes require the member's authorization. Agents may schedule and maintain work
+within accepted goals and constraints; they must not invent new goals, results or stricter limits.
 
 Read-only fact annotations are included in these same responses: every `sessions` object has
 `facts`; `plan show` (and plan edit replies) adds `measures` and `estimateRatio`; `review show` adds
@@ -304,6 +321,300 @@ not zero. The JSON accepted by `plan set`/`review set` includes these annotation
 `show`; the app ignores them on input and recomputes them, so clients cannot write measured facts.
 Facts are drawn from the currently loaded, consented Activity cache; an unrequested older interval
 may honestly have `facts.available:false`. These annotations are never persisted in Focus files.
+
+### Guided agenda and parallel processes
+
+A human plan and parallel processes share one daily record. A human item can launch several
+agents, edit a document, create a video, answer questions or review outputs. It does not force
+all background work into a sequential list. Solo work uses the same model without processes.
+See [JOURNEE.md](JOURNEE.md) and the reusable
+[goalong-day skill](../.agents/skills/goalong-day/SKILL.md).
+
+```bash
+goalong plan show 2026-11-26
+goalong plan patch --day 2026-11-26 --if-revision 0 --request-id preparation-unique-id --file patch.json
+goalong plan reflow --day 2026-11-26 --if-revision 1 --request-id reflow-unique-id
+goalong plan undo --day 2026-11-26 --if-revision 2 --request-id undo-unique-id
+goalong routine show
+goalong routine set --file routine.json
+```
+
+Use explicit dates for a prepared operation so a midnight boundary cannot change its target.
+These new day commands also accept tomorrow. plan show always returns a numeric revision;
+legacy records start at zero. Revision, receipts and change history are app-owned metadata.
+
+#### Patch and concurrency
+
+plan patch accepts this optional-field envelope:
+
+```json
+{
+  "actor": "Project agent",
+  "reason": "Prepare the agreed documentation block",
+  "intention": "Document the decision while two agents work",
+  "items": [{
+    "id": "00000000-0000-4000-8000-000000000101",
+    "title": "Write the decision",
+    "project": "Example",
+    "estimateMinutes": 45,
+    "status": "open",
+    "nextAction": "Open the accepted brief and draft the decision section",
+    "doneWhen": "The decision and its reasons are ready for review",
+    "actionKind": "work",
+    "processIDs": ["00000000-0000-4000-8000-000000000201"]
+  }],
+  "processes": [{
+    "id": "00000000-0000-4000-8000-000000000201",
+    "title": "Implement the agreed change",
+    "project": "Example",
+    "agent": "Worker",
+    "externalID": "task-example",
+    "status": "running"
+  }],
+  "reflow": true
+}
+```
+
+Other fields are removeItemIDs, removeProcessIDs and agenda. Item/process upserts replace the
+complete object with that ID; preserve fields from a fresh full read when changing only one field.
+Omitted collections preserve their contents. agenda replaces the whole agenda, so merge its
+slots explicitly. Patches support zero through ten human items, including routine/process-only
+days, and at most 64 processes. Legacy plan set keeps its 1…10 item requirement and preserves
+agenda/process fields that were absent from its input; concurrent clients should use patch.
+
+Every write requires --if-revision 0…1000000000 and a nonempty --request-id up to 128 characters.
+A stale revision returns conflict. Read again and merge the intended edit into the current state;
+do not resubmit the old replacement with a fresh revision. The same request ID with the same
+canonical request content returns idempotently while its receipt is retained. The same ID with
+changed content returns requestConflict. Keep the exact prepared operation until its result
+is reconciled.
+
+plan show and mutation replies also include read-only agendaDiagnostics with conflicts (strings) and
+unplaced (slot UUIDs), computed without changing the plan. Inspect them before claiming the day is
+feasible. New agenda and routine configurations must match the native Mac calendar time zone;
+existing historical data keeps its recorded zone.
+
+Successful patch/reflow/undo replies have the same root plan object as plan show, including
+revision, receipts, changes and read-only measures. A receipt has id (the request ID), revision
+and optional digest; a change has id, at, actor, reason and revision. Following outcomeUnknown,
+inspect plan show DAY receipts for that request ID before any retry. A missing receipt does not
+justify assuming a timed-out request failed.
+
+Undo restores the previous agenda only. It preserves current tasks/processes, completed/skipped/
+active work and the active session. It creates a new revision/receipt; it does not roll back the
+audit history. Do not use undo as automatic conflict recovery.
+
+#### Human items, processes and slots
+
+Human items optionally add nextAction and doneWhen (up to 280 characters each), contextURL,
+processIDs and actionKind: work, launch, coordination, review or routine. These fields describe
+the user's work; they neither launch an agent nor grant permission to publish its output.
+
+Processes have id, title, optional project/agent/externalID/contextURL, status, optional question
+and answer (up to 1000 characters each), and updatedAt as an ISO 8601 date. Supported statuses:
+queued, running, waitingForYou, readyForReview, done, failed, cancelled.
+
+A process state is an explicit report, not passive observation of T3. Recording answer leaves
+waitingForYou unchanged until the worker explicitly acknowledges running. Ready for review is
+not verified done. Avoid duplicate records when an orchestrator already reports a worker.
+
+An agenda has timeZoneID, startMinute, endMinute, bufferMinutes (0…60), guided, autoAdjust, reminderLimit and
+slots (at most 64). Times are civil minutes in the named zone. An omitted bound means the civil-day
+boundary (00:00/24:00), not a suggested workday; the UI asks for explicit work hours. Other defaults are ten-minute
+buffers, guided false, autoAdjust true and reminderLimit 8 (adjustable 1…32). A slot has stable id, optional itemID, title,
+startMinute, endMinute, fixed (default false), state (planned/active/done/skipped/unscheduled),
+and optional earliestMinute/latestEndMinute, instructions, reminder and contextURL. instructions permits
+newlines, at most 1,200 characters/9,600 UTF-8 bytes, with no other control characters. reminder is
+inherit (follow agenda.guided), notify (explicit request) or silent (never notify). All reminders still
+obey the global guide/reminder switches, quiet hours and the agenda budget. Duration must be positive; minute bounds are 0…1440.
+Routine-only fixed anchors can extend past the work agenda's end.
+
+Reflow keeps fixed anchors and handled work, adds the requested buffers and respects time bounds.
+Items that cannot fit remain explicitly unscheduled. It does not move fixed appointments, extend
+the chosen workday, mark work done or infer a process resumed. Guided reminders are native,
+opt-in, once per slot, with a daily reminderLimit (default 8, configurable 1…32) and a 15-minute snooze;
+there is no wake-up catch-up burst or additional AI polling daemon.
+
+#### Recurring routine
+
+routine set accepts exactly an agenda envelope. Use null to remove the recurring template:
+
+```json
+{"agenda":null}
+```
+
+For a populated template, use the same agenda schema. All slot itemID values must be absent/null
+and states planned. A routine contributes reusable day anchors without inventing project tasks or
+commitments. It is independent of process reports, blocking settings and private AI context consent.
+Read routine show after setting it; a checked-in JSON example by itself activates nothing.
+An optional --if-revision N guards routine set using the revision returned by guide show.
+
+#### Guide configuration and model preferences
+
+```text
+goalong guide show
+goalong guide set --if-revision N --file configuration.json
+goalong guide usage
+```
+
+guide show returns schema, revision, effective dayGuide and coach objects, and the existing
+morningPrompt/morningMinute/eveningPrompt/eveningMinute settings. guide set merges only the fields
+provided under the expected revision. Nested fields are merged too: changing enabled preserves quiet
+hours and model preferences. An explicit null whole dayGuide or coach resets that group to its defaults.
+Unknown fields and invalid values are refused. Read after writing; on conflict reread and rebuild the
+intended edit. On an uncertain outcome inspect the current configuration before retrying.
+
+dayGuide fields: enabled (default false), introVersion (default 0), remindersEnabled (default true),
+quietStartMinute and quietEndMinute (both absent/null, or distinct minutes 0…1439). A start after the
+end crosses midnight. Mark the introduction read only after the member actually reads it.
+
+coach fields: enabled (default false), provider (chatGPT or externalAgent), model, reasoningEffort,
+dailyCallLimit (1…6, default 2), maximumOutputCharacters (600…4000, default 1400), includeTasks,
+includeAgenda, includeProcesses (default true) and includeReview (default false). An enabled chatGPT
+provider requires an explicit model and effort. Use the account's real catalogue in Settings; no silent
+model substitution occurs. Model/provider configuration grants no capability consent and sends no data.
+guide usage is local read-only usage: attempts, remaining calls, known tokens and unreported attempts.
+The budget applies to this coach, independently of the existing background work classifier.
+
+The native coach runs only from the explicit preview/send action. The CLI does not secretly run models.
+An external Claude Code/T3 agent owns its own model selection, authentication and usage; Goalong only
+receives explicit local plan/process/configuration writes. See [COACH.md](COACH.md).
+
+#### Guarded Blocking configuration
+
+```text
+goalong block-list show LIST_UUID
+goalong block-list put --if-match new --file new-list.json
+goalong block-list put --if-match FINGERPRINT --file edited-list.json
+```
+
+These routes require only the Blocking module. show returns schema, fingerprint, full list, locked
+and hasPassword (a boolean; no secret). The input is exactly {"list": OBJECT}, with a stable UUID.
+new refuses an existing UUID; an update requires the SHA-256 fingerprint from a fresh show. A retry
+after a timeout must inspect the list before writing again. There is no direct store editing or
+unconditional replacement route.
+
+The list uses the native BlockList schema: id, name, mode (block/allowOnly), sites [{pattern}],
+apps [{bundleIdentifier,name,windowTitle?}], program {ranges,lockedUntil?}, optional exceptions, keywords, reason,
+triggers, earn, quotaMinutesPerDay, breaks, action (block/slowDown/cover), slowDownSeconds,
+continueMinutes, cover (stored form of the cover action: action block + cover true) and softLimit
+{warnMinutes?, graceMinutes?, graceSites?} (minutes 1…30, at most 200 grace sites [{pattern}], a quota
+list only; grace sites need graceMinutes). Each range
+requires id, weekdays (ISO 1…7), startMinute/endMinute (0…1440), optional lock, pause and
+passwordProfileID (a UUID from `goalong passwords`; refused when unknown or unreadable).
+end <= start crosses midnight. Give all required native fields; use show as the editable source.
+An app rule may carry windowTitle {match: prefix|contains|regex, pattern} (pattern 1…256 characters;
+an invalid regex is refused): the rule then holds only while the focused window's title matches.
+Several rules for the same bundleIdentifier combine with OR. Trigger apps take no windowTitle.
+Unknown fields, duplicate IDs, out-of-bounds values and malformed rules are refused before native
+coverage arithmetic. At most 128 ranges can be configured in one list through this route.
+
+Pause policies use a stable id, budgetMinutes (1…1440), period (day/week/month), optional
+maxPauseMinutes/maxPauses (1…1440), gate (native tagged enum), and extraPerPeriod (0…10 or null).
+The wait gate bounds minutes to 1…1440. Native protection rules still decide whether a change is allowed.
+
+Without `--password-stdin` the route cannot provide a password, acquire a stop grant, edit sessions,
+change the clock or suppress enforcement. Protected ranges keep their IDs and exact weekdays/start/end
+geometry; extra protection may be added with another range. Stops, reshaping protected ranges and
+weakening protected rules stay in the native user flow. Even an already granted UI password cannot
+authorize a remote weakening.
+
+With the blocking password (only for a list whose strongest stop is « Mot de passe », not running now):
+
+```text
+printf '%s\n' "$PASSWORD" | goalong block-list put --if-match FINGERPRINT --file edited-list.json --password-stdin
+```
+
+The list then comes from a file (`--file -` is refused). The password is checked like « Arrêter avec le mot
+de passe… » (see Deleting a list) and allows the weakening or reshaping for this one write. A running list,
+« Difficile » and « Verrouillé » stay refused (locked). A list that mixes « Difficile » and « Mot de passe »
+ranges is refused too: the password alone never weakens it (its text is retyped in the app).
+Changing the guide does not stop these rules. A quota alone does not activate a list: it needs a session
+or a programmed range. Personal lists and schedules belong in local private configuration, not source.
+
+Asking Mathis instead (`--ask`, put or delete, never with `--password-stdin`):
+
+```text
+goalong block-list put --if-match FINGERPRINT --file edited-list.json --ask [--ask-timeout 120]
+goalong block-list delete LIST_UUID --if-match FINGERPRINT --ask
+```
+
+`--ask` gives exactly the power of `--password-stdin`, nothing more, and the agent never sees a password.
+A change no stop protects is applied at once (same answer as without `--ask`). A change only the password
+can allow opens « Demande de modification » in Goalong: the list, the change in French, what becomes weaker,
+a password field, « Refuser » and « Accepter ». Over a full-screen app Goalong does not activate: a discreet
+banner shows first, the window opens on « Voir ». « Accepter » runs the same check as `--password-stdin`
+(a wrong password counts as a try; the window stays open). What is accepted is exactly what is shown: the
+request keeps its `--if-match` fingerprint, and a list changed meanwhile answers `conflict`.
+
+The CLI waits `--ask-timeout` seconds (10…600, default 120), polling once per second, then answers the
+applied payload (same shape as put/delete) or an error: `declined` (Refuser), `askTimeout` (time out;
+the window closes), `busy` (another ask is open, or a 60 s pause after a refusal or a time out),
+`askLimit` (6 windows per hour), `locked` (at once, no window: every case `--password-stdin` refuses,
+such as « Difficile », « Verrouillé », sessions, other running blocks, put on a running list) or
+`conflict`. If the CLI dies, Goalong cancels the ask within 10 s and closes the window.
+
+Deleting a list:
+
+```text
+goalong block-list delete LIST_UUID --if-match FINGERPRINT
+```
+
+It needs the fingerprint of a fresh show and returns {schema:1,deleted:ID}. It is refused (locked) for a
+list with a protected range or a stricter-only state, a list a running or scheduled session uses, and
+a list whose deletion would need a stop. Without `--password-stdin` it never asks a password.
+
+```text
+printf '%s\n' "$PASSWORD" | goalong block-list delete LIST_UUID --if-match FINGERPRINT --password-stdin
+```
+
+`--password-stdin` reads the password from stdin: never from argv, never from a terminal (a TTY is refused),
+1…1024 bytes of UTF-8 without control characters, one final newline removed. It is never logged nor
+printed, and Goalong overwrites its bytes after use (best effort: Swift strings made from it cannot be
+wiped). The check is the app's: same PBKDF2, same try counter and wait, for the global password or the
+named password of each « Mot de passe » range of the list; every distinct password of the list must pass
+with this one value (a list mixing two passwords cannot be deleted this way). A wrong password is refused
+(`wrongPassword`) and counts as a try; after 5 tries comes a wait (`passwordWait`). With it, a list whose
+« Mot de passe » range runs now is stopped then deleted, like « Arrêter avec le mot de passe… » then
+« Supprimer ». « Libre » ranges need nothing. Still refused (locked): « Difficile » (also beside a
+« Mot de passe » range of the same list), « Verrouillé », a
+program lock, a running non-password block, and any list a running or scheduled session uses.
+
+#### Explaining a decision: blocking evaluate
+
+```text
+goalong blocking evaluate --bundle com.example.editor --title "Rapport final"
+goalong blocking evaluate --bundle com.apple.Safari --url https://example.org/page --at 21:30
+goalong blocking evaluate --at 2026-12-01T09:00 --bundle com.example.chat
+goalong blocking evaluate --now
+```
+
+The answer comes from the same decision function the app enforces with: active lists, programmed
+ranges, sessions, pauses, quotas, freeze, cover action and window-title rules. It changes nothing
+and shows nothing. Output: {schema, at, target{bundle,isBrowser,source,url,titleProvided,titleRead},
+titlePending, verdict, list?, block?{start,end,lock,origin}, quota?, reason{code,message}, lists[]}.
+verdict is allow, pending (title not read yet), slowDown, veil (a page), cover (the app or page stays
+open under Goalong's cover), block (the app is closed), exempt or freezeShield. lists[] explains every
+active list: matches, reason, paused, block, quota and windowTitleFilters (the configured filters).
+quota adds warnMinutes/warnedToday and grace {minutes, sites, usedToday, running, available, end?} for
+a soft limit. During a running grace the verdict is allow with reason code grace (only grace sites pass
+when it has some).
+A given or read window title is used for this call only and never appears in the answer.
+--at takes HH:mm (today) or a local YYYY-MM-DDTHH:mm; at another time a quota starts from zero for
+another day. A named target is read in steady state (an unreadable address or title has waited its
+3 seconds). --now reads the app in front: the last sample when it is still that app (address, title
+matches), else the bare app without address or title.
+
+#### Agent helper
+
+The goalong-day package includes scripts/goalong_plan.py (Python 3 standard library). snapshot
+reads the complete plan; prepare emits an immutable request with its revision and request ID;
+process reads and merges only one explicit process report; apply sends that saved operation once.
+prepare and process do not write. --kind reflow|undo prepares the corresponding command.
+
+The helper has bounded deadlines and never blindly retries a write. If Goalong is unavailable,
+the real task continues. No MCP server or background agent is needed. Its own source is reusable;
+installing it does not make existing T3 threads automatically publish their states.
 
 ### Engagements: periods, input and results
 
@@ -377,7 +688,18 @@ Errors use the same JSON stderr/exit contract: `appNotRunning`, `moduleDisabled`
 
 Le module filtre rouge dispose des commandes `goalong braise enable|disable|status|probe|show`,
 `on|off|auto`, `pause|resume`, `intensity 0…100`, `brightness 20…100`,
-`schedule list|add JOURS HH:mm HH:mm|remove UUID|enable UUID|disable UUID` et `login on|off`.
+`schedule list|add JOURS HH:mm HH:mm|set UUID|remove UUID|enable UUID|disable UUID`, `evaluate` et `login on|off`.
+`schedule add` accepte `--intensity 0…100`, `--brightness 5…100`, `--lock free|typing|password` et
+`--password-profile UUID|global` (avec `--lock password` seulement ; UUID d’un mot de passe nommé défini,
+lu par `goalong passwords` ; jamais de mot de passe en ligne de commande). Changer le mot de passe d’une
+plage protégée est un affaiblissement (`locked`). `schedule list` donne `passwordProfileID` (ou `null`).
+`schedule set UUID` change une plage : mêmes options, `--brightness off`, `--start HH:mm --end HH:mm`
+(les deux ensemble). Les champs non donnés restent. Une modification qui affaiblit une plage protégée
+est refusée (`locked`) sans fenêtre ; « Verrouillé » ne se pose ni ne se retire en ligne de commande.
+`evaluate [--at HH:mm]` dit, sans rien changer, le rouge, l’intensité et le plafond de luminosité
+appliqués maintenant ou à une heure d’aujourd’hui, avec les plages qui comptent.
+Exemples : `goalong braise schedule add 2,3,4,5,6 20:30 06:45 --intensity 70 --lock typing`,
+`goalong braise schedule set UUID --intensity 80`, `goalong braise evaluate --at 23:00`.
 `quit` désactive uniquement Braise. L’app doit être ouverte, le module explicitement activé.
 Socket du même UID, validation dans le client et l’app, aucun réseau ni nouvel accès.
 `status` d’un module désactivé ne le démarre pas. [Fonctions et migration](BRAISE.md).

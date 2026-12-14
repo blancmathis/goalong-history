@@ -113,6 +113,7 @@ struct GalleryImage {
         _ = JevInterventionPreferences.shared
         _ = SupportDiagnostics.shared
         _ = BraiseRuntime.shared
+        _ = PhoneLinkRuntime.shared
         _ = JevMonitoringPreferences.shared
         _ = GoalongModuleStore.shared
         // Built by `BlocagesPageContent.init` (Distractions, Programme, Activité…): `launched(defaults:)` reads

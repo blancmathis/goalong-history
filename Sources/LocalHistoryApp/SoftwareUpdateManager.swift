@@ -163,6 +163,15 @@ import AppleScreenTime
         @Published private(set) var lastCheckedAt: Date? = GoalongDefaults.standard.object(forKey: SoftwareUpdateManager.lastCheckedKey) as? Date
         /// Set on the first launch after an update so the app can confirm it worked.
         @Published private(set) var updatedFromVersion: String?
+        /// `make perso` build: branch and commit, shown in Settings; nil in every release.
+        let persoBuild = PersoBuildInfo.current
+        /// Why the newest release was not offered to this perso build ("Release X ignorée : …"); nil otherwise.
+        @Published private(set) var persoNotice: String?
+        private lazy var persoChecker: PersoReleaseChecker? = persoBuild.map { build in
+            let checker = PersoReleaseChecker(build: build, fetch: PersoGitHubTransport.fetch)
+            checker.onVerdict = { [weak self] _, verdict in self?.persoVerdictArrived(verdict) }
+            return checker
+        }
         static let lastCheckedKey = "goalong.updates.lastCheckedAt.v1"
         static let lastSeenVersionKey = "goalong.updates.lastSeenVersion.v1"
 
@@ -173,7 +182,34 @@ import AppleScreenTime
 
         private var updaterController: SPUStandardUpdaterController?
         private var hasStarted = false
-        private(set) var isRelaunchingForUpdate = false
+        /// Sparkle or a perso swap; Sparkle's abort ends only its own (sparkle-didAbort, audit 2026-11-26).
+        private var relaunchOwnership = UpdateRelaunchOwnership()
+        var isRelaunchingForUpdate: Bool { relaunchOwnership.isRelaunching }
+        /// `make perso` self-update, just before the swap: quit like a Sparkle relaunch (no password).
+        /// False while Sparkle relaunches for its own update (L1L2-08), or while a Sparkle cycle is open: one that
+        /// passed `mayPerform` could still install after the swap (bugs-mise-a-jour-05). `sessionInProgress` stays
+        /// true until the cycle ends (`SPUUpdater.m:824,877`); « Plus tard » on an extracted update ends it while the
+        /// installer waits for the quit, so the ownership remembers that one.
+        func acquirePersoRelaunch() -> Bool {
+            let sparkleBusy = checkQueue.cycleOpen || updaterController?.updater.sessionInProgress == true
+            return relaunchOwnership.markPerso(sparkleCycleOpen: sparkleBusy)
+        }
+        /// The swap did not happen after all.
+        func abandonPersoRelaunch() { relaunchOwnership.persoAbandoned() }
+        /// Sparkle may not start an install while a perso swap owns the relaunch.
+        var persoOwnsRelaunch: Bool { relaunchOwnership.owner == .perso }
+
+        /// Sparkle's `willRelaunch`: its `update` lease only when Sparkle really owns the relaunch; a perso
+        /// swap's lease (reason, request) stays as it is (L1L2-08).
+        nonisolated static func sparkleWillRelaunch(_ ownership: inout UpdateRelaunchOwnership, files: GuardFiles) {
+            guard ownership.mark(.sparkle) else { return }
+            GoalongGuardFiles.writeLease(GuardLease.update, seconds: GuardLease.maximumDuration, files: files)
+        }
+
+        /// Sparkle's abort (« no update » too) ends only its own state and lease.
+        nonisolated static func sparkleDidAbort(_ ownership: inout UpdateRelaunchOwnership, files: GuardFiles) {
+            if ownership.sparkleAborted() { files.removeLease(reason: GuardLease.update) }
+        }
         private var lastBackgroundCheck: Date?
         private var checkQueue = SoftwareUpdateCheckQueue()
         private var sparkleObservations: [NSKeyValueObservation] = []
@@ -365,8 +401,8 @@ import AppleScreenTime
 
         /// Sparkle may run user-initiated checks and probes. Its scheduled background update check
         /// would hold a quiet session open (gentle reminders) and freeze the found version: refused.
-        nonisolated static func sparkleMayRun(_ check: SPUUpdateCheck) -> Bool {
-            check != .updatesInBackground
+        nonisolated static func sparkleMayRun(_ check: SPUUpdateCheck, persoOwnsRelaunch: Bool = false) -> Bool {
+            check != .updatesInBackground && !persoOwnsRelaunch
         }
 
         nonisolated static func isHeldSessionRefusal(_ error: (any Error)?) -> Bool {
@@ -510,7 +546,7 @@ import AppleScreenTime
         private func markUpToDate() {
             presentationState.recordNoUpdate()
             isChecking = false
-            statusMessage = "\(ProductIdentity.displayName) est à jour."
+            statusMessage = persoNotice ?? "\(ProductIdentity.displayName) est à jour."
             recordCheckResult(.upToDate)
         }
 
@@ -623,24 +659,59 @@ import AppleScreenTime
                 values[.availableVersion] = .symbol(version)
             }
             SupportDiagnostics.shared.record(.updateChanged, component: .updates, values: values)
-            isRelaunchingForUpdate = true
-            GoalongGuardFiles.writeLease(GuardLease.update, seconds: GuardLease.maximumDuration)
+            Self.sparkleWillRelaunch(&relaunchOwnership, files: GoalongGuardFiles.standard)
         }
 
         func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
             // Every cycle, refused or not, ends with `didFinishUpdateCycle` (`SPUUpdater.m:817-853`).
             checkQueue.cycleWillStart()
-            guard Self.sparkleMayRun(updateCheck) else {
+            guard Self.sparkleMayRun(updateCheck, persoOwnsRelaunch: persoOwnsRelaunch) else {
                 throw NSError(domain: Self.heldSessionRefusalDomain, code: 1)
             }
         }
 
         func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
-            isRelaunchingForUpdate = false
-            GoalongGuardFiles.standard.removeLease()
+            // « No update » also lands here: never end a perso swap's state or lease.
+            Self.sparkleDidAbort(&relaunchOwnership, files: GoalongGuardFiles.standard)
             if !Self.isNoUpdateResult(error), !Self.isHeldSessionRefusal(error) {
                 SupportDiagnostics.shared.failure(error, component: .updates)
             }
+        }
+
+        /// Releases: nil, Sparkle picks as always. A `make perso` build installs a newer release only when it
+        /// contains the perso commit (`PersoReleaseGate`); otherwise, or while unsure, it reports no update.
+        /// Sparkle never offers an older build, so the perso build is never downgraded either.
+        func bestValidUpdate(in appcast: SUAppcast, for updater: SPUUpdater) -> SUAppcastItem? {
+            guard let checker = persoChecker else { return nil }
+            let comparator = SUStandardVersionComparator.default
+            let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+            let newest = appcast.items
+                .filter { comparator.compareVersion(installed, toVersion: $0.versionString) == .orderedAscending }
+                .max { comparator.compareVersion($0.versionString, toVersion: $1.versionString) == .orderedAscending }
+            guard let newest else {
+                persoNotice = nil
+                return nil
+            }
+            switch checker.decide(tag: PersoReleaseGate.releaseTag(enclosure: newest.fileURL),
+                                  version: newest.displayVersionString) {
+            case .install:
+                persoNotice = nil
+                return nil
+            case .skip(let notice):
+                persoNotice = notice
+                return SUAppcastItem.empty()
+            }
+        }
+
+        /// A finished GitHub check: probe again at once, so a release that contains the commit is offered
+        /// now and a final "ignorée" reason replaces "en cours". No loop: the checker caches final answers
+        /// and retries an unknown one at most every `PersoReleaseChecker.retryInterval`.
+        private func persoVerdictArrived(_ verdict: PersoReleaseVerdict) {
+            if verdict == .contains { persoNotice = nil }
+            guard automaticallyChecksForUpdates, presentationState.availableVersion == nil else { return }
+            lastBackgroundCheck = nil
+            checkQueue.requestProbe()
+            serveQueuedChecks()
         }
 
         func feedURLString(for updater: SPUUpdater) -> String? {
@@ -673,6 +744,8 @@ import AppleScreenTime
             @unknown default: recorded = .unknown
             }
             SupportDiagnostics.shared.record(.updateChoice, component: .updates, values: [.userChoice: .state(recorded)])
+            // Its installer keeps running and installs on quit, after the session ended (bugs-mise-a-jour-05).
+            if choice == .dismiss, state.stage == .installing { relaunchOwnership.sparkleDeferredInstall() }
             if choice == .skip {
                 // Sparkle will intentionally stop offering this build. Remove the dashboard badge
                 // at the same time so it never advertises a version the updater will now ignore.

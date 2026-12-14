@@ -9,7 +9,7 @@ private struct GoalongReducedMotionKey: EnvironmentKey {
 }
 extension EnvironmentValues {
     var goalongReduceMotion: Bool {
-        get { self[GoalongReducedMotionKey.self] }
+        get { self[GoalongReducedMotionKey.self] || accessibilityReduceMotion }
         set { self[GoalongReducedMotionKey.self] = newValue }
     }
 }
@@ -40,9 +40,7 @@ struct GoalongPassageShape: Shape {
 struct GoalongActivityMark: View {
     let isActive: Bool
     var width: CGFloat = 32
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @Environment(\.goalongReduceMotion) private var localReduceMotion
-    private var reduceMotion: Bool { systemReduceMotion || localReduceMotion }
+    @Environment(\.goalongReduceMotion) private var reduceMotion
     @State private var motion = GoalongMotion.State()
     @State private var mounted = false
     @State private var windowVisible = false

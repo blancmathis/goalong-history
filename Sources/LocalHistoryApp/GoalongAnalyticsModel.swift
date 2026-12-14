@@ -65,6 +65,8 @@ struct GoalongAnalyticsPayload: Sendable {
     /// R14a: the tasks of `current`, computed once with the payload (where it is built, off the click), not by each
     /// evaluation of the page: a period shown again re-evaluates its page in the click.
     let tasks: [GoalongWorkTask]
+    /// Both the headline and the coverage link use this sum. Compute it with the read, off the click.
+    let missingObservationSeconds: TimeInterval
 
     init(current: GoalongLocalAnalytics.Period, previous: GoalongLocalAnalytics.Period,
          cards: [GoalongAnalyticsCard], archiveNotice: String?, updatedAt: Date, isPreview: Bool = false,
@@ -73,6 +75,8 @@ struct GoalongAnalyticsPayload: Sendable {
         self.archiveNotice = archiveNotice; self.updatedAt = updatedAt; self.isPreview = isPreview
         self.comparisonPending = comparisonPending; self.sources = sources
         tasks = current.tasks
+        missingObservationSeconds = GoalongActivitySummary(period: current, previous: previous, now: updatedAt)
+            .missingObservationSeconds
     }
 
     func with(previous: GoalongLocalAnalytics.Period, revisions: [Date: String]) -> Self {

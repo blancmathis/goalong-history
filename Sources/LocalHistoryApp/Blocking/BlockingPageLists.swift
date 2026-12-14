@@ -12,12 +12,10 @@ import SwiftUI
     @Binding var editing: UUID?
 
     var body: some View {
-        GoalongSection(title: "Listes", subtitle: controller.lists.isEmpty ? "Ce que vous voulez bloquer. Choisissez un point de départ, vous pourrez tout modifier." : nil) {
-            if !controller.lists.isEmpty {
-                Button { create(from: nil) } label: { Label("Nouvelle liste", systemImage: "plus") }
-                    .buttonStyle(LHQuietButtonStyle())
-                    .accessibilityIdentifier("blocking-new-list")
-            }
+        GoalongSection(title: "Listes", subtitle: controller.lists.isEmpty ? "Regroupez les sites et les apps à bloquer ensemble." : nil) {
+            Button { create(from: nil) } label: { Label("Nouvelle liste", systemImage: "plus") }
+                .buttonStyle(LHQuietButtonStyle()).fixedSize()
+                .accessibilityIdentifier("blocking-new-list")
         } content: {
             if controller.lists.isEmpty {
                 BlockingFlow(spacing: 8) {
@@ -25,12 +23,15 @@ import SwiftUI
                         Button { create(from: suggestion) } label: { Label(suggestion.title, systemImage: suggestion.symbol) }
                             .accessibilityIdentifier("blocking-suggestion-\(suggestion.id)")
                     }
-                    Button { create(from: nil) } label: { Label("Liste vide", systemImage: "plus") }
-                        .buttonStyle(LHQuietButtonStyle())
                 }
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], alignment: .leading, spacing: 10) {
-                    ForEach(controller.lists) { list in card(list) }
+                LHCard(padding: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(controller.lists) { list in
+                            if list.id != controller.lists.first?.id { GoalongRowDivider(inset: LHTheme.cardInset) }
+                            listRow(list)
+                        }
+                    }
                 }
             }
             if let removed = controller.undoableDeletion {
@@ -50,33 +51,41 @@ import SwiftUI
         let list = BlockList(name: suggestion?.title ?? (controller.lists.isEmpty ? "Ma liste" : "Nouvelle liste"),
                              sites: suggestion?.sites.map { BlockSiteRule(pattern: $0) } ?? [],
                              apps: suggestion?.apps ?? [])
-        controller.save(list)
+        guard controller.save(list) == nil, controller.list(list.id) != nil else { return }
         editing = list.id
     }
 
-    private func card(_ list: BlockList) -> some View {
+    private func listRow(_ list: BlockList) -> some View {
         let locked = list.program.isLocked(at: now)
-            || controller.activeBlocks.contains { $0.lock == .locked && $0.listIDs.contains(list.id) }
+            || controller.activeBlocks.contains { $0.end > now && $0.lock == .locked && $0.listIDs.contains(list.id) }
         return Button { editing = list.id } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                BlockingIconCluster(lists: [list], size: 20, limit: 5)
+            HStack(spacing: 12) {
+                BlockingIconCluster(lists: [list], size: 20, limit: 3)
+                    .frame(width: 92, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(list.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(list.name).font(.system(size: 13, weight: .semibold))
+                            .fixedSize(horizontal: false, vertical: true)
                         if locked {
-                            Image(systemName: "lock.fill").font(.system(size: 9, weight: .semibold))
+                            Image(systemName: "lock.fill").font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(LHTheme.secondaryText).accessibilityLabel("Verrouillée")
                         }
                     }
-                    Text(Self.contents(list)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
-                    Text(Self.behaviour(list)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
+                    Text(Self.contents(list)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(Self.behaviour(list)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 216, alignment: .trailing)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(LHTheme.tertiaryText).accessibilityHidden(true)
             }
-            .padding(14).frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
-            .background(GoalongSurface(corner: LHTheme.cardRadius, fill: LHTheme.cardBackground))
+            .padding(.horizontal, LHTheme.cardInset).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LHNavigationButtonStyle(cornerRadius: 0))
         .accessibilityIdentifier("blocking-list-\(list.name)")
         .accessibilityHint("Modifier la liste")
         // Lot 2b (A8): right-click. The card is already a button: one click, and so a double-click, opens the editor.
@@ -107,6 +116,7 @@ import SwiftUI
     static func blockedSubject(_ list: BlockList) -> String {
         if list.mode == .allowOnly { return "à tout le reste" }
         let hasSites = !list.sites.isEmpty, hasApps = !list.apps.isEmpty
+        if !hasSites, !hasApps, list.keywords?.isEmpty == false { return "selon le titre ou l’adresse de la page" }
         if hasSites && !hasApps { return "à ces sites" }
         if hasApps && !hasSites { return "à ces apps" }
         return "à ces sites et apps"
@@ -119,7 +129,8 @@ import SwiftUI
         // R4d-26 (tour 2): a block list with nothing in it blocks nothing yet; it must not claim « ces sites et apps ».
         let empty = list.sites.isEmpty && list.apps.isEmpty && (list.keywords?.isEmpty ?? true)
         let blocks = empty && list.mode != .allowOnly ? "Ne bloque encore rien" : "Bloque l’accès \(blockedSubject(list))"
-        var parts = [list.effectiveAction == .slowDown ? "Ralentit de \(list.delaySeconds) secondes" : blocks]
+        var parts = [list.effectiveAction == .slowDown ? "Ralentit de \(list.delaySeconds) secondes"
+                     : list.effectiveAction == .cover && !(empty && list.mode != .allowOnly) ? "Recouvre sans fermer \(blockedSubject(list))" : blocks]
         if let quota = list.quotaMinutesPerDay { parts.append("\(BlockingFormat.duration(minutes: quota)) libres par jour") }
         if let breaks = list.breaks { parts.append("\(breaks.count) pause\(breaks.count > 1 ? "s" : "")") }
         return parts.joined(separator: ", ")
@@ -142,6 +153,9 @@ import SwiftUI
     @State private var addingException = false
     @State private var addingKeyword = false
     @State private var ruleError: String?
+    @State private var graceSitesText = ""
+    @State private var openTitle = ""
+    @State private var openTarget = ""
     @State private var reasonDraft: String
     @State private var nameDraft: String
     @State private var nameError: String?
@@ -161,6 +175,7 @@ import SwiftUI
         _moreOpen = State(initialValue: list.mode == .allowOnly || list.quotaMinutesPerDay != nil || list.breaks != nil)
         _reasonDraft = State(initialValue: list.reason ?? "")
         _nameDraft = State(initialValue: list.name)
+        _graceSitesText = State(initialValue: (list.softLimit?.graceSites ?? []).map(\.pattern).joined(separator: ", "))
     }
 
     private var stricterOnly: Bool { controller.isStricterOnly(list.id) }
@@ -237,8 +252,11 @@ import SwiftUI
             part(list.mode == .block ? "Apps" : "Apps permises") {
                 BlockingFlow(spacing: 6) {
                     ForEach(list.apps) { app in
-                        BlockingItemChip(item: .app(app), removable: canRemove) {
-                            var next = list; next.apps.removeAll { $0 == app }; controller.save(next)
+                        HStack(spacing: 2) {
+                            BlockingItemChip(item: .app(app), label: BlockingWindowTitleEditor.chipLabel(app), removable: canRemove) {
+                                var next = list; next.apps.removeAll { $0 == app }; controller.save(next)
+                            }
+                            BlockingWindowTitleButton(list: list, app: app) { controller.save($0) }
                         }
                     }
                     Button { pickingApp = true } label: { Label("Ajouter une app", systemImage: "plus") }
@@ -257,9 +275,11 @@ import SwiftUI
             part("Quand on l’ouvre") {
                 VStack(alignment: .leading, spacing: 12) {
                     GoalongSegmentedControl("Action", selection: Binding(get: { list.effectiveAction }, set: { action in
-                        var next = list; next.action = action == .block ? nil : .slowDown; controller.save(next)
-                    }), options: [BlockList.Action.block, .slowDown]) {
-                        $0 == .block ? "Bloquer" : "Ralentir"
+                        // Under a lock only a stronger action is offered (slowDown < cover < block, T-060 L1).
+                        guard !stricterOnly || action.strength >= list.effectiveAction.strength else { return }
+                        var next = list; next.action = action == .block ? nil : action; controller.save(next)
+                    }), options: [BlockList.Action.block, .cover, .slowDown]) {
+                        switch $0 { case .block: return "Bloquer"; case .cover: return "Recouvrir sans fermer"; case .slowDown: return "Ralentir" }
                     }
                     .disabled(stricterOnly && list.effectiveAction == .block)
                     .accessibilityIdentifier("blocking-list-action")
@@ -316,7 +336,9 @@ import SwiftUI
                         }
                         value: { EmptyView() }
                         .accessibilityIdentifier("blocking-list-earn")
+                        softLimitRows
                     }
+                    openActionRows
                     if let breaks = list.breaks {
                         // D1b: pauses belong to rules and sessions now. The former list line stays readable; it can
                         // only be removed (stricter), never turned on or raised here.
@@ -457,6 +479,104 @@ import SwiftUI
         let trimmed = reasonDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != (list.reason ?? "") else { return }
         ruleError = message(controller.setReason(trimmed, for: list.id))
+    }
+
+    /// T-060 L3: a warning before the quota ends, and one grace a day once it is used.
+    @ViewBuilder private var softLimitRows: some View {
+        let soft = list.softLimit ?? BlockSoftLimit()
+        limitRow(on: soft.warnMinutes != nil, title: "Prévenir avant la fin",
+                 detail: "Un bandeau discret, une fois par jour, quand il reste ce temps.") { on in
+            saveSoft { $0.warnMinutes = on ? 5 : nil }
+        } value: {
+            if let warn = soft.warnMinutes {
+                // The warning never weakens a block: free even under a lock.
+                Stepper(value: Binding(get: { warn }, set: { value in saveSoft { $0.warnMinutes = value } }),
+                        in: BlockSoftLimit.minutesRange) {
+                    Text("\(warn) min avant").monospacedDigit()
+                }.fixedSize()
+            }
+        }
+        .accessibilityIdentifier("blocking-list-warn")
+        limitRow(on: soft.graceMinutes != nil, title: "Sursis pour finir",
+                 detail: "Une fois par jour, le temps écoulé : « Finir en cours », puis blocage.") { on in
+            saveSoft { $0.graceMinutes = on ? 5 : nil; if !on { $0.graceSites = [] } }
+        } value: {
+            if let grace = soft.graceMinutes {
+                Stepper(value: Binding(get: { grace }, set: { value in saveSoft { $0.graceMinutes = value } }),
+                        in: BlockSoftLimit.minutesRange.lowerBound...(stricterOnly ? grace : BlockSoftLimit.minutesRange.upperBound)) {
+                    Text("+\(grace) min").monospacedDigit()
+                }.fixedSize()
+            }
+        }
+        .accessibilityIdentifier("blocking-list-grace")
+        if soft.graceMinutes != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pendant le sursis, seulement ces sites").font(.system(size: 13, weight: .medium))
+                TextField("Tous (laisser vide) ou exemple.org, autre.org", text: $graceSitesText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { saveSoft { $0.graceSites = Self.graceSites(graceSitesText) } }
+                    .accessibilityIdentifier("blocking-list-grace-sites")
+                Text(controller.graceUsedToday(listID: list.id) ? "Sursis déjà pris aujourd’hui." : "Sursis pas encore pris aujourd’hui.")
+                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+            }
+        }
+    }
+    /// T-063 point 2: buttons shown on this list's block screen. Never a protection: free even under a lock.
+    @ViewBuilder private var openActionRows: some View {
+        let actions = list.openActions ?? []
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Boutons de l’écran de blocage").font(.system(size: 13, weight: .medium))
+                Text("Ouvrent une app ou une adresse au clic. Une cible bloquée reste bloquée.")
+                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(actions) { action in
+                HStack(spacing: 8) {
+                    Label(action.title, systemImage: action.url == nil ? "app" : "link").font(.system(size: 13))
+                    Text(action.bundleIdentifier ?? action.url ?? "").font(.system(size: 12))
+                        .foregroundStyle(LHTheme.secondaryText).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Button("Retirer") {
+                        var next = list; next.openActions = actions.filter { $0.id != action.id }; ruleError = controller.save(next)
+                    }
+                    .buttonStyle(LHQuietButtonStyle())
+                }
+            }
+            if actions.count < BlockOpenAction.maxCount {
+                HStack(spacing: 8) {
+                    TextField("Titre, ex. Ouvrir Context Room", text: $openTitle).textFieldStyle(.roundedBorder)
+                        .accessibilityIdentifier("blocking-list-open-title")
+                    TextField("App (com.exemple.app) ou adresse", text: $openTarget).textFieldStyle(.roundedBorder)
+                        .onSubmit(addOpenAction)
+                        .accessibilityIdentifier("blocking-list-open-target")
+                    Button("Ajouter", action: addOpenAction)
+                        .disabled(openTitle.trimmingCharacters(in: .whitespaces).isEmpty || openTarget.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+        .accessibilityIdentifier("blocking-list-open-actions")
+    }
+    private func addOpenAction() {
+        guard let action = Self.openAction(title: openTitle, target: openTarget) else { return }
+        var next = list; next.openActions = (list.openActions ?? []) + [action]
+        ruleError = controller.save(next)
+        if ruleError == nil { openTitle = ""; openTarget = "" }
+    }
+    /// « https://… » or « http://127.0.0.1:… » = an address; anything else = an app identifier.
+    nonisolated static func openAction(title: String, target: String) -> BlockOpenAction? {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !value.isEmpty else { return nil }
+        return value.contains("://") ? BlockOpenAction(title: name, url: value) : BlockOpenAction(title: name, bundleIdentifier: value)
+    }
+    private func saveSoft(_ change: (inout BlockSoftLimit) -> Void) {
+        var next = list; var soft = list.softLimit ?? BlockSoftLimit(); change(&soft); next.softLimit = soft
+        ruleError = controller.save(next)
+        graceSitesText = (controller.list(list.id)?.softLimit?.graceSites ?? []).map(\.pattern).joined(separator: ", ")
+    }
+    nonisolated static func graceSites(_ text: String) -> [BlockSiteRule] {
+        text.split(whereSeparator: { $0 == "," || $0 == " " || $0 == "\n" }).map { BlockSiteRule(pattern: String($0)) }
     }
 
     private var earnDetail: String {
@@ -605,7 +725,7 @@ import SwiftUI
             }
             Spacer(minLength: 8)
             value()
-            Toggle(title, isOn: Binding(get: { on }, set: toggle))
+            Toggle(title, isOn: Binding(get: { on }, set: { toggle($0) }))
                 .toggleStyle(.goalongSwitchOnly).fixedSize()
                 .disabled(stricterOnly && !on)
         }
@@ -691,11 +811,16 @@ struct BlockingModePicture: View {
 struct BlockingActionPicture: View {
     let list: BlockList
     /// An app is asked to quit, never force-quit: one that asks to save is hidden instead.
-    static let blockText = "Bloqué tout de suite : le site est couvert, l’app est priée de quitter. Si elle demande d’enregistrer, elle est masquée, jamais forcée : rien n’est perdu."
+    static let blockText = "Bloqué tout de suite : le site est couvert, l’app est recouverte ou masquée. Goalong ne la ferme jamais seul : rien n’est perdu."
+    /// T-060 L1: nothing closes, nothing hides; Goalong covers the app and takes the keyboard.
+    static let coverText = "Recouvert tout de suite : Goalong couvre l’app et prend le clavier, le site est voilé. Rien n’est fermé ni masqué : l’app et l’onglet restent ouverts."
     var body: some View {
         HStack(spacing: 10) {
             ZStack(alignment: .leading) {
-                if list.effectiveAction == .block {
+                if list.effectiveAction == .cover {
+                    Image(systemName: "rectangle.on.rectangle").font(.system(size: 14, weight: .semibold)).foregroundStyle(LHTheme.text)
+                        .frame(width: 18, height: 18)
+                } else if list.effectiveAction == .block {
                     // A « no entry » sign, not a box: it must not read as a checkbox or a close button.
                     Image(systemName: "nosign").font(.system(size: 14, weight: .semibold)).foregroundStyle(LHTheme.text)
                         .frame(width: 18, height: 18)
@@ -710,15 +835,16 @@ struct BlockingActionPicture: View {
                     }
                 }
             }
-            .frame(width: list.effectiveAction == .block ? 18 : 66, alignment: .leading)
-            Text(list.effectiveAction == .block
-                 ? Self.blockText
+            .frame(width: list.effectiveAction == .slowDown ? 66 : 18, alignment: .leading)
+            Text(list.effectiveAction == .block ? Self.blockText
+                 : list.effectiveAction == .cover ? Self.coverText
                  : "Attendre \(list.delaySeconds) s, puis renoncer ou continuer \(list.allowanceMinutes) min. Une app est masquée, jamais fermée.")
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(list.effectiveAction == .block ? "Action : bloquer" : "Action : ralentir de \(list.delaySeconds) secondes")
+        .accessibilityLabel(list.effectiveAction == .block ? "Action : bloquer"
+                            : list.effectiveAction == .cover ? "Action : recouvrir sans fermer" : "Action : ralentir de \(list.delaySeconds) secondes")
     }
 
     private var tile: some View {
@@ -796,13 +922,19 @@ struct BlockingIconCluster: View {
     /// Each app or host once, in list order: several rules can share a host and lists can share an app.
     static func items(for lists: [BlockList]) -> [BlockingItem] {
         var seen = Set<BlockingItem>()
-        return lists.flatMap { list in list.apps.map(BlockingItem.app) + list.sites.map { .site($0.host) } }
+        // One icon per app, whatever its window-title conditions (T-060 L4).
+        return lists.flatMap { list in list.apps.map { BlockingItem.app(BlockAppRule(bundleIdentifier: $0.bundleIdentifier, name: $0.name)) }
+            + list.sites.map { .site($0.host) } }
             .filter { seen.insert($0).inserted }
     }
 
     var body: some View {
         let items = Self.items(for: lists)
-        if items.isEmpty {
+        if items.isEmpty, lists.contains(where: { $0.keywords?.isEmpty == false }) {
+            Image(systemName: "text.magnifyingglass")
+                .font(.system(size: size * 0.75, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
+                .frame(width: size, height: size).accessibilityHidden(true)
+        } else if items.isEmpty {
             RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
                 .strokeBorder(LHTheme.controlBorder, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 .frame(width: size, height: size)
@@ -852,6 +984,114 @@ struct BlockingSiteTile: View {
 }
 
 /// One site or app in a list: icon, name, and a remove cross when removing is allowed.
+/// T-060 L4: opens the window-title condition of one app rule.
+struct BlockingWindowTitleButton: View {
+    let list: BlockList
+    let app: BlockAppRule
+    let save: (BlockList) -> String?
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            Image(systemName: app.windowTitle == nil ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(LHTheme.secondaryText)
+                .frame(width: 22, height: 26).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Condition de titre pour \(app.name)")
+        .help("Seulement si le titre de la fenêtre…")
+        .popover(isPresented: $open) {
+            BlockingWindowTitleEditor(list: list, app: app, save: save) { open = false }
+                .goalongMotion()
+        }
+        .accessibilityIdentifier("blocking-app-window-title")
+    }
+}
+
+struct BlockingWindowTitleEditor: View {
+    let list: BlockList
+    let app: BlockAppRule
+    let save: (BlockList) -> String?
+    var onDone: () -> Void
+    @State private var match: BlockWindowTitleFilter.Match
+    @State private var pattern: String
+    @State private var error: String?
+
+    init(list: BlockList, app: BlockAppRule, save: @escaping (BlockList) -> String?, onDone: @escaping () -> Void) {
+        self.list = list; self.app = app; self.save = save; self.onDone = onDone
+        _match = State(initialValue: app.windowTitle?.match ?? .contains)
+        _pattern = State(initialValue: app.windowTitle?.pattern ?? "")
+    }
+
+    static func matchTitle(_ match: BlockWindowTitleFilter.Match) -> String {
+        switch match { case .prefix: return "commence par"; case .contains: return "contient"; case .regex: return "correspond à (regex)" }
+    }
+    static func chipLabel(_ app: BlockAppRule) -> String {
+        guard let filter = app.windowTitle else { return app.name }
+        return "\(app.name) · \(matchTitle(filter.match)) « \(filter.pattern) »"
+    }
+
+    private var filter: BlockWindowTitleFilter { .init(match: match, pattern: pattern) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Seulement si le titre de la fenêtre…").font(.system(size: 13, weight: .semibold))
+            GoalongSegmentedControl("Condition", selection: $match, options: BlockWindowTitleFilter.Match.allCases) { Self.matchTitle($0) }
+                .accessibilityIdentifier("blocking-window-title-match")
+            TextField(match == .regex ? "Expression régulière" : "Texte du titre", text: $pattern)
+                .textFieldStyle(GoalongFieldStyle())
+                .onChange(of: pattern) { value in
+                    if value.count > BlockingRules.windowTitlePatternLimit { pattern = String(value.prefix(BlockingRules.windowTitlePatternLimit)) }
+                    error = nil
+                }
+                .onSubmit { apply(adding: false) }
+                .accessibilityIdentifier("blocking-window-title-pattern")
+            Text(list.mode == .block ? "\(app.name) est bloquée seulement quand le titre de sa fenêtre répond à la condition."
+                 : "\(app.name) est permise seulement quand le titre de sa fenêtre répond à la condition.")
+                .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
+            if let error {
+                Text(error).font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                if app.windowTitle != nil {
+                    Button("Retirer la condition") { replace(with: nil) }.buttonStyle(LHQuietButtonStyle())
+                    Button("Ajouter en plus") { apply(adding: true) }.buttonStyle(LHQuietButtonStyle())
+                        .help("Garde la condition actuelle et en ajoute une autre : l’une ou l’autre suffit.")
+                }
+                Spacer(minLength: 0)
+                Button("Enregistrer") { apply(adding: false) }.buttonStyle(LHPrimaryButtonStyle())
+                    .accessibilityIdentifier("blocking-window-title-save")
+            }
+        }
+        .padding(16).frame(width: 380)
+    }
+
+    private func apply(adding: Bool) {
+        guard BlockingRules.validWindowTitle(filter) else {
+            error = match == .regex ? "Cette expression régulière n’est pas valide." : "Écrivez un texte d’au moins un caractère."
+            return
+        }
+        if adding {
+            var next = list
+            var rule = app; rule.windowTitle = filter
+            if !next.apps.contains(rule) { next.apps.append(rule) }
+            finish(next)
+        } else { replace(with: filter) }
+    }
+
+    private func replace(with value: BlockWindowTitleFilter?) {
+        var next = list
+        guard let index = next.apps.firstIndex(of: app) else { onDone(); return }
+        var rule = app; rule.windowTitle = value
+        if next.apps.contains(rule) { next.apps.remove(at: index) } else { next.apps[index] = rule }
+        finish(next)
+    }
+
+    private func finish(_ next: BlockList) {
+        if let refusal = save(next) { error = refusal } else { onDone() }
+    }
+}
+
 struct BlockingItemChip: View {
     let item: BlockingItem
     /// Shown instead of the item's own name, e.g. a keyword next to its symbol.
@@ -893,26 +1133,60 @@ struct BlockingListChip: View {
     let list: BlockList
     let selected: Bool
     var action: () -> Void
+    @Environment(\.goalongReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 BlockingIconCluster(lists: [list], size: 16, limit: 3)
-                Text(list.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Image(systemName: selected ? "checkmark" : "plus").font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(selected ? LHTheme.accent : LHTheme.tertiaryText)
+                Text(list.mode == .allowOnly ? "Seulement \(list.name)" : list.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .multilineTextAlignment(.leading).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                // Both symbols contribute their size, so a change of state cannot reflow the next chip.
+                ZStack {
+                    Image(systemName: "plus").foregroundStyle(LHTheme.tertiaryText).opacity(selected ? 0 : 1)
+                    Image(systemName: "checkmark").foregroundStyle(LHTheme.accent)
+                        .scaleEffect(selected || reduceMotion ? 1 : 0.75).opacity(selected ? 1 : 0)
+                }
+                .font(.system(size: 10, weight: .bold))
+                .animation(reduceMotion ? nil : LHTheme.hover, value: selected)
+                .accessibilityHidden(true)
             }
-            .padding(.horizontal, 10).frame(height: 32)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous)
-                shape.fill(selected ? LHTheme.selectionBackground : LHTheme.controlBackground)
-                    .overlay(shape.strokeBorder(selected ? LHTheme.accent : LHTheme.controlBorder, lineWidth: selected ? 1.5 : 1))
-            }
-            .contentShape(Rectangle())
+            .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 32)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ListChoiceStyle(selected: selected))
+        .help("\(list.name) · \(BlockingListsSection.contents(list)) · \(BlockingListsSection.behaviour(list))")
+        .accessibilityLabel(list.mode == .allowOnly ? "Autoriser seulement \(list.name)" : list.name)
+        .accessibilityHint(BlockingListsSection.behaviour(list))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("blocking-pick-\(list.name)")
+    }
+
+    private struct ListChoiceStyle: ButtonStyle {
+        let selected: Bool
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.goalongReduceMotion) private var reduceMotion
+        @State private var hovered = false
+
+        func makeBody(configuration: Configuration) -> some View {
+            let shape = RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous)
+            let pressed = isEnabled && configuration.isPressed
+            let fill = selected ? LHTheme.selectionBackground : hovered && isEnabled ? LHTheme.hoverBackground : LHTheme.controlBackground
+            return configuration.label
+                .background {
+                    shape.fill(pressed ? LHTheme.pressedBackground : fill)
+                        .overlay(shape.strokeBorder(selected ? LHTheme.accent : LHTheme.controlBorder, lineWidth: selected ? 1.5 : 1))
+                        .animation(reduceMotion ? nil : LHTheme.hover, value: selected)
+                }
+                .overlay { shape.strokeBorder(isFocused ? LHTheme.accent : .clear, lineWidth: 2).padding(-3) }
+                .opacity(isEnabled ? 1 : 0.6)
+                .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
+                .contentShape(shape)
+                .onHover { hovered = $0 }
+                .animation(reduceMotion ? nil : LHTheme.hover, value: hovered)
+                .animation(reduceMotion ? nil : LHTheme.press, value: pressed)
+        }
     }
 }
 
@@ -960,11 +1234,19 @@ struct BlockingListChip: View {
 struct BlockingFlow: Layout {
     var spacing: CGFloat = 8
 
+    /// Ask long chips to wrap before deciding the row height. Use the same proposal for placement.
+    private func size(_ view: LayoutSubview, within width: CGFloat) -> CGSize {
+        let ideal = view.sizeThatFits(.unspecified)
+        guard width.isFinite, ideal.width > width else { return ideal }
+        let fitted = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: min(width, fitted.width), height: fitted.height)
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = size(view, within: width)
             if x > 0, x + size.width > width { y += line + spacing; x = 0; line = 0 }
             x += size.width + spacing; line = max(line, size.height); widest = max(widest, x - spacing)
         }
@@ -974,9 +1256,9 @@ struct BlockingFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = size(view, within: bounds.width)
             if x > bounds.minX, x + size.width > bounds.maxX { y += line + spacing; x = bounds.minX; line = 0 }
-            view.place(at: CGPoint(x: x, y: y + (line > 0 ? 0 : 0)), proposal: ProposedViewSize(size))
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing; line = max(line, size.height)
         }
     }

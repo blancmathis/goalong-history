@@ -14,7 +14,7 @@ import XCTest
         }
     }
 
-    private struct Rig {
+    @MainActor private struct Rig {
         let ctx: GalleryContext
         let model: DashboardViewModel
         let controller: DashboardWindowController
@@ -89,6 +89,41 @@ import XCTest
         XCTAssertEqual(Calendar.current.startOfDay(for: model.navigationStore.selectedDay), today)
     }
 
+    func testHistoryCalendarFollowsTheSharedDayBothOnScreenAndAfterAReturn() throws {
+        try isolated()
+        let rig = try rig(.history)
+        defer { close(rig) }
+        let host = try XCTUnwrap(rig.window.contentView)
+        func checkDate(_ expected: Date, line: UInt = #line) {
+            XCTAssertEqual(rig.model.navigationStore.selectedDay, expected, line: line)
+            let label = expected.formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(GoalongUIFormat.locale))
+            // The accessibility tree of a remounted hosting view can be a frame
+            // behind the selection. Require the exact new date after that refresh.
+            let deadline = Date().addingTimeInterval(1)
+            var displayed: String?
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                host.displayIfNeeded()
+                displayed = ViewSwitchAX.first(in: host) { $0 == "Choisir un jour" }
+                    .flatMap { ViewSwitchAX.read($0, "accessibilityValue") as? String }
+                if displayed == label { break }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            } while Date() < deadline
+            XCTAssertEqual(displayed, label, line: line)
+        }
+
+        let today = rig.model.navigationStore.selectedDay
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: today))
+        checkDate(today)
+        XCTAssertTrue(press(rig, left))
+        checkDate(yesterday)
+        rig.model.selectSection(.settings)
+        host.layoutSubtreeIfNeeded()
+        rig.model.selectDay(today)
+        rig.model.selectSection(.history)
+        checkDate(today)
+    }
+
     func testArrowsOnActiviteReachThePageAndStayOffOtherPages() throws {
         try isolated()
         let rig = try rig(.overview)
@@ -119,7 +154,7 @@ import XCTest
 
     // MARK: Échap (3)
 
-    func testEscapeGoesBackOnlyFromASecondaryPageWithNothingInFront() throws {
+    func testEscapeGoesBackOnlyFromASecondaryPageWithNothingInFront() async throws {
         try isolated()
         let rig = try rig(.settings)
         defer { close(rig) }
@@ -129,16 +164,24 @@ import XCTest
         XCTAssertEqual(model.navigationStore.selectedSection, .privacy)
         // A sheet is open: Échap closes the sheet, not the page.
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
-        rig.window.beginSheet(sheet)
+        let closed = expectation(description: "AppKit has ended the sheet")
+        rig.window.beginSheet(sheet) { _ in closed.fulfill() }
+        XCTAssertTrue(rig.window.attachedSheet === sheet)
         XCTAssertFalse(press(rig, escape))
         XCTAssertEqual(model.navigationStore.selectedSection, .privacy)
         rig.window.endSheet(sheet)
+        // AppKit can detach the sheet on the next run-loop turn. Verify the search case only once it is gone.
+        await fulfillment(of: [closed], timeout: 5)
+        sheet.orderOut(nil)
+        XCTAssertNil(rig.window.attachedSheet)
         // A search field holds text: Échap clears it first.
         let search = addField(rig, placeholder: "Rechercher…", text: "mail", focus: false)
         XCTAssertFalse(press(rig, escape))
         XCTAssertEqual(model.navigationStore.selectedSection, .privacy)
         search.stringValue = ""
-        XCTAssertTrue(press(rig, escape))
+        let context = DashboardKeyboard.dashboardKeyContext(window: rig.window, section: .privacy,
+            welcomeShown: model.navigationStore.showWelcome)
+        XCTAssertTrue(press(rig, escape), "Échap with an empty search field: \(context)")
         XCTAssertEqual(model.navigationStore.selectedSection, .settings)
     }
 
@@ -208,12 +251,18 @@ import XCTest
         let rig = try rig(.history)
         defer { close(rig) }
         XCTAssertTrue(DashboardKeyboard.searchFields(in: rig.window).allSatisfy { $0 !== rig.window.firstResponder })
+        XCTAssertFalse(DashboardKeyboard.focusSearchField(in: rig.window, navigation: rig.model.navigationStore),
+                       "history without a field does not leave the page")
         let field = addField(rig, placeholder: "Rechercher dans l’historique…", focus: false)
         XCTAssertTrue(DashboardKeyboard.focusSearchField(in: rig.window))
         XCTAssertTrue((rig.window.firstResponder as? NSText)?.delegate === field, "the field editor of the search field has the focus")
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
         rig.window.beginSheet(sheet)
         XCTAssertFalse(DashboardKeyboard.focusSearchField(in: rig.window), "never behind a sheet")
+        rig.model.navigationStore.selectedSection = .settings
+        rig.model.navigationStore.settingsPane = .recording
+        XCTAssertFalse(DashboardKeyboard.focusSearchField(in: rig.window, navigation: rig.model.navigationStore))
+        XCTAssertEqual(rig.model.navigationStore.settingsPane, .recording)
         rig.window.endSheet(sheet)
     }
 

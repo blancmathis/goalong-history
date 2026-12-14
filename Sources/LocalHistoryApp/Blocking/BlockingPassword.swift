@@ -63,6 +63,40 @@ struct BlockPasswordLock: Codable, Equatable {
     }
 }
 
+/// T-060 L2: a named password of its own (« Mot de passe A »). Same hashing, attempts and waits as the global
+/// `BlockingDocument.passwordLock`. A rule or session names it by `id`; nil there = the global password.
+/// An unreadable credential decodes as nil: what uses it counts as « Verrouillé » (same rule as a missing global one).
+struct BlockPasswordProfile: Codable, Equatable, Identifiable {
+    var id: UUID
+    var name: String
+    var lock: BlockPasswordLock?
+
+    enum CodingKeys: String, CodingKey { case id, name, lock }
+    init(id: UUID = UUID(), name: String, lock: BlockPasswordLock?) { self.id = id; self.name = name; self.lock = lock }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id); name = try c.decode(String.self, forKey: .name)
+        lock = try? c.decodeIfPresent(BlockPasswordLock.self, forKey: .lock)
+    }
+    /// 1…40 characters, no control character, once trimmed.
+    static func normalizedName(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...40).contains(name.count), !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        return name
+    }
+    static let maximumCount = 16
+}
+
+/// What the pages read of a profile: never the hash, the salt or the attempts (T-060 L2).
+struct BlockPasswordProfileSummary: Equatable, Identifiable {
+    var id: UUID
+    var name: String
+    /// The password exists and is readable.
+    var defined: Bool
+    /// A block or range needs it now or later: it cannot change.
+    var inUse: Bool
+}
+
 enum BlockingPasswordResult: Equatable {
     case ok
     case wrong(remaining: Int)

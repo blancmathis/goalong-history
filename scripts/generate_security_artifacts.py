@@ -26,6 +26,33 @@ FORBIDDEN_LOCAL_ENTITLEMENTS = {
     "com.apple.security.cs.disable-library-validation",
     "com.apple.security.get-task-allow",
 }
+PHONE_LINK_ROUTES = ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
+                     "POST /v1/requests", "GET /v1/requests/<id>", "POST /v1/requests/<id>/cancel", "GET /v1/plan", "POST /v1/unpair",
+                     "GET /v1/passwords"]
+# T-c1 MP: the phone asks the same password as the Mac; see docs/NETWORK.md « Same password as on the Mac ».
+PHONE_LINK_PASSWORDS = {
+    "route": "GET /v1/passwords",
+    "gives": "mac-stored-pbkdf2-sha256-verifiers-salt-hash-iterations-general-and-named",
+    "never": "password-tries-or-waits",
+    "browsers": "refused",
+    "releaseCheck": "running-blocks-own-password-two-passwords-at-once-refused",
+    "risk": "stolen-linked-phone-allows-offline-guessing",
+}
+# T-c1 M: a list change asked from a phone, accepted on the Mac; see docs/NETWORK.md « Phone link ».
+PHONE_LINK_LIST_EDITS = {
+    "route": "POST /v1/requests kind=change",
+    "changes": ["addRange", "removeRange", "setQuota"],
+    "path": "same-as-goalong-block-list-put-ask",
+    "hardening": "applied-at-once-when-the-app-allows-it",
+    "weakening": "mac-window-password-typed-on-the-mac-300-seconds",
+    "passwordFromPhone": "refused",
+    "lockedRanges": "never-weakened-never-created-from-a-phone",
+    "runningBlock": "never-weakened-never-lifted",
+    "windows": "one-at-a-time-60-seconds-after-a-refusal-6-per-hour-shared-with-agents",
+    "requestStorage": "memory-only-one-hour-own-device-only",
+}
+# T-c1 H: the web page the link serves itself (no data, no token).
+PHONE_LINK_WEB_FILES = ["GET /", "GET /manifest.webmanifest", "GET /icon.svg", "GET /apple-touch-icon.png"]
 TRANSPORT_MARKERS = {
     "codexAppServer": b"app-server",
     "managedOAuth": b"account/login/start",
@@ -376,6 +403,15 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
         },
         "network": {
             "declaredDestinations": declared_network_destinations,
+            # `make perso` (owner's local build, -DGOALONG_PERSO): absent from every published release.
+            "ownerPersoBuilds": {
+                "inPublicReleases": False,
+                "compileFlag": "GOALONG_PERSO",
+                "destination": "https://api.github.com/repos/blancmathis/goalong-history/",
+                "method": "GET",
+                "session": "ephemeral-no-cookies-cache-credentials",
+                "sends": "perso commit, merge commits and a release tag (public identifiers only)",
+            },
             "ambiancePacks": {
                 "defaultEnabled": False,
                 "remoteTransportImplemented": True,
@@ -400,6 +436,76 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
             "softwareUpdates": manifest_policy(info),
             "osEnforcedDeny": False,
             "jevClassification": {'trigger': 'explicit-jev-consent-and-computer-history', 'destination': 'https://api.typesafe.ai/v1/systemone', 'model': 'jev-1.13.0', 'method': 'POST', 'intervalSeconds': 15, 'windowSeconds': 15, 'consecutiveWarnings': 1, 'skipInactive': True, 'timedBreakSuspends': True, 'privateBrowsing': 'never-sent', 'requestMaximumBytes': 1600, 'acceptedInputTokensMaximum': 999, 'providerTokenizerKnown': False, 'responseMaximumBytes': 65536, 'resourceTimeoutSeconds': 12, 'redirects': 'refused', 'automaticRetry': False, 'authentication': 'user-owned-0600-api-key-file', 'payloadRetention': 'bounded-memory-only', 'extraVisibleText': 'separate-opt-in-with-existing-local-consent', 'workReference': 'explicitly-saved-800-byte-work-and-procrastination-criteria-owner-only', 'relevancePolicy': 'owner-work-and-procrastination-v4'},
+            # T-c1: inbound phone link (« Liaison téléphone »), off by default; see docs/NETWORK.md.
+            "phoneLink": {
+                "direction": "inbound",
+                "defaultEnabled": False,
+                "trigger": "explicit-member-switch",
+                "bindAddresses": ["tailscale-ipv4-100.64.0.0/10-on-utun"],
+                "developmentOnlyBindAddresses": ["127.0.0.1"],
+                "wildcardBind": False,
+                "localWiFi": {
+                    # T-c1 P: a second listener for a phone without Tailscale; see docs/NETWORK.md « Local Wi-Fi ».
+                    "defaultEnabled": False,
+                    "trigger": "explicit-member-switch-apart-from-the-link-switch",
+                    "bindAddresses": ["rfc1918-ipv4-of-the-first-en-interface"],
+                    "wildcardBind": False,
+                    "port": 47735,
+                    "developmentPort": 47736,
+                    "transport": "TLS-1.2-or-later-HTTP/1.1-JSON",
+                    "certificate": "self-signed-ecdsa-p256-10-years-made-on-the-mac",
+                    "certificateKey": "login-keychain-non-extractable-never-exported",
+                    "clientCheck": "android-app-pins-sha256-of-the-certificate-given-by-the-pairing-qr",
+                    "peers": "rfc1918-only",
+                    "browserRequests": "any-origin-refused",
+                    "webPage": "not-served",
+                    "routesTokensAndLimits": "same-as-the-tailscale-listener",
+                },
+                "port": 47731,
+                "developmentPort": 47732,
+                "transport": "HTTP/1.1-JSON-inside-Tailscale-WireGuard",
+                "peers": "tailscale-100.64.0.0/10-only",
+                "pairing": "single-use-8-symbol-code-600s-cancelled-after-5-failures",
+                "authentication": "per-device-bearer-token-32-random-bytes",
+                "tokenStorage": "sha256-only-0600-file",
+                "requestBodyMaximumBytes": 2 * 1024 * 1024,
+                "smallRequestBodyMaximumBytes": 8 * 1024,
+                "connections": "16-open-4-per-address-10-seconds-except-the-https-proxy-own-address",
+                "browserRequests": "refused-unless-origin-is-exactly-the-listeners-own-page-foreign-host-or-non-json-post-no-cors",
+                "webPage": {
+                    "files": PHONE_LINK_WEB_FILES,
+                    "tokenRequired": False,
+                    "holdsData": False,
+                    "externalResources": False,
+                    "contentSecurityPolicy": "default-src-none-inline-script-and-style-by-sha256-self-images-fetch-manifest-no-frames",
+                    "clientTokenStorage": "browser-localStorage-of-the-page-origin-no-cookie-no-service-worker",
+                    "passwordStorage": "never-sent-once-field-emptied",
+                    "transportCheckedByPage": False,
+                    # T-c1 J: optional HTTPS, only on the member's click; see docs/NETWORK.md « Web page over HTTPS ».
+                    "https": {
+                        "defaultEnabled": False,
+                        "trigger": "explicit-member-button",
+                        "mechanism": "tailscale-serve-tailnet-only-never-funnel",
+                        "httpsPort": 47733,
+                        "developmentHttpsPort": 47734,
+                        "proxyTarget": "this-listener-on-the-tailscale-ipv4",
+                        "commands": ["tailscale status --json", "tailscale serve status --json",
+                                     "tailscale serve --bg --https=<port> http://<tailscale-ip>:<link-port>",
+                                     "tailscale serve --https=<port> off"],
+                        "otherServeEntries": "never-changed-checked-before-and-after",
+                        "plainPageOnceEnabled": "moved-page-clears-plain-origin-storage-and-goes-to-https",
+                        "plainOriginOnceEnabled": "refused",
+                        "webDevicesLinkedOverHttp": "removed-on-enable",
+                    },
+                },
+                "wrongPasswordsPerDevicePerDay": 5,
+                "routes": PHONE_LINK_ROUTES,
+                "writes": "own-device-usage-days-password-checked-releases-and-list-changes-accepted-on-the-mac",
+                "releases": "pause-5-or-15-min-or-stop-once-password-lists-only-same-tries-and-waits-as-block-screen",
+                "listEdits": PHONE_LINK_LIST_EDITS,
+                "passwords": PHONE_LINK_PASSWORDS,
+                "outboundRequests": False,
+            },
             "sitePairing": {"trigger": "native-confirmed-goalong-history-link", "path": "/api/goalong/v1/native/pairing/claim", "method": "POST", "codeLifetimeSeconds": 300, "singleUse": True, "redirects": "refused", "responseMaximumBytes": 8192, "tokenStorage": "user-owned-0600-file", "activityDataSent": False},
             "siteSubmission": {
                 "triggers": ["send-site", "native-reviewed-send-button", "native-consented-health-send-button", "native-reviewed-opt-in-schedule"],
@@ -451,6 +557,7 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
                 "websiteSubmission": False,
                 "remoteVerification": False,
                 "launchAtLogin": False,
+                "phoneLink": False,
             },
             "enforcement": "reviewed source policy and runtime validation; not an App Sandbox path allowlist",
         },

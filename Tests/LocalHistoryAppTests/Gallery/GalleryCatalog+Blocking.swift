@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Foundation
 import SwiftUI
 @testable import LocalHistoryApp
@@ -45,6 +46,32 @@ extension GalleryCatalog {
                                               lock: .password),
                     now: F.blockingNow, onClose: {}))
             },
+            // T-060 L3: the soft limit fields of a list with a quota, and the day's grace on the page.
+            panel("programme/feuille-liste-limite-douce", width: 600, clock: .injected) { _ in
+                AnyView(listSheetWhole(controller: F.blockingSoftLimit(), listID: F.socialID, now: F.sunday))
+            },
+            page("programme/blocage-sursis", height: 1_500) { F.blockingGraceOffered() },
+            panel("blocking-surfaces/avis-limite-douce", width: 420, clock: .injected) { _ in
+                AnyView(BlockingSoftLimitNotice(listName: "Réseaux sociaux", minutesLeft: 5).padding(20))
+            },
+            panel("blocking-surfaces/voile-quota-sursis", width: 1_100, height: 720, clock: .injected) { _ in
+                let now = F.blockingNow
+                let veil = BlockingVeilPresentation(reason: .quotaUsed("instagram.com", minutes: 20), listName: "Réseaux sociaux",
+                    start: now.addingTimeInterval(-50 * 60), end: now.addingTimeInterval(70 * 60),
+                    lock: .typing, breakMinutes: 5, breaksLeft: 2, graceMinutes: 5)
+                return AnyView(BlockedSiteVeil(presentation: veil, now: now))
+            },
+            panel("blocking-surfaces/voile-sursis-sites", width: 1_100, height: 720, clock: .injected) { _ in
+                let now = F.blockingNow
+                let veil = BlockingVeilPresentation(reason: .quotaUsed("youtube.com", minutes: 20), listName: "Réseaux sociaux",
+                    start: now.addingTimeInterval(-50 * 60), end: now.addingTimeInterval(70 * 60),
+                    lock: .typing, graceSitesOnly: true)
+                return AnyView(BlockedSiteVeil(presentation: veil, now: now))
+            },
+            // T-060 L2b: the named passwords listed in « Protection », and the profile picker in the editors.
+            panel("programme/protection-mots-de-passe-nommes", width: 440, clock: .injected) { _ in
+                AnyView(BlockingProtectionDetails(controller: F.blockingNamedPasswords()).padding(18))
+            },
             panel("programme/protection", width: 440, clock: .injected) { _ in
                 AnyView(BlockingProtectionDetails(controller: F.blockingIdle()).padding(18))
             },
@@ -64,12 +91,25 @@ extension GalleryCatalog {
             panel("programme/composer-plus-tard", width: 820, clock: .injected) { _ in
                 AnyView(BlockingNowComposer(controller: F.blockingIdle(), now: F.sunday, later: true, lock: .password).padding(24))
             },
+            // T-060 L2b: « Mot de passe » with a named password: the profile menu and « Nouveau mot de passe… ».
+            panel("programme/composer-mot-de-passe-nomme", width: 820, clock: .injected) { _ in
+                AnyView(BlockingNowComposer(controller: F.blockingNamedPasswords(), now: F.sunday, lock: .password).padding(24))
+            },
             panel("programme/mot-de-passe-a-creer", width: 480, clock: .injected) { _ in
                 AnyView(BlockingPasswordSheet(controller: F.blockingIdle(), purpose: .create, onClose: {}))
             },
             panel("programme/mot-de-passe-a-saisir", width: 480, clock: .injected) { _ in
                 AnyView(BlockingPasswordSheet(controller: F.blockingGuarded(),
                     purpose: .unlock(F.socialID, what: "Débloquer arrête ce blocage prévu jusqu’à 16:34."), onClose: {}))
+            },
+            // Mathis, 2026-12-08: « Verr. Maj activé » under the blocking password fields.
+            panel("programme/mot-de-passe-verr-maj", width: 480, clock: .injected) { _ in
+                AnyView(BlockingPasswordSheet(controller: F.blockingGuarded(),
+                    purpose: .unlock(F.socialID, what: "Débloquer arrête ce blocage prévu jusqu’à 16:34."), onClose: {}, capsLock: true))
+            },
+            panel("programme/mot-de-passe-regle-verr-maj", width: 480, clock: .injected) { _ in
+                AnyView(BlockingPasswordPrompt(title: "Éteindre cette règle ?", message: "Son arrêt demande le mot de passe de blocage.",
+                    actionTitle: "Éteindre", submit: { _ in nil }, onClose: {}, capsLock: true))
             },
             panel("programme/saisie-de-texte", width: 560) { _ in
                 AnyView(BlockingTypingChallengeSheet(text: String(repeating: "aB3kZ", count: 24), onSubmit: { _ in }, onCancel: {}))
@@ -108,6 +148,40 @@ extension GalleryCatalog {
                     feedback: BlockingListFeedback(listID: F.socialID, reason: "Finir le mémoire avant vendredi.",
                                                    attemptsToday: 3, earnedMinutesToday: 0))
                 return AnyView(BlockedSiteVeil(presentation: veil, now: now))
+            },
+            // T-063: buttons set on the list, and the block's code typed on the veil and the cover (« Mot de passe »).
+            panel("blocking-surfaces/voile-code-boutons", width: 1_100, height: 720, clock: .injected) { _ in
+                let now = F.blockingNow
+                var veil = BlockingVeilPresentation(reason: .site("youtube.com"), listName: "Sas de nuit",
+                    start: now.addingTimeInterval(-50 * 60), end: now.addingTimeInterval(70 * 60), lock: .password)
+                veil.screen = BlockScreenOffer(listID: F.socialID, codeRelease: true, openActions: [
+                    BlockOpenAction(title: "Ouvrir Context Room", bundleIdentifier: "com.t3tools.t3code"),
+                    BlockOpenAction(title: "Notes du soir", url: "https://example.com/notes")])
+                return AnyView(BlockedSiteVeil(presentation: veil, now: now))
+            },
+            panel("blocking-surfaces/couverture-code-saisie", width: 1_100, height: 720, clock: .injected) { _ in
+                let now = F.blockingNow
+                var cover = CoveredAppPresentation(appName: "T3 Code", bundleIdentifier: "com.t3tools.t3code", listName: "Sas de nuit",
+                    end: now.addingTimeInterval(70 * 60), lock: .password, returnName: "Notes")
+                cover.screen = BlockScreenOffer(listID: F.socialID, codeRelease: true, openActions: [
+                    BlockOpenAction(title: "Ouvrir Context Room", bundleIdentifier: "com.t3tools.t3code")])
+                return AnyView(CoveredAppShield(presentation: cover, release: { _, _ in .ok }, startsWithCode: true))
+            },
+            panel("blocking-surfaces/code-mot-de-passe-faux", width: 440, clock: .injected) { _ in
+                AnyView(BlockingCodeReleaseView(release: { _, _ in .ok }, onCancel: {}, onDone: {},
+                    initialMessage: BlockingCodeReleaseView.message(.wrong(remaining: 3))).padding(20))
+            },
+            panel("blocking-surfaces/code-verr-maj", width: 440, clock: .injected) { _ in
+                AnyView(BlockingCodeReleaseView(release: { _, _ in .ok }, onCancel: {}, onDone: {},
+                    initialMessage: BlockingCodeReleaseView.message(.wrong(remaining: 3)), capsLock: true).padding(20))
+            },
+            // The AppKit password alerts (rule stop, quit, Jev) and the `block-list --ask` window after a refusal.
+            panel("blocking-surfaces/alerte-mot-de-passe-verr-maj", width: 420, clock: .injected) { _ in
+                AnyView(GalleryPasswordAlertAccessory(note: nil).frame(width: 380, height: 46).padding(20))
+            },
+            panel("blocking-surfaces/demande-mot-de-passe-faux-verr-maj", width: 420, clock: .injected) { _ in
+                AnyView(GalleryPasswordAlertAccessory(note: BlockingPasswordHelp.wrongMessage(remaining: 4, lead: "Mot de passe incorrect : rien n’a changé"))
+                    .frame(width: 380, height: 96).padding(20))
             },
             panel("blocking-surfaces/avis-app", width: 420, clock: .injected) { _ in
                 let now = F.blockingNow
@@ -150,5 +224,16 @@ extension GalleryCatalog {
         }
         return entries
     }
+}
+
+/// The accessory of the AppKit password alerts, as the alert lays it out: the field, « Verr. Maj activé », and the
+/// `block-list --ask` window's refusal line.
+private struct GalleryPasswordAlertAccessory: NSViewRepresentable {
+    let note: String?
+    func makeNSView(context: Context) -> NSView {
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
+        return BlockingPasswordHelp.accessory(field, note: note.map { BlockListAskWindow.makeNote($0) }, capsLock: true)
+    }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 #endif

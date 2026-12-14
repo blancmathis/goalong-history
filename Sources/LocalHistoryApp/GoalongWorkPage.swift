@@ -16,7 +16,7 @@ import SwiftUI
     var bodyProbe: DashboardBodyProbe
     /// R-45 (R4d-25): two sentences, the cause then what it changes.
     static let withheldTitlesNotice = "Vos choix « Données pour ChatGPT » excluent les titres de fenêtre. Le classement ne distingue alors deux usages d’une même app que par le site."
-    static let subtitle = "Vous décidez de ce qui compte comme travail. Goalong ne juge jamais une app ou un site : le classement automatique (ChatGPT) applique votre définition, et vous répondez quand il ne sait pas."
+    nonisolated static let subtitle = "Vous décidez de ce qui compte comme travail. Goalong ne juge jamais une app ou un site : le classement automatique (ChatGPT) applique votre définition, et vous répondez quand il ne sait pas."
     /// The sheet of Activité that shows this page now, if any. Weak: a sheet that goes away without
     /// `onDisappear` still frees it.
     static weak var openSheet: GoalongWorkSheetToken?
@@ -63,6 +63,9 @@ import SwiftUI
                                       sharedDay: navigationStore.selectedDay, onShareDay: { model.selectDay($0) })
             }
             GoalongDisclosureGroup("Comment fonctionne le classement ?") { explanation.padding(.top, 10) }
+            GoalongDisclosureGroup("Tout ce qui part au classement") { JevSendFieldsList(fields: JevSendFields.classification).padding(.top, 10) }
+                .accessibilityIdentifier("work-send-fields")
+                .font(.system(size: 13))
                 .font(.system(size: 13))
         }
         .font(.system(size: 13))

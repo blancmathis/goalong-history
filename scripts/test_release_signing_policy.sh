@@ -8,7 +8,12 @@ INSTALLER="$ROOT_DIR/install.sh"
 
 /usr/bin/grep -Fq 'LOCALHISTORY_CODESIGN_IDENTITY:' "$WORKFLOW"
 /usr/bin/grep -Fq 'bash scripts/verify_release_bundle.sh "dist/Goalong History.app"' "$WORKFLOW"
-/usr/bin/grep -Fq 'bash scripts/verify_release_bundle.sh "dist/Goalong History.app"' "$ROOT_DIR/.github/workflows/prepare-candidate-release.yml"
+PR_WORKFLOW="$ROOT_DIR/.github/workflows/prepare-candidate-release.yml"
+/usr/bin/grep -Fq 'bash scripts/verify_pr_package.sh' "$PR_WORKFLOW"
+for path in "$STABLE_WORKFLOW" "$ROOT_DIR/scripts/"{verify_pr_package,verify_release_bundle,publish_local_release}.sh; do
+  /usr/bin/grep -Fq 'verify_universal_archs.sh' "$path"
+done
+/usr/bin/grep -Fq 'Signature=adhoc' "$ROOT_DIR/scripts/verify_pr_package.sh"
 /usr/bin/grep -Fq "'scripts/verify_release_bundle.sh'" "$ROOT_DIR/scripts/promote_prepared_release.py"
 /usr/bin/grep -Fq '/verify_release_identity.sh" "$APP"' "$ROOT_DIR/scripts/verify_release_bundle.sh"
 /usr/bin/grep -Fq 'bash scripts/verify_release_identity.sh "$APP"' "$STABLE_WORKFLOW"
@@ -52,7 +57,7 @@ echo "Release policy tests passed: stable pinned identity; authenticated updates
 
 for file in "$WORKFLOW" "$STABLE_WORKFLOW"; do
   grep -Fq 'bash scripts/import_release_signing_identity.sh' "$file"
-  if grep -Fq "LOCALHISTORY_CODESIGN_IDENTITY: '-'" "$file"; then
+  if grep -Fq "LOCALHISTORY_CODESIGN_IDENTITY: '-'" "$file" || grep -Fq 'verify_pr_package.sh' "$file"; then
     echo 'Public releases must not force ad-hoc signing.' >&2; exit 1
   fi
 done

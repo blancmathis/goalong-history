@@ -25,6 +25,7 @@ from fast_release_common import APP, ARCHIVE, REPO, attest_verify, digest, recip
 import local_deploy_policy
 from prepare_candidate_release import ASSETS, DMG, draft_name
 from prepare_presigned_release import validate_archive
+from release_publication_policy import require_manual_publication
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
@@ -153,8 +154,6 @@ def verify_receipt(value, release, tree, pr, prepared):
 def admit():
     stamp('admit_started')
     main = os.environ['GITHUB_SHA']
-    if os.environ['GITHUB_REF'] != 'refs/heads/main' or os.environ['GITHUB_EVENT_NAME'] != 'push':
-        raise Fallback('Promotion runs only for a push to main')
     WORK.mkdir(parents=True, exist_ok=True)
     DIST.mkdir(exist_ok=True)
     tree = git('rev-parse', f'{main}^{{tree}}')
@@ -274,6 +273,8 @@ def publish():
 
 
 if __name__ == '__main__':
+    # A refused request must never turn into a full release build.
+    require_manual_publication(os.environ)
     if sys.argv[1] == 'publish':
         publish()
     else:

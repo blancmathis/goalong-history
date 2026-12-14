@@ -88,6 +88,31 @@ extension GalleryCatalog {
                                            sessionDraft: FocusComposerDraft(), open: [.plan, .protection, .redSafety])
             },
             // « Séance » in Continu, without an intention: a block that starts now, with the red screen and the brightness.
+            sheet("blocages/bloquer-maintenant") { ctx in
+                BlockRuleEditor(subject: .quickBlock, blocking: F.blockingIdle(), braise: try braise(ctx), focus: nil,
+                                now: F.sunday, draft: BlockRuleDraft(), maxHeight: 4_000, onClose: {})
+            },
+            sheet("blocages/bloquer-selection") { ctx in
+                var draft = BlockRuleDraft()
+                draft.listIDs = [F.socialID]
+                return BlockRuleEditor(subject: .quickBlock, blocking: F.blockingIdle(), braise: try braise(ctx), focus: nil,
+                                       now: F.sunday, draft: draft, maxHeight: 4_000, onClose: {})
+            },
+            sheet("blocages/bloquer-premiere-liste") { _ in
+                BlockRuleEditor(subject: .quickBlock, blocking: F.blockingEmpty(), braise: nil, focus: nil,
+                                now: F.blockingNow, draft: BlockRuleDraft(), maxHeight: 4_000, onClose: {})
+            },
+            sheet("blocages/liste-nom-long") { _ in
+                let day = F.sunday
+                let title = "Sites d’actualité, réseaux sociaux et plateformes de vidéos à éviter pendant les périodes de rédaction"
+                let list = BlockList(name: title, keywords: ["actualités"])
+                let c = BlockingController(document: BlockingDocument(lists: [list]), clock: { day },
+                                           continuous: { day.timeIntervalSince1970 }, runningApps: F.noApps)
+                var draft = BlockRuleDraft()
+                draft.listIDs = [list.id]
+                return BlockRuleEditor(subject: .new, blocking: c, braise: nil, focus: nil,
+                                       now: day, draft: draft, maxHeight: 4_000, sessionDraft: FocusComposerDraft(), onClose: {})
+            },
             sheet("blocages/editeur-maintenant") { ctx in
                 BlockRuleEditor(subject: .new, blocking: F.blockingIdle(), braise: try braise(ctx), focus: nil,
                                 now: F.sunday, trigger: .session, maxHeight: 4_000, sessionDraft: FocusComposerDraft(), onClose: {})
@@ -125,6 +150,24 @@ extension GalleryCatalog {
                 let blocking = F.blockingIdle(), red = try braise(ctx)
                 return BlockRuleEditor(subject: .rule(try rule(blocking, red)), blocking: blocking, braise: red,
                                        focus: nil, now: F.sunday, maxHeight: 4_000, sessionDraft: FocusComposerDraft(), onClose: {})
+            },
+            // T-060 L2b: a « Mot de passe » rule on a named password, and the picker for a session.
+            sheet("blocages/editeur-regle-mot-de-passe") { _ in
+                let blocking = F.blockingNamedRule()
+                guard let rule = BlockRules.current(blocking: blocking, braise: nil, now: F.sunday).first(where: { $0.lock == .password }) else {
+                    throw CocoaError(.coderValueNotFound)
+                }
+                var draft = BlockRuleDraft(rule)
+                draft.passwordProfileID = blocking.passwordProfiles.first?.id
+                return BlockRuleEditor(subject: .rule(rule), blocking: blocking, braise: nil, focus: nil, now: F.sunday,
+                                       draft: draft, maxHeight: 4_000, sessionDraft: FocusComposerDraft(), onClose: {})
+            },
+            sheet("blocages/editeur-maintenant-mot-de-passe") { _ in
+                var draft = BlockRuleDraft()
+                draft.lock = .password
+                return BlockRuleEditor(subject: .new, blocking: F.blockingNamedPasswords(), braise: nil, focus: nil,
+                                       now: F.sunday, trigger: .session, draft: draft, maxHeight: 4_000,
+                                       sessionDraft: FocusComposerDraft(), onClose: {})
             },
             // Monday 15:10, inside the hours of a locked rule: the editor says what the protection refuses.
             sheet("blocages/editeur-regle-verrouillee") { _ in

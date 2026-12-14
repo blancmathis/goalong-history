@@ -7,8 +7,10 @@
         /// R14b: counts this body's evaluations in DashboardRestTests (off in the app).
         var bodyProbe = DashboardBodyProbe("historique")
         private let model: DashboardViewModel
-        @ObservedObject var deviceStore: DashboardDeviceState
-        @ObservedObject var navigationStore: DashboardNavigation
+        @ObservedObject private var navigationStore: DashboardNavigation
+        // Keyboard changes can arrive before the dashboard replaces the page's root.
+        // Read the same live selection for the calendar, the active tab and the other sources.
+        private var day: Date { navigationStore.selectedDay }
         @ObservedObject var runtimeStore: DashboardRuntimeState
         @ObservedObject var snapshotStore: DashboardSnapshotStore
         @ObservedObject private var agents: AgentActivityRuntime
@@ -19,7 +21,6 @@
         init(model: DashboardViewModel) {
             let deviceStore = model.deviceStore, navigationStore = model.navigationStore
             self.model = model
-            _deviceStore = ObservedObject(wrappedValue: deviceStore)
             _navigationStore = ObservedObject(wrappedValue: navigationStore)
             _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
             _snapshotStore = ObservedObject(wrappedValue: model.snapshotStore)
@@ -38,11 +39,6 @@
             VStack(alignment: .leading, spacing: 0) {
                 header
 
-                GoalongSegmentedControl("Source de l’historique", selection: $source,
-                                        options: HistorySource.allCases) { $0.title }
-                .padding(.horizontal, LHTheme.pageInset)
-                .padding(.bottom, 16)
-
                 Divider()
 
                 sourceView
@@ -50,7 +46,7 @@
             }
             .background(LHTheme.pageBackground)
             .onAppearWhenShown {
-                synchronizeSources(with: navigationStore.selectedDay)
+                synchronizeSources(with: day)
                 screenTime.setActive(runtimeStore.dashboardIsVisible && source == .screenTime)
                 if source == .conversations {
                     agents.scanNow(analyzeSelectedDay: true)
@@ -65,7 +61,7 @@
                     agents.scanNow(analyzeSelectedDay: true)
                 }
             }
-            .onChange(of: navigationStore.selectedDay) { day in
+            .onChange(of: day) { day in
                 synchronizeSources(with: day)
             }
             .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
@@ -81,7 +77,7 @@
 
         private var header: some View {
             DayNavigationHeader(
-                title: "Historique", day: navigationStore.selectedDay,
+                title: "Historique", day: day,
                 isRefreshing: snapshotStore.isRefreshing || agents.isScanning || screenTime.isBusy,
                 onSelectDay: selectDay,
                 onShare: { navigationStore.showingWebsiteShare = true },
@@ -89,7 +85,10 @@
                 // History off: nothing is recorded, so there is nothing to share either (UI-17C, écran 22).
                 sharingEnabled: historyEnabled && snapshotStore.snapshot.eventCount > 0,
                 sharingDisabledReason: historyEnabled ? "Rien à partager ce jour-là" : "Enregistrement désactivé"
-            )
+            ) {
+                GoalongSegmentedControl("Source de l’historique", selection: $source,
+                                        options: HistorySource.allCases) { $0.title }
+            }
         }
 
         private var historyEnabled: Bool { consents.isEnabled(.localComputerHistory) }
@@ -97,10 +96,7 @@
         @ViewBuilder private var sourceView: some View {
             switch source {
             case .computer:
-                ActivityPage(
-                    model: model,
-                    showsHeader: false
-                )
+                ActivityPage(model: model, day: day)
             case .screenTime:
                 GoalongScreenTimePage(
                     model: model,

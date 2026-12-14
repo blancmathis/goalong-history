@@ -12,6 +12,37 @@
         }
         private let none = GoalongWorkUsage.Day()
 
+        #if DEBUG
+        @MainActor func testChangingDayOrPeriodNeverReusesThePreviousWorkCard() {
+            let saved = GoalongWorkStateModel.galleryOverride
+            defer { GoalongWorkStateModel.galleryOverride = saved }
+            let model = GoalongWorkStateModel()
+            let first = GoalongWorkStateModel.Snapshot(counts: [.waiting: 9], seconds: [.waiting: 5_280])
+            GoalongWorkStateModel.galleryOverride = first
+            model.load(day: date(0), period: 1)
+            XCTAssertEqual(model.snapshot(for: date(0), period: 1), first)
+            XCTAssertNil(model.snapshot(for: date(0, day: 11), period: 1))
+            XCTAssertNil(model.snapshot(for: date(0), period: 7))
+            let next = GoalongWorkStateModel.Snapshot(counts: [.classified: 2], dayCount: 7)
+            GoalongWorkStateModel.galleryOverride = next
+            model.load(day: date(0), period: 7)
+            XCTAssertEqual(model.snapshot(for: date(0), period: 7), next)
+            XCTAssertNil(model.snapshot(for: date(0), period: 1))
+        }
+        #endif
+
+        @MainActor func testIncompleteOrOutOfDateWorkCannotReportMoreThanTheDay() {
+            let incomplete = GoalongWorkStateModel.snapshot(observations: [], verdicts: .init(), blocker: nil)
+            XCTAssertNotNil(incomplete.issue(activeSeconds: 5_280))
+            let stale = GoalongWorkStateModel.Snapshot(seconds: [.waiting: 5_400, .tooShort: 420])
+            XCTAssertNotNil(stale.issue(activeSeconds: 5_280))
+            XCTAssertNil(stale.issue(activeSeconds: 5_820))
+            XCTAssertEqual(GoalongWorkStatus(unclassifiedSeconds: 5_820).pendingSeconds(available: 5_280), 5_280)
+            XCTAssertEqual(GoalongWorkStatus(unclassifiedSeconds: 601).pendingSeconds(available: 600), 600)
+            XCTAssertEqual(GoalongWorkStatus(unclassifiedSeconds: 420).pendingSeconds(available: 600), 420)
+            XCTAssertEqual(GoalongWorkStatus(stateIssue: "Incomplet", unclassifiedSeconds: 0).pendingSeconds(available: 600), 600)
+        }
+
         func testStatusLineNamesLastAndNextPass() {
             var usage = GoalongWorkUsage.Day(); usage.backgroundCalls = 1; usage.calls = 1; usage.tokens = 7_000; usage.lastCallAt = date(12, 31)
             let line = GoalongWorkPassLine.line(isRunning: false, waiting: nil, lastPass: date(12, 31), usageToday: usage,

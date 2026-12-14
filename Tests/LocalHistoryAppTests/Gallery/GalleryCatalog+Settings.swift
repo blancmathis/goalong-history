@@ -31,7 +31,7 @@ extension GalleryCatalog {
                 precondition(!ChatGPTRecapRuntime.shared.automaticRecapsEnabled, "R282-8: automatic analysis must be off")
             }),
             // R8-3: the normal state (open at login known and on); « État inconnu » has its own entry.
-            dashboard("settings/accueil", section: .settings, pane: .home, sizes: [.window, .full(1240)],
+            dashboard("settings/accueil", section: .settings, pane: .home, sizes: [.window, .minimum, .full(1240)],
                       themes: GalleryTheme.withContrast, prepare: { ctx in
                 LaunchAtLoginManager.galleryState = .enabled
                 ctx.cleanups.append { LaunchAtLoginManager.galleryState = nil }
@@ -63,7 +63,11 @@ extension GalleryCatalog {
             }),
             // T-060: « Luminosité max du clavier » on, a ceiling under macOS's first step, only at night.
             dashboard("settings/accueil-clavier", section: .settings, pane: .home, sizes: [.full(1240)],
-                      configure: { _, ctx in
+                      prepare: { ctx in
+                // A live login-item lookup can add a warning and shift the keyboard controls by 58 pt.
+                LaunchAtLoginManager.galleryState = .disabled
+                ctx.cleanups.append { LaunchAtLoginManager.galleryState = nil }
+            }, configure: { _, ctx in
                 ctx.defaults.set(true, forKey: KeyboardBacklightLimit.enabledKey)
                 ctx.defaults.set(0.01, forKey: KeyboardBacklightLimit.maximumKey)
                 ctx.defaults.set(true, forKey: KeyboardBacklightLimit.scheduledKey)

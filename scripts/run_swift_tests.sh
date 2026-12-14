@@ -20,6 +20,22 @@ SLOW_TESTS=(
   'ComputerHistoryMemoryCompactionTests/testTenThousandActions'
   'ComputerHistoryMemoryCompactionTests/testFragmentedDay'
 )
+# Elapsed-time budgets: they fail under load (a busy Mac, a parallel build) and also on main. `make test` and the
+# CI run them; `make check` runs them only when named (FILTER or a changed test file), so its green means green.
+BUDGET_TESTS=(ViewSwitchBudgetTests)
+# The budget classes this run leaves out. Named = a changed test file declares it, or FILTER names it;
+# a class picked by type (C1, a changed source) does not name it.
+budget_skips() {
+  local cls
+  for cls in "${BUDGET_TESTS[@]}"; do
+    [[ " ${named[*]-} " == *" $cls "* || "${filter:-}" == *"$cls"* ]] || echo "$cls"
+  done
+  return 0
+}
+# Always run when make check picks App test classes by type (C1): screens still render, blocking still holds.
+SMOKE_TESTS=(GallerySmokeTests BlockingGuardTests)
+# More App classes than this for a change: run the whole App target instead.
+APP_CLASS_LIMIT=60
 
 screen_state() {
   local locked
@@ -83,6 +99,31 @@ classes_in() {
 }
 # The last verdict of `make test-ui`: skips on a locked screen are not a pass (exit 1), they only
 # explain themselves. Skips on an unlocked screen are a failure too. 0 skips: pass.
+# Top-level types a Swift file declares for other files (private and nested types left out).
+declared_types() {
+  grep -oE '^[[:space:]]*(@[A-Za-z0-9_]+(\([^)]*\))?[[:space:]]+)*((public|internal|package|final|open|indirect|nonisolated)[[:space:]]+)*(class|struct|enum|actor|protocol)[[:space:]]+[A-Z][A-Za-z0-9_]*' \
+    | sed -E 's/.*(class|struct|enum|actor|protocol)[[:space:]]+//'
+}
+# App test classes for changed app sources: the tests that name a type the file declares (or extends,
+# when the type is ours) or the file's own name. Exit 1 = cannot map (deleted file, no type): whole target.
+app_test_classes() { # source files...
+  local f t tf ours types=() re
+  ours="$(cat Sources/LocalHistoryApp/*.swift Sources/LocalHistoryApp/*/*.swift Sources/LocalHistoryApp/*/*/*.swift Sources/GoalongGuardCore/*.swift 2>/dev/null | declared_types | sort -u)"
+  for f in "$@"; do
+    [[ -f "$f" ]] || return 1
+    local found
+    found="$( { declared_types <"$f"; grep -oE '^[[:space:]]*((public|internal)[[:space:]]+)?extension[[:space:]]+[A-Z][A-Za-z0-9_]*' "$f" | sed -E 's/.*extension[[:space:]]+//' | grep -Fx "$ours"; } | sort -u)"
+    [[ -n "$found" ]] || return 1
+    while IFS= read -r t; do types+=("$t"); done <<<"$found"
+    t="${f##*/}"; types+=("${t%.swift}")
+  done
+  re="$(printf '%s\n' "${types[@]}" | sort -u | paste -sd'|' -)"
+  grep -rlwE --include='*.swift' "($re)" Tests/LocalHistoryAppTests | while IFS= read -r tf; do
+    classes_in "$tf"
+    grep -oE '^extension [A-Za-z0-9_]+Tests\b' "$tf" | awk '{print $2}'
+  done | sort -u
+  return 0 # a grep without match in the loop is not a failure
+}
 ui_verdict() { # skips screen-state
   local skips="$1" state="$2"
   if [[ "$skips" -gt 0 ]]; then
@@ -96,33 +137,76 @@ ui_verdict() { # skips screen-state
   return 0
 }
 elapsed() { echo "Duration: $((SECONDS - start)) s"; }
+# make check prints only what matters (build errors, failed tests, window guard, totals); the whole log stays on disk.
+summarize_log() { # log
+  grep -E "error:|: error|' failed \(|Fatal error|fatal error|\[headless-tests\] VISIBLE|window guard" "$1" | head -60
+  # The highest total (the last line may be a bundle with 0 tests).
+  grep -E 'Executed [0-9]+ tests?' "$1" | awk '{ n = $2 + 0; if (n >= max) { max = n; line = $0 } } END { if (line != "") print line }'
+}
 
 case "$mode" in
   check)
     filter="${1:-${FILTER:-}}"
-    args=()
+    args=(); classes=(); named=()
+    # The whole log stays on disk (make perso passes its own path); the screen gets a short summary.
+    check_log="${GOALONG_CHECK_LOG:-$ROOT/.build/goalong-check/last.log}"
+    # A dry run (the selector self-test calls this script many times) never touches the log.
+    [[ -n "${GOALONG_CHECK_DRY_RUN:-}" ]] || { mkdir -p "${check_log%/*}" && : >"$check_log"; } || exit 2
     if [[ -n "$filter" ]]; then
       args+=(--filter "$filter")
       echo "make check: tests matching '$filter'"
     else
-      targets=(); classes=(); fast=0
+      targets=(); script_checks=(); app_sources=(); fast=0
       # The loop looks at what you are changing now (uncommitted + untracked). With a clean tree it
-      # falls back to the whole branch vs origin/main (large on a long branch: then use FILTER=).
+      # looks at the commits since a base: GOALONG_CHECK_BASE, else the commit of the installed perso
+      # build (GoalongPersoSourceCommit, already tested and installed) when HEAD descends from it,
+      # else origin/main.
       changed="$( { git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sort -u)"
       scope="uncommitted files"
       if [[ -n "${GOALONG_CHECK_CHANGED+x}" ]]; then   # test hook: a fixed list of changed files
         changed="$(printf '%s\n' $GOALONG_CHECK_CHANGED)"; scope="GOALONG_CHECK_CHANGED"
       elif [[ -z "$changed" ]]; then
-        changed="$(git diff --name-only origin/main...HEAD 2>/dev/null | sort -u)"; scope="files changed vs origin/main"
+        base="${GOALONG_CHECK_BASE:-}" base_name="GOALONG_CHECK_BASE"
+        if [[ -z "$base" ]]; then
+          base="origin/main" base_name="origin/main"
+          for app in "/Applications/Goalong History.app" "$HOME/Applications/Goalong History.app"; do
+            installed="$(/usr/libexec/PlistBuddy -c 'Print :GoalongPersoSourceCommit' "$app/Contents/Info.plist" 2>/dev/null || true)"
+            if [[ -n "$installed" ]] && git merge-base --is-ancestor "$installed" HEAD 2>/dev/null; then
+              base="$installed" base_name="installed perso build ${installed:0:8}"; break
+            fi
+          done
+        fi
+        changed="$(git diff --name-only "$base...HEAD" 2>/dev/null | sort -u)"; scope="files changed since $base_name"
       fi
       add() { [[ " ${targets[*]-} " == *" $1 "* ]] || targets+=("$1"); }
+      add_script() { [[ " ${script_checks[*]-} " == *" $1 "* ]] || script_checks+=("$1"); }
+      # A script change runs its own shell tests (scripts/test_<name>*.sh|py), not the Swift suite.
+      # No test of its own: a syntax check. The PR to main still runs everything in CI.
+      map_script() { # path
+        local f="$1" name stem t found=0
+        [[ -e "$f" ]] || return 0   # deleted
+        name="${f##*/}"
+        case "$name" in test_*.sh|test_*.py) add_script "$f"; return ;; esac
+        stem="${name%.*}"; stem="${stem#test_}"
+        [[ "$stem" == window_guard ]] && stem=run_swift_tests
+        for t in scripts/test_"$stem"*.sh scripts/test_"$stem"*.py; do
+          [[ -f "$t" ]] && { add_script "$t"; found=1; }
+        done
+        # Tests named after another script that cover this one too.
+        case "$stem" in
+          build_app_core) add_script "syntax:$f"; add_script scripts/test_build_number_policy.sh; found=1 ;;
+          install_from_source) add_script scripts/test_install_relaunch.sh; found=1 ;;
+          local_try|perso_handoff) add_script scripts/test_perso_handoff.sh; found=1 ;;
+        esac
+        [[ $found -eq 1 ]] || add_script "syntax:$f"
+      }
       while IFS= read -r file; do
         case "$file" in
           Tests/LocalHistoryCoreTests/*Tests.swift|Tests/LocalHistoryAppTests/*Tests.swift|Tests/LocalHistoryQueryCLITests/*Tests.swift|Features/*/Tests/*Tests.swift)
             # A changed test file runs the classes it declares; no class found: its whole target.
             found="$(classes_in "$file")"
             if [[ -n "$found" ]]; then
-              while IFS= read -r cls; do classes+=("$cls"); done <<< "$found"
+              while IFS= read -r cls; do classes+=("$cls"); named+=("$cls"); done <<< "$found"
             else
               case "$file" in
                 Tests/LocalHistoryCoreTests/*) add LocalHistoryCoreTests ;;
@@ -137,8 +221,14 @@ case "$mode" in
           # A source change runs its own tests and the tests of every target that imports it
           # (Package.swift graph: Core <- AgentActivity <- QueryCLI <- App; features <- App).
           Sources/LocalHistoryCore/*) add LocalHistoryCoreTests; add AgentActivityTests; add LocalHistoryAppTests; add LocalHistoryQueryCLITests ;;
-          Package.swift|Package.resolved|Makefile|scripts/*) fast=1 ;;
+          Package.swift|Package.resolved) fast=1 ;;
+          Makefile) add_script "make:Makefile" ;;
+          scripts/expected_skips.txt) ;;   # data of make test (skip allowlist)
+          scripts/*) map_script "$file" ;;
+          Sources/GoalongGuardCore/*.swift) add GoalongGuardCoreTests; app_sources+=("$file") ;;
+          Sources/GoalongRelauncher/*|Sources/GoalongGuard/*|Sources/GoalongGuardTestHost/*) add GoalongGuardCoreTests ;;
           Tests/LocalHistoryCoreTests/*) add LocalHistoryCoreTests ;;
+          Sources/LocalHistoryApp/*.swift) app_sources+=("$file") ;;   # App classes by type, below
           Tests/LocalHistoryAppTests/*|Sources/LocalHistoryApp/*) add LocalHistoryAppTests ;;
           Tests/LocalHistoryQueryCLITests/*) add LocalHistoryQueryCLITests ;;
           Sources/LocalHistoryQueryCLI/*) add LocalHistoryQueryCLITests; add LocalHistoryAppTests ;;
@@ -147,29 +237,87 @@ case "$mode" in
           Features/AppleSystemScreenTime/*) add LocalHistoryQueryCLITests; add LocalHistoryAppTests ;;
           Features/Ambiance/*) add AmbianceTests; add LocalHistoryAppTests ;;
           Features/Braise/*) add BraiseCoreTests; add LocalHistoryQueryCLITests; add LocalHistoryAppTests ;;
+          Tests/GoalongGuardCoreTests/*) add GoalongGuardCoreTests ;;
+          Sources/*|Tests/*|Features/*) fast=1 ;;   # not mapped: the fast Core and App tests
         esac
       done <<< "$changed"
       if [[ $fast -eq 1 ]]; then add LocalHistoryCoreTests; add LocalHistoryAppTests; fi
+      if [[ ${#app_sources[@]} -gt 0 && " ${targets[*]-} " != *" LocalHistoryAppTests "* ]]; then
+        if mapped="$(app_test_classes "${app_sources[@]}")"; then
+          count="$(grep -c . <<<"$mapped")"
+          if [[ "$count" -gt "$APP_CLASS_LIMIT" ]]; then
+            echo "make check: $count App test classes name the changed types (> $APP_CLASS_LIMIT): whole App target"
+            add LocalHistoryAppTests
+          else
+            while IFS= read -r cls; do [[ -n "$cls" ]] && classes+=("$cls"); done <<<"$mapped"
+            classes+=("${SMOKE_TESTS[@]}")
+          fi
+        else
+          echo "make check: a changed App source is deleted or declares no type: whole App target"
+          add LocalHistoryAppTests
+        fi
+      fi
+      [[ ${#classes[@]} -gt 0 ]] && classes=($(printf '%s\n' "${classes[@]}" | sort -u))
       patterns=()
       [[ ${#targets[@]} -gt 0 ]] && patterns+=("^($(IFS='|'; echo "${targets[*]}"))\\.")
       [[ ${#classes[@]} -gt 0 ]] && patterns+=("\\.($(IFS='|'; echo "${classes[*]}"))/")
-      if [[ ${#patterns[@]} -eq 0 ]]; then
-        patterns=('^(LocalHistoryCoreTests|LocalHistoryAppTests)\.')
-        echo "make check: no mapped change, running the fast Core and App tests"
+      if [[ ${#patterns[@]} -eq 0 && ${#script_checks[@]} -eq 0 ]]; then
+        # Nothing that builds into the app changed (docs, notes, or nothing since the installed build).
+        classes=("${SMOKE_TESTS[@]}")
+        patterns=("\\.($(IFS='|'; echo "${classes[*]}"))/")
+        echo "make check: no code change in the $scope: smoke tests only (${classes[*]})"
       else
-        echo "make check: from the $scope. targets: ${targets[*]-none}; test classes: ${classes[*]-none}"
+        echo "make check: from the $scope. targets: ${targets[*]-none}; test classes: ${classes[*]-none}; script checks: ${script_checks[*]-none}"
       fi
-      regex="$(IFS='|'; echo "${patterns[*]}")"
-      args+=(--filter "$regex")
-      if [[ -n "${GOALONG_CHECK_DRY_RUN:-}" ]]; then echo "filter-regex: $regex"; exit 0; fi
+      regex=""
+      if [[ ${#patterns[@]} -gt 0 ]]; then regex="$(IFS='|'; echo "${patterns[*]}")"; args+=(--filter "$regex"); fi
+      if [[ -n "${GOALONG_CHECK_DRY_RUN:-}" ]]; then
+        echo "filter-regex: $regex"; echo "script-checks: ${script_checks[*]-}"
+        echo "budget-skips: $(budget_skips | tr '\n' ' ' | sed 's/ $//')"; exit 0
+      fi
+      if [[ ${#script_checks[@]} -gt 0 ]]; then
+        echo "Full log: $check_log"
+        sstatus=0
+        # Like make test: the real environment, not the throwaway test home of the Swift run, and none of
+        # the settings of this run or of make perso (a nested make local fixture would inherit them).
+        clean_env=(env -u GOALONG_TEST_HOME -u CFFIXED_USER_HOME -u GOALONG_CHECK_LOG -u GOALONG_CHECK_BASE
+          -u GOALONG_CHECK_CHANGED -u GOALONG_LOCAL_PERSO -u GOALONG_LOCAL_NO_INSTALL -u GOALONG_LOCAL_OUT
+          -u GOALONG_PERSO_TEST_FILTER -u LOCALHISTORY_LOCAL_TRY_BASE)
+        for chk in "${script_checks[@]}"; do
+          echo "---- script check $chk" >>"$check_log"; from_line="$(wc -l <"$check_log")"
+          case "$chk" in
+            make:*) make -n -f "${chk#make:}" check test perso >>"$check_log" 2>&1 ;;
+            syntax:*.sh) bash -n "${chk#syntax:}" >>"$check_log" 2>&1 ;;
+            syntax:*.py) python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "${chk#syntax:}" >>"$check_log" 2>&1 ;;
+            syntax:*) echo "not checked (no test, no syntax check): ${chk#syntax:}"; continue ;;
+            *.py) "${clean_env[@]}" python3 "$chk" >>"$check_log" 2>&1 ;;
+            *) "${clean_env[@]}" bash "$chk" >>"$check_log" 2>&1 ;;
+          esac
+          if [[ $? -eq 0 ]]; then echo "script check ok: $chk"
+          else
+            echo "script check FAILED: $chk" >&2; sstatus=1
+            tail -n "+$((from_line + 1))" "$check_log" | grep -vE '^ok: ' | tail -15 >&2
+          fi
+        done
+        if [[ -z "$regex" ]]; then
+          elapsed
+          [[ $sstatus -ne 0 ]] && { echo "make check FAILED. Full log: $check_log" >&2; exit 1; }
+          exit 0
+        fi
+        [[ $sstatus -ne 0 ]] && { elapsed; echo "make check FAILED. Full log: $check_log" >&2; exit 1; }
+      fi
     fi
     for slow in "${SLOW_TESTS[@]}"; do args+=(--skip "$slow"); done
-    echo "Slow tests left out (run by make test): ${#SLOW_TESTS[@]}"
+    budget_out=()
+    while IFS= read -r cls; do [[ -n "$cls" ]] && { args+=(--skip "$cls"); budget_out+=("$cls"); }; done < <(budget_skips)
+    echo "Left out (run by make test): ${#SLOW_TESTS[@]} slow tests; time budgets: ${budget_out[*]-none}"
     report_screen
-    swift_test "${args[@]}"; status=$?
+    echo "Full log: $check_log"
+    guarded xcrun swift test --disable-keychain "${args[@]}" >>"$check_log" 2>&1; status=$?
+    summarize_log "$check_log"
     elapsed
-    [[ $status -ne 0 ]] && exit "$status"
-    ran="$(executed_count "$log")"
+    [[ $status -ne 0 ]] && { echo "make check FAILED (exit $status). Full log: $check_log" >&2; exit "$status"; }
+    ran="$(executed_count "$check_log")"
     echo "Tests executed: $ran"
     if [[ "$ran" -eq 0 ]]; then
       echo "error: make check ran 0 tests: the filter matched nothing. Use FILTER=<Class> or make test." >&2
@@ -206,7 +354,7 @@ case "$mode" in
         export GOALONG_SHARING_SNAPSHOTS="$out/sharing"
         for pair in BRAISE:braise AMBIANCE:ambiance CONCENTRATION_HUB:concentration-hub BLOCKING:blocking \
           ANALYTICS:analytics JEV_CONTEXT:jev-context JEV_EFFECTS:jev-effects MENUBAR:menubar \
-          CONCENTRATION:concentration TIMER:timer; do
+          CONCENTRATION:concentration TIMER:timer PERSO_STATUS:perso-status M2_MOCKUP:m2-mockup T057_M1:t057-m1; do
           mkdir -p "$out/${pair#*:}"; export "GOALONG_${pair%%:*}_SNAPSHOTS=$out/${pair#*:}"
         done
         mkdir -p "$out/brand" "$out/design-audit" "$out/sharing" "$out/focus-ui"
@@ -226,7 +374,7 @@ case "$mode" in
     }
     run_group brand goalong-brand 'GoalongBrandRenderingTests|GoalongTrustRenderingTests|GoalongDesignAuditRenderingTests|GoalongControlsInteractionTests'
     run_group sharing goalong-sharing-home 'GoalongWebsiteSharingRenderingTests'
-    run_group other goalong-test 'BraisePageRenderingTests|AmbiancePageRenderingTests|ConcentrationHubRenderingTests|BlockingPageRenderingTests|GoalongAnalyticsRenderingTests|JevProcrastinationRenderingTests|JevEffectsRenderingTests|GoalongDisclosureInteractionTests|MenuBarPanelRenderingTests|BlockingActivationRegressionTests|ConcentrationRenderingTests|BlockingTimerTests'
+    run_group other goalong-test 'BraisePageRenderingTests|AmbiancePageRenderingTests|ConcentrationHubRenderingTests|BlockingPageRenderingTests|GoalongAnalyticsRenderingTests|JevProcrastinationRenderingTests|JevEffectsRenderingTests|GoalongDisclosureInteractionTests|MenuBarPanelRenderingTests|BlockingActivationRegressionTests|ConcentrationRenderingTests|BlockingTimerTests|PersoUpdateStatusTests|SettingsSearchAndSessionChoiceTests|T057M1MockupTests'
     echo "----"
     skips="$(grep -c "' skipped (" "$log" || true)"
     echo "Render output: $out"

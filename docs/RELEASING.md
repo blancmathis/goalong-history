@@ -1,7 +1,37 @@
 # Releasing the single Goalong app
 
-The public app is one universal Community Build (pinned Apple Development identity, team 2L5SSLPX46; not Apple-notarized). Every
-successful `main` push runs tests, builds arm64/x86_64 and publishes an authenticated update.
+The public app is one universal Community Build (pinned Apple Development identity, team 2L5SSLPX46; not Apple-notarized).
+
+## Sync code
+
+Keep one durable branch, `main`. Work locally and integrate through the required GitHub checks.
+The required `prepare` check builds the PR merge tree for Apple Silicon and Intel with ad-hoc
+integrity signatures and the committed Sparkle public key. It checks the ZIP, the extracted app
+and helpers, and the disk image. This job has read-only repository access, uses no release
+credentials, uploads no package and creates no release draft. Its result cannot serve as signing input.
+Pushing a branch, merging to `main`, and pushing a tag never publish a release.
+Installing locally with `make local` leaves the remote branches unchanged.
+
+## Publish only on explicit owner request
+
+Verify the current `main` revision and its checks. In Actions, select **Continuous Community macOS release**,
+choose **main**, enter the reviewed commit in **expected_sha** and check **publish**. Leaving **expected_sha**
+empty selects the revision GitHub assigns to that manual run. The equivalent command for a reviewed SHA is
+
+```sh
+gh workflow run continuous-release.yml --repo blancmathis/goalong-history --ref main -f publish=true -f "expected_sha=${REVIEWED_SHA:?Set the reviewed main commit}"
+```
+
+The workflow rechecks the remote revision and builds from source unless a matching, previously
+signed and attested candidate passes every promotion check. The pinned certificate and authenticated
+Sparkle updates are mandatory in both cases. If the hosted signing certificate is unavailable,
+follow [the local signing steps](FREE-UPDATES.md). An expired pinned certificate requires a reviewed
+[identity transition](PERMISSION_LIFECYCLE.md) before publication.
+Confirm the final public feed and archive verification before reporting delivery.
+For a separate stable GitHub release, use **Community macOS release** on **main**, supply **version** and
+confirm **publish**. The workflow creates the version tag at the approved commit.
+
+## Signing and verification
 
 Required GitHub secrets are `SPARKLE_PRIVATE_ED_KEY` and `SPARKLE_PUBLIC_ED_KEY` (the public
 key may alternatively be a repository variable for compatibility), plus `MACOS_SIGNING_CERTIFICATE_P12`
@@ -24,7 +54,7 @@ releases; workflow-local run numbers cannot safely order two workflows. Attempts
 Do not revert to `5000.x.y`: public `20260912.4` installs compare newer than that old range.
 Marketing versions alone cannot fix detection. Superseded or non-main runs cannot replace the feed.
 
-Before publication run `swift test`, `python3 scripts/test_update_policy.py`,
+Before publication run `make test`, `python3 scripts/test_update_policy.py`,
 `python3 scripts/test_site_submission_policy.py`, `scripts/verify_source_security.sh` and the
 release/signing script checks. Export integration tests run under UTC, America/Chicago and Europe/Paris;
 their synthetic fixtures must use the runtime timezone, while DST-specific fixtures remain fixed.

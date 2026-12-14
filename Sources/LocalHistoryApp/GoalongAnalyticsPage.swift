@@ -29,6 +29,8 @@ struct GoalongAnalyticsPage: View {
     @ObservedObject private var work = GoalongWorkStore.shared
     @ObservedObject private var agent = GoalongWorkAgent.shared
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
+    @ObservedObject private var dayPlan = DayPlanPresentation.shared
+    @ObservedObject private var concentrationRuntime = ConcentrationRuntime.shared
     @StateObject private var developer = GoalongDeveloperModel()
     @StateObject private var system = GoalongSystemSourcesModel()
     /// The last complete read of calls, agenda, devices, Health and note, with its day; kept while the next one runs.
@@ -88,10 +90,7 @@ struct GoalongAnalyticsPage: View {
     private var recordingInterrupted: Bool { !previewActive && runtimeStore.runtime.storageFailure != nil }
     private var shareBlockedReason: String? {
         guard !previewActive else { return nil }
-        // Paused: nothing is read, so there is nothing to share yet (same grey button as an empty day).
-        if analytics.paused { return "Tout l’enregistrement suspendu : rien à partager pour l’instant" }
-        guard let payload = analytics.payload, selection.matches(payload, preview: false) else { return nil }
-        return payload.current.observedSeconds > 0 ? nil : "Rien à partager ce jour-là"
+        return selection.shareBlockedReason(payload: analytics.payload, paused: analytics.paused, readFailed: analytics.error != nil)
     }
     private var selection: GoalongActivityNavigation { previewActive ? previewNavigation : navigation }
     private var selectionID: String { "\(selection.day.timeIntervalSince1970)|\(selection.period)|\(previewActive)" }
@@ -120,10 +119,14 @@ struct GoalongAnalyticsPage: View {
                     onToday: { updateSelection { $0.today() } },
                     onReturn: { updateSelection { $0.restorePeriod() } },
                     onShare: {
-                        guard !previewActive else { return }
+                        guard !previewActive, selection.period == 1, shareBlockedReason == nil else { return }
                         model.selectDay(selection.day)
                         navigationStore.showingWebsiteShare = true
-                    })
+                    },
+                    // T-057 M1: the plan and the recap one click away; « Bilan » leads once today's plan is over.
+                    onPlan: previewActive || planController == nil ? nil : { openDayPlan() },
+                    onRecap: previewActive ? nil : { openRecap(selection.day) },
+                    endOfDayHint: endOfDayHint)
                 Rectangle().fill(LHTheme.separator).frame(height: 1)
             }
             ScrollViewReader { scroller in
@@ -140,8 +143,7 @@ struct GoalongAnalyticsPage: View {
                         if analytics.paused {
                             // R-74 (R9C-39): the window's pause banner holds the title and the one resume button;
                             // the page only says what the pause means for these figures.
-                            // Lot 2b: nothing repeats « Vos durées reviennent ici » (the banner and the sidebar say it).
-                            if analytics.payload != nil {
+                            if showsContent {
                                 GoalongNote("Chiffres figés pendant la pause : ils seront actualisés dès la reprise.", symbol: "pause.circle")
                                     .accessibilityIdentifier("activity-read-paused")
                             }
@@ -159,10 +161,11 @@ struct GoalongAnalyticsPage: View {
                         if let payload = analytics.payload, selection.matches(payload, preview: previewActive) {
                             GoalongAnalyticsContent(payload: payload, focusMinutes: $focusMinutes,
                                 lanes: lanes,
-                                workStatus: previewActive ? .preview : workStatus,
+                                workStatus: previewActive ? .preview : workStatus(for: payload.current),
                                 recording: previewActive ? nil : recordingKind,
                                 storageStop: previewActive ? nil : runtimeStore.runtime.storageFailure.map {
-                                    GoalongActivityEmptyCopy.StorageStop(kind: $0, since: runtimeStore.runtime.storageInterruptedSince)
+                                    GoalongActivityEmptyCopy.StorageStop(kind: $0, since: runtimeStore.runtime.storageInterruptedSince,
+                                        loss: runtimeStore.runtime.storageLoss)
                                 },
                                 onDay: { day in updateSelection { $0.openDay(day) } },
                                 onWork: { showingWork = true },
@@ -170,6 +173,7 @@ struct GoalongAnalyticsPage: View {
                                 // No button starts the classification here: Activité shows where it stands and asks only what it needs.
                                 onClarify: { showingClarify = true },
                                 onHistory: { openHistory(selection.day) },
+                                onRetry: refresh,
                                 onProjects: { if !previewActive { showingAnalysisChoice = true } },
                                 onHistoryDay: openHistory,
                                 onRecap: openRecap,
@@ -179,7 +183,9 @@ struct GoalongAnalyticsPage: View {
                                 // traced); a thread traces again when the switch count moved since it last showed.
                                 .environment(\.goalongTraceGeneration, traceCounter.generation(for: selectionID))
                         } else if analytics.paused {
-                            EmptyView()
+                            GoalongEmptyState(title: "Période en attente de lecture", kind: .notYet,
+                                message: "Goalong lira les observations de cette période sur ce Mac à la reprise de l’enregistrement.")
+                                .accessibilityIdentifier("activity-read-paused")
                         } else if analytics.error == nil && !loadRequest.permitsLoading {
                             HStack(alignment: .center, spacing: 12) {
                                 GoalongNote("Lecture en attente : les lectures privées restent suspendues lorsque vous utilisez une autre application.",
@@ -243,6 +249,19 @@ struct GoalongAnalyticsPage: View {
         .sheet(isPresented: $showingWork) { GoalongWorkSheet(model: model).goalongControls()
             .goalongDismissOnOutsideClick(isDirty: { JevWorkContextControls.hasUnsavedDefinition },
                                           onCancel: { JevWorkContextControls.discardUnsaved(); showingWork = false }) }
+        .sheet(isPresented: $dayPlan.shown) {
+            if let controller = planController {
+                DayPlanSheet(controller: controller,
+                             onAdd: {
+                                 dayPlan.shown = false
+                                 controller.requestDayPlan()
+                                 model.selectSection(.concentration)
+                             },
+                             onRecap: { dayPlan.shown = false; openRecap(GoalongToday.now) },
+                             onClose: { dayPlan.shown = false })
+                    .goalongControls().goalongDismissOnOutsideClick()
+            }
+        }
         .sheet(isPresented: $showingClarify) { GoalongWorkClarifySheet(states: workStates).goalongControls().goalongDismissOnOutsideClick() }
         .taskWhenShown(id: "\(selectionID)|\(revision)|\(agent.isRunning)|\(work.backgroundConsent)|\(work.revision)|\(work.definition.revision)") {
             if !previewActive { workStates.load(day: selection.day, period: selection.period) }
@@ -345,12 +364,14 @@ struct GoalongAnalyticsPage: View {
             if !enabled { showingPreview = false; previewNavigation = GoalongActivityNavigation() }
         }
         .onDisappear {
-            showingPreview = false
+            if showingPreview || developerMode {
+                showingPreview = false
+                previewNavigation = GoalongActivityNavigation()
+            }
             showingAnalysisChoice = false
             reviewRequest = nil
             showingWork = false
             showingClarify = false
-            previewNavigation = GoalongActivityNavigation()
         }
         .onChange(of: work.verdicts) { _ in
             // Re-applies the verdicts to cached days; no journal is read again.
@@ -452,7 +473,7 @@ struct GoalongAnalyticsPage: View {
                                      detail: "Applications, sites et saisie : la source du temps actif.",
                                      actionTitle: macState == .off ? "Activer…" : macState == .needsPermission ? "Autorisations…" : nil,
                                      action: macState == .off ? settings
-                                        : { model.selectSection(.settings); navigationStore.settingsPane = .permissions })]
+                                        : { model.openSettingsPane(.permissions) })]
         rows += systemRows(settings: settings)
         if !ai {
             rows.append(.init(id: "agents", title: "Conversations d’agents", state: .off,
@@ -566,9 +587,11 @@ struct GoalongAnalyticsPage: View {
         return rows
     }
 
-    private var workStatus: GoalongWorkStatus {
-        let snapshot = workStates.snapshot
-        let now = Date()
+    private func workStatus(for period: GoalongLocalAnalytics.Period) -> GoalongWorkStatus {
+        let states = workStates.snapshot(for: selection.day, period: selection.period)
+        let issue = states?.issue(activeSeconds: period.activeSeconds)
+        let snapshot = issue == nil ? states : nil
+        let now = GoalongToday.now
         let usageToday = work.usage.day(GoalongWorkAgent.dayString(now))
         let lastPass = work.usage.days.values.compactMap(\.lastCallAt).max()
         let line = GoalongWorkPassLine.line(isRunning: agent.isRunning, progress: agent.progress,
@@ -580,7 +603,7 @@ struct GoalongAnalyticsPage: View {
             classifiesOnOpen: work.backgroundConsent && agent.readiness == .ready,
             definitionText: GoalongWorkDefinitionText.sentence(JevWorkContextStore.shared.context),
             counts: snapshot?.counts,
-            seconds: snapshot?.seconds ?? [:], passLine: line,
+            seconds: snapshot?.seconds ?? [:], passLine: issue == nil ? line : nil, stateIssue: issue,
             scopeNote: (snapshot?.dayCount ?? 1) > 1 ? "Les \(snapshot?.dayCount ?? 1) derniers jours de la période." : nil,
             unclassifiedSeconds: GoalongWorkStatus.unclassifiedSeconds(snapshot?.seconds, dayCount: snapshot?.dayCount))
     }
@@ -648,6 +671,22 @@ struct GoalongAnalyticsPage: View {
         guard !previewActive else { return }
         model.selectDay(day)
         model.selectSection(.history)
+    }
+    /// Today's plan lives in Concentration: no module, no button.
+    private var planController: ConcentrationController? {
+        GoalongModuleStore.shared.isEnabled(.concentration) ? concentrationRuntime.controller : nil
+    }
+    private var endOfDayHint: String? {
+        let now = GoalongToday.now
+        guard !previewActive, Calendar.current.isDate(selection.day, inSameDayAs: now),
+              DayPlanDigest.recapIsMain(plan: planController?.plan, now: now) else { return nil }
+        let days = analytics.payload.flatMap { selection.matches($0, preview: false) ? $0.current.days : nil } ?? []
+        let today = days.first { Calendar.current.isDate($0.date, inSameDayAs: now) }
+        return DayPlanDigest.endOfDayLine(workSeconds: today.map { $0.seconds(.work) })
+    }
+    private func openDayPlan() {
+        planController?.refresh()
+        dayPlan.shown = true
     }
     private func openRecap(_ day: Date) {
         guard !previewActive else { return }

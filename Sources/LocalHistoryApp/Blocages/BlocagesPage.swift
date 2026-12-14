@@ -6,6 +6,8 @@ import SwiftUI
 /// Écran rouge) are aliases of this one page. `redScreen` lands on the rules: the red ranges are rules (T-050 point 13).
 enum BlocagesTarget: Hashable {
     case top, lists, sessions, redScreen, jev
+    /// Local destinations in the page menu. They never select a different sidebar entry.
+    case current, plan, protection
 
     init(_ section: DashboardSection) {
         switch section {
@@ -52,9 +54,10 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
                             target: BlocagesTarget(navigationStore.selectedSection), request: requests,
                             onOpenRecording: { model.openRecordingSettings() },
                             onOpenWork: { model.selectSection(.work) },
+                            onOpenModules: { model.openSettingsPane(.modules) },
                             onRuleClosed: { model.blockRuleEditorClosed() })
             .onReceive(navigationStore.sectionRequests) { section in
-                if BlocagesTarget(section) != .top { requests += 1 }
+                if section == .blocking || BlocagesTarget(section) != .top { requests += 1 }
             }
     }
 }
@@ -74,11 +77,14 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     var sessionDraft: FocusComposerDraft?
     var onOpenRecording: () -> Void
     var onOpenWork: () -> Void
+    var onOpenModules: () -> Void
     /// The editor of a rule closed, by any way (button, Échap, a link that leaves the page).
     var onRuleClosed: () -> Void
     @State private var open: Set<BlocagesFold>
     @State private var editing: BlockRuleEditor.Subject?
     @State private var editingList: UUID?
+    @State private var jump: BlocagesRequest?
+    @Environment(\.goalongReduceMotion) private var reduceMotion
     @ObservedObject private var surveillance = JevSurveillanceStore.shared
     /// The prepared sessions (T-050 B2). Renders give their own store.
     let preparedStore: PreparedSessionStore
@@ -86,10 +92,10 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     init(blocking: BlockingController?, braise: BraiseController?, focus: ConcentrationController?,
          now: Date? = nil, measures: [FocusItemMeasure]? = nil, target: BlocagesTarget = .top, request: Int = 0,
          sessionDraft: FocusComposerDraft? = nil, open: Set<BlocagesFold> = [], editing: BlockRuleEditor.Subject? = nil,
-         preparedStore: PreparedSessionStore = .shared,
+         preparedStore: PreparedSessionStore? = nil,
          onOpenRecording: @escaping () -> Void = {}, onOpenWork: @escaping () -> Void = {},
-         onRuleClosed: @escaping () -> Void = {}) {
-        self.preparedStore = preparedStore
+         onOpenModules: @escaping () -> Void = {}, onRuleClosed: @escaping () -> Void = {}) {
+        self.preparedStore = preparedStore ?? .shared
         self.blocking = blocking
         self.braise = braise
         self.focus = focus
@@ -100,34 +106,58 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
         self.sessionDraft = sessionDraft
         self.onOpenRecording = onOpenRecording
         self.onOpenWork = onOpenWork
+        self.onOpenModules = onOpenModules
         self.onRuleClosed = onRuleClosed
-        _open = State(initialValue: open)
+        _open = State(initialValue: Self.opensPlan(focus?.requestedEditor) ? open.union([.plan]) : open)
         _editing = State(initialValue: editing)
     }
 
     var body: some View {
         TimelineView(.periodic(from: Date(), by: 30)) { context in // wall: display tick
             let now = self.now ?? GoalongToday.timeline(context.date)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: LHTheme.sectionSpacing) {
-                        header
-                        live(now: now)
-                        rules(now: now).id(BlocagesTarget.top)
-                        lists(now: now).id(BlocagesTarget.lists)
-                        sessions(now: now, proxy: proxy).id(BlocagesTarget.sessions)
-                        protection
+            VStack(spacing: 0) {
+                header
+                Rectangle().fill(LHTheme.separator).frame(height: 1)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: LHTheme.sectionSpacing - 16) {
+                            destination(.current) { live(now: now) }
+                            destination(.top) { rules(now: now) }
+                            destination(.lists) { lists(now: now) }
+                            destination(.sessions) { sessions(now: now, proxy: proxy) }
+                            destination(.protection) { protection }
+                        }
+                        .font(.system(size: 13))
+                        .frame(maxWidth: LHTheme.readableWidth, alignment: .leading)
+                        .padding(.horizontal, LHTheme.pageInset).padding(.bottom, LHTheme.pageBottomInset)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .font(.system(size: 13))
-                    .frame(maxWidth: LHTheme.readableWidth, alignment: .leading)
-                    .padding(.horizontal, LHTheme.pageInset).padding(.top, 28).padding(.bottom, LHTheme.pageBottomInset)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .onAppearWhenShown { go(target, proxy: proxy) }
+                    .onChange(of: BlocagesRequest(target: target, count: request)) { value in go(value.target, proxy: proxy) }
+                    // A direct request from the menu or search must find the stop controls, even on a kept page.
+                    .onChange(of: request) { _ in if target == .top { jumpTo(.current) } }
+                    .onChange(of: jump) { request in
+                        guard let destination = request?.target else { return }
+                        withAnimation(reduceMotion ? nil : LHTheme.settle) {
+                            if destination == .plan, focus != nil {
+                                proxy.scrollTo("plan", anchor: .top)
+                            } else {
+                                proxy.scrollTo(destination == .plan ? .sessions : destination, anchor: .top)
+                            }
+                        }
+                    }
+                    .taskWhenShown(id: jump) {
+                        guard let current = jump else { return }
+                        try? await Task.sleep(nanoseconds: 1_600_000_000)
+                        if jump == current { jump = nil }
+                    }
                 }
-                .onAppearWhenShown { go(target, proxy: proxy) }
-                .onChange(of: BlocagesRequest(target: target, count: request)) { value in go(value.target, proxy: proxy) }
             }
         }
         .background(LHTheme.pageBackground)
+        // The fixed header is now a sibling of the scroll view. Keep the page identifier on
+        // its own container so it cannot replace either header control's identifier.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("blocages-page")
         // « Relancer » from the menu bar or the shortcut, when the session needs the window (a protected stop).
         .onReceive(preparedStore.$request) { session in
@@ -154,11 +184,28 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
         }
     }
 
-    /// A link to an old page lands on its part of this page. The plain entry keeps the scroll where it was.
+    // Scrolling can be a no-op on a large display. Show where the menu landed even then.
+    private func destination(_ id: BlocagesTarget, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            .background(GoalongTargetHighlight(active: jump?.target == id).padding(-8))
+            .padding(.top, 16).id(id)
+    }
+
+    private func jumpTo(_ id: BlocagesTarget) {
+        if id == .plan { open.insert(.plan) }
+        jump = BlocagesRequest(target: id, count: (jump?.count ?? 0) + 1)
+    }
+
+    /// A link to an old page lands on its part. Merely reopening the window keeps the scroll position.
     private func go(_ target: BlocagesTarget, proxy: ScrollViewProxy) {
         guard target != .top else { return }
         // Jev is a rule: its link (menu bar, notification, Réglages) opens the rule, where its settings are.
         if target == .jev { editing = .jev; return }
+        if target == .sessions, Self.opensPlan(focus?.requestedEditor) {
+            open.insert(.plan)
+            DispatchQueue.main.async { proxy.scrollTo("plan", anchor: .top) }
+            return
+        }
         let anchor = Self.anchor(target)
         DispatchQueue.main.async { proxy.scrollTo(anchor, anchor: .top) }
     }
@@ -168,15 +215,56 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
         target == .redScreen ? .top : target
     }
 
+    static func opensPlan(_ request: FocusPanel.Kind?) -> Bool {
+        request == .agenda || request == .morning
+    }
+
+    static func planSummary(_ plan: FocusPlan) -> String {
+        let slots = plan.agenda?.slots.count ?? 0
+        let processes = (plan.processes ?? []).filter { !$0.status.isFinished }.count
+        let left = plan.items.filter { $0.status == .open }.count
+        if slots > 0 || processes > 0 {
+            var parts: [String] = []
+            if slots > 0 { parts.append(slots == 1 ? "1 créneau" : "\(slots) créneaux") }
+            if left > 0 { parts.append(left == 1 ? "1 action à faire" : "\(left) actions à faire") }
+            if processes > 0 { parts.append("\(processes) processus") }
+            return parts.joined(separator: " · ")
+        }
+        if plan.items.isEmpty { return "Vide" }
+        return left == 0 ? "Tout est fait" : "\(left) à faire"
+    }
+
     private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Garde-fous").goalongPageTitle()
-                Text("Ce que Goalong bloque, quand, et ce qu’il faut pour l’arrêter.")
-                    .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+        HStack(spacing: 12) {
+            Text("Garde-fous").goalongPageTitle()
             Spacer(minLength: 8)
+            Menu {
+                Button("En cours") { jumpTo(.current) }
+                Button("Règles") { jumpTo(.top) }
+                Button("Listes") { jumpTo(.lists) }
+                Button("Séances") { jumpTo(.sessions) }
+                if focus != nil { Button("Plan du jour") { jumpTo(.plan) } }
+                Button("Protection") { jumpTo(.protection) }
+                Divider()
+                Button(Self.protectionSubtitle, action: onOpenModules)
+                    .accessibilityIdentifier("blocages-open-modules")
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Aller à").font(.system(size: 13, weight: .medium))
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(LHTheme.secondaryText)
+                }
+                .padding(.horizontal, 12).frame(minHeight: 30).goalongControlSurface()
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel("Aller à une section de Garde-fous")
+            .accessibilityIdentifier("blocages-jump")
+            .help("Aller directement aux règles, aux listes, aux séances ou à la protection")
+            Button("Bloquer maintenant…") { editing = .quickBlock }
+                .buttonStyle(LHSecondaryButtonStyle()).fixedSize()
+                .help("Bloquer des sites ou des apps maintenant, pour une durée au choix")
+                .accessibilityLabel("Bloquer maintenant…")
+                .accessibilityIdentifier("blocages-quick-block")
             // Lot 4 (13): the one lime action of the page sits in the header, like the other pages' actions.
             // ⌘N only opens the rule editor: nothing is written until the rule is saved there.
             Button { editing = .new } label: { Label("Nouvelle règle", systemImage: "plus") }
@@ -185,6 +273,9 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
                 .help("Nouvelle règle (⌘N)")
                 .accessibilityIdentifier("blocages-new-rule")
         }
+        .frame(maxWidth: LHTheme.readableWidth, alignment: .leading)
+        .padding(.horizontal, LHTheme.pageInset).padding(.top, 28).padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: En cours
@@ -205,7 +296,7 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     // MARK: Règles
 
     private func rules(now: Date) -> some View {
-        GoalongSection(title: "Règles", subtitle: "Une règle dit quand bloquer, quoi, et ce qu’il faut pour l’arrêter.", content: {
+        GoalongSection(title: "Règles", content: {
             ObservedOptional(object: blocking) { blocking in
                 ObservedOptional(object: braise) { braise in
                     BlocagesRuleList(rules: BlockRules.current(blocking: blocking, braise: braise,
@@ -225,12 +316,14 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
                 BlockingListsSection(controller: blocking, now: now, editing: $editingList)
             } else {
                 GoalongSection(title: "Listes") {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Les listes de sites et d’apps à bloquer viennent du module Garde-fous.")
+                    HStack(spacing: 16) {
+                        Text("Regroupez les sites et les apps à bloquer ensemble.")
                             .foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Activer Garde-fous") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
-                            .buttonStyle(LHSecondaryButtonStyle())
+                        Spacer(minLength: 0)
+                        Button("Activer les listes") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
+                            .buttonStyle(LHSecondaryButtonStyle()).fixedSize()
+                            .help("Activer le blocage de sites et d’apps dans Garde-fous")
                             .accessibilityIdentifier("module-enable-blocking")
                     }
                 }
@@ -248,7 +341,8 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     @ViewBuilder private func sessions(now: Date, proxy: ScrollViewProxy) -> some View {
         if let focus {
             BlocagesSessions(controller: focus, now: now, measures: measures, open: $open, proxy: proxy,
-                             draft: sessionDraft, prepared: prepared, onStart: { editing = .session($0) })
+                             draft: sessionDraft, prepared: prepared, planHighlighted: jump?.target == .plan,
+                             onStart: { editing = .session($0) })
         } else {
             BlocagesSessionsOff(prepared: prepared)
         }
@@ -265,10 +359,11 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
 
     // MARK: Protection
 
-    static let protectionSubtitle = "Ce qui empêche de contourner un blocage."
+    static let protectionSubtitle = "Activer ou désactiver Garde-fous…"
     static let redSafetyTitle = "Secours de l’écran rouge"
-    /// The empty list of rules: the rule of Jev stays under it, so it says « autre » (T-050 point 15).
-    static let noRuleText = "Aucune autre règle. Partez d’un modèle, ou de « Nouvelle règle » : toujours, à des horaires, ou le temps d’une séance."
+    /// Only call it an « autre règle » when the member has already authorized Jev.
+    static let noRuleText = "Aucune autre règle. Ajoutez des horaires ou choisissez un modèle."
+    static let firstRuleText = "Pour bloquer à heures fixes, créez une règle ou choisissez un modèle."
 
     static let continuityOffText = "Goalong se relance s’il est forcé à quitter. Pour retirer ce service, activez Garde-fous."
     /// The member said « OK » to the reopening (installed Goalong only, never the gallery or a test).
@@ -277,12 +372,12 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     }
 
     private var protection: some View {
-        GoalongSection(title: "Protection", subtitle: Self.protectionSubtitle, trailing: {
+        GoalongSection(title: "Protection", trailing: {
             if let blocking { BlockingProtectionPill(controller: blocking) }
         }, content: {
             VStack(alignment: .leading, spacing: 4) {
                 if let blocking {
-                    BlocagesFoldView(open: $open, fold: .protection, title: "Mot de passe, navigateurs, garde") {
+                    BlocagesFoldView(open: $open, fold: .protection, title: "Mot de passe et protection des navigateurs") {
                         BlockingProtectionDetails(controller: blocking).environment(\.goalongSectionTitleHidden, true)
                     }
                 } else if Self.continuityRunsWithModuleOff {
@@ -305,6 +400,23 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
                 } else {
                     BlocagesRedOff().padding(.top, 6)
                 }
+                Button(action: onOpenModules) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "gearshape").accessibilityHidden(true)
+                        Text(Self.protectionSubtitle)
+                        Spacer(minLength: 8)
+                        Text("Réglages › Modules").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(LHTheme.tertiaryText).accessibilityHidden(true)
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(minHeight: 36).contentShape(Rectangle())
+                }
+                .buttonStyle(LHNavigationButtonStyle())
+                .help("Ouvrir Réglages › Modules sans modifier les blocages")
+                .accessibilityLabel(Self.protectionSubtitle)
+                .accessibilityHint("Ouvre Réglages, puis Modules")
+                .accessibilityIdentifier("blocages-protection-modules")
             }
         })
     }
@@ -358,7 +470,8 @@ struct BlocagesFoldView<Content: View>: View {
             if let blocking {
                 // « Rien n’est bloqué » only when nothing else runs: a session or the red screen says it better.
                 BlocagesLiveBlocks(controller: blocking, now: now,
-                                   showsHero: blocksLive || (session == nil && !redLive), showsError: showsError)
+                                   showsHero: blocksLive || (session == nil && !redLive), showsError: showsError,
+                                   alongsideSession: session != nil)
             } else if session == nil, !redLive {
                 Text("Rien n’est bloqué.").font(LHTheme.sectionTitleFont).tracking(-0.2)
                     .accessibilityIdentifier("blocages-idle")
@@ -380,6 +493,7 @@ struct BlocagesFoldView<Content: View>: View {
     let now: Date
     let showsHero: Bool
     let showsError: Bool
+    let alongsideSession: Bool
     @State private var stopping: BlockingStopRequest?
     @State private var unlocking: BlockingStopRequest?
 
@@ -391,7 +505,8 @@ struct BlocagesFoldView<Content: View>: View {
                                   onUnlock: { block in
                                       unlocking = BlockingStopRequest(id: block.id, what: unlockText(block.origin, end: block.end))
                                   },
-                                  onExtraBreak: { controller.extraBreakRequest = $0.id })
+                                  onExtraBreak: { controller.extraBreakRequest = $0.id },
+                                  alongsideSession: alongsideSession)
             }
             BlockingScheduledList(controller: controller, now: now,
                                   onTyping: { stopping = BlockingStopRequest(id: $0.id, what: "") },
@@ -437,16 +552,16 @@ struct BlocagesFoldView<Content: View>: View {
     }
 
     private func unlockText(_ origin: BlockSession.Origin, end: Date) -> String {
-        if case .program = origin { return "Cette plage du programme s’arrête pour aujourd’hui. Elle revient la prochaine fois." }
-        return "Débloquer arrête ce blocage prévu jusqu’à \(BlockingFormat.endTime(end))."
+        if case .program = origin { return "Seule la plage en cours s’arrête. Les suivantes sont conservées." }
+        return "Débloquer arrête ce blocage prévu \(BlockingFormat.until(end, now: now))."
     }
 }
 
 // MARK: - Règles
 
-/// The rules, one row each, then the rule of Jev. A row opens the one editor; its switch turns it on at once and off
-/// through its stop (S2, P3); right click and double click give its actions (A8). No rule: the four templates (A1).
+/// Only recurring red-screen rules have an on/off switch. Stopping a list skips the current window.
 @MainActor private struct BlocagesRuleList: View {
+    @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     let rules: [BlockRule]
     let now: Date
     let blocking: BlockingController?
@@ -458,23 +573,26 @@ struct BlocagesFoldView<Content: View>: View {
     @State private var refusal: String?
 
     var body: some View {
+        let monitoringAllowed = consents.isEnabled(.jevMonitoring)
         LHCard(padding: 0) {
             VStack(alignment: .leading, spacing: 0) {
                 if rules.isEmpty {
-                    Text(BlocagesPageContent.noRuleText)
-                        .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, LHTheme.cardInset).padding(.top, 14)
-                        .accessibilityIdentifier("blocages-no-rule")
-                    BlockRuleTemplatesRow(lists: blocking?.lists ?? []) { onEdit(.preset($0)) }
-                        .padding(.horizontal, LHTheme.cardInset).padding(.vertical, 10)
+                    HStack(spacing: 12) {
+                        Text(monitoringAllowed ? BlocagesPageContent.noRuleText : BlocagesPageContent.firstRuleText)
+                            .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("blocages-no-rule")
+                        Spacer(minLength: 0)
+                        BlockRuleTemplatesRow(lists: blocking?.lists ?? []) { onEdit(.preset($0)) }
+                    }
+                    .padding(.horizontal, LHTheme.cardInset).padding(.vertical, 12)
                     GoalongRowDivider(inset: LHTheme.cardInset)
                 }
                 ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
                     row(rule, index: index)
                     GoalongRowDivider(inset: LHTheme.cardInset)
                 }
-                BlocagesJevRow { onEdit(.jev) }
+                BlocagesJevRow(monitoringAllowed: monitoringAllowed) { onEdit(.jev) }
             }
         }
         .sheet(isPresented: Binding(get: { typing != nil }, set: { if !$0 { typing = nil } })) {
@@ -490,17 +608,20 @@ struct BlocagesFoldView<Content: View>: View {
         // password stays in the sheet for another try.
         .sheet(isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })) {
             if let rule = asking {
-                BlockingPasswordPrompt(title: "Éteindre cette règle ?", message: "Son arrêt demande le mot de passe de blocage.",
-                                       actionTitle: "Éteindre",
+                let turnsOffRule = rule.lists.isEmpty && rule.red != nil
+                BlockingPasswordPrompt(title: turnsOffRule ? "Désactiver cette règle ?" : "Arrêter la plage en cours ?",
+                                       message: turnsOffRule ? "Le mot de passe désactive aussi les prochaines plages."
+                                                             : "Le mot de passe arrête cette plage. Les suivantes sont conservées.",
+                                       actionTitle: turnsOffRule ? "Désactiver" : "Arrêter la plage",
                                        submit: { BlockRuleSwitchAction.turnOff(rule, proof: .password($0), blocking: blocking, braise: braise) },
-                                       onClose: { asking = nil })
+                                       onClose: { asking = nil }, deriving: blocking)
                 .goalongControls()
             }
         }
         .alert("Supprimer cette règle ?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Supprimer", role: .destructive) { if let rule = deleting { delete(rule) } }
             Button("Annuler", role: .cancel) {}
-        } message: { Text("Les listes restent. Seules leurs plages à ces heures sont retirées.") }
+        } message: { Text("La règle et ses prochaines plages seront supprimées. Vos listes seront conservées.") }
         .alert(refusal ?? "", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
             Button("OK", role: .cancel) {}
         }
@@ -510,7 +631,8 @@ struct BlocagesFoldView<Content: View>: View {
         let state = BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil)
         return HStack(spacing: 0) {
             Button { onEdit(.rule(rule)) } label: {
-                BlocagesRuleRow(title: rule.summary, summary: rule.title, lock: rule.lock.title, lockSymbol: rule.lock.symbol,
+                BlocagesRuleRow(title: rule.summary, summary: rule.title,
+                                lock: rule.lock.title, lockSymbol: rule.lock.symbol,
                                 state: rule.stateText(now: now), running: rule.isRunning,
                                 pauses: rule.pauseBudget(blocking: blocking))
             }
@@ -519,20 +641,40 @@ struct BlocagesFoldView<Content: View>: View {
             .accessibilityLabel(rule.spokenLabel(now: now) + (rule.pauseBudget(blocking: blocking).map { " \($0)." } ?? ""))
             .accessibilityHint("Ouvre la règle")
             .accessibilityIdentifier("blocages-rule-\(index)")
-            if state != .hidden {
-                Toggle("Règle active", isOn: Binding(get: { state != .off }, set: { toggle(rule, on: $0) }))
+            if state != .hidden, rule.lists.isEmpty, rule.red != nil {
+                Toggle("Règle d’écran rouge active", isOn: Binding(get: { state != .off }, set: { toggle(rule, on: $0) }))
                     .toggleStyle(.goalongSwitchOnly).fixedSize()
-                    .padding(.trailing, LHTheme.cardInset)
+                    .help("Activer ou désactiver cette règle, y compris les prochaines plages")
+                    .accessibilityLabel("Règle d’écran rouge · \(rule.title)")
                     .accessibilityIdentifier("blocages-rule-switch-\(index)")
             }
+            Menu { ruleActions(rule, state: state) } label: {
+                Image(systemName: "ellipsis.circle").font(.system(size: 16)).foregroundStyle(LHTheme.secondaryText)
+                    .frame(width: 32, height: 32).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .padding(.trailing, 10)
+            .help("Actions de la règle")
+            .accessibilityLabel("Actions de la règle · \(rule.summary), \(rule.title)")
+            .accessibilityIdentifier("blocages-rule-actions-\(index)")
         }
-        .contextMenu {
-            Button("Modifier…") { onEdit(.rule(rule)) }
-            Button("Dupliquer…") { onEdit(.preset(BlockRulePreset(copying: rule))) }
-            if state != .hidden { Button(state == .off ? "Allumer" : "Éteindre") { toggle(rule, on: state == .off) } }
-            Divider()
-            Button("Supprimer…", role: .destructive) { deleting = rule }
+        .contextMenu { ruleActions(rule, state: state) }
+    }
+
+    @ViewBuilder private func ruleActions(_ rule: BlockRule, state: BlockRuleSwitch) -> some View {
+        Button("Modifier…") { onEdit(.rule(rule)) }
+        Button("Dupliquer…") { onEdit(.preset(BlockRulePreset(copying: rule))) }
+        if state != .hidden {
+            if rule.lists.isEmpty, rule.red != nil {
+                Button(state == .off ? "Activer la règle" : "Désactiver la règle") { toggle(rule, on: state == .off) }
+            } else {
+                Button(state == .on(stop: .free) ? "Arrêter la plage en cours" : "Arrêter la plage en cours…") {
+                    toggle(rule, on: false)
+                }
+            }
         }
+        Divider()
+        Button("Supprimer la règle…", role: .destructive) { deleting = rule }
     }
 
     /// On: at once. Off: through the rule's stop.
@@ -562,18 +704,15 @@ struct BlocagesFoldView<Content: View>: View {
     let onPick: (BlockRulePreset) -> Void
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { buttons }
-            VStack(alignment: .leading, spacing: 6) { buttons }
-        }
-        .accessibilityElement(children: .contain)
+        Menu { buttons } label: { Label("Modèles", systemImage: "rectangle.stack") }
+        .fixedSize()
+        .help("Commencer avec des horaires ou une durée prédéfinis")
         .accessibilityIdentifier("blocages-templates")
     }
 
     private var buttons: some View {
         ForEach(BlockRulePreset.templates(lists: lists), id: \.id) { preset in
             Button(preset.title) { onPick(preset) }
-                .buttonStyle(LHSecondaryButtonStyle())
                 .accessibilityIdentifier("blocages-template-\(preset.id)")
         }
     }
@@ -599,7 +738,7 @@ private extension BlockRule {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)
                 if Self.canStop(mark.lock) {
-                    Button("Arrêter") {
+                    Button("Arrêter la surveillance") {
                         Self.stop(mark, store: store, now: GoalongToday.now) {
                             JevStopGate.confirm(action: "Arrêter la surveillance", step: $0)
                         }
@@ -629,31 +768,38 @@ private extension BlockRule {
 
 /// The settings that every rule with « Surveillance » shares: consent, connection, work context (T-050 B1 point 8).
 @MainActor struct BlocagesJevRow: View {
-    @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
+    let monitoringAllowed: Bool
     let action: () -> Void
     static let summary = "Accord d’envoi et contexte de travail, communs à chaque règle avec « Surveillance »"
     static let kind = "Réglages communs"
 
     var body: some View {
-        let on = consents.isEnabled(.jevMonitoring)
-        let state = on ? "Autorisée" : "Non autorisée"
+        let state = monitoringAllowed ? "Autorisée" : "Non autorisée"
         Button(action: action) {
-            BlocagesRuleRow(title: BlockRuleEditor.jevTitle, summary: Self.summary, lock: Self.kind,
-                            state: state, running: on)
+            HStack(spacing: 10) {
+                Image(systemName: "eye").foregroundStyle(LHTheme.secondaryText).accessibilityHidden(true)
+                Text(BlockRuleEditor.jevTitle).font(.system(size: 13, weight: .medium))
+                Spacer(minLength: 8)
+                Text(state).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(LHTheme.tertiaryText).accessibilityHidden(true)
+            }
+            .padding(.horizontal, LHTheme.cardInset).frame(minHeight: 44).contentShape(Rectangle())
         }
         .buttonStyle(LHNavigationButtonStyle(cornerRadius: 0))
+        .help(Self.summary)
         .accessibilityLabel("\(BlockRuleEditor.jevTitle). \(Self.summary). \(Self.kind). \(state).")
         .accessibilityHint("Ouvre les réglages")
         .accessibilityIdentifier("blocages-rule-jev")
     }
 }
 
-/// What first, then when, on the left; the stop level (an icon, its name on hover) and the state on the right.
+/// Show the stop condition next to the state, including without a pointer.
 private struct BlocagesRuleRow: View {
     let title: String
     let summary: String
     let lock: String
-    var lockSymbol: String? = nil
+    let lockSymbol: String
     let state: String
     let running: Bool
     /// D1b: « Pauses : 7 min sur 10 aujourd’hui ». Nil = the rule has no pause.
@@ -672,21 +818,13 @@ private struct BlocagesRuleRow: View {
                 }
             }
             Spacer(minLength: 12)
-            HStack(spacing: 8) {
-                if let lockSymbol {
-                    Image(systemName: lockSymbol).font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(LHTheme.secondaryText).help("Arrêt : \(lock)")
-                        .accessibilityLabel("Arrêt : \(lock)")
-                }
-                VStack(alignment: .trailing, spacing: 3) {
-                    if lockSymbol == nil { Text(lock).font(.system(size: 12, weight: .medium)) }
-                    Text(state).font(.system(size: 12, weight: running ? .medium : .regular))
-                        .foregroundStyle(running ? LHTheme.text : LHTheme.secondaryText)
-                }
-                .multilineTextAlignment(.trailing)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(state).font(.system(size: 12, weight: running ? .medium : .regular))
+                    .foregroundStyle(running ? LHTheme.text : LHTheme.secondaryText)
+                Label(lock == BlockLock.free.title ? "Arrêt libre" : lock, systemImage: lockSymbol)
+                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
-            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(LHTheme.tertiaryText).accessibilityHidden(true)
+            .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, LHTheme.cardInset).padding(.vertical, 10)
         .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -705,19 +843,20 @@ private struct BlocagesRuleRow: View {
     @Binding var open: Set<BlocagesFold>
     let proxy: ScrollViewProxy
     let prepared: PreparedSessionsList
+    let planHighlighted: Bool
     let onStart: (FocusComposerDraft) -> Void
     @State private var draft: FocusComposerDraft
     @State private var reviewing = false
     @State private var editingCommitment: FocusCommitmentEditRequest?
     @State private var settingsOpen = false
-    @FocusState private var addFocused: Bool
 
     /// `draft` nil = the remembered one (the app). A render gives a fixed one: it reads no preference.
     init(controller: ConcentrationController, now: Date, measures: [FocusItemMeasure]?, open: Binding<Set<BlocagesFold>>,
-         proxy: ScrollViewProxy, draft: FocusComposerDraft?, prepared: PreparedSessionsList,
+         proxy: ScrollViewProxy, draft: FocusComposerDraft?, prepared: PreparedSessionsList, planHighlighted: Bool,
          onStart: @escaping (FocusComposerDraft) -> Void) {
         _controller = ObservedObject(wrappedValue: controller)
         self.prepared = prepared
+        self.planHighlighted = planHighlighted
         self.now = now
         self.measures = measures
         _open = open
@@ -749,11 +888,11 @@ private struct BlocagesRuleRow: View {
                     GoalongNote(note, tone: .warning).accessibilityIdentifier("concentration-measurement-error")
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    BlocagesFoldView(open: $open, fold: .plan, title: "Plan du jour", summary: planSummary) {
-                        FocusPlanSection(controller: controller, now: now, measures: measures ?? controller.itemMeasures,
-                                         draft: $draft, addFocused: $addFocused, onReview: { reviewing = true })
-                            .environment(\.goalongSectionTitleHidden, true)
+                    BlocagesFoldView(open: $open, fold: .plan, title: "Plan du jour",
+                                     summary: BlocagesPageContent.planSummary(controller.plan)) {
+                        ConcentrationDayView(controller: controller, now: now, onReview: { reviewing = true })
                     }
+                    .background(GoalongTargetHighlight(active: planHighlighted).padding(-8))
                     .id("plan")
                     BlocagesFoldView(open: $open, fold: .commitments, title: "Engagements et limites") {
                         FocusCommitmentsSection(controller: controller, now: now, onEdit: { editingCommitment = $0 })
@@ -792,13 +931,6 @@ private struct BlocagesRuleRow: View {
         }
     }
 
-    private var planSummary: String {
-        let items = controller.plan.items
-        let left = items.filter { $0.status == .open }.count
-        if items.isEmpty { return "Vide" }
-        return left == 0 ? "Tout est fait" : "\(left) à faire"
-    }
-
     /// « Faire maintenant » from a prompt: the morning goes to the plan, the evening opens the review.
     private func openRequested(_ kind: FocusPanel.Kind?) {
         guard let kind else { return }
@@ -808,7 +940,6 @@ private struct BlocagesRuleRow: View {
             open.insert(.plan)
             DispatchQueue.main.async {
                 proxy.scrollTo("plan", anchor: .top)
-                addFocused = true
             }
         }
         controller.dismissEditor()
@@ -829,12 +960,16 @@ private struct BlocagesRuleRow: View {
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     prepared
-                    Text("Les séances de travail, le plan du jour et le bilan du soir viennent du module Concentration.")
-                        .foregroundStyle(LHTheme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Activer Concentration") { GoalongModuleStore.shared.setEnabled(.concentration, true) }
-                        .buttonStyle(LHSecondaryButtonStyle())
-                        .accessibilityIdentifier("module-enable-concentration")
+                    HStack(spacing: 16) {
+                        Text("Travaillez avec un minuteur, des pauses et un bilan.")
+                            .foregroundStyle(LHTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button("Activer les séances") { GoalongModuleStore.shared.setEnabled(.concentration, true) }
+                            .buttonStyle(LHSecondaryButtonStyle()).fixedSize()
+                            .help("Activer les séances et le plan du jour dans Garde-fous")
+                            .accessibilityIdentifier("module-enable-concentration")
+                    }
                 }
             }
         }
@@ -847,7 +982,7 @@ private struct BlocagesRuleRow: View {
 @MainActor struct BlocagesRedOff: View {
     @ObservedObject private var runtime = BraiseRuntime.shared
     /// T-050 point 13: the manual red is in the menu Goalong, the ranges are rules; nothing turns it on « ici ».
-    static let text = "Écran rouge éteint. Il s’allume dans une règle (« Nouvelle règle », bloc « Écran rouge ») ou depuis le menu Goalong."
+    static let text = "Écran rouge éteint. Pour le programmer, choisissez « Nouvelle règle »."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -856,12 +991,15 @@ private struct BlocagesRuleRow: View {
                     .accessibilityIdentifier("blocages-red-failed")
                 Button("Réessayer") { runtime.retry() }.buttonStyle(LHSecondaryButtonStyle())
             } else {
-                Text(Self.text)
-                    .foregroundStyle(LHTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Allumer l’écran rouge") { runtime.setRedScreen(true) }
-                    .buttonStyle(LHSecondaryButtonStyle())
-                    .accessibilityIdentifier("braise-enable")
+                HStack(spacing: 16) {
+                    Text(Self.text)
+                        .foregroundStyle(LHTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Allumer l’écran rouge") { runtime.setRedScreen(true) }
+                        .buttonStyle(LHSecondaryButtonStyle()).fixedSize()
+                        .accessibilityIdentifier("braise-enable")
+                }
             }
         }
     }

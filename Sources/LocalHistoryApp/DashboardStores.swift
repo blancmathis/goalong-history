@@ -73,11 +73,25 @@
             get { storedSelectedSection }
             set { if newValue != storedSelectedSection { storedSelectedSection = newValue } }
         }
-        @Published private var storedSettingsPane: SettingsPane = .home
-        /// R14b: writing the shown value again publishes nothing.
+        /// A kept Settings page follows its pane, without rebuilding all controls when the
+        /// sidebar or the selected day changes. The dashboard still observes all navigation.
+        final class SettingsRoute: ObservableObject {
+            @Published fileprivate(set) var pane: SettingsPane = .home
+            @Published fileprivate(set) var searchRequest = 0
+        }
+        let settingsRoute = SettingsRoute()
+        var canRevealSettingsSearch: Bool { selectedSection == .settings || selectedSection == .work }
+        func revealSettingsSearch() {
+            settingsPane = .home
+            settingsRoute.searchRequest &+= 1
+        }
         var settingsPane: SettingsPane {
-            get { storedSettingsPane }
-            set { if newValue != storedSettingsPane { storedSettingsPane = newValue } }
+            get { settingsRoute.pane }
+            set {
+                guard settingsRoute.pane != newValue else { return }
+                objectWillChange.send()
+                settingsRoute.pane = newValue
+            }
         }
         @Published private var storedShowingWebsiteShare = false
         /// R14b: writing the shown value again publishes nothing.

@@ -3,7 +3,7 @@
 
     struct LocalHistoryOnboardingView: View {
         @Environment(\.colorSchemeContrast) var contrast
-        @Environment(\.accessibilityReduceMotion) var reduceMotion
+        @Environment(\.goalongReduceMotion) var reduceMotion
         let model: DashboardViewModel
         @ObservedObject var alertStore: DashboardAlertCenter
         @ObservedObject var settingsStore: DashboardSettingsState
@@ -20,6 +20,9 @@
         @State var note: String?
         /// Site typed in the exclusions field but not yet added.
         @State var pendingWebsite = ""
+        @State var exclusionsExpanded = false
+        @State private var siteCorrection = 0
+        private static let invalidSite = "Vérifiez le site à exclure. Saisissez un domaine comme exemple.fr ou videz le champ."
         /// Bumped when the global pause changes so the « Prêt » text follows it.
         @State var pauseRevision = 0
         @State var visibleTextDraft = true
@@ -42,19 +45,26 @@
                 Rectangle().fill(LHTheme.separator).frame(width: 1)
                 VStack(spacing: 0) {
                     GoalongGlobalPauseBanner(model: model)
-                    ScrollView {
-                        page
-                            .frame(maxWidth: 680, alignment: .leading)
-                            .padding(.horizontal, LHTheme.pageInset).padding(.top, 40).padding(.bottom, 24)
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
-                            .background(GeometryReader { proxy in
-                                Color.clear.preference(key: OnboardingContentBottomKey.self, value: proxy.frame(in: .global).maxY)
-                            })
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            page
+                                .frame(maxWidth: 680, alignment: .leading)
+                                .padding(.horizontal, LHTheme.pageInset).padding(.top, 28).padding(.bottom, 24)
+                                .frame(maxWidth: .infinity, alignment: .topLeading)
+                                .background(GeometryReader { proxy in
+                                    Color.clear.preference(key: OnboardingContentBottomKey.self, value: proxy.frame(in: .global).maxY)
+                                })
+                        }
+                        .onPreferenceChange(OnboardingContentBottomKey.self) { contentBottom = $0 }
+                        .scrollIndicators(.visible)
+                        .onChange(of: siteCorrection) { _ in
+                            // Validate also runs when the exclusion section was folded after typing.
+                            withAnimation(reduceMotion ? nil : LHTheme.settle) {
+                                reader.scrollTo("onboarding-site", anchor: .center)
+                            }
+                        }
+                        .onChange(of: pendingWebsite) { _ in if note == Self.invalidSite { note = nil } }
                     }
-                    .onPreferenceChange(OnboardingContentBottomKey.self) { contentBottom = $0 }
-                    // The visible scroller says « more below » (UI-11C), with the footer's hairline. No fade or
-                    // shadow: a faded last row read as a disabled switch (UI-12C), and DESIGN §8 has no gradient.
-                    .scrollIndicators(.visible)
                     // The footer is the scroll view's bottom inset, not a block under it: the content runs under its
                     // edge, and scrolled to the end it stops 24 pt above it, on a whole row (UI-12C, screen 19).
                     .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -63,6 +73,11 @@
                             // scrolled to the end (or a short page) the footer sits flat on the page.
                             Rectangle().fill(contentBottom > footerTop + 0.5 ? LHTheme.separator : Color.clear)
                                 .frame(height: 1)
+                            if let note {
+                                GoalongNote(note, tone: .warning)
+                                    .padding(.horizontal, LHTheme.pageInset).padding(.top, 12)
+                                    .accessibilityIdentifier("onboarding-validation-error")
+                            }
                             footer
                         }
                         .background(LHTheme.pageBackground)
@@ -156,7 +171,19 @@
 
         var footer: some View {
             HStack(spacing: 14) {
-                if step != .privacy {
+                if step == .privacy {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(Self.recordingSummary(recording: localRecordingDraft, visibleText: visibleTextDraft))
+                            .font(.system(size: 13, weight: .medium))
+                        Text(localRecordingDraft
+                             ? "Le suivi nécessite les accès macOS. Cette étape n’autorise aucun envoi."
+                             : "Vous pourrez activer le suivi dans Réglages › Enregistrement.")
+                            .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("onboarding-recording-summary")
+                } else {
                     Button("Retour") { note = nil; step = step.previous ?? .privacy }
                         .buttonStyle(LHSecondaryButtonStyle())
                 }
@@ -170,7 +197,9 @@
                         if step == .privacy {
                             // Return in the exclusion field can reach this default button: never drop the typed site.
                             if GoalongOnboardingExclusionEdit.commitPendingWebsite(&pendingWebsite, to: &settingsStore.settingsDraft) == .invalid {
-                                note = "Le site saisi dans les exclusions n’est pas valide (exemple : exemple.fr). Corrigez-le ou videz le champ."
+                                exclusionsExpanded = true
+                                siteCorrection &+= 1
+                                note = Self.invalidSite
                                 return
                             }
                             let choices = GoalongRecordingSetup.Proposal(settings: settingsStore.settingsDraft,
@@ -195,12 +224,18 @@
                     }
                 }
                 .buttonStyle(LHPrimaryButtonStyle())
+                .fixedSize()
                 .keyboardShortcut(.defaultAction)
                 .accessibilityIdentifier("onboarding-continue")
                 .disabled(!checkingSources.isEmpty)
             }
             .controlSize(.large)
-            .padding(.horizontal, LHTheme.pageInset).frame(height: 68)
+            .padding(.horizontal, LHTheme.pageInset).padding(.vertical, 12).frame(minHeight: 68)
+        }
+
+        static func recordingSummary(recording: Bool, visibleText: Bool) -> String {
+            guard recording else { return "Enregistrement local désactivé" }
+            return visibleText ? "Suivi local avec lecture du texte affiché" : "Suivi local sans lecture du texte affiché"
         }
 
         func finishSetup() {

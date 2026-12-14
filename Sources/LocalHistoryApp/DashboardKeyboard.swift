@@ -75,10 +75,13 @@ import Combine
         return found.sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
     }
 
-    /// Lot 2a (4): ⌘F gives the search field of the page the keyboard focus. False when the page has none.
-    @MainActor @discardableResult static func focusSearchField(in window: NSWindow) -> Bool {
-        guard window.attachedSheet == nil, let field = searchFields(in: window).first else { return false }
-        return window.makeFirstResponder(field)
+    /// Prefer the field on screen. Settings also has a search shared by its subpages.
+    @MainActor @discardableResult static func focusSearchField(in window: NSWindow, navigation: DashboardNavigation? = nil) -> Bool {
+        guard window.attachedSheet == nil else { return false }
+        if let field = searchFields(in: window).first { return window.makeFirstResponder(field) }
+        guard let navigation, navigation.canRevealSettingsSearch else { return false }
+        navigation.revealSettingsSearch()
+        return true
     }
 
     /// Reads the real window: focus, sheets, popovers and the search fields.

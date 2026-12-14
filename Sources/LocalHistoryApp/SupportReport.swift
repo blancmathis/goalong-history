@@ -381,6 +381,10 @@ struct SupportReport: Codable {
         RunLoop.main.add(timer, forMode: .common); self.timer = timer
         heartbeat()
     }
+    /// Permission recovery refreshes every two seconds. It only needs the live build comparison,
+    /// without checking free space, account files or the updater on the main thread.
+    var permissionIdentityChanged: Bool { provider?()[.permissionIdentityChanged] == .flag(true) }
+
     func snapshot() -> [SupportKey: SupportValue] {
         var values = provider?() ?? [:]
         values[.liveSnapshotAvailable] = .flag(provider != nil)

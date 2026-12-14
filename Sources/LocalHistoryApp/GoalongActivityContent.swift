@@ -18,11 +18,20 @@ struct GoalongWorkStatus: Equatable {
     var counts: [GoalongWorkState.Bucket: Int]? = nil
     var seconds: [GoalongWorkState.Bucket: TimeInterval] = [:]
     var passLine: GoalongWorkPassLine.Line? = nil
+    var stateIssue: String? = nil
     /// What the counts cover when it is more than one day (« 7 derniers jours »).
     var scopeNote: String? = nil
     /// « À classer » of a one-day view, from the same states as the card (waiting, to clarify, too short); nil
     /// until they are read, or when the view covers several days.
     var unclassifiedSeconds: TimeInterval? = nil
+
+    /// A newer read of work states must never count already classified time twice.
+    func pendingSeconds(available: TimeInterval) -> TimeInterval {
+        guard let unclassifiedSeconds, stateIssue == nil, (0...max(0, available)).contains(unclassifiedSeconds) else {
+            return available
+        }
+        return unclassifiedSeconds
+    }
     static let preview = GoalongWorkStatus()
 
     /// Pure: the time not classified yet, read off the work states of a single day (review of PR #320, finding 9).
@@ -111,6 +120,8 @@ struct GoalongAnalyticsContent: View {
     /// « À préciser (N) » opens the sheet of questions.
     var onClarify: () -> Void = {}
     var onHistory: () -> Void = {}
+    /// « Réessayer » of an unreadable day: reads the sources again (T-057 U1, idea 10).
+    var onRetry: () -> Void = {}
     var onProjects: () -> Void = {}
     var onHistoryDay: (Date) -> Void = { _ in }
     var onRecap: (Date) -> Void = { _ in }
@@ -124,7 +135,7 @@ struct GoalongAnalyticsContent: View {
     @State private var selectedUsage: GoalongActivityUsageItem?
     @State private var exportMessage: String?
     @State private var allTasks = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.goalongReduceMotion) private var reduceMotion
 
     private var current: GoalongLocalAnalytics.Period { payload.current }
     private var isDay: Bool { current.days.count == 1 }
@@ -132,7 +143,7 @@ struct GoalongAnalyticsContent: View {
     private var focusSeconds: Double { current.focusSeconds(minimumMinutes: focusMinutes) }
     private var sparse: Bool { current.activeSeconds > 0 && current.activeSeconds < 600 }
     private var summary: GoalongActivitySummary {
-        GoalongActivitySummary(period: current, previous: payload.previous, now: payload.updatedAt)
+        GoalongActivitySummary(payload: payload)
     }
     private var usageItems: [GoalongActivityUsageItem] {
         GoalongActivityProjection.usage(current, grouping: grouping, previous: payload.previous)
@@ -225,7 +236,8 @@ struct GoalongAnalyticsContent: View {
             // The marks beside the figures above are the thread's legend: no second line of names here.
             if isDay, let day = current.days.first {
                 // The day thread keeps its own 16-pt line above the band, for the pointer's readout.
-                GoalongDayThread(day: day, range: chartDateRange, hourStride: hourStride, showsLegend: false)
+                let range = chartDateRange
+                GoalongDayThread(day: day, range: range, hourStride: Self.strideHours(for: range), showsLegend: false)
                     .padding(.top, 8)
             } else {
                 GoalongThreadWeave(period: current, onDay: onDay, showsLegend: false)
@@ -237,7 +249,7 @@ struct GoalongAnalyticsContent: View {
 
     /// « À classer » of one day: the work states the card counts when read, so both say the same time.
     private func dayUnclassified(_ summary: GoalongActivitySummary) -> Double {
-        workStatus.unclassifiedSeconds ?? summary.unclassifiedSeconds
+        workStatus.pendingSeconds(available: summary.unclassifiedSeconds)
     }
 
     /// What the big figure holds: work once a verdict exists, else the time left to classify, else nothing (words).
@@ -356,7 +368,7 @@ struct GoalongAnalyticsContent: View {
         let running = isDay && !payload.isPreview && current.days.contains { GoalongToday.isToday($0.date) }
         if let bounds = summary.dayBounds {
             // Gaps inside the day change how its figures read; the night around it does not.
-            let missing = current.days.first.map { GoalongActivityGaps(day: $0, from: bounds.start, to: bounds.end).unobservedSeconds } ?? 0
+            let missing = payload.missingObservationSeconds
             return "De \(GoalongActivitySummary.time(bounds.start)) à \(GoalongActivitySummary.time(bounds.end))"
                 + (missing >= 600 ? ", dont \(duration(missing)) non observées" : "")
                 + (running ? ", journée en cours" : "")
@@ -525,26 +537,22 @@ struct GoalongAnalyticsContent: View {
 
     /// The three states of the classification. « À préciser » is the only one that asks for something.
     private func workCard(_ summary: GoalongActivitySummary) -> some View {
-        let clarify = workStatus.counts?[.toClarify] ?? 0
-        return LHCard {
+        LHCard {
             VStack(alignment: .leading, spacing: 14) {
                 GoalongWorkDefinitionText.view(sentence: workStatus.definitionText, onEdit: onWork)
                 Divider()
-                HStack(alignment: .top, spacing: 16) {
-                    stateColumn("Classé", bucket: .classified, id: "activity-state-classified")
-                    stateColumn("En attente du classement automatique", bucket: .waiting, id: "activity-state-waiting")
-                    VStack(alignment: .leading, spacing: 8) {
-                        if clarify > 0 {
-                            Text("Le classement n’a pas su trancher").font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
-                            Button("À préciser (\(clarify))", action: onClarify).buttonStyle(LHPrimaryButtonStyle())
-                                .accessibilityIdentifier("activity-clarify")
-                            Text(duration(workStatus.seconds[.toClarify] ?? 0)).font(.system(size: 12)).monospacedDigit()
-                                .foregroundStyle(LHTheme.secondaryText)
-                        } else {
-                            stateColumn("À préciser", bucket: .toClarify, id: "activity-state-clarify")
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .topLeading)
+                if let issue = workStatus.stateIssue {
+                    GoalongNote(issue, tone: .warning)
+                    Button("Actualiser l’activité", action: onRetry).buttonStyle(LHSecondaryButtonStyle())
+                        .accessibilityIdentifier("activity-retry-classification-read")
+                } else {
+                    workStateColumns
+                    if let seconds = workStatus.seconds[.tooShort], seconds > 0 {
+                        Text("Activités trop courtes pour le classement automatique · \(duration(seconds))")
+                            .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("activity-state-too-short")
+                    }
                 }
                 if let line = workStatus.passLine {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -562,6 +570,26 @@ struct GoalongAnalyticsContent: View {
                 }
             }
         }.accessibilityElement(children: .contain).accessibilityIdentifier("activity-classification")
+    }
+
+    private var workStateColumns: some View {
+        let clarify = workStatus.counts?[.toClarify] ?? 0
+        return HStack(alignment: .top, spacing: 16) {
+            stateColumn("Classé", bucket: .classified, id: "activity-state-classified")
+            stateColumn("En attente du classement automatique", bucket: .waiting, id: "activity-state-waiting")
+            VStack(alignment: .leading, spacing: 8) {
+                if clarify > 0 {
+                    Text("Le classement n’a pas su trancher").font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
+                    Button("À préciser (\(clarify))", action: onClarify).buttonStyle(LHPrimaryButtonStyle())
+                        .accessibilityIdentifier("activity-clarify")
+                    Text(duration(workStatus.seconds[.toClarify] ?? 0)).font(.system(size: 12)).monospacedDigit()
+                        .foregroundStyle(LHTheme.secondaryText)
+                } else {
+                    stateColumn("À préciser", bucket: .toClarify, id: "activity-state-clarify")
+                }
+            }.frame(maxWidth: .infinity, alignment: .topLeading)
+        }
     }
 
     private func tasksSection(_ tasks: [GoalongWorkTask]) -> some View {
@@ -676,7 +704,8 @@ struct GoalongAnalyticsContent: View {
     }
 
     private func exploreCaption(_ item: GoalongActivityDetail) -> String {
-        if item.needsObservations && current.observedSeconds == 0 { return GoalongActivityDetail.noDurationCaption }
+        // A single shared explanation above the first four rows. Their positions and actions stay put.
+        if item.needsObservations && current.observedSeconds == 0 { return "" }
         switch item {
         case .rhythm: return isDay ? "À quel moment, dans quelle app" : "Le détail de chaque jour"
         case .usage: return "Le temps passé dans chaque app et chaque site"
@@ -697,25 +726,12 @@ struct GoalongAnalyticsContent: View {
     /// The key figure of « Couverture et sources »: time without observation inside the day.
     private var coverageCaption: String {
         let summary = self.summary
-        let bounds = activityBounds(summary)
-        let missing = current.days.reduce(0.0) { total, day in
-            guard let range = bounds[day.date] else { return total }
-            return total + GoalongActivityGaps(day: day, from: range.start, to: range.end).unobservedSeconds
-        }
+        let missing = payload.missingObservationSeconds
         if isDay, let range = summary.dayBounds {
             let span = "entre \(GoalongActivitySummary.time(range.start)) et \(GoalongActivitySummary.time(range.end))"
-            return missing >= 60 ? "\(duration(missing)) sans observation \(span)" : "Aucun trou \(span)"
+            return missing >= 1 ? "\(duration(missing)) sans observation \(span)" : "Suivi continu \(span)"
         }
-        return missing >= 60 ? "\(duration(missing)) sans observation pendant les journées" : "Ce que Goalong observe, et pourquoi il manque des heures"
-    }
-
-    /// First and last activity of each day, the bounds every gap is measured in.
-    private func activityBounds(_ summary: GoalongActivitySummary) -> [Date: (start: Date, end: Date)] {
-        var result: [Date: (start: Date, end: Date)] = [:]
-        for day in current.days {
-            if let start = summary.firstActivity(day), let end = day.lastActiveEnd, end > start { result[day.date] = (start, end) }
-        }
-        return result
+        return missing >= 1 ? "\(duration(missing)) sans observation pendant les journées" : "Ce que Goalong observe et les sources disponibles"
     }
 
     /// Named entries, one per question, instead of every view stacked on the page: a two-column index, each entry
@@ -724,8 +740,10 @@ struct GoalongAnalyticsContent: View {
         var entries = exploreItems.map(GoalongExploreEntry.view)
         if offersNote { entries.append(.note) }
         let rows = stride(from: 0, to: entries.count, by: 2).map { Array(entries[$0..<min($0 + 2, entries.count)]) }
-        return GoalongSection(title: isDay ? "Explorer la journée" : "Explorer la période") {
-            VStack(spacing: 0) {
+        let empty = current.observedSeconds == 0
+        return GoalongSection(title: isDay ? "Explorer la journée" : "Explorer la période",
+                              subtitle: empty ? "\(GoalongActivityDetail.noDurationCaption) sur ce Mac." : nil) {
+            LazyVStack(spacing: 0) {
                 ForEach(rows.indices, id: \.self) { index in
                     HStack(alignment: .top, spacing: 24) {
                         ForEach(rows[index]) { entry in exploreEntry(entry) }
@@ -819,7 +837,7 @@ struct GoalongAnalyticsContent: View {
                                        onSettings: lanes.openSettings, onProjects: lanes.chooseProjects)
                 }
             case .coverage:
-                GoalongActivityCoverageSection(period: current, bounds: activityBounds(summary),
+                GoalongActivityCoverageSection(period: current, bounds: summary.activityBounds,
                                                sources: lanes.sources, isPreview: payload.isPreview)
             case .reports:
                 projectsSection
@@ -1041,6 +1059,10 @@ struct GoalongAnalyticsContent: View {
             storage: storageStop)
         VStack(alignment: .leading, spacing: 12) {
             GoalongEmptyState(title: copy.title, kind: copy.kind, message: copy.message) {
+                if copy.offersRetry {
+                    Button("Réessayer", action: onRetry).buttonStyle(LHSecondaryButtonStyle()).disabled(payload.isPreview)
+                        .accessibilityIdentifier("activity-retry-read")
+                }
                 if copy.offersHistory {
                     Button("Consulter l’historique", action: onHistory).buttonStyle(LHSecondaryButtonStyle()).disabled(payload.isPreview)
                 }
@@ -1165,11 +1187,16 @@ enum GoalongActivityEmptyCopy {
         var showsObservationCount = false
         /// R4e-2: a stop, an unreadable day or a missing app is « indisponible »; only a day that may still start is « pas encore ».
         var kind: GoalongStateKind = .notYet
+        /// An unreadable reading is not an empty day: it offers to read again.
+        var offersRetry: Bool { title == GoalongActivityEmptyCopy.unreadableTitle }
     }
+    static let unreadableTitle = "Lecture incomplète"
 
     struct StorageStop: Equatable {
         let kind: CaptureStorageFailureKind
         let since: Date?
+        /// « X interactions non enregistrées entre HH:MM et HH:MM »; nil until something was lost.
+        var loss: CaptureStorageLoss? = nil
     }
 
     /// R-74 (déc. 1): today, recording off, paused or missing a permission, and nothing read: the recording banner
@@ -1209,7 +1236,8 @@ enum GoalongActivityEmptyCopy {
         if isDay && isToday, let storage {
             let stop = storage.since.map { "Aucune donnée depuis \(GoalongUIFormat.time($0))" } ?? "Aucune nouvelle donnée"
             // R-74 (R9C-40): the banner says it resumes on its own and stays visible; this says what it means for the day.
-            let message = "Une absence de données n’est pas une journée à zéro."
+            let message = [storage.loss?.line(), "Une absence de données n’est pas une journée à zéro."]
+                .compactMap { $0 }.joined(separator: ". ")
             // P-2: an unreadable day still says so, with the stop.
             if incompleteDays > 0 {
                 return Copy(title: "Lecture incomplète",

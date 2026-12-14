@@ -230,7 +230,10 @@
 
                 DispatchQueue.main.async {
                     guard let self else { return }
-                    guard !GoalongGlobalPause.isPaused(), self.isActive, self.lifecycleGeneration == generation else {
+                    // A return to this page can already have started a replacement read.
+                    // The preceding visit no longer owns its busy indicator.
+                    guard self.lifecycleGeneration == generation, self.isActive, self.accessEnabled else { return }
+                    guard !GoalongGlobalPause.isPaused() else {
                         self.isBusy = false
                         return
                     }
@@ -279,16 +282,14 @@
             } else {
                 stopRefreshTimer()
                 isBusy = false
-                summary = nil
-                unfilteredSummary = nil
+                clearSelectedSummary()
                 availableDevices = []
-                latestAppleUpdate = nil
+                deviceSourceLabels = [:]
                 status = AppleSystemScreenTimeStatus(
                     kind: .noAppleData,
                     title: "Temps d’écran Apple désactivé",
                     message: "Activez cette source pour que Goalong lise les données locales protégées d’Apple."
                 )
-                storageState = .directAppleRead
             }
         }
 

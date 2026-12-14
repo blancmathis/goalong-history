@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Outbound-only owner-Mac deploy coordinator. No GitHub runner or feed writes."""
+"""One-shot owner-Mac build or explicit publication of one approved main commit."""
 import argparse
 import atexit
 import concurrent.futures
@@ -33,7 +33,9 @@ def main():
     parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--sha", help="Exact commit for a build-only measurement")
     parser.add_argument("--run-id", type=int, help="CI run ID namespace for build-only measurement")
-    parser.add_argument("--build-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--build-only", action="store_true")
+    mode.add_argument("--publish", metavar="MAIN_SHA", help="Publish exactly this current main commit")
     parser.add_argument("--retry", action="store_true", help="Explicitly retry a previously attempted main SHA")
     args = parser.parse_args()
     if sys.platform != "darwin" or os.getuid() == 0:
@@ -64,10 +66,12 @@ def main():
     if output(["git", "remote", "get-url", "origin"]) != f"https://github.com/{REPO}.git":
         raise ValueError("Unexpected source repository")
     remote = output(["git", "ls-remote", "origin", "refs/heads/main"]).split()[0]
-    revision = args.sha or remote
+    revision = (args.sha or remote) if args.build_only else args.publish
     import re
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         parser.error("Expected a complete source SHA")
+    if not args.build_only and revision != remote:
+        parser.error("The approved revision must be the current origin/main commit")
     state_file = state / "state.json"
     previous = json.loads(state_file.read_text()) if state_file.exists() else {}
     if not args.build_only and not args.retry and previous.get("lastAttempted") == revision:
@@ -180,7 +184,8 @@ def main():
         if args.build_only:
             command("staging-archive", ["ditto", "-c", "-k", "--keepParent", "--norsrc", str(dist / "Goalong History.app"), str(dist / "Goalong-History-macOS-universal.zip")], cwd=checkout)
         if not args.build_only:
-            command("handoff", ["bash", "scripts/publish_local_release.sh", "--dist", str(dist), "--publish"], cwd=checkout, env=env)
+            command("handoff", ["bash", "scripts/publish_local_release.sh", "--dist", str(dist),
+                                "--publish", "--confirm-main", revision], cwd=checkout, env=env)
             handoff = (run / "handoff.log").read_text()
             stage = next(line.split("=", 1)[1] for line in handoff.splitlines() if line.startswith("SIGNED_STAGE="))
             # Wait for the exact request, not an unrelated run with the same main SHA.

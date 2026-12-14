@@ -337,6 +337,7 @@ public struct GoalongWorkUsage: Codable, Equatable, Sendable {
 
     /// The seven days ending on `key` (yyyy-MM-dd).
     public func week(endingOn key: String, calendar: Calendar = .current) -> Day {
+        guard !days.isEmpty else { return Day() }
         let formatter = DateFormatter()
         formatter.calendar = calendar; formatter.timeZone = calendar.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX"); formatter.dateFormat = "yyyy-MM-dd"

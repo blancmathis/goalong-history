@@ -1,6 +1,7 @@
 #if os(macOS)
 import Ambiance
 import Combine
+import SwiftUI
 import Foundation
 import LocalHistoryCore
 
@@ -55,7 +56,11 @@ import LocalHistoryCore
     @Published var workSeconds: TimeInterval = 0
     /// Same rule as the Activity headline: work is unknown (« — »), never zero, until most active time is classified.
     @Published var workKnown = false
+    /// The last day read failed. Kept until a read succeeds; separate from the capture text, which refreshes every second.
+    @Published var dayUnavailable = false
     @Published var otherSeconds: TimeInterval = 0
+    /// Nil until we have actually read today's file. A zero is different from a pending read.
+    @Published private(set) var unclassifiedSeconds: TimeInterval?
     @Published var segments: [DaySegment] = []
     @Published var nowFraction: Double = 0
 
@@ -69,14 +74,53 @@ import LocalHistoryCore
         var cycles: Int?
         var nextBreak: Date?
         var isPaused: Bool
+        var intent: String? = nil
+        var nextAction: String? = nil
+        /// Set while a locked block refuses the stop: the popover says « Verrouillé jusqu'à HH:MM » and offers no stop.
+        var lockedUntil: Date? = nil
+        var lockedLine: String? {
+            lockedUntil.map { "Verrouillé jusqu’à \(GoalongUIFormat.time($0))" }
+        }
     }
+    struct DayAction: Equatable {
+        var itemID: UUID?
+        var slotID: UUID?
+        var title: String
+        var nextAction: String?
+        var time: String?
+        var active: Bool
+        var isRoutine: Bool { itemID == nil && slotID != nil }
+    }
+    @Published var dayAction: DayAction?
+    /// T-057 M1: the next step of today's plan for the « Plan du jour » row. Nil (no plan today) hides the row.
+    @Published var dayPlanSummary: DayPlanSummary?
+    /// The day's plan is over (evening): the row says « Journée terminée » and « Bilan » leads.
+    @Published var dayPlanEvening = false
+    @Published var waitingProcessCount = 0
+    @Published var reviewProcessCount = 0
     @Published var focusAvailable = false
     @Published var concentrationEnabled = false
+    /// The Ambiance sounds are open under the player (the chevron).
+    @Published var ambianceExpanded = false
+    /// The sounds' views exist (hidden at zero height while closed). Building them costs one long frame (~25 to 50 ms):
+    /// it is paid before the opening animation starts, never inside it (see toggleAmbianceExpanded).
+    @Published var ambianceSoundsBuilt = false
     @Published var focusUnavailableReason: String?
     @Published var focusKind: FocusKind = .pomodoro
     @Published var focusMinutes = 25
     let focusMinuteChoices = [25, 50, 90]
     @Published var focusRun: FocusRun?
+    /// The « C’est fait ? » of a session stopped from this popover: it takes the place of the popover's content until it
+    /// is answered or closed (same data as the floating panel). A session ended anywhere else keeps the floating panel.
+    struct InlineReview: Equatable {
+        let sessionID: UUID
+        let intent: String
+        let seconds: TimeInterval
+        let facts: FocusFacts
+        let note: String?
+    }
+    /// Set by `syncReview` (renders set it directly).
+    @Published var review: InlineReview?
 
     enum AmbianceTab: String, CaseIterable { case focus, relax, texture, ownFile }
     @Published var ambianceEnabled = false
@@ -109,9 +153,41 @@ import LocalHistoryCore
         /// D1b: what is left of its pauses, and the list a « Pause » button takes one from (nil = no button now).
         var pauses: String? = nil
         var pauseList: UUID? = nil
+        /// Set only when the line covers several lists: « Pause » suspends this one, not the whole line.
+        var pauseListName: String? = nil
         var pauseMinutes: Int? = nil
         /// D1b: a session of the page that « + 15 min » prolongs in one click.
         var extendable = false
+        /// A running Jev watch (« Surveillance »): shown with its own eye and what Jev does, never as a block.
+        var jevWatch: String? = nil
+        /// A red-screen switch changes future days too. Only a list's current window is skipped.
+        var disablesRule = false
+
+        var stopTitle: String {
+            switch stop {
+            case .now: return disablesRule ? "Désactiver" : "Arrêter"
+            case .page: return "Gérer…"
+            case .none: return ""
+            }
+        }
+
+        var stopHelp: String {
+            switch stop {
+            case .now: return disablesRule ? "Désactiver cette règle, y compris les prochaines plages" : "Arrêter uniquement la plage en cours"
+            case .page: return "Ouvrir Garde-fous pour gérer ce blocage"
+            case .none: return "Verrouillé jusqu’à la fin prévue"
+            }
+        }
+
+        static func status(lock: BlockLock, end: Date?, now: Date) -> String {
+            let until = end.map { BlockingFormat.until($0, now: now) } ?? "tant que l’app est ouverte"
+            switch lock {
+            case .free: return "En cours \(until)"
+            case .locked: return "Verrouillé \(until)"
+            case .typing: return "Texte à recopier · \(until)"
+            case .password: return "Mot de passe · \(until)"
+            }
+        }
     }
     @Published var blockingEnabled = false
     @Published var live: [LiveItem] = []
@@ -164,6 +240,8 @@ import LocalHistoryCore
     var braise: @MainActor () -> BraiseController? = { BraiseRuntime.shared.controller }
     private let onOpenSettingsPane: (SettingsPane) -> Void
     private let onOpenDay: () -> Void
+    private let onOpenDayPlan: () -> Void
+    private let onOpenRecap: () -> Void
     private let onShowClassicMenu: () -> Void
     private var pausedSince: Date?
     private var synchronizingVolume = false
@@ -183,7 +261,7 @@ import LocalHistoryCore
          playAmbiance: @escaping @MainActor (AmbianceController, AmbianceSource) -> Void = { $0.play($1) },
          onTogglePause: @escaping () -> Void, onOpenSection: @escaping (DashboardSection) -> Void,
          onOpenSettingsPane: ((SettingsPane) -> Void)? = nil,
-         onOpenDay: @escaping () -> Void, onShowClassicMenu: @escaping () -> Void,
+         onOpenDay: @escaping () -> Void, onOpenDayPlan: (() -> Void)? = nil, onOpenRecap: (() -> Void)? = nil, onShowClassicMenu: @escaping () -> Void,
          redScreen: (any RedScreenControlling)? = nil) {
         self.redScreenControl = redScreen
         self.state = state; self.modules = modules; self.concentration = concentration
@@ -194,10 +272,42 @@ import LocalHistoryCore
         self.playAmbiance = playAmbiance
         self.onTogglePause = onTogglePause; self.onOpenSection = onOpenSection
         self.onOpenSettingsPane = onOpenSettingsPane ?? { _ in onOpenSection(.settings) }
-        self.onOpenDay = onOpenDay; self.onShowClassicMenu = onShowClassicMenu
+        self.onOpenDay = onOpenDay; self.onOpenDayPlan = onOpenDayPlan ?? { onOpenSection(.concentration) }
+        self.onOpenRecap = onOpenRecap ?? { onOpenSection(.chatGPTRecap) }
+        self.onShowClassicMenu = onShowClassicMenu
         if let redScreen {
             self.redScreen = redScreen.redScreen
             redScreenWatch = redScreen.redScreenChanges.sink { [weak self] in self?.redScreen = $0 }
+        }
+    }
+
+    /// Opens or closes the sounds. Opening first builds them hidden, with no animation; the reveal starts on the
+    /// next turn of the main loop, once that long first frame is drawn. Otherwise the window and the rows start
+    /// their 240 ms curve during it and show it already 40 % done: the first jerk of the opening.
+    /// Builds the closed sounds before the click (the pointer is over the Ambiance row): the build and the first
+    /// layout of the grid stalled the main thread for 40 ms or more at the start of the opening, so the window
+    /// jumped and the content was cut. Built ahead, the opening starts at once, like the closing.
+    func prepareAmbianceSounds() {
+        guard ambianceEnabled, !ambianceSoundsBuilt else { return }
+        var transaction = Transaction(); transaction.disablesAnimations = true
+        withTransaction(transaction) { ambianceSoundsBuilt = true }
+    }
+
+    func toggleAmbianceExpanded(animated: Bool) {
+        guard animated else {
+            ambianceSoundsBuilt = true
+            ambianceExpanded.toggle()
+            return
+        }
+        guard !ambianceExpanded, !ambianceSoundsBuilt else {
+            withAnimation(LHTheme.settle) { ambianceExpanded.toggle() }
+            return
+        }
+        var transaction = Transaction(); transaction.disablesAnimations = true
+        withTransaction(transaction) { ambianceSoundsBuilt = true }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.ambianceSoundsBuilt, !self.ambianceExpanded else { return }
+            withAnimation(LHTheme.settle) { self.ambianceExpanded = true }
         }
     }
 
@@ -208,9 +318,9 @@ import LocalHistoryCore
         nowFraction = fraction(now)
         if displayedDay != day {
             stopRefreshing(); displayedDay = day
-            workSeconds = 0; workKnown = false; otherSeconds = 0; segments = []
+            clearDay()
         }
-        guard dayTask == nil, let loadDay else { return }
+        guard !globalPaused, dayTask == nil, let loadDay else { return }
         let generation = dayGeneration
         dayTask = Task { [weak self] in
             do {
@@ -222,14 +332,19 @@ import LocalHistoryCore
             } catch {
                 guard let self, !Task.isCancelled, self.dayGeneration == generation else { return }
                 self.dayTask = nil
-                self.workSeconds = 0; self.workKnown = false; self.otherSeconds = 0; self.segments = []
-                self.trackingDetail += ", Journée indisponible"
+                self.clearDay(unavailable: true)
             }
         }
     }
 
-    func stopRefreshing() {
+    private func cancelDayRead() {
         dayTask?.cancel(); dayTask = nil; dayGeneration = UUID()
+    }
+
+    func stopRefreshing() {
+        cancelDayRead()
+        // Closed sounds are not kept built between two openings of the panel (the once-a-second refresh would redo them).
+        if !ambianceExpanded { ambianceSoundsBuilt = false }
     }
 
     func refreshRuntimeState() {
@@ -242,6 +357,10 @@ import LocalHistoryCore
     private func refreshTracking() {
         let pause = globalPause()
         consentOff = !pause.blocksActivity && !localHistoryEnabled()
+        if pause.blocksActivity && !globalPaused {
+            cancelDayRead()
+            clearDay()
+        }
         globalPaused = pause.blocksActivity
         attentionFix = nil
         // Same order as the classic menu: global pause, then consent (consent off also sets the manual pause), then manual pause.
@@ -281,23 +400,38 @@ import LocalHistoryCore
         refreshRuntimeState()
     }
 
+    private func clearDay(unavailable: Bool = false) {
+        workSeconds = 0; workKnown = false; otherSeconds = 0; unclassifiedSeconds = nil
+        segments = []; dayUnavailable = unavailable
+    }
+
     func applyDay(_ day: GoalongLocalAnalytics.Day) {
+        // The resumable reader can return an incomplete day without throwing.
+        guard day.state != .incomplete else { clearDay(unavailable: true); return }
+        dayUnavailable = false
         workSeconds = day.seconds(.work); otherSeconds = day.seconds(.other)
+        unclassifiedSeconds = day.seconds(.unclassified)
         let active = day.activeSeconds
         workKnown = workSeconds > 0 || (active > 0 && (workSeconds + otherSeconds) / active >= 0.5)
-        segments = day.segments.enumerated().compactMap { index, segment in
+        let axis = GoalongThreadGeometry.WallClockAxis(day: day.date, calendar: calendar)
+        var thread: [DaySegment] = []
+        for segment in day.segments {
             let kind: DaySegment.Kind
             switch segment.kind {
             case .work: kind = .work
             case .other: kind = .other
             case .unclassified: kind = .unclassified
-            case .idle, .concealed, .unobserved: return nil
+            case .idle, .concealed, .unobserved: continue
             }
-            let start = segment.start <= day.date ? 0 : fraction(segment.start)
-            let end = segment.end >= day.end ? 1 : fraction(segment.end)
-            guard end > start else { return nil }
-            return DaySegment(id: index, start: start, end: end, kind: kind)
+            // Today's read ends at "now", not midnight. Project the actual endpoints on the fixed clock.
+            axis.project(segment) { from, to in
+                let start = max(0, from.timeIntervalSince(axis.origin) / 86400)
+                let end = min(1, to.timeIntervalSince(axis.origin) / 86400)
+                guard end > start else { return }
+                thread.append(DaySegment(id: thread.count, start: start, end: end, kind: kind))
+            }
         }
+        segments = thread
     }
 
     /// Wall-clock coordinates match the view's 0/6/12/18/24 h labels, including DST days.
@@ -321,8 +455,13 @@ import LocalHistoryCore
             : controller == nil ? "Concentration indisponible. Ouvrez l’app." : nil
         focusUnavailableFix = !enabled ? .modules : !localHistoryEnabled() ? .recording
             : (observing && controller == nil) ? .app : nil
-        guard let controller else { focusRun = nil; return }
+        guard let controller else {
+            focusRun = nil; dayAction = nil; dayPlanSummary = nil; dayPlanEvening = false; waitingProcessCount = 0; reviewProcessCount = 0
+            syncReview(nil); return
+        }
         controller.refresh()
+        refreshDayAction(controller)
+        syncReview(controller)
         guard let session = controller.currentSession, let phase = controller.phase, phase.kind != .ended else {
             focusRun = nil; return
         }
@@ -339,13 +478,51 @@ import LocalHistoryCore
         focusRun = FocusRun(phaseTitle: title, remaining: phase.endsAt.map { max(0, $0.timeIntervalSince(now)) },
             elapsed: elapsed, progress: progress, cycle: session.mode.kind == .pomodoro ? phase.cycle : nil,
             cycles: session.mode.cycles, nextBreak: session.mode.kind == .pomodoro && phase.isWork ? phase.endsAt : nil,
-            isPaused: false)
+            isPaused: false, intent: session.intent,
+            nextAction: controller.plan.items.first(where: { $0.id == session.planItemId })?.nextAction,
+            lockedUntil: controller.lockedPhaseBlockEnd)
     }
+
+    private func refreshDayAction(_ controller: ConcentrationController) {
+        let plan = controller.plan
+        waitingProcessCount = FocusDayPlanner.waitingProcesses(plan: plan).count
+        reviewProcessCount = (plan.processes ?? []).filter { $0.status == .readyForReview }.count
+        dayPlanSummary = DayPlanDigest.summary(plan: plan, now: clock())
+        dayPlanEvening = DayPlanDigest.recapIsMain(plan: plan, now: clock(), calendar: calendar)
+        if let id = controller.currentSession?.planItemId, let item = plan.items.first(where: { $0.id == id }) {
+            dayAction = DayAction(itemID: item.id, slotID: nil, title: item.title, nextAction: item.nextAction,
+                                  time: nil, active: true)
+        } else if let slot = FocusDayPlanner.currentSlot(plan: plan, at: clock()) ?? FocusDayPlanner.nextSlot(plan: plan, at: clock()) {
+            let item = FocusDayPlanner.task(for: slot, in: plan)
+            dayAction = DayAction(itemID: item?.id, slotID: slot.id, title: slot.title, nextAction: item?.nextAction,
+                                  time: FocusDayUI.time(slot.startMinute), active: slot.state == .active)
+        } else if let item = plan.items.first(where: { $0.status == .open }) {
+            dayAction = DayAction(itemID: item.id, slotID: nil, title: item.title, nextAction: item.nextAction,
+                                  time: nil, active: false)
+        } else { dayAction = nil }
+    }
+
+    /// The same view as Activity's « Plan du jour » button.
+    func openDayPlan() { onOpenDayPlan() }
+    /// « Bilan »: the same place as Activity's recap button.
+    func openRecap() { onOpenRecap() }
+
+    /// « Réessayer » under « Journée indisponible »: reads the day again; the message stays until a read succeeds.
+    func retryDay() { refresh() }
 
     func startFocus() {
         refreshRuntimeState()
         guard modules.isEnabled(.concentration) else { openModulesSettings(); return }
-        guard focusAvailable, let controller = concentration(), controller.currentSession == nil else { return }
+        guard let controller = concentration(), controller.currentSession == nil else { return }
+        if let action = dayAction, action.isRoutine, let slotID = action.slotID {
+            do {
+                if action.active { try controller.finishAgendaSlot(slotID) }
+                else { try controller.startAgendaSlot(slotID) }
+            } catch { controller.error = String(describing: error); onOpenSection(.concentration) }
+            refreshFocus()
+            return
+        }
+        guard focusAvailable else { return }
         var mode = FocusMode()
         switch focusKind {
         case .pomodoro:
@@ -353,7 +530,10 @@ import LocalHistoryCore
             mode.kind = .pomodoro; mode.workMinutes = focusMinutes; mode.cycles = 4
         case .free: mode.kind = .free; mode.minutes = nil
         }
-        do { try controller.startSession(intent: "Concentration", mode: mode) }
+        do {
+            if let id = dayAction?.itemID { try controller.startPlannedItem(id, mode: mode) }
+            else { try controller.startSession(intent: "Concentration", mode: mode) }
+        }
         catch { controller.error = String(describing: error); onOpenSection(.concentration) }
         refreshFocus()
     }
@@ -379,9 +559,46 @@ import LocalHistoryCore
         guard modules.isEnabled(.concentration), let controller = concentration() else { return }
         // T-050 B1 correction 2: a session that carries a protected « Surveillance » asks its stop.
         guard confirmSurveillanceStop() else { return }
+        // Claimed before the stop: the controller announces the question during it, and no floating panel must open.
+        controller.inlineReviewSessionID = controller.currentSession?.id
         do { try controller.stopSession(surveillanceConfirmed: true) }
-        catch { controller.error = String(describing: error); onOpenSection(.concentration) }
+        catch {
+            if controller.panel?.kind != .sessionReview { controller.inlineReviewSessionID = nil }
+            controller.error = String(describing: error); onOpenSection(.concentration)
+        }
         refreshFocus(); refreshBlocking()
+    }
+
+    /// Follows the controller: the question shows while it is pending for the claimed session, and goes once it is
+    /// answered, closed or replaced (also from the CLI or another panel).
+    private func syncReview(_ controller: ConcentrationController?) {
+        guard let controller, let panel = controller.panel, panel.kind == .sessionReview, let id = panel.sessionID,
+              id == controller.inlineReviewSessionID else {
+            if review != nil { review = nil }
+            return
+        }
+        guard review?.sessionID != id else { return }
+        // The finished session may sit in yesterday's file after midnight: keep the value `finish` saw.
+        let session = controller.reviewedSession.flatMap { $0.id == id ? $0 : nil } ?? controller.sessions.first { $0.id == id }
+        review = InlineReview(sessionID: id, intent: session?.intent ?? "",
+                              seconds: session.map { FocusPanelMath.workSeconds($0) } ?? 0,
+                              facts: controller.sessionFacts, note: session?.note)
+    }
+
+    /// « Pas fait », « En partie », « Fait »: the floating panel's own call. A refused write keeps the question and
+    /// opens the Concentration page, where the error shows.
+    func answerReview(_ outcome: FocusSession.Outcome?, note: String?) {
+        guard let review, let controller = concentration() else { self.review = nil; return }
+        do { try controller.recordOutcome(sessionID: review.sessionID, outcome: outcome, note: note) }
+        catch { controller.error = FocusUIError.message(error); onOpenSection(.concentration) }
+        syncReview(controller)
+    }
+
+    /// « Fermer sans répondre »: as the floating panel's cross.
+    func closeReview() {
+        guard let review, let controller = concentration() else { self.review = nil; return }
+        if controller.panel?.sessionID == review.sessionID { controller.dismissPanel() }
+        syncReview(controller)
     }
 
     private func refreshAmbiance() {
@@ -460,6 +677,14 @@ import LocalHistoryCore
             }
             var item = LiveItem(id: rule.id, title: rule.summary, detail: rule.stateText(now: now), lock: rule.lock, stop: stop,
                                 pauses: rule.pauseBudget(blocking: controller))
+            if case .running(let end) = rule.state {
+                item.detail = LiveItem.status(lock: rule.lock, end: end, now: now)
+            }
+            item.disablesRule = rule.red != nil && rule.lists.isEmpty
+            if let part = rule.jev {
+                item.jevWatch = Self.jevWatchText(part.settings)
+                if rule.lists.isEmpty && rule.red == nil { item.title = "Jev surveille" }
+            }
             if let controller {
                 let ranges = Set(rule.lists.flatMap(\.rangeIDs))
                 let blocks = controller.activeBlocks.filter { if case .program(let id) = $0.origin { return ranges.contains(id) }; return false }
@@ -476,13 +701,21 @@ import LocalHistoryCore
             case .manual, .commitment, .trigger: break
             }
             let what = BlockRule.joined(block.listIDs.compactMap { names[$0] })
+            let end: Date? = if case .trigger = block.origin { nil } else { block.end }
             var item = LiveItem(id: block.id.uuidString, title: what.isEmpty ? "Blocage" : "Bloque \(what)",
-                                detail: "En cours jusqu’à \(BlockingFormat.endTime(block.end))", lock: block.lock,
+                                detail: LiveItem.status(lock: block.lock, end: end, now: now), lock: block.lock,
                                 stop: block.lock == .locked ? .none : .page, extendable: controller.canExtend(block.id))
             item.pauses = block.listIDs.lazy.compactMap { controller.pauseBudget(listID: $0) }.first
             Self.offerPause(&item, blocks: [block], controller: controller)
             live.append(item)
         }
+    }
+
+    /// What a running Jev watch does, in the member's words: « Rappel après 2 min hors travail, écran rouge après 5 min ».
+    static func jevWatchText(_ settings: JevInterventionSettings) -> String {
+        let reminder = settings.stages.first.map { "Rappel après \($0.afterMinutes) min hors travail" } ?? "Rappels hors travail"
+        guard settings.effectsEnabled, let last = settings.stages.last else { return reminder }
+        return "\(reminder), écran rouge après \(last.afterMinutes) min"
     }
 
     /// The first list of `blocks` with a pause to take now, as on the page (budget left, no pause running).
@@ -491,6 +724,7 @@ import LocalHistoryCore
             for id in block.listIDs where (block.breaksLeft[id] ?? 0) > 0 && block.breakEnds[id] == nil && block.pauses[id] != nil {
                 guard let minutes = controller.pauseMinutes(listID: id), minutes > 0 else { continue }
                 item.pauseList = id; item.pauseMinutes = minutes
+                if Set(blocks.flatMap(\.listIDs)).count > 1 { item.pauseListName = controller.lists.first { $0.id == id }?.name }
                 return
             }
         }

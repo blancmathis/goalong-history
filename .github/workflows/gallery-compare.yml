@@ -20,6 +20,8 @@ concurrency:
 # no artifact (the result is the job summary). An intended change is declared in qa/gallery-expected.txt.
 jobs:
   compare:
+    # The 28-day view exceeded the 10 s watchdog even on the base commit
+    # with three concurrent Intel renders. Keep the same limit on both sides.
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -35,4 +37,4 @@ jobs:
       - name: Render base and head, diff them
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base }}
-        run: python3 scripts/gallery.py compare --base "$BASE" --shards 3
+        run: python3 scripts/gallery.py compare --base "$BASE" --shards 1

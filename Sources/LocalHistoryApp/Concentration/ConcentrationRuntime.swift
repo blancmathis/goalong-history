@@ -15,6 +15,8 @@ import LocalHistoryQueryCLI
     @Published private(set) var measurementError: String?
     /// R-77: whether the store holds anything « Supprimer les données… » would remove. Read once per change, not per render.
     @Published private(set) var hasStoredData = false
+    // Presentation only. deleteData always checks the live controller again after confirmation.
+    @Published private(set) var hasProtectedSession = false
     lazy var statusHub = GoalongFocusStatusHub()
     var onOpen: (() -> Void)?
     /// The phase and the minutes left, for the menu bar; `nil` when no session runs.
@@ -74,11 +76,25 @@ import LocalHistoryQueryCLI
                 }
                 statusHub.publish(try FocusJSON.encode(value.status))
                 value.onPanelChange = { [weak self, weak value] panel in
-                    guard let self, let value, self.presentsPanels else { return }
-                    if let panel { let p = self.presenter ?? ConcentrationPanelPresenter(); p.show(panel, controller: value); self.presenter = p }
+                    guard let self, let value else { return }
+                    // Also covers a reminder prepared during controller initialization, before the runtime gate was installed.
+                    if panel?.kind == .agenda, !value.guidanceMayPresent() {
+                        value.dismissPanel(); return
+                    }
+                    guard self.presentsPanels else { return }
+                    // A session stopped from the menu bar popover gets its question there, not in a floating panel.
+                    if let panel, value.presentsFloating(panel) { let p = self.presenter ?? ConcentrationPanelPresenter(); p.show(panel, controller: value); self.presenter = p }
                     else { self.presenter?.close(); self.presenter = nil }
                 }
                 value.onPhaseSound = { NSSound(named: "Glass")?.play() }
+                // Guidance yields to the existing intervention and never creates a panel in tests/headless use.
+                value.guidanceMayPresent = { [weak self] in
+                    guard self?.presentsPanels == true else { return false }
+                    let warning = JevWarningPanel.shared
+                    return warning.panel?.isVisible != true && !warning.overlays.contains(where: { $0.isVisible })
+                }
+                // Locked screen, other user, displays asleep: the reminder waits for the return (bugs-cycle-de-vie-02).
+                if presentsPanels { value.sessionAvailable = { ForegroundSessionAvailability.isAvailable() } }
                 value.onOpenRequested = { [weak self] _ in self?.onOpen?() }
                 value.onLimitMark = { [weak self] mark in self?.monitor?.recordFocusLimit(mark) }
                 value.measurementRefresh = { [weak self] in self?.refreshMeasurements() }
@@ -93,10 +109,13 @@ import LocalHistoryQueryCLI
         } else if !enabled, let controller {
             controller.refresh()
             if refusesTurningOff(controller) { modules?.setEnabled(.concentration, true); error = FocusFailure.locked.rawValue; return }
+            // A stop that no file accepts stays with the controller: refuse the switch rather than lose it.
+            if !controller.closeForShutdown() { modules?.setEnabled(.concentration, true); error = FocusFailure.storageFailed.rawValue; return }
             measurementTask?.cancel(); measurementTask = nil; measurementGeneration = UUID()
             controller.shutdown(); monitor?.concentrationSink = nil
             menuBarSubscription = nil; menuBarTimer?.invalidate(); menuBarTimer = nil; onMenuBarText?(nil)
             presenter?.close(); presenter = nil; self.controller = nil
+            if hasProtectedSession { hasProtectedSession = false }
             NotificationCenter.default.post(name: .goalongFocusSessionDidChange, object: self)
             error = nil; measurementError = nil
         } else if !enabled {
@@ -140,6 +159,8 @@ import LocalHistoryQueryCLI
     func refreshHasData() {
         let value = storeFactory().hasData
         if value != hasStoredData { hasStoredData = value }
+        let protected = controller?.surveillanceProtected == true
+        if protected != hasProtectedSession { hasProtectedSession = protected }
     }
 
     func deleteData() throws {
@@ -217,12 +238,30 @@ import LocalHistoryQueryCLI
     }
 
     func handle(_ request: GoalongFocusRequest) throws -> Data {
+        if request.command.hasPrefix("block-list ") {
+            guard modules?.isEnabled(.blocking) == true, let blocking = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
+            return try GoalongBlockingConfiguration.handle(request, controller: blocking)
+        }
+        if request.command.hasPrefix("blocking ") {
+            guard modules?.isEnabled(.blocking) == true, let blocking = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
+            return try GoalongBlockingEvaluation.handle(request, controller: blocking)
+        }
+        if request.command == "passwords" {
+            guard modules?.isEnabled(.blocking) == true, let b = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
+            _ = try request.validated()
+            return try JSONSerialization.data(withJSONObject: b.passwordProfilesPayload(), options: [.sortedKeys])
+        }
         if request.command == "block-lists" || request.command == "friction" {
             guard modules?.isEnabled(.blocking) == true, let b = blockingProvider() else { throw GoalongFocusError.moduleDisabled }
             let validated = try request.validated()
             if validated.command == "block-lists" {
-                let lists: [[String: Any]] = b.lists.map { list in ["id": list.id.uuidString, "name": list.name, "mode": list.mode.rawValue,
-                    "action": list.effectiveAction.rawValue, "locked": b.isStricterOnly(list.id)] }
+                let lists: [[String: Any]] = b.lists.map { list in
+                    var row: [String: Any] = ["id": list.id.uuidString, "name": list.name, "mode": list.mode.rawValue,
+                                              "action": list.effectiveAction.rawValue, "locked": b.isStricterOnly(list.id)]
+                    // T-060 L3: whether the day's grace was taken (only for a list that has one).
+                    if list.softLimit?.graceMinutes != nil { row["graceUsedToday"] = b.graceUsedToday(listID: list.id) }
+                    return row
+                }
                 return try JSONSerialization.data(withJSONObject: ["schema": 1, "lists": lists], options: [.sortedKeys])
             }
             return try FocusJSON.encode(b.frictionCounts(day: resolveDay(validated.options["--day"] ?? "today")))
@@ -240,6 +279,11 @@ import LocalHistoryQueryCLI
         do {
             switch request.command {
             case "focus status": return try FocusJSON.encode(controller.status)
+            case "guide show": return try guidePayload(controller)
+            case "guide usage": return try FocusJSON.encode(FocusDayCoachRuntime.shared.status(settings: controller.settings.coachSettings))
+            case "guide set":
+                try controller.configureDayGuide(body: request.body!, expectedRevision: Int(o["--if-revision"]!)!)
+                return try guidePayload(controller)
             case "session current": return try FocusJSON.encode(CurrentSession(session: controller.currentSession, phase: controller.phase.map { .init(kind: $0.kind.rawValue, cycle: $0.cycle, endsAt: $0.endsAt) }, facts: controller.sessionFacts))
             case "sessions":
                 let values = try controller.sessions(on: day).map { session -> [String: Any] in
@@ -261,6 +305,23 @@ import LocalHistoryQueryCLI
             case "session skip": try controller.skipPhase(); return try FocusJSON.encode(controller.status)
             case "session stop": try controller.stopSession(outcome: o["--outcome"].flatMap(FocusSession.Outcome.init(rawValue:)), note: o["--note"]); return try FocusJSON.encode(controller.status)
             case "plan show": return try planPayload(controller.plan(on: day), controller: controller)
+            case "plan patch":
+                let object = try JSONSerialization.jsonObject(with: request.body!)
+                let canonical = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+                return try planPayload(controller.patchPlan(day: day, expectedRevision: Int(o["--if-revision"]!)!, requestID: o["--request-id"]!, body: canonical), controller: controller)
+            case "plan reflow":
+                return try planPayload(controller.reflowPlan(on: day, expectedRevision: Int(o["--if-revision"]!)!, requestID: o["--request-id"]!), controller: controller)
+            case "plan undo":
+                return try planPayload(controller.undoPlan(on: day, expectedRevision: Int(o["--if-revision"]!)!, requestID: o["--request-id"]!), controller: controller)
+            case "routine show": return try routinePayload(controller.settings.agendaTemplate)
+            case "routine set":
+                if let expected = o["--if-revision"], Int(expected) != controller.settings.effectiveGuideRevision { throw FocusFailure.conflict }
+                guard let object = try JSONSerialization.jsonObject(with: request.body!) as? [String: Any], let rawAgenda = object["agenda"] else { throw FocusFailure.invalidArgument }
+                let agenda: FocusAgenda?
+                if rawAgenda is NSNull { agenda = nil }
+                else { agenda = try FocusJSON.decode(FocusAgenda.self, from: JSONSerialization.data(withJSONObject: rawAgenda, options: [.sortedKeys])) }
+                try controller.updateAgendaTemplate(agenda)
+                return try routinePayload(controller.settings.agendaTemplate)
             case "plan add": _ = try controller.addPlanItem(title: o["title"]!, day: day, project: o["--project"], estimateMinutes: o["--estimate"].flatMap(Int.init))
             case "plan done", "plan drop": try controller.setItemStatus(UUID(uuidString: o["id"]!)!, day: day, status: request.command == "plan done" ? .done : .dropped)
             case "plan move": try controller.movePlanItem(UUID(uuidString: o["id"]!)!, day: day, to: resolveDay(o["--to"]!))
@@ -280,9 +341,28 @@ import LocalHistoryQueryCLI
     }
     private func planPayload(_ plan: FocusPlan, controller: ConcentrationController) throws -> Data {
         var object = try JSONSerialization.jsonObject(with: FocusJSON.encode(plan)) as! [String: Any]
+        object["revision"] = plan.effectiveRevision
+        // Preview only: reading a plan never accepts or writes a schedule adjustment.
+        let preview = FocusDayPlanner.reflow(plan: plan, now: clock())
+        let unplaced = Set(preview.unplaced + (plan.agenda?.slots.filter { $0.state == .unscheduled }.map(\.id) ?? []))
+        object["agendaDiagnostics"] = ["conflicts": preview.conflicts, "unplaced": unplaced.map(\.uuidString).sorted()]
         object["measures"] = try JSONSerialization.jsonObject(with: FocusJSON.encode(controller.measures(for: plan)))
         object["estimateRatio"] = controller.estimateRatio.map { $0 as Any } ?? NSNull()
         return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    }
+    private func routinePayload(_ agenda: FocusAgenda?) throws -> Data {
+        let value = try JSONSerialization.jsonObject(with: FocusJSON.encode(agenda), options: [.fragmentsAllowed])
+        return try JSONSerialization.data(withJSONObject: ["agenda": value], options: [.sortedKeys])
+    }
+    private func guidePayload(_ controller: ConcentrationController) throws -> Data {
+        let settings = controller.settings
+        return try JSONSerialization.data(withJSONObject: [
+            "schema": 1, "revision": settings.effectiveGuideRevision,
+            "dayGuide": JSONSerialization.jsonObject(with: FocusJSON.encode(settings.dayGuideSettings)),
+            "coach": JSONSerialization.jsonObject(with: FocusJSON.encode(settings.coachSettings)),
+            "morningPrompt": settings.morningPrompt, "morningMinute": settings.morningMinute,
+            "eveningPrompt": settings.eveningPrompt, "eveningMinute": settings.eveningMinute,
+        ], options: [.sortedKeys])
     }
     private func reviewPayload(_ review: FocusReview, controller: ConcentrationController) throws -> Data {
         var object = try JSONSerialization.jsonObject(with: FocusJSON.encode(review)) as! [String: Any]

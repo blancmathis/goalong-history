@@ -32,8 +32,9 @@ extension GalleryCatalog {
     /// Contexts waiting for the next automatic pass (nothing to answer).
     static var galleryWaitingStates: GoalongWorkStateModel.Snapshot {
         var snapshot = GoalongWorkStateModel.Snapshot()
-        snapshot.counts = [.classified: 4, .waiting: 9, .toClarify: 0, .tooShort: 6]
-        snapshot.seconds = [.classified: 7_800, .waiting: 5_400, .tooShort: 420]
+        // The realistic fixture has 88 active minutes and no verdicts yet.
+        snapshot.counts = [.classified: 0, .waiting: 9, .toClarify: 0, .tooShort: 6]
+        snapshot.seconds = [.waiting: 5_220, .tooShort: 60]
         snapshot.pendingGroups = 5
         return snapshot
     }
@@ -47,8 +48,9 @@ extension GalleryCatalog {
         var snapshot = GoalongWorkStateModel.Snapshot()
         snapshot.questions = [question("Notes de réunion Atlas", "notion.so", "Safari", 2_280), question("Maquettes", "figma.com", "Safari", 1_260),
                               question("Idées de lancement", nil, "Notes", 540)]
-        snapshot.counts = [.classified: 12, .waiting: 2, .toClarify: snapshot.questions.count, .tooShort: 4]
-        snapshot.seconds = [.classified: 12_600, .waiting: 600, .toClarify: 4_080, .tooShort: 300]
+        snapshot.counts = [.classified: 0, .waiting: 2, .toClarify: snapshot.questions.count, .tooShort: 6]
+        snapshot.seconds = [.waiting: 1_140, .toClarify: 4_080, .tooShort: 60]
+        snapshot.pendingGroups = 2
         return snapshot
     }
 
@@ -63,10 +65,22 @@ extension GalleryCatalog {
             // T-049 B2: the three states of the classification, then the sheet of questions (GalleryCatalog+Settings).
             dashboard("activite/etat-classe", section: .overview, sizes: [.window, .full(1240)], fixture: .classified),
             dashboard("activite/etat-en-attente", section: .overview, sizes: [.window, .full(1240)], fixture: .realistic,
-                      prepare: { _ in GoalongWorkStateModel.galleryOverride = galleryWaitingStates },
+                      prepare: { _ in
+                          try GalleryFixtureHome.defineWork()
+                          GoalongWorkStateModel.galleryOverride = galleryWaitingStates
+                      },
                       configure: { _, ctx in ctx.cleanups.append { GoalongWorkStateModel.galleryOverride = nil } }),
-            dashboard("activite/etat-a-preciser", section: .overview, sizes: [.window, .full(1240)], fixture: .classified,
-                      prepare: { _ in GoalongWorkStateModel.galleryOverride = galleryClarifyStates },
+            dashboard("activite/etat-a-preciser", section: .overview, sizes: [.window, .full(1240)], fixture: .realistic,
+                      prepare: { _ in
+                          try GalleryFixtureHome.defineWork()
+                          GoalongWorkStateModel.galleryOverride = galleryClarifyStates
+                      },
+                      configure: { _, ctx in ctx.cleanups.append { GoalongWorkStateModel.galleryOverride = nil } }),
+            dashboard("activite/classement-incomplet", section: .overview, sizes: [.window], fixture: .realistic,
+                      prepare: { _ in
+                          try GalleryFixtureHome.defineWork()
+                          GoalongWorkStateModel.galleryOverride = .init(incomplete: true)
+                      },
                       configure: { _, ctx in ctx.cleanups.append { GoalongWorkStateModel.galleryOverride = nil } }),
             dashboard("activite/non-classe", section: .overview, sizes: [.window, .full(1240)], fixture: .realistic),
             dashboard("activite/journee-vide", section: .overview, sizes: [.window, .full(1240)], fixture: .recordingOn),
@@ -151,7 +165,24 @@ extension GalleryCatalog {
                 GoalongCLIInstallation.galleryExecutableURL = URL(fileURLWithPath: "/Applications/Goalong History.app/Contents/MacOS/Goalong History")
                 ctx.cleanups.append { GoalongCLIInstallation.galleryExecutableURL = nil }
             }),
-            dashboard("concentration/page", section: .concentration, sizes: [.window, .full(1240)]),
+            // T-c1: the link off (default), no device.
+            dashboard("telephone/page", section: .phone, sizes: [.window, .full(1240)]),
+            // T-c1: on, Tailscale ready, a code shown and one linked phone. No listener: a fixed state only.
+            dashboard("telephone/code-et-appareil", section: .phone, sizes: [.window, .full(1240)], configure: { _, ctx in
+                let now = GoalongToday.now
+                var environment = PhoneLinkService.Environment()
+                environment.wallClock = { now }
+                environment.macName = { "Mac" }
+                environment.usageRoot = ctx.home
+                let service = PhoneLinkService(environment: environment, store: nil)
+                service.showForGallery(code: "K7QH3MZP", expires: now.addingTimeInterval(600), devices: [
+                    PhoneLinkDevice(id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", name: "Pixel 11", platform: "android", appVersion: "0.1.0",
+                                    tokenHash: "", pairedAt: now.addingTimeInterval(-86_400), lastSeen: now.addingTimeInterval(-300)),
+                ])
+                PhoneLinkRuntime.shared.showForGallery(address: "100.111.37.125", service: service)
+                ctx.cleanups.append { PhoneLinkRuntime.shared.resetAfterGallery() }
+            }),
+            dashboard("concentration/page", section: .concentration, sizes: [.window, .minimum, .full(1240)]),
             dashboard("distractions/page", section: .distractions),
             dashboard("programme/page", section: .blocking),
             // R8-5: the open page has its sidebar entry, selected. T-048 B1: no module; never used yet.

@@ -37,6 +37,8 @@ struct RedScreenState: Equatable {
 /// until red is turned on (or scheduled) once. The setting then survives a restart.
 @MainActor final class BraiseRuntime: ObservableObject, RedScreenControlling {
     static let shared = BraiseRuntime()
+    // Both the dedicated page and Garde-fous already introduce the startup failure.
+    nonisolated static let startupFailureDetail = "Aucun filtre n’a été appliqué. Réessayez pour accéder aux réglages de l’écran rouge."
     /// mode ≠ off on the last run: the controller starts with the app (red back on, or the schedule followed).
     nonisolated static let armedKey = "goalong.redScreen.armed"
     nonisolated static let intensityKey = "goalong.redScreen.intensity"
@@ -65,6 +67,7 @@ struct RedScreenState: Equatable {
                                legacySettings: support.appendingPathComponent("Braise/settings.json"), floor: .standard)
         let value = try BraiseController(store: store, gamma: GammaController(directory: store.directory), brightness: DisplayServicesBrightness())
         value.askStop = { RuleStopGrant.confirm($0) }
+        value.askProfileStop = { RuleStopGrant.confirm($0, keys: $1) }
         return value
     }) {
         self.factory = factory; self.registersShortcut = registersShortcut; self.diagnostics = diagnostics; self.defaults = defaults
@@ -96,7 +99,7 @@ struct RedScreenState: Equatable {
             sync(); return value
         } catch {
             diagnostics.failure(error, component: .storage)
-            self.error = "L’écran rouge n’a pas pu démarrer. Aucun filtre n’a été appliqué."
+            self.error = Self.startupFailureDetail
             return nil
         }
     }
@@ -155,6 +158,14 @@ struct RedScreenState: Equatable {
             return try JSONSerialization.data(withJSONObject: controller.status, options: [.sortedKeys])
         case "braise show":
             onOpen?(); return controller.map { (try? JSONSerialization.data(withJSONObject: $0.status, options: [.sortedKeys])) ?? off } ?? off
+        case "braise evaluate":
+            guard let controller else { return off }
+            var at: Date?
+            if let raw = request.options["at"], let minute = GoalongBraiseCLI.minute(raw) {
+                let calendar = controller.civilCalendar
+                at = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: controller.now)
+            }
+            return try JSONSerialization.data(withJSONObject: controller.evaluation(at: at), options: [.sortedKeys])
         case "braise probe":
             // Reads go through the driver of a running controller only; never a table read for nothing.
             guard let controller else { return try JSONSerialization.data(withJSONObject: [[String: Any]](), options: []) }
@@ -178,8 +189,33 @@ struct RedScreenState: Equatable {
             // CLI days stay Braise's (Sunday = 1); the ranges count from Monday = 1.
             let days = Set(o["days"]!.split(separator: ",").compactMap { Int($0) }.compactMap(RedScreenProgram.isoWeekday(fromFoundation:)))
             let end = GoalongBraiseCLI.minute(o["end"]!)!
-            let range = BlockProgramRange(weekdays: days, startMinute: GoalongBraiseCLI.minute(o["start"]!)!, endMinute: end == 0 ? 1_440 : end)
-            try Self.mapRefusal { try controller.saveRange(range, intensity: controller.preferences.intensity) }
+            var range = BlockProgramRange(weekdays: days, startMinute: GoalongBraiseCLI.minute(o["start"]!)!, endMinute: end == 0 ? 1_440 : end)
+            range.lock = o["lock"].flatMap(BlockLock.init(rawValue:)).flatMap { $0 == .free ? nil : $0 }
+            range.passwordProfileID = try Self.profile(o["password-profile"], current: nil)
+            let write = BraiseController.RangeWrite(range: range, intensity: o["intensity"].flatMap(Double.init).map { $0 / 100 } ?? controller.preferences.intensity,
+                                                    brightness: Self.brightness(o["brightness"]))
+            try Self.saveFromCommandLine(write, controller: controller)
+        case "braise rule-set":
+            // T-060 L5: change one range. Unnamed fields stay; a weakening of a protected range is refused here
+            // (« locked ») without any dialog, like `block-list put`.
+            let id = UUID(uuidString: o["id"]!)!
+            guard var range = controller.ranges.program.ranges.first(where: { $0.id == id }) else { throw GoalongFocusError.notFound }
+            if let start = o["start"].flatMap(GoalongBraiseCLI.minute), let end = o["end"].flatMap(GoalongBraiseCLI.minute) {
+                range.startMinute = start; range.endMinute = end == 0 ? 1_440 : end
+            }
+            if let lock = o["lock"].flatMap(BlockLock.init(rawValue:)) {
+                // « Verrouillé » is never set nor lifted from the command line.
+                guard range.effectiveLock != .locked else { throw GoalongFocusError.locked }
+                range.lock = lock == .free ? nil : lock
+                if lock != .password { range.passwordProfileID = nil }
+            }
+            if o["password-profile"] != nil {
+                guard range.effectiveLock == .password else { throw GoalongFocusError.invalidArgument }
+                range.passwordProfileID = try Self.profile(o["password-profile"], current: range.passwordProfileID)
+            }
+            let write = BraiseController.RangeWrite(range: range, intensity: o["intensity"].flatMap(Double.init).map { $0 / 100 } ?? controller.ranges.intensity(of: id),
+                                                    enabled: !controller.ranges.disabled.contains(id), brightness: Self.brightness(o["brightness"]))
+            try Self.saveFromCommandLine(write, controller: controller)
         case "braise rule-remove", "braise rule-enable", "braise rule-disable":
             let id = UUID(uuidString: o["id"]!)!
             guard controller.ranges.program.ranges.contains(where: { $0.id == id }) else { throw GoalongFocusError.notFound }
@@ -197,6 +233,27 @@ struct RedScreenState: Equatable {
     private static func require(_ result: RedScreenGuardResult) throws {
         if result != .applied { throw GoalongFocusError.locked }
     }
+    /// `--brightness`: absent keeps the range's level, `off` removes it, 5…100 sets it (0.05…1).
+    private static func brightness(_ value: String?) -> Double?? {
+        guard let value else { return .none }
+        guard value != "off", let level = Double(value) else { return .some(nil) }
+        return .some(level / 100)
+    }
+    /// T-060 L2b: `--password-profile` takes `global` or the UUID of a defined profile (`goalong passwords`), never a
+    /// password. Absent keeps the current one. A profile unknown or unreadable is refused.
+    private static func profile(_ value: String?, current: UUID?) throws -> UUID? {
+        guard let value else { return current }
+        if value == "global" { return nil }
+        guard let id = UUID(uuidString: value), BlockingRuntime.shared.controller?.passwordAvailable(id) == true else {
+            throw GoalongFocusError.invalidArgument
+        }
+        return id
+    }
+    /// The command line never borrows a stop the page asked for, nor asks one: a change that needs a stop is « locked ».
+    private static func saveFromCommandLine(_ write: BraiseController.RangeWrite, controller: BraiseController) throws {
+        guard controller.weakeningStop([write]) == nil else { throw GoalongFocusError.locked }
+        try mapRefusal { try controller.saveRanges([write], asking: false) }
+    }
     private static func mapRefusal(_ body: () throws -> Void) throws {
         do { try body() } catch let refusal as RedScreenRefusal { throw refusal.isLock ? GoalongFocusError.locked : GoalongFocusError.invalidArgument }
     }
@@ -205,7 +262,8 @@ struct RedScreenState: Equatable {
         let rows: [[String: Any]] = ranges.program.ranges.map { range in
             ["id": range.id.uuidString, "weekdays": range.weekdays.sorted(), "startMinute": range.startMinute,
              "endMinute": range.endMinute, "intensity": ranges.intensity(of: range.id),
-             "enabled": !ranges.disabled.contains(range.id), "lock": range.effectiveLock.rawValue]
+             "enabled": !ranges.disabled.contains(range.id), "lock": range.effectiveLock.rawValue,
+             "passwordProfileID": range.passwordProfileID.map { $0.uuidString as Any } ?? NSNull()]
         }
         return try JSONSerialization.data(withJSONObject: ["follows": ranges.follows, "ranges": rows], options: [.sortedKeys])
     }

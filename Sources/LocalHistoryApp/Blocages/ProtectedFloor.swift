@@ -146,10 +146,15 @@ struct BlockingFloor: Codable, Equatable {
     var sessions: [BlockSession] = []
     var freeze: BlockFreeze?
     var password: BlockPasswordLock?
+    /// T-060 L2: the password profiles, put back like the global password. Nil in a copy of an older build.
+    var passwordProfiles: [BlockPasswordProfile]?
     var pauses: [UUID: PauseUsage]?
     var programSkips: [UUID: Date]?
+    /// T-057 L4 (blocage-04): the document's trusted-clock sample at this save. With both files lost, the load still
+    /// measures « now » in the frame the ends were written in. Nil in a copy of an older build.
+    var clock: BlockingClockState?
 
-    var isEmpty: Bool { lists.isEmpty && sessions.isEmpty && freeze == nil && password == nil }
+    var isEmpty: Bool { lists.isEmpty && sessions.isEmpty && freeze == nil && password == nil && (passwordProfiles ?? []).isEmpty }
 
     static func isProtected(_ list: BlockList, now: Date) -> Bool {
         list.program.ranges.contains { $0.effectiveLock != .free } || (list.program.lockedUntil ?? .distantPast) > now
@@ -163,15 +168,20 @@ struct BlockingFloor: Codable, Equatable {
         floor.lists = document.lists.filter { isProtected($0, now: now) || used.contains($0.id) }
         floor.freeze = document.freeze.flatMap { $0.end > now ? $0 : nil }
         floor.password = document.passwordLock
+        floor.passwordProfiles = document.passwordProfiles.flatMap { $0.isEmpty ? nil : $0 }
         guard !floor.isEmpty else { return nil }
         floor.pauses = document.pauses
         floor.programSkips = document.programSkips
+        floor.clock = document.clock
         return floor
     }
 
     /// `document` with every protected item of `floor` it lost or weakened put back. Hardening kept. Count = items restored.
     static func restore(_ document: BlockingDocument, floor: BlockingFloor, now: Date) -> (document: BlockingDocument, restored: Int) {
         var next = document, count = 0
+        // T-057 L4 (blocage-04): a file without a clock sample (lost, reset) takes the copy's, so the ends put back
+        // stay in the trusted frame they were written in.
+        if next.clock == nil { next.clock = floor.clock }
         let used = Set(floor.sessions.filter { $0.end > now }.flatMap(\.listIDs))
         for old in floor.lists where isProtected(old, now: now) || used.contains(old.id) {
             guard let index = next.lists.firstIndex(where: { $0.id == old.id }) else { next.lists.append(old); count += 1; continue }
@@ -188,27 +198,25 @@ struct BlockingFloor: Codable, Equatable {
             let new = next.sessions[index]
             // F2: a later start shortens the block as much as an earlier end; a looser pause too.
             let pauseLoosened = old.pause != new.pause && PauseEngine.weakening(old.pause, new.pause) != nil
+            let passwordChanged = old.lock == .password && new.lock == .password && new.passwordProfileID != old.passwordProfileID
             if new.lock.strength < old.lock.strength || new.end < old.end || new.start > old.start || pauseLoosened
-                || !Set(old.listIDs).isSubset(of: new.listIDs) {
+                || !Set(old.listIDs).isSubset(of: new.listIDs) || passwordChanged {
                 next.sessions[index] = old; count += 1
             }
         }
         if let freeze = floor.freeze, freeze.end > now, (next.freeze?.end ?? .distantPast) < freeze.end {
             next.freeze = freeze; count += 1
         }
-        if let password = floor.password {
-            if next.passwordLock?.hash != password.hash || next.passwordLock?.salt != password.salt
-                || next.passwordLock?.iterations != password.iterations {
-                next.passwordLock = password; count += 1
-            } else if var kept = next.passwordLock {
-                // T-063: the tries and their wait only change through the app's saves. A file with fewer wrong tries or
-                // an earlier wait (edited while Goalong was closed) gets the copy's: no more tries by editing the file.
-                let attempts = max(kept.failedAttempts, password.failedAttempts)
-                let wait = [kept.retryAfter, password.retryAfter].compactMap { $0 }.max()
-                if attempts != kept.failedAttempts || wait != kept.retryAfter {
-                    kept.failedAttempts = attempts; kept.retryAfter = wait
-                    next.passwordLock = kept; count += 1
-                }
+        if let password = floor.password, let restored = restoredPassword(next.passwordLock, copy: password) {
+            next.passwordLock = restored; count += 1
+        }
+        // T-060 L2: each profile of the copy comes back with its password, its tries and its wait.
+        for old in floor.passwordProfiles ?? [] {
+            guard let index = next.passwordProfiles?.firstIndex(where: { $0.id == old.id }) else {
+                next.passwordProfiles = (next.passwordProfiles ?? []) + [old]; count += 1; continue
+            }
+            if let password = old.lock, let restored = restoredPassword(next.passwordProfiles?[index].lock, copy: password) {
+                next.passwordProfiles?[index].lock = restored; count += 1
             }
         }
         // Pauses used and skipped windows only change through the app's saves: a difference was written outside it.
@@ -217,6 +225,20 @@ struct BlockingFloor: Codable, Equatable {
             if next.programSkips != floor.programSkips { next.programSkips = floor.programSkips; count += 1 }
         }
         return (next, count)
+    }
+
+    /// A password the file lost or changed comes back from the copy. Nil = nothing to restore.
+    private static func restoredPassword(_ current: BlockPasswordLock?, copy password: BlockPasswordLock) -> BlockPasswordLock? {
+        guard var kept = current, kept.hash == password.hash, kept.salt == password.salt, kept.iterations == password.iterations else {
+            return password
+        }
+        // T-063: the tries and their wait only change through the app's saves. A file with fewer wrong tries or
+        // an earlier wait (edited while Goalong was closed) gets the copy's: no more tries by editing the file.
+        let attempts = max(kept.failedAttempts, password.failedAttempts)
+        let wait = [kept.retryAfter, password.retryAfter].compactMap { $0 }.max()
+        guard attempts != kept.failedAttempts || wait != kept.retryAfter else { return nil }
+        kept.failedAttempts = attempts; kept.retryAfter = wait
+        return kept
     }
 }
 #endif

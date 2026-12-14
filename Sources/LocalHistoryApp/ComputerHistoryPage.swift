@@ -992,12 +992,17 @@
                     .help("Plus d’actions")
                 }
 
-                HStack(spacing: 12) {
-                    GoalongSearchField("Rechercher une application ou un contexte", text: $timelineSearch, accessibilityLabel: "Rechercher dans la chronologie")
-                    GoalongMenuPicker("Ordre de la chronologie", selection: $newestFirst,
-                                      options: [(true, "Plus récent d’abord"), (false, "Plus ancien d’abord")])
+                // A filter from another day remains clearable, even if this day has no periods.
+                if !tenMinuteGroups.isEmpty || !timelineSearch.isEmpty {
+                    HStack(spacing: 12) {
+                        GoalongSearchField("Rechercher une application ou un contexte", text: $timelineSearch, accessibilityLabel: "Rechercher dans la chronologie")
+                        if tenMinuteGroups.count > 1 {
+                            GoalongMenuPicker("Ordre de la chronologie", selection: $newestFirst,
+                                              options: [(true, "Plus récent d’abord"), (false, "Plus ancien d’abord")])
+                        }
+                    }
+                    .font(.system(size: 12))
                 }
-                .font(.system(size: 12))
 
                 timelineCard
             }
@@ -1165,7 +1170,7 @@
         let group: ComputerHistoryTenMinuteGroup
         let isLast: Bool
         @State private var expanded = false
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
 
         var body: some View {
             HStack(alignment: .top, spacing: 0) {

@@ -146,7 +146,8 @@ import LocalHistoryCore
             alert.informativeText = "Une surveillance « \(BlockLock.password.title) » est en cours. Entrez le mot de passe de blocage pour continuer."
             field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         }
-        alert.accessoryView = field
+        // « Mot de passe »: « Verr. Maj activé » under the field while Caps Lock is on.
+        if step == .password, let field { alert.accessoryView = BlockingPasswordHelp.accessory(field) } else { alert.accessoryView = field }
         alert.addButton(withTitle: "Continuer")
         // NSAlert gives Esc only to a button titled « Cancel »: set it (T-063).
         alert.addButton(withTitle: "Annuler").keyEquivalent = "\u{1b}"

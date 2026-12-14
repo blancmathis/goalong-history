@@ -15,9 +15,22 @@ final class GoalongActivityAccessibilityIdentifierTests: XCTestCase {
         try assertIdentifiers(["activity-primary-metrics", "activity-explore-usage"], in: content())
     }
 
+    @MainActor func testHeaderKeepsItsCalendarAndPeriodIdentifiers() throws {
+        let header = GoalongActivityHeader(selection: GoalongActivityNavigation(day: day, now: day),
+                                           isPreview: false, isRefreshing: false,
+                                           onDay: { _ in }, onPeriod: { _ in }, onStep: { _ in },
+                                           onToday: {}, onReturn: {}, onShare: {}, onRecap: {})
+        try assertIdentifiers(["activity-header", "activity-previous-period", "activity-date-picker",
+                               "activity-next-period", "activity-today", "analytics-period"], in: header)
+    }
+
     @MainActor func testClassificationCardKeepsItsButtonIdentifier() throws {
         try assertIdentifiers(["activity-classification", "activity-define-work"],
                               in: content(workStatus: GoalongWorkStatus(hasDefinition: false)))
+        try assertIdentifiers(["activity-classification", "activity-retry-classification-read"],
+                              in: content(workStatus: GoalongWorkStatus(stateIssue: "Classement incomplet.")))
+        try assertIdentifiers(["activity-state-too-short"],
+                              in: content(workStatus: GoalongWorkStatus(counts: [.tooShort: 6], seconds: [.tooShort: 60])))
     }
 
     @MainActor func testTasksSectionKeepsItsActionIdentifiers() throws {

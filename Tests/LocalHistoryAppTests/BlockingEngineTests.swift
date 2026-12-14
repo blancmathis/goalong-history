@@ -34,6 +34,76 @@ final class BlockingEngineTests: XCTestCase {
         for value in ["youtube.com/shorts", "m.youtube.com/shorts/x", "https://youtube.com/shorts?q=1"] { XCTAssertTrue(BlockingRules.matches(rule, url: value), value) }
         for value in ["youtube.com/shortsx", "notyoutube.com/shorts", "youtube.com.evil.org/shorts"] { XCTAssertFalse(BlockingRules.matches(rule, url: value), value) }
     }
+    func testLoopbackRulesRequireAnExplicitValidPortAndStripPrivateParts() {
+        let accepted = [
+            "http://user:secret@127.0.0.1:4310/WORK/?token=secret#fragment": "127.0.0.1:4310/work",
+            "LOCALHOST:4310/project/": "localhost:4310/project",
+            "http://LOCALHOST.:04310/path": "localhost:4310/path",
+            "http://[::1]:4310/project/": "[::1]:4310/project",
+            "https://127.0.0.1:65535/": "127.0.0.1:65535",
+        ]
+        for (raw, normalized) in accepted {
+            XCTAssertEqual(BlockingRules.normalize(raw), normalized, raw)
+            XCTAssertEqual(BlockingRules.normalizeSite(raw), normalized, "The native editor must preserve the service port.")
+            XCTAssertEqual(BlockingRules.normalize(normalized), normalized, "Canonical rules must round-trip.")
+        }
+        for raw in ["localhost", "127.0.0.1", "http://[::1]", "localhost:0", "localhost:65536",
+                    "http://127.0.0.1:-1", "http://[::1]:70000", "192.168.1.20:4310", "127.0.0.2:4310",
+                    "0.0.0.0:4310", "ftp://localhost:4310", "localhost:4310/a b"] {
+            XCTAssertNil(BlockingRules.normalize(raw), raw)
+        }
+    }
+
+    func testLoopbackMatchingKeepsHostsPortsAndPathBoundariesSeparate() {
+        let rule = BlockSiteRule(pattern: "127.0.0.1:4310/project")
+        for raw in ["http://127.0.0.1:4310/project", "http://127.0.0.1:4310/project/page?secret=x#fragment"] {
+            XCTAssertTrue(BlockingRules.matches(rule, url: raw), raw)
+        }
+        for raw in ["http://127.0.0.1:4311/project", "http://127.0.0.1/project", "http://localhost:4310/project",
+                    "http://[::1]:4310/project", "http://127.0.0.1:4310/project-other", "http://127.0.0.1:4310/",
+                    "http://evil.127.0.0.1:4310/project", "http://127.0.0.1.evil.example:4310/project",
+                    "http://127.0.0.1:4310@evil.example/project"] {
+            XCTAssertFalse(BlockingRules.matches(rule, url: raw), raw)
+        }
+        XCTAssertTrue(BlockingRules.matches(.init(pattern: "localhost:4310"), url: "http://localhost:4310/any/path"))
+        XCTAssertFalse(BlockingRules.matches(.init(pattern: "localhost:4310"), url: "http://sub.localhost:4310/"))
+        XCTAssertTrue(BlockingRules.matches(.init(pattern: "[::1]:4310"), url: "http://[::1]:4310/page"))
+        XCTAssertFalse(BlockingRules.matches(.init(pattern: "[::1]:4310"), url: "http://[::1]:4311/page"))
+    }
+
+    func testLoopbackAccessRequiresAListEntryAndNeverExemptsTheBrowser() {
+        let service = BlockSiteRule(pattern: "127.0.0.1:4310")
+        let allowed = BlockList(name: "Local service", mode: .allowOnly, sites: [service],
+                                apps: [.init(bundleIdentifier: "com.google.Chrome", name: "Browser")])
+        XCTAssertFalse(BlockingRules.wouldBlock(target(date(), url: "127.0.0.1:4310/project"), list: allowed))
+        for url in ["127.0.0.1:4311/project", "localhost:4310/project", "video.example"] {
+            XCTAssertTrue(BlockingRules.wouldBlock(target(date(), url: url), list: allowed), url)
+        }
+        let emptyAllow = BlockList(name: "Empty allow list", mode: .allowOnly)
+        XCTAssertTrue(BlockingRules.wouldBlock(target(date(), url: "127.0.0.1:4310/project"), list: emptyAllow))
+        let blocked = BlockList(name: "Blocked service", sites: [service])
+        XCTAssertTrue(BlockingRules.wouldBlock(target(date(), url: "127.0.0.1:4310/project"), list: blocked))
+        XCTAssertFalse(BlockingRules.wouldBlock(target(date(), url: "127.0.0.1:4311/project"), list: blocked))
+    }
+
+    @MainActor func testAllowedLoopbackRunsThroughNativeObservationWithoutOpeningOtherPorts() {
+        let now = date(); let backend = FakeBlockingBackend()
+        let list = BlockList(name: "Local service", mode: .allowOnly, sites: [.init(pattern: "127.0.0.1:4310/project")])
+        let c = BlockingController(document: BlockingDocument(lists: [list]), clock: { now }, backend: backend,
+                                   continuous: { now.timeIntervalSince1970 })
+        defer { c.shutdown() }
+        c.start(listIDs: [list.id], until: now.addingTimeInterval(3600), lock: .free)
+        let allowed = target(now, url: BlockingRules.blockingAddress("http://127.0.0.1:4310/project/page?secret=value"))
+        c.observe(allowed)
+        XCTAssertEqual(backend.siteBlocks, 0)
+        XCTAssertEqual(backend.appBlocks, 0)
+        XCTAssertFalse(c.siteActionStillRequired(allowed))
+        let disallowed = BlockingRules.blockingAddress("http://127.0.0.1:4311/project/page")
+        c.observe(target(now, url: disallowed))
+        XCTAssertEqual(backend.lastReason, .site(disallowed))
+        XCTAssertEqual(backend.appBlocks, 0)
+    }
+
     func testNeverBlockedInventoryAndNonRegular() {
         XCTAssertEqual(BlockingRules.neverBlocked, Set(["ai.goalong.localhistory", "ai.goalong.localhistory.dev", "com.apple.finder", "com.apple.dock", "com.apple.loginwindow", "com.apple.systemuiserver", "com.apple.controlcenter", "com.apple.notificationcenterui", "com.apple.Spotlight", "com.apple.SecurityAgent", "com.apple.coreautha", "com.apple.ScreenSaver.Engine"]))
         for id in BlockingRules.neverBlocked { var t = target(date()); t.bundleIdentifier = id; XCTAssertTrue(BlockingRules.exempt(t)) }
@@ -300,6 +370,29 @@ final class BlockingEngineTests: XCTestCase {
             XCTAssertNil(c.snapshot.usage?.quotaSecondsUsed[list.id])
         }
     }
+    /// blocage-01: a locked app-only list (unrelated app) beside a locked site list must not restart the
+    /// unreadable-address clock: the browser is covered after 3 s, in both list orders, normal and private.
+    @MainActor func testAppOnlyListKeepsTheUnreadableAddressDelay() {
+        for reversed in [false, true] {
+            for privateWindow in [false, true] {
+                var now = date(); let backend = FakeBlockingBackend()
+                let sites = BlockList(name: "Sites", sites: [BlockSiteRule(pattern: "youtube.com")])
+                let apps = BlockList(name: "Apps", apps: [BlockAppRule(bundleIdentifier: "game", name: "Jeu")])
+                let lists = reversed ? [apps, sites] : [sites, apps]
+                let c = BlockingController(document: BlockingDocument(lists: lists), clock: { now }, backend: backend, continuous: { now.timeIntervalSince1970 })
+                c.start(listIDs: lists.map(\.id), until: now.addingTimeInterval(3600), lock: .locked)
+                var t = target(now, url: nil); t.privateWindow = privateWindow
+                for second in 0...4 {
+                    c.observe(t)
+                    if second < 3 { XCTAssertNil(backend.lastReason, "reversed=\(reversed) private=\(privateWindow) at \(second) s") }
+                    now = now.addingTimeInterval(1); t.at = now
+                }
+                guard case .unsupportedBrowser? = backend.lastReason else {
+                    return XCTFail("reversed=\(reversed) private=\(privateWindow): no cover after 3 s, got \(String(describing: backend.lastReason))")
+                }
+            }
+        }
+    }
     /// Aside regression: an activation (address not read yet) left an unreadable clock behind when the
     /// member switched away before the first read; every later activation then covered the browser at once.
     @MainActor func testActivationDoesNotReuseAnEarlierUnreadableClock() {
@@ -348,8 +441,8 @@ final class BlockingEngineTests: XCTestCase {
     }
     func testReadButUnlistedAddressKeepsSchemeAndHostOnly() {
         XCTAssertEqual(BlockingRules.blockingAddress("https://www.youtube.com/shorts?q=1"), "youtube.com/shorts")
-        XCTAssertEqual(BlockingRules.blockingAddress("http://user:pw@127.0.0.1:7788/runs?id=1"), "http://127.0.0.1:7788")
-        XCTAssertEqual(BlockingRules.blockingAddress("localhost:3000/app"), "http://localhost:3000")
+        XCTAssertEqual(BlockingRules.blockingAddress("http://user:pw@127.0.0.1:4310/runs?id=1#secret"), "127.0.0.1:4310/runs")
+        XCTAssertEqual(BlockingRules.blockingAddress("localhost:3000/app"), "localhost:3000/app")
         XCTAssertEqual(BlockingRules.blockingAddress("chrome-extension://abc/popup.html"), "chrome-extension://abc")
         XCTAssertEqual(BlockingRules.blockingAddress("file:///Users/me/secret.pdf"), "file:")
     }
@@ -468,7 +561,7 @@ final class BlockingEngineTests: XCTestCase {
         try Data("bad-json".utf8).write(to: store.directory.appendingPathComponent("blocking.json"))
         c.refresh(); XCTAssertTrue(c.hasLocks); XCTAssertEqual(c.activeBlocks.count, 1); XCTAssertNotNil(c.error)
         XCTAssertEqual(try store.load().sessions.count, 1)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: store.directory.appendingPathComponent("blocking.damaged.json").path))
+        XCTAssertEqual(try blockingSetAside("blocking.damaged-", in: store.directory).count, 1)
         c.delete(list.id); XCTAssertEqual(c.lists.count, 1)
         clockNow = now.addingTimeInterval(3601); c.refresh()
         XCTAssertFalse(c.hasLocks); XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
@@ -574,13 +667,13 @@ final class BlockingEngineTests: XCTestCase {
         try Data("bad-json".utf8).write(to: directory.appendingPathComponent("blocking.json"))
         var loaded = try store.loadRecovering()
         XCTAssertEqual(loaded.recovery, .previous); XCTAssertEqual(loaded.document, first); XCTAssertEqual(try store.load(), first)
-        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent("blocking.damaged.json")), Data("bad-json".utf8))
+        XCTAssertEqual(try blockingSetAside("blocking.damaged-", in: directory).map { try Data(contentsOf: $0) }, [Data("bad-json".utf8)])
         try FileManager.default.removeItem(at: directory.appendingPathComponent("blocking.json"))
         loaded = try store.loadRecovering(); XCTAssertEqual(loaded.recovery, .previous); XCTAssertEqual(loaded.document, first)
         for name in ["blocking.json", "blocking.previous.json"] { try Data("{}".utf8).write(to: directory.appendingPathComponent(name)) }
         loaded = try store.loadRecovering()
         XCTAssertEqual(loaded.recovery, .reset); XCTAssertEqual(loaded.document, BlockingDocument())
-        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("blocking.previous.damaged.json").path))
+        XCTAssertEqual(try blockingSetAside("blocking.previous.damaged-", in: directory).count, 1)
     }
     @MainActor func testUnlockedProgramStopAndLockedProgramRefusal() {
         let now = date(); var list = BlockList(name: "Programme", sites: [BlockSiteRule(pattern: "youtube.com")])
@@ -1322,5 +1415,11 @@ private final class BlockingFixtureIdentity: MinuteSealSigningIdentity {
     func updateFreeze(_ freeze: BlockFreeze?) {}
     func returnToShield() {}
     func shutdown() {}
+}
+
+/// Set-aside copies are timestamped (T-057 bugs-donnees-05): `blocking.damaged-<UTC>.json`.
+private func blockingSetAside(_ prefix: String, in directory: URL) throws -> [URL] {
+    try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { $0.hasPrefix(prefix) }.sorted()
+        .map { directory.appendingPathComponent($0) }
 }
 #endif

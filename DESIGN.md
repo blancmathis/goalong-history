@@ -208,8 +208,17 @@ qu'en fragments séparés par des points médians.
 
 Grille de 4 points : 4, 8, 12, 16, 24, 32, 40.
 
-- Marge de page 32. Largeur de lecture 760 pour les pages de réglages et de texte, pleine largeur (jusqu'à
-  1 080) pour Activité.
+- La marge de page mesure 32 points. Garde-fous et les pages de lecture tiennent sur 760 points.
+  Activité, Historique et Réglages utilisent jusqu’à 1 080 points.
+- Dans Activité et Historique, la date et les flèches restent à gauche, sous le titre. La période ou la source
+  passe à la ligne quand la fenêtre rétrécit. Le bouton « Aujourd’hui » garde sa place lorsqu’il est grisé.
+- Dans Réglages, la recherche reste visible pendant le défilement. Entrée ouvre un résultat unique.
+  Le retour conserve la recherche. Dans Garde-fous, « Aller à », « Bloquer maintenant… » et « Nouvelle règle »
+  restent à portée de clic pendant la consultation des listes, des séances et de la protection.
+- Dans Garde-fous, le bouton d’arrêt nomme ce qu’il interrompt. Si plusieurs blocages se superposent,
+  indiquez celui qui restera actif. Un lien vers les modules ne change jamais la protection à lui seul.
+- À la première ouverture, le résumé des choix d’enregistrement reste à côté du bouton de validation.
+  Les avertissements restent visibles même si le champ à corriger se trouve plus bas.
 - Activité : le chiffre héros, puis ses trois chiffres secondaires, puis le fil, toujours dans cet ordre et
   empilés, pour que la page ne change pas de forme entre Jour, 7 jours et 28 jours. Le héros et ses chiffres
   portent la marque de leur série : ils sont la légende du fil, qui ne la répète pas sur cette page.
@@ -302,16 +311,22 @@ Une seule courbe, celle du site : `cubic-bezier(.2, .8, .2, 1)` (`LHTheme.ease`)
 | Geste | Réponse | Durée |
 |---|---|---|
 | Survol | Fond ou filet qui change, chevron qui avance de 3 points | 120 ms |
-| Appui | Échelle 0,97, fond pressé | ressort court |
+| Liste à bloquer | La coche remplace le signe plus dans le même espace. Les autres listes restent en place | 120 ms |
+| Appui | Le bouton se resserre légèrement. Dans la navigation et les réglages, seule l’icône se resserre | ressort court |
 | Changement d'état (interrupteur, onglet, sélection) | La pastille ou le curseur glisse jusqu'à sa place | 240 ms |
 | Déplier | Le chevron pivote, le contenu apparaît | 240 ms |
-| Changement de page | Fondu | 160 ms |
+| Changement de page | La page entrante passe de 64 % à 100 % d’opacité. La précédente quitte immédiatement la fenêtre | 160 ms |
+| Changement de date | Les chiffres défilent dans le sens du changement de date sur macOS 14 et ultérieur. Sur macOS 13, le libellé change en fondu | 240 ms |
+| « Aller à » dans Garde-fous | Défilement vers la section, mise en évidence même quand elle est déjà visible | 240 ms, repère pendant 1,6 s |
+| Ajout d’un créneau ou sélection d’un résultat des Réglages | Défilement vers la cible, puis disparition progressive du surlignage | 240 ms pour le défilement, 400 ms pour le fondu final |
+| Case cochée | La coche se dessine et s’efface plus vite au décochage | 240 ms puis 120 ms au décochage |
 | Arrivée sur Activité | Le fil se trace de gauche à droite, une fois | 700 ms |
 | Confirmation | La pastille monte, la coche se trace, puis s'efface | 240 ms + 2,4 s |
 
-Aucune animation en boucle, à une exception près, antérieure et conservée : l'animation « Passage » du logo
-pendant une attente réelle (`docs/BRAND-MOTION.md`). Avec « Réduire les animations » : aucun tracé, aucune
-échelle, aucun glissement ; les états changent immédiatement, seul un fondu court subsiste.
+Seuls les indicateurs d’attente tournent en boucle pendant une opération réelle (`docs/BRAND-MOTION.md`).
+Si « Réduire les animations » est actif dans macOS ou si « Animations » est désactivé dans Goalong,
+les changements sont immédiats et la cible reste signalée par sa couleur. Le contraste renforcé désactive
+aussi le fondu entre pages. Des changements rapides de page ne relancent pas un fondu en cours.
 
 ## 11. Natif et accessibilité
 
@@ -338,15 +353,11 @@ pendant une attente réelle (`docs/BRAND-MOTION.md`). Avec « Réduire les anima
 
 Outils :
 
-- `scripts/verify_design_audit.sh <dossier>` rend chaque page, sous-page de Réglages et feuille, en sombre et
-  en clair, dans un HOME isolé (58 rendus).
-- `GOALONG_ANALYTICS_SNAPSHOTS=<dossier> swift test --filter GoalongAnalyticsRenderingTests` rend Activité avec
-  des données fictives : jour, 7 et 28 jours, journée vide, traces isolées, journées réalistes non classées,
-  à 640 et 1 000 points, dans les deux thèmes (40 rendus).
-- `scripts/verify_brand_ui.sh <dossier>` rend l'onboarding, les feuilles d'autorisation et de surveillance, le
-  contraste renforcé, et exerce de vraies actions d'accessibilité sur les lignes de Réglages (74 rendus).
-- `GoalongControlsInteractionTests` (avec l'environnement du script d'audit) envoie de vrais clics et frappes
-  dans un champ et une recherche.
+- `make test-ui` produit les rendus en clair et en sombre dans un environnement isolé, sans fenêtre visible.
+  Il vérifie aussi la position du calendrier dans Activité et Historique, le résumé du premier écran,
+  les actions d’accessibilité des Réglages, les clics et la saisie.
+- `make gallery ONLY="activite/,historique/,settings/accueil,concentration/page,onboarding/"` montre ces parcours
+  avec des données fictives, notamment dans une fenêtre de 900 × 620 points pour les quatre pages principales.
 - `GoalongThreadGeometryTests` couvre la géométrie du fil : classe dominante par tranche, seuil d'activité,
   journée presque vide, fusion des périodes, heures communes d'une trame.
 

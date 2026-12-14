@@ -26,5 +26,16 @@ while IFS= read -r line; do
 done < <(security list-keychains -d user)
 security list-keychains -d user -s "$KEYCHAIN" "${EXISTING_KEYCHAINS[@]}"
 IDENTITY="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["certificateSHA1"])' "$ROOT/Distribution/release-signing.json")"
-security find-identity -v -p codesigning "$KEYCHAIN" | grep -Fq "$IDENTITY"
+[[ "$IDENTITY" =~ ^[0-9A-F]{40}$ ]] || { echo "::error::Invalid signing certificate pin."; exit 1; }
+# Report only the reason, never the contents of the runner's signing keychain.
+VALID_IDENTITIES="$(security find-identity -v -p codesigning "$KEYCHAIN")"
+if ! grep -Fq "$IDENTITY" <<<"$VALID_IDENTITIES"; then
+  ALL_IDENTITIES="$(security find-identity -p codesigning "$KEYCHAIN")"
+  if grep -Eq "$IDENTITY.*CSSMERR_TP_CERT_EXPIRED" <<<"$ALL_IDENTITIES"; then
+    echo "::error::The pinned Apple signing certificate has expired. Review renewal and macOS permission continuity in docs/PERMISSION_LIFECYCLE.md."
+  else
+    echo "::error::The imported archive has no valid signing identity matching Distribution/release-signing.json."
+  fi
+  exit 1
+fi
 echo "LOCALHISTORY_CODESIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"

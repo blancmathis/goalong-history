@@ -762,7 +762,11 @@
         private let stderrLock = NSLock()
         private var stderrData = Data()
         private let closeLock = NSLock()
+        /// Logical cancel: set by `close()`, checked before every pipe access.
         private var closed = false
+        /// Pipe accesses in progress. `close()` never closes a handle under one: the last one out does it.
+        private var activeIO = 0
+        private var handlesClosed = false
         private var globalPauseObserver: NSObjectProtocol?
 
         init(
@@ -984,14 +988,60 @@
         /// contexts already filtered by the current exclusions, whose revision must not change
         /// before sending.
         func generateWorkClassification(prompt: String, privacyRevision: String, selectionRevision: String? = nil,
-                                        workingDirectory: URL) throws -> (response: GoalongWorkClassification.Response, tokens: Int?) {
+                                        workingDirectory: URL, beforeSend: (() throws -> Void)? = nil) throws -> (response: GoalongWorkClassification.Response, tokens: Int?) {
             let (data, tokens) = try generateSelectedAnalysis(prompt: prompt,
                 schema: GoalongWorkClassification.outputSchema, workingDirectory: workingDirectory,
                 maximumResponseBytes: 128 * 1024, filteredForPrivacyRevision: privacyRevision,
                 filteredForSelectionRevision: selectionRevision,
                 model: CodexWorkClassificationContract.model, reasoningEffort: CodexWorkClassificationContract.reasoningEffort,
-                baseInstructions: GoalongWorkClassification.baseInstructions)
+                baseInstructions: GoalongWorkClassification.baseInstructions, beforeSend: beforeSend)
             return (try GoalongWorkClassification.parse(data), tokens)
+        }
+
+        /// Explicit metadata read for a model picker. Does not start a thread or a turn.
+        func focusDayCoachModels() throws -> [FocusDayCoachModel] {
+            guard let account = try readAccount(), account.isManagedChatGPT else {
+                throw CodexAppServerError.signedOut
+            }
+            var cursor: String?
+            var seenCursors = Set<String>()
+            var result: [FocusDayCoachModel] = []
+            var seenModels = Set<String>()
+            repeat {
+                var params: [String: Any] = ["includeHidden": false, "limit": 100]
+                if let cursor { params["cursor"] = cursor }
+                let page = try request(method: "model/list", params: params, timeout: 20,
+                                       operation: "lecture des modèles disponibles")
+                guard let rows = page["data"] as? [[String: Any]], rows.count <= 100 else {
+                    throw CodexAppServerError.malformedResponse("le catalogue des modèles est invalide.")
+                }
+                for row in rows {
+                    guard let value = FocusDayCoachModel.decodeCatalogEntry(row) else { continue }
+                    if seenModels.insert(value.id).inserted { result.append(value) }
+                }
+                cursor = page["nextCursor"] as? String
+                if let cursor, !seenCursors.insert(cursor).inserted || seenCursors.count >= 10 {
+                    throw CodexAppServerError.malformedResponse("le catalogue des modèles dépasse sa limite.")
+                }
+            } while cursor != nil
+            return result
+        }
+
+        /// Independent, short coaching contract. Reuses only the reviewed tool-less transport.
+        func generateFocusDayCoach(preview: FocusDayCoachPreview, workingDirectory: URL,
+                                   beforeSend: @escaping () throws -> Void) throws -> (data: Data, tokens: Int?) {
+            guard preview.settings.valid, preview.settings.enabled, preview.settings.provider == .chatGPT,
+                  let model = preview.settings.model, let effort = preview.settings.reasoningEffort,
+                  preview.characterCount <= FocusDayCoachContext.maximumCharacters else {
+                throw FocusDayCoachFailure.configureModel
+            }
+            return try generateSelectedAnalysis(prompt: preview.prompt,
+                schema: FocusDayCoachAnswer.schema(maximumCharacters: preview.settings.maximumOutputCharacters),
+                workingDirectory: workingDirectory, maximumResponseBytes: 32 * 1024,
+                filteredForPrivacyRevision: preview.privacyRevision,
+                filteredForSelectionRevision: preview.selectionRevision, model: model, reasoningEffort: effort,
+                baseInstructions: preview.instructions, threadStartTimeout: 20, turnStartTimeout: 20,
+                generationTimeout: 90, beforeSend: beforeSend)
         }
 
         /// The account's usage windows, read without inference (`account/rateLimits/read`).
@@ -1025,7 +1075,11 @@
                                               filteredForSelectionRevision: String? = nil,
                                               model: String = CodexDailyAssessmentContract.model,
                                               reasoningEffort: String = CodexDailyAssessmentContract.reasoningEffort,
-                                              baseInstructions: String? = nil) throws -> (data: Data, tokens: Int?) {
+                                              baseInstructions: String? = nil,
+                                              threadStartTimeout: TimeInterval = CodexDailyAssessmentContract.threadStartTimeout,
+                                              turnStartTimeout: TimeInterval = CodexDailyAssessmentContract.turnStartTimeout,
+                                              generationTimeout: TimeInterval = CodexDailyAssessmentContract.generationTimeout,
+                                              beforeSend: (() throws -> Void)? = nil) throws -> (data: Data, tokens: Int?) {
             let pauseTicket = try GoalongGlobalPause.admit()
             let privacyRevision = GoalongPrivacyPolicy.load(in: AppPaths.applicationSupportDirectory).revision
             if let filteredForPrivacyRevision, filteredForPrivacyRevision != privacyRevision {
@@ -1070,7 +1124,7 @@
             let started = try request(
                 method: "thread/start",
                 params: threadParams,
-                timeout: CodexDailyAssessmentContract.threadStartTimeout,
+                timeout: threadStartTimeout,
                 operation: "démarrage de l’analyse des données choisies"
             )
             guard let thread = started["thread"] as? [String: Any],
@@ -1099,6 +1153,7 @@
             }
             try requireSameSelection()
             try GoalongGlobalPause.revalidate(pauseTicket)
+            try beforeSend?()
             let turnResponse = try request(
                 method: "turn/start",
                 params: [
@@ -1111,7 +1166,7 @@
                     "environments": [] as [Any],
                     "outputSchema": schema,
                 ],
-                timeout: CodexDailyAssessmentContract.turnStartTimeout,
+                timeout: turnStartTimeout,
                 operation: "envoi de la sélection vérifiée à ChatGPT"
             )
             guard let initialTurn = turnResponse["turn"] as? [String: Any],
@@ -1120,7 +1175,7 @@
                 throw CodexAppServerError.malformedResponse("L’identifiant du tour d’analyse est absent.")
             }
             try Self.validateSiteAnalysisItems(in: initialTurn)
-            let deadline = Date().addingTimeInterval(CodexDailyAssessmentContract.generationTimeout)
+            let deadline = Date().addingTimeInterval(generationTimeout)
             var finalText: String?
             var streamedBytes = 0
             var totalTokens: Int?
@@ -1419,7 +1474,7 @@
                     method: "model/list",
                     params: params,
                     timeout: 20,
-                    operation: "vérification de la disponibilité de GPT-5.6 Luna"
+                    operation: "vérification de la disponibilité du modèle choisi"
                 )
                 guard let models = result["data"] as? [[String: Any]] else {
                     throw CodexAppServerError.malformedResponse("la liste des modèles est absente.")
@@ -1431,9 +1486,8 @@
                     guard efforts.contains(where: {
                         ($0["reasoningEffort"] as? String) == reasoningEffort
                     }) else {
-                        throw CodexAppServerError.generationFailed(reasoningEffort == "high"
-                            ? "GPT-5.6 Luna est disponible, mais le raisonnement élevé n’est pas activé pour ce compte."
-                            : "GPT-5.6 Luna est disponible, mais le raisonnement « \(reasoningEffort) » n’est pas activé pour ce compte."
+                        throw CodexAppServerError.generationFailed(
+                            "Le modèle \(wanted) ne propose pas l’effort « \(reasoningEffort) ». Choisissez un effort du catalogue."
                         )
                     }
                     return
@@ -1443,7 +1497,7 @@
             } while cursor != nil && pageCount < 10
 
             throw CodexAppServerError.generationFailed(
-                "GPT-5.6 Luna n’est pas disponible pour ce compte ChatGPT. Goalong n’a pas basculé vers un autre modèle."
+                "Le modèle \(wanted) n’est pas disponible pour ce compte ChatGPT. Goalong n’a pas basculé vers un autre modèle."
             )
         }
 
@@ -1454,15 +1508,59 @@
                 return
             }
             closed = true
+            // A reader or writer may hold a descriptor right now: accessing a closed `FileHandle` raises an
+            // Objective-C exception that `try?` cannot catch. The last access in progress closes the handles;
+            // the caller (often the main thread) never waits for it. Terminating Codex wakes a pending poll.
+            let closeNow = activeIO == 0
             closeLock.unlock()
 
             errorPipe.fileHandleForReading.readabilityHandler = nil
-            try? inputPipe.fileHandleForWriting.close()
-            try? outputPipe.fileHandleForReading.close()
             try? errorPipe.fileHandleForReading.close()
             if process.isRunning {
                 process.terminate()
             }
+            if closeNow { closeIOHandles() }
+        }
+
+        /// Runs after each poll slice, before the read (tests: holds a reader there while `close()` runs).
+        var afterPollForTesting: (() -> Void)?
+
+        /// True once the stdin and stdout handles are physically closed (tests).
+        var ioHandlesClosedForTesting: Bool {
+            closeLock.lock()
+            defer { closeLock.unlock() }
+            return handlesClosed
+        }
+
+        /// Runs `body` with the session open, or throws when it was cancelled. The handles stay open until `body` ends.
+        private func withOpenPipes<T>(_ body: () throws -> T) throws -> T {
+            closeLock.lock()
+            guard !closed else {
+                closeLock.unlock()
+                throw CodexAppServerError.processExited(stderrText())
+            }
+            activeIO += 1
+            closeLock.unlock()
+            defer {
+                closeLock.lock()
+                activeIO -= 1
+                let closeNow = closed && activeIO == 0
+                closeLock.unlock()
+                if closeNow { closeIOHandles() }
+            }
+            return try body()
+        }
+
+        private func closeIOHandles() {
+            closeLock.lock()
+            guard !handlesClosed else {
+                closeLock.unlock()
+                return
+            }
+            handlesClosed = true
+            closeLock.unlock()
+            try? inputPipe.fileHandleForWriting.close()
+            try? outputPipe.fileHandleForReading.close()
         }
 
         private func request(
@@ -1521,13 +1619,15 @@
             operation: String
         ) throws {
             let data = try CodexAppServerWireEncoder.encode(object, limits: limits)
-            try CodexAppServerTimedWriter.write(
-                data,
-                to: inputPipe.fileHandleForWriting.fileDescriptor,
-                deadline: deadline,
-                operation: operation,
-                errorDetail: { [weak self] in self?.stderrText() ?? "" }
-            )
+            try withOpenPipes {
+                try CodexAppServerTimedWriter.write(
+                    data,
+                    to: inputPipe.fileHandleForWriting.fileDescriptor,
+                    deadline: deadline,
+                    operation: operation,
+                    errorDetail: { [weak self] in self?.stderrText() ?? "" }
+                )
+            }
         }
 
         private func nextDeferredOrMessage(
@@ -1552,35 +1652,28 @@
                 guard remaining > 0 else { throw CodexAppServerError.timeout(operation) }
                 // Short slices: closing the pipe from another thread does not wake a blocked poll.
                 let timeoutMilliseconds = Int32(min(remaining * 1_000, 200))
-                closeLock.lock()
-                let isClosed = closed
-                closeLock.unlock()
-                if isClosed { throw CodexAppServerError.processExited(stderrText()) }
-                var descriptor = pollfd(
-                    fd: outputPipe.fileHandleForReading.fileDescriptor,
-                    events: Int16(POLLIN | POLLHUP | POLLERR),
-                    revents: 0
-                )
-                let pollResult = Darwin.poll(&descriptor, 1, timeoutMilliseconds)
-                if pollResult == 0 { continue }
-                if pollResult < 0 {
-                    if errno == EINTR { continue }
-                    throw CodexAppServerError.processExited(stderrText())
+                // One slice holds the handle open from poll to read; a cancel closes it after the slice.
+                let slice: Data? = try withOpenPipes {
+                    let descriptorNumber = outputPipe.fileHandleForReading.fileDescriptor
+                    var descriptor = pollfd(fd: descriptorNumber, events: Int16(POLLIN | POLLHUP | POLLERR), revents: 0)
+                    let pollResult = Darwin.poll(&descriptor, 1, timeoutMilliseconds)
+                    afterPollForTesting?()
+                    if pollResult == 0 { return nil }
+                    if pollResult < 0 {
+                        if errno == EINTR { return nil }
+                        throw CodexAppServerError.processExited(stderrText())
+                    }
+                    var bytes = [UInt8](repeating: 0, count: 65_536)
+                    let count = bytes.withUnsafeMutableBytes { buffer in
+                        Darwin.read(descriptorNumber, buffer.baseAddress, buffer.count)
+                    }
+                    if count < 0 {
+                        if errno == EINTR || errno == EAGAIN { return nil }
+                        throw CodexAppServerError.processExited(stderrText())
+                    }
+                    return count > 0 ? Data(bytes.prefix(count)) : Data()
                 }
-
-                var bytes = [UInt8](repeating: 0, count: 65_536)
-                let count = bytes.withUnsafeMutableBytes { buffer in
-                    Darwin.read(
-                        outputPipe.fileHandleForReading.fileDescriptor,
-                        buffer.baseAddress,
-                        buffer.count
-                    )
-                }
-                if count < 0 {
-                    if errno == EINTR || errno == EAGAIN { continue }
-                    throw CodexAppServerError.processExited(stderrText())
-                }
-                let data = count > 0 ? Data(bytes.prefix(count)) : Data()
+                guard let data = slice else { continue }
                 if data.isEmpty {
                     if let message = try stdoutDecoder.finish() {
                         return message

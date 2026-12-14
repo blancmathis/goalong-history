@@ -54,6 +54,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     var stopGrant: RuleStopGrant = .shared
     /// Asks the member for a stop (the app sets a modal alert; nil in tests = refuse without asking).
     var askStop: ((BlockLock) -> Bool)?
+    /// T-060 L2b: same, for a « Mot de passe » stop that names profiles (each password asked in turn).
+    var askProfileStop: ((BlockLock, Set<UUID?>) -> Bool)?
     /// Set once when unreadable settings were reset at start.
     @Published private(set) var recoveryNotice: String?
     @Published var shortcutAvailable = false
@@ -84,8 +86,10 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     private let bootID: () -> String
     private let calendar: Calendar
     private let runsTimers: Bool
-    private let passwordAvailable: @MainActor () -> Bool
-    private let checkPassword: @MainActor (String) -> BlockingPasswordResult
+    private let globalPasswordAvailable: @MainActor () -> Bool
+    private let checkGlobalPassword: @MainActor (String) -> BlockingPasswordResult
+    private let profileAvailable: @MainActor (UUID) -> Bool
+    private let checkProfilePassword: @MainActor (String, UUID) -> BlockingPasswordResult
     private var running = true
     private var boundaryTimer: Timer?
     private var maintenanceTimer: Timer?
@@ -105,10 +109,16 @@ struct RedScreenRefusal: LocalizedError, Equatable {
          verifyPassword: @escaping @MainActor (String) -> BlockingPasswordResult = {
              BlockingRuntime.shared.controller?.verifyRedScreenPassword($0)
                  ?? .refused(reason: "Les blocages sont arrêtés : aucun mot de passe n’est disponible.")
+         },
+         profileAvailable: @escaping @MainActor (UUID) -> Bool = { BlockingRuntime.shared.controller?.passwordAvailable($0) ?? false },
+         verifyProfilePassword: @escaping @MainActor (String, UUID) -> BlockingPasswordResult = {
+             BlockingRuntime.shared.controller?.verifyProfilePassword($0, profile: $1)
+                 ?? .refused(reason: "Les blocages sont arrêtés : aucun mot de passe n’est disponible.")
          }) throws {
         self.store = store; self.gamma = gamma; self.runsTimers = runsTimers
         self.clock = clock; self.calendar = calendar; self.continuous = continuous; self.bootID = boot
-        self.passwordAvailable = hasPassword; self.checkPassword = verifyPassword
+        self.globalPasswordAvailable = hasPassword; self.checkGlobalPassword = verifyPassword
+        self.profileAvailable = profileAvailable; self.checkProfilePassword = verifyProfilePassword
         self.brightnessDriver = brightness; self.enforcer = BrightnessEnforcer(driver: brightness, runsTimer: runsTimers)
         let loaded = try store.loadRecovering()
         preferences = loaded.preferences
@@ -183,7 +193,24 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         change(&preferences); preferences.sanitize(); errorMessage = nil
         evaluate(); saveSoon()
     }
-    var hasBlockingPassword: Bool { passwordAvailable() }
+    var hasBlockingPassword: Bool { globalPasswordAvailable() }
+    /// T-060 L2b: one password by key (nil = the global one). A missing or unreadable profile is not available.
+    func passwordAvailable(_ key: UUID? = nil) -> Bool { key.map { profileAvailable($0) } ?? globalPasswordAvailable() }
+    private func checkPassword(_ password: String, key: UUID? = nil) -> BlockingPasswordResult {
+        key.map { checkProfilePassword(password, $0) } ?? checkGlobalPassword(password)
+    }
+    private var passwords: RedScreenRules.Passwords { { [unowned self] in passwordAvailable($0) } }
+    /// T-060 L2b: the passwords that stop the « Mot de passe » protections in progress (brightness lock: the global one).
+    var passwordKeys: Set<UUID?> {
+        var keys = Set(windows.filter { $0.lock == .password }.map(\.passwordProfileID))
+        if brightnessProtection?.lock == .password { keys.insert(nil) }
+        return keys
+    }
+    /// T-060 L2b: the passwords the ranges in progress `ids` need to stop.
+    func passwordKeys(of ids: Set<UUID>) -> Set<UUID?> {
+        Set(brought(clock()).windows.filter { ids.contains($0.rangeID) && $0.lock == .password }.map(\.passwordProfileID))
+    }
+    static let severalPasswordsText = "Plusieurs mots de passe protègent ces plages : arrêtez-les une par une."
     func refreshLoginStatus() {
         let status = SMAppService.mainApp.status
         loginEnabled = status == .enabled
@@ -302,7 +329,9 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             case .typing:
                 guard let typed, let challenge, !challenge.isEmpty, typed == challenge else { return .wrongText }
             case .password:
-                let result = checkPassword(password ?? "")
+                let keys = Set(windows.filter { $0.lock == .password }.map(\.passwordProfileID))
+                guard keys.count <= 1 else { errorMessage = Self.severalPasswordsText; stateChanged?(); return .password(.refused(reason: Self.severalPasswordsText)) }
+                let result = checkPassword(password ?? "", key: keys.first ?? nil)
                 guard result == .ok else { return .password(result) }
             case .free: break
             }
@@ -314,6 +343,41 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         return .stopped
     }
     func cancelStop() { pendingStop = nil; stateChanged?() }
+
+    /// Ends the window in progress of one range once its stop is passed (Mathis, 2026-11-21: a « Mot de passe » range
+    /// ends when the blocking password is entered). Other ranges in progress keep running; « Verrouillé » refuses.
+    func stopRange(_ id: UUID, password: String) -> RedScreenStopResult {
+        guard running else { return .stopped }
+        refreshWindows(clock())
+        let mine = windows.filter { $0.rangeID == id }
+        if let strong = RedScreenRules.strongest(mine) {
+            switch strong.lock {
+            case .locked: return .locked(until: strong.end)
+            case .typing: return .wrongText
+            case .password:
+                let result = checkPassword(password, key: strong.passwordProfileID)
+                guard result == .ok else { return .password(result) }
+            case .free: break
+            }
+        }
+        guard !mine.isEmpty else { return .stopped }
+        skip(mine); saveRangesNow(); evaluate()
+        return .stopped
+    }
+
+    /// The ranges of this change whose window in progress refuses it and ends with the blocking password (Mathis,
+    /// 2026-11-21): deleting or weakening a running « Mot de passe » rule asks the password, stops it, then writes.
+    /// Empty = no such window (nothing runs, the change is no weakening, or a stronger window refuses it anyway).
+    func runningPasswordRanges(_ writes: [RangeWrite], deleting removed: Set<UUID> = []) -> Set<UUID> {
+        guard running, let next = try? staged(writes, deleting: removed), runningRefusal(for: next) != nil else { return [] }
+        let windows = brought(clock()).windows
+        let touched = removed.union(writes.map(\.range.id))
+        let mine = windows.filter { touched.contains($0.rangeID) }
+        // Another protected window keeps refusing: stopping these alone would not let the change through.
+        guard RedScreenRules.strongest(mine)?.lock == .password,
+              RedScreenRules.strongest(windows.filter { !touched.contains($0.rangeID) }) == nil else { return [] }
+        return Set(mine.map(\.rangeID))
+    }
 
     private func skip(_ list: [RedScreenWindow]) {
         for window in list {
@@ -440,14 +504,14 @@ struct RedScreenRefusal: LocalizedError, Equatable {
                 guard end <= now.addingTimeInterval(BrightnessLockRules.maximumProtection) else {
                     throw RedScreenRefusal(message: "24 h de protection au maximum.", isLock: false)
                 }
-                if value.effectiveLock == .password, !passwordAvailable(), ranges.brightnessLock?.effectiveLock != .password {
+                if value.effectiveLock == .password, !passwordAvailable(nil), ranges.brightnessLock?.effectiveLock != .password {
                     throw RedScreenRefusal(message: "Créez d’abord un mot de passe de blocage (Garde-fous › Protection).", isLock: false)
                 }
             }
             next = value
         }
         refreshWindows(now)
-        if BrightnessLockRules.weakening(from: ranges.brightnessLock, to: next, now: now, hasPassword: passwordAvailable()) != nil,
+        if BrightnessLockRules.weakening(from: ranges.brightnessLock, to: next, now: now, hasPassword: passwordAvailable(nil)) != nil,
            let held = brightnessProtection {
             if held.lock == .locked {
                 errorMessage = Self.lockedText(until: held.end, now: now); stateChanged?()
@@ -488,7 +552,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             case .typing:
                 guard let typed, let challenge, !challenge.isEmpty, typed == challenge else { return .wrongText }
             case .password:
-                let result = checkPassword(password ?? "")
+                let result = checkPassword(password ?? "", key: nil)
                 guard result == .ok else { return .password(result) }
             case .free: break
             }
@@ -520,8 +584,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     // MARK: Ranges
 
     /// Adds or replaces a range. While a protected range runs, only stricter changes pass (docs/BLOCKING.md).
-    func saveRange(_ range: BlockProgramRange, intensity: Double, enabled: Bool = true, brightness: Double?? = .none) throws {
-        try saveRanges([RangeWrite(range: range, intensity: intensity, enabled: enabled, brightness: brightness)])
+    func saveRange(_ range: BlockProgramRange, intensity: Double, enabled: Bool = true, brightness: Double?? = .none, asking: Bool = true) throws {
+        try saveRanges([RangeWrite(range: range, intensity: intensity, enabled: enabled, brightness: brightness)], asking: asking)
     }
 
     /// One range to add or replace. `brightness`: `.none` keeps the range's level, `.some(nil)` removes it.
@@ -534,8 +598,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
 
     /// Several ranges at once (a rule of the page « Blocages »): every range is checked, then the whole change
     /// against the protected range in progress, then one write. All pass or nothing is written.
-    func saveRanges(_ writes: [RangeWrite], deleting removed: Set<UUID> = []) throws {
-        try commitRanges(try staged(writes, deleting: removed))
+    func saveRanges(_ writes: [RangeWrite], deleting removed: Set<UUID> = [], asking: Bool = true) throws {
+        try commitRanges(try staged(writes, deleting: removed), asking: asking)
     }
 
     /// The refusal `saveRanges` would give, without writing (the page checks every engine before the first write).
@@ -558,8 +622,11 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         for write in writes {
             let range = write.range
             guard RedScreenProgram.isUsable(range) else { throw RedScreenRefusal(message: "Choisissez au moins un jour et deux heures différentes.", isLock: false) }
-            if range.effectiveLock == .password, !passwordAvailable(), ranges.program.ranges.first(where: { $0.id == range.id })?.effectiveLock != .password {
-                throw RedScreenRefusal(message: "Créez d’abord un mot de passe de blocage (Garde-fous › Protection).", isLock: false)
+            let old = ranges.program.ranges.first(where: { $0.id == range.id })
+            if range.effectiveLock == .password, !passwordAvailable(range.passwordProfileID),
+               old?.effectiveLock != .password || old?.passwordProfileID != range.passwordProfileID {
+                throw RedScreenRefusal(message: range.passwordProfileID == nil ? "Créez d’abord un mot de passe de blocage (Garde-fous › Protection)."
+                                       : "Ce mot de passe n’existe plus ou n’est pas défini.", isLock: false)
             }
             if let i = next.program.ranges.firstIndex(where: { $0.id == range.id }) { next.program.ranges[i] = range }
             else {
@@ -590,15 +657,18 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     /// file format stays, « Suivre mes horaires » is not touched, and the guard, « Quitter », the slider, the pause,
     /// ⌃⌥⌘R, the stop and a technical fault all follow the ranges' path. Its end is on the continuous clock at once.
     @discardableResult
-    func holdNow(intensity: Double, brightness: Double? = nil, until end: Date, lock: BlockLock) throws -> UUID {
-        if let refusal = holdRefusal(intensity: intensity, brightness: brightness, until: end, lock: lock) { throw refusal }
+    func holdNow(intensity: Double, brightness: Double? = nil, until end: Date, lock: BlockLock,
+                 passwordProfileID: UUID? = nil) throws -> UUID {
+        if let refusal = holdRefusal(intensity: intensity, brightness: brightness, until: end, lock: lock,
+                                     passwordProfileID: passwordProfileID) { throw refusal }
         let now = clock()
         let length = end.timeIntervalSince(now)
         refreshWindows(now)
         let id = UUID()
         ranges.holds[id] = RedScreenProgram.Hold(end: end, lock: lock, intensity: min(1, max(0, intensity.isFinite ? intensity : 1)),
                                                  deadline: continuous() + length, boot: bootID(),
-                                                 brightness: brightness.map(BrightnessLockRules.clamp))
+                                                 brightness: brightness.map(BrightnessLockRules.clamp),
+                                                 passwordProfileID: lock == .password ? passwordProfileID : nil)
         errorMessage = nil; saveRangesNow(); evaluate()
         return id
     }
@@ -608,7 +678,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
 
     /// Why `holdNow` would refuse, read without writing: « Maintenant » checks its red part before it starts the lists.
     /// It covers every refusal of `holdNow`: a plan of two engines never writes one half.
-    func holdRefusal(intensity: Double = 1, brightness: Double? = nil, until end: Date, lock: BlockLock) -> RedScreenRefusal? {
+    func holdRefusal(intensity: Double = 1, brightness: Double? = nil, until end: Date, lock: BlockLock,
+                     passwordProfileID: UUID? = nil) -> RedScreenRefusal? {
         guard running else { return Self.stopped }
         let now = clock()
         let length = end.timeIntervalSince(now)
@@ -617,7 +688,10 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         }
         guard length >= 60 else { return RedScreenRefusal(message: "Choisissez une fin dans au moins une minute.", isLock: false) }
         guard length <= Self.maximumHoldSeconds else { return RedScreenRefusal(message: "Une fenêtre ponctuelle dure 24 h au plus.", isLock: false) }
-        if lock == .password, !passwordAvailable() {
+        if lock == .password, let key = passwordProfileID, !passwordAvailable(key) {
+            return RedScreenRefusal(message: "Ce mot de passe n’existe plus ou n’est pas défini.", isLock: false)
+        }
+        if lock == .password, passwordProfileID == nil, !passwordAvailable(nil) {
             return RedScreenRefusal(message: "Créez d’abord un mot de passe de blocage (Garde-fous › Protection).", isLock: false)
         }
         if brightness != nil, !canControlBrightness {
@@ -656,7 +730,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     /// Read-only: the editor asks it from its body, where publishing or writing ranges.json is not allowed.
     func refusal(for next: RedScreenProgram) -> String? {
         if let reason = runningRefusal(for: next) { return reason }
-        if let need = weakeningStop(for: next), !stopGrant.covers(need) { return RuleStopGrant.needText(need) }
+        if let need = weakeningStop(for: next), !stopGrant.covers(need, keys: weakeningKeys(for: next)) { return RuleStopGrant.needText(need) }
         return nil
     }
 
@@ -671,17 +745,33 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         let now = clock()
         let current = brought(now)
         guard let strong = RedScreenRules.strongest(current.windows),
-              let reason = RedScreenRules.weakening(from: current.value, to: next, hasPassword: passwordAvailable()) else { return nil }
+              let reason = RedScreenRules.weakening(from: current.value, to: next, passwords: passwords) else { return nil }
         return "Plage protégée en cours (\(strong.lock.title.lowercased())) : \(reason) \(Self.lockedText(until: strong.end, now: now))"
     }
 
     /// P3 (T-059): the stop `next` needs while no protected window runs (a running one refuses outright). Nil = free.
     func weakeningStop(for next: RedScreenProgram) -> BlockLock? {
         let current = brought(clock())
-        if RedScreenRules.strongest(current.windows) != nil, RedScreenRules.weakening(from: current.value, to: next, hasPassword: passwordAvailable()) != nil {
+        if RedScreenRules.strongest(current.windows) != nil, RedScreenRules.weakening(from: current.value, to: next, passwords: passwords) != nil {
             return nil
         }
-        return RedScreenRules.weakeningStop(from: current.value, to: next, hasPassword: passwordAvailable())
+        return RedScreenRules.weakeningStop(from: current.value, to: next, passwords: passwords)
+    }
+    /// T-060 L2b: the passwords a « Mot de passe » stop of `next` names: those of the protected ranges it changes or
+    /// removes. [nil] (the global one) when none names a profile.
+    func weakeningKeys(for next: RedScreenProgram) -> Set<UUID?> {
+        let current = brought(clock()).value
+        let keys = current.program.ranges.filter { range in
+            RedScreenRules.rangeLock(range, passwords) == .password
+                && (next.program.ranges.first { $0.id == range.id } != range || next.intensity(of: range.id) != current.intensity(of: range.id)
+                    || next.brightness(of: range.id) != current.brightness(of: range.id)
+                    || next.disabled.contains(range.id) != current.disabled.contains(range.id))
+        }.map(\.passwordProfileID)
+        return keys.isEmpty ? [nil] : Set(keys)
+    }
+    func weakeningKeys(_ writes: [RangeWrite], deleting removed: Set<UUID> = []) -> Set<UUID?> {
+        guard let next = try? staged(writes, deleting: removed) else { return [nil] }
+        return weakeningKeys(for: next)
     }
 
     /// The stop `saveRanges(writes, deleting:)` would need (the page « Blocages » asks it once for every engine).
@@ -690,13 +780,23 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         return weakeningStop(for: next)
     }
 
+    /// The stop `writes` needs once the windows in progress are ended, read before ending any (T-057 L4, blocage-05:
+    /// the page « Blocages » refuses a stronger stop before it stops a running « Mot de passe » window). Throws the
+    /// refusal of an unusable range.
+    func idleWeakeningStop(_ writes: [RangeWrite], deleting removed: Set<UUID> = []) throws -> BlockLock? {
+        let next = try staged(writes, deleting: removed)
+        return RedScreenRules.weakeningStop(from: brought(clock()).value, to: next, passwords: passwords)
+    }
+
     private func commitRanges(_ next: RedScreenProgram, asking: Bool = true) throws {
         // A stopped engine says so: a silent no-op would let the page show a rule that was never written.
         guard running else { throw Self.stopped }
         var asked = false
-        if asking, runningRefusal(for: next) == nil, let need = weakeningStop(for: next), need != .locked,
-           !stopGrant.covers(need), let askStop {
-            asked = askStop(need) && stopGrant.covers(need)
+        let keys = weakeningKeys(for: next)
+        if asking, runningRefusal(for: next) == nil, let need = weakeningStop(for: next), need != .locked, !stopGrant.covers(need, keys: keys) {
+            if need == .password, keys != [nil] {
+                if let askProfileStop { asked = askProfileStop(need, keys) && stopGrant.covers(need, keys: keys) }
+            } else if let askStop { asked = askStop(need) && stopGrant.covers(need) }
         }
         defer { if asked { stopGrant.revoke() } }
         if let message = refusal(for: next) { throw RedScreenRefusal(message: message, isLock: true) }
@@ -739,11 +839,15 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             if over { lock.lock = nil; lock.end = nil; lock.deadline = nil; lock.boot = nil }
             value.brightnessLock = lock
         }
-        let windows = RedScreenRules.activeWindows(value, at: now, calendar: calendar, hasPassword: passwordAvailable())
+        let windows = RedScreenRules.activeWindows(value, at: now, calendar: calendar, passwords: passwords)
         for window in windows where window.isProtected {
             let held = value.holds[window.rangeID]
-            var merged = held ?? RedScreenProgram.Hold(end: window.end, lock: window.lock, intensity: window.intensity, brightness: window.brightness)
+            var merged = held ?? RedScreenProgram.Hold(end: window.end, lock: window.lock, intensity: window.intensity, brightness: window.brightness,
+                                                       passwordProfileID: window.passwordProfileID)
+            // A held « Mot de passe » keeps its password; a window that hardens to it brings its own.
+            if window.lock == .password, merged.lock != .password { merged.passwordProfileID = window.passwordProfileID }
             merged.lock = [window.lock, merged.lock].max { $0.strength < $1.strength }!
+            if merged.lock != .password { merged.passwordProfileID = nil }
             merged.intensity = max(window.intensity, merged.intensity)
             merged.brightness = [window.brightness, merged.brightness].compactMap { $0 }.min()
             if held?.boot != boot || held?.deadline == nil || window.end > merged.end.addingTimeInterval(1) {
@@ -776,7 +880,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     }
     /// The brightness lock's protection in progress (stop rule, end), nil when off or « Libre ».
     var brightnessProtection: (lock: BlockLock, end: Date)? {
-        BrightnessLockRules.protection(ranges.brightnessLock, now: clock(), hasPassword: passwordAvailable())
+        BrightnessLockRules.protection(ranges.brightnessLock, now: clock(), hasPassword: passwordAvailable(nil))
     }
     var brightnessLock: BrightnessLockState? { ranges.brightnessLock }
     /// The controller's clock (the page's countdowns; the gallery freezes it).
@@ -788,25 +892,69 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     /// One pass of the lock now (tests: the timer does not run without `runsTimers`).
     func enforceBrightnessNow() { enforcer.tick() }
 
+    /// What the red screen shows at `at` for these ranges and windows: `evaluate()` applies it, `braise evaluate` reports it.
+    struct Verdict {
+        var paused: Bool
+        var manual: Bool
+        /// The windows that tint: a pause hides the free ones, never a protected one.
+        var shown: [RedScreenWindow]
+        var rangeIntensity: Double?
+        /// Hardware brightness ceiling, 0.05…1, nil = none.
+        var brightness: Double?
+        var active: Bool { manual || rangeIntensity != nil }
+        var intensity: Double
+    }
+    func verdict(_ value: RedScreenProgram, windows: [RedScreenWindow], at now: Date) -> Verdict {
+        let paused = preferences.pauseUntil.map { $0 > now } ?? false
+        let manual = preferences.mode == .on && !paused
+        // A pause hides the manual red and the free ranges, never a protected range.
+        let shown = windows.filter { !paused || $0.isProtected }
+        var rangeIntensity = shown.map(\.intensity).max()
+        // The slider's raise strengthens the ranges in progress only (point 4 of review B2).
+        if let raise = value.raise, raise.until > now, let level = rangeIntensity { rangeIntensity = max(level, raise.intensity) }
+        return Verdict(paused: paused, manual: manual, shown: shown, rangeIntensity: rangeIntensity,
+                       brightness: BrightnessLockRules.target(manual: value.brightnessLock, windows: shown),
+                       intensity: max(manual ? preferences.intensity : 0, rangeIntensity ?? 0))
+    }
+    /// T-060 L5: `braise evaluate [--at HH:mm]`, read-only. Now: the live windows. Another time today: the ranges
+    /// brought to now (holds, skips), read at that time. Nothing is written or applied.
+    func evaluation(at date: Date?) -> [String: Any] {
+        let now = clock(), at = date ?? now
+        let current = brought(now)
+        let windows = date == nil ? current.windows
+            : RedScreenRules.activeWindows(current.value, at: at, calendar: calendar, passwords: passwords)
+        let verdict = verdict(current.value, windows: windows, at: at)
+        let format = ISO8601DateFormatter()
+        let strongest = RedScreenRules.strongest(verdict.shown)
+        return [
+            "schema": 1, "at": format.string(from: at), "running": running,
+            "red": verdict.active, "intensity": Int((verdict.intensity * 100).rounded()),
+            "manual": verdict.manual, "paused": verdict.paused,
+            "brightnessCeiling": verdict.brightness.map { Int(($0 * 100).rounded()) } as Any? ?? NSNull(),
+            "lock": (strongest?.lock ?? .free).rawValue,
+            "ranges": verdict.shown.map { window -> [String: Any] in
+                ["id": window.rangeID.uuidString, "start": format.string(from: window.start), "end": format.string(from: window.end),
+                 "lock": window.lock.rawValue, "intensity": Int((window.intensity * 100).rounded()),
+                 "brightness": window.brightness.map { Int(($0 * 100).rounded()) } as Any? ?? NSNull()]
+            },
+        ]
+    }
+    var civilCalendar: Calendar { calendar }
+
     func evaluate() {
         guard running else { return }
         let now = clock()
         if let end = preferences.pauseUntil, end <= now { preferences.pauseUntil = nil; saveSoon() }
         if let end = previewUntil, end <= now { dropPreview() }
         refreshWindows(now)
-        let paused = isPaused
-        let manual = preferences.mode == .on && !paused
-        // A pause hides the manual red and the free ranges, never a protected range.
-        let shown = windows.filter { !paused || $0.isProtected }
-        var rangeIntensity = shown.map(\.intensity).max()
-        // The slider's raise strengthens the ranges in progress only (point 4 of review B2).
-        if let raise = ranges.raise, raise.until > now, let level = rangeIntensity { rangeIntensity = max(level, raise.intensity) }
+        let verdict = verdict(ranges, windows: windows, at: now)
+        let manual = verdict.manual
         if protectedWindow == nil, sliderNotice != nil { sliderNotice = nil }
         if brightnessProtection == nil, brightnessNotice != nil { brightnessNotice = nil }
-        let target = BrightnessLockRules.target(manual: ranges.brightnessLock, windows: shown)
+        let target = verdict.brightness
         if brightnessTarget != target { brightnessTarget = target }
-        active = manual || rangeIntensity != nil
-        appliedIntensity = max(manual ? preferences.intensity : 0, rangeIntensity ?? 0)
+        active = verdict.active
+        appliedIntensity = verdict.intensity
         let screen = previewed(target: target)
         enforcer.update(target: screen.brightness, displays: brightnessDisplays.filter(\.controllable).map(\.id))
         if screen.brightness == nil, preview?.brightness == nil, let before = previewBrightnessBefore {
@@ -828,7 +976,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             let timer = Timer(fire: nearest, interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.evaluate() } }
             timer.tolerance = 0.1; RunLoop.main.add(timer, forMode: .common); boundaryTimer = timer
         }
-        nextEvent = eventText(now: now, paused: paused, manual: manual)
+        nextEvent = eventText(now: now, paused: verdict.paused, manual: manual)
         stateChanged?()
     }
 

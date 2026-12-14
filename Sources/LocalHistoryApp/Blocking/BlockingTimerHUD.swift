@@ -120,7 +120,7 @@ struct BlockingTimerCapsule: View {
     private var symbol: String {
         guard timer.counting else { return "pause.fill" }
         switch timer.kind {
-        case .quota: return "hourglass"
+        case .quota, .grace: return "hourglass"
         case .breakTime: return "cup.and.saucer.fill"
         case .slowDownAllowance: return "tortoise.fill"
         case .upcomingStart: return "lock.fill"

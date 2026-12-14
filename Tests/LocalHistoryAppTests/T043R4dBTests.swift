@@ -45,6 +45,8 @@ final class T043R4dBTests: XCTestCase {
         XCTAssertEqual(BlockingListsSection.behaviour(list(sites: ["x.com"], apps: [], mode: .allowOnly)), "Bloque l’accès à tout le reste")
         // Tour 2: an empty block list names nothing it blocks.
         XCTAssertEqual(BlockingListsSection.behaviour(list(sites: [], apps: [])), "Ne bloque encore rien")
+        let keywords = BlockList(name: "Recherche", keywords: ["actualités"])
+        XCTAssertEqual(BlockingListsSection.behaviour(keywords), "Bloque l’accès selon le titre ou l’adresse de la page")
     }
 
     // R4d-20 (tour 2): what is drawn, not the source. 1 284 reads « 1 284 » (French grouping), never « 1284 ».

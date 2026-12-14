@@ -43,6 +43,41 @@ final class GoalongActivityInsightsTests: XCTestCase {
             now: now ?? base.addingTimeInterval(86400), calendar: calendar).applying(agentVerdicts(events))
     }
 
+    func testCoverageOnAStoredPeriodExcludesNightsEdgesAndConcealedTime() {
+        let start = Calendar.current.startOfDay(for: date(9))
+        func dayWithGap(_ base: Date) -> GoalongLocalAnalytics.Day {
+            func segment(_ from: Int, _ to: Int, _ kind: GoalongLocalAnalytics.Kind) -> GoalongLocalAnalytics.Segment {
+                .init(start: base.addingTimeInterval(Double(from * 3600)), end: base.addingTimeInterval(Double(to * 3600)),
+                      kind: kind, application: nil, bundleIdentifier: nil, host: nil)
+            }
+            return .init(date: base, end: base.addingTimeInterval(86400), state: .ready, segments: [
+                segment(0, 1, .other), segment(1, 8, .unobserved), segment(8, 9, .work),
+                segment(9, 10, .unobserved), segment(10, 11, .concealed), segment(11, 12, .other),
+                segment(12, 24, .unobserved)
+            ], eventCount: 6, classifierVersions: [])
+        }
+        let days = [dayWithGap(start), dayWithGap(Calendar.current.date(byAdding: .day, value: 1, to: start)!)]
+        let value = GoalongAnalyticsPayload(current: .init(days: days), previous: .init(days: []),
+            cards: [], archiveNotice: nil, updatedAt: days[1].end, comparisonPending: true)
+        XCTAssertEqual(value.missingObservationSeconds, 7200)
+        XCTAssertEqual(value.with(previous: .init(days: [days[0]]), revisions: [:]).missingObservationSeconds, 7200)
+        XCTAssertEqual(GoalongThreadGeometry.sharedHours(days), 0...12)
+    }
+
+    @MainActor func testCoverageDescribesMissingTimeSeparatelyFromTheObservedDuration() {
+        let current = day(10, from: 8 * 3600, minutes: 60)
+        let period = GoalongLocalAnalytics.Period(days: [current])
+        let view = GoalongActivityCoverageSection(period: period, bounds: [current.date: (current.date, current.end)])
+        var gaps = GoalongActivityGaps()
+        gaps.unobserved[.sleep] = 15 * 60
+        let lead = view.lead(gaps)
+        XCTAssertTrue(lead.contains(GoalongAnalyticsFormatting.duration(period.observedSeconds)))
+        XCTAssertTrue(lead.contains("Il manque \(GoalongAnalyticsFormatting.duration(900))"))
+        gaps.unobserved[.sleep] = 24
+        XCTAssertTrue(view.lead(gaps).contains("moins d’une minute"))
+        XCTAssertTrue(view.lead(GoalongActivityGaps()).contains("Aucune interruption"))
+    }
+
     func testTodayIsComparedWithYesterdayAtTheSameClockTime() {
         // Yesterday: 2 h in the morning, 3 h in the evening. Today at 13:00: 2 h 30.
         let yesterdayMorning = day(9, from: 8 * 3600, minutes: 120)
@@ -57,6 +92,19 @@ final class GoalongActivityInsightsTests: XCTestCase {
         XCTAssertEqual(comparison?.label, "hier à la même heure")
         XCTAssertEqual(comparison?.previous ?? 0, 7200, accuracy: 1, "The evening has not happened yet today")
         XCTAssertEqual(comparison?.current ?? 0, 9000, accuracy: 1)
+    }
+
+    func testNoMorningObservationYesterdayIsNotZeroActivity() {
+        let now = date(10).addingTimeInterval(11 * 3600)
+        let today = day(10, from: 9 * 3600, minutes: 45, now: now)
+        let evening = day(9, from: 18 * 3600, minutes: 45)
+        let summary = GoalongActivitySummary(period: .init(days: [today]), previous: .init(days: [evening]),
+                                             calendar: calendar, now: now)
+        XCTAssertNil(summary.comparison)
+        let sample = GoalongAnalyticsPreview.make(ending: date(10), count: 1, calendar: calendar, now: date(10))
+        let preview = GoalongActivitySummary(payload: sample, calendar: calendar)
+        XCTAssertEqual(preview.comparison?.label, "la veille")
+        XCTAssertEqual(preview.comparison?.previous, sample.previous.activeSeconds)
     }
 
     func testPeriodsCompareDailyAveragesOfObservedDaysOnly() {

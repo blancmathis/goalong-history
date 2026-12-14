@@ -25,6 +25,7 @@ struct JevRecentCheck: Identifiable {
     @Published private(set) var lastInputTokens: Int?
     @Published private(set) var lastRequestBytes = 0
     @Published private(set) var lastPayload = ""
+    @Published private(set) var planActionNotice: String?
     @Published private(set) var recentChecks: [JevRecentCheck] = []
     @Published private(set) var error: String?
     /// The settings of the strongest rule or session that carries « Surveillance » now (T-050 B1 point 3).
@@ -33,6 +34,7 @@ struct JevRecentCheck: Identifiable {
     private let surveillance: JevSurveillanceStore
     private let consents: GoalongCapabilityConsentStore
     private let sessionProvider: () -> UUID?
+    private let planActionProvider: () -> String?
     private let blocksProvider: () -> Set<UUID>
     private let legacySettings: () -> JevInterventionSettings
     private var apiKey = ""
@@ -56,7 +58,9 @@ struct JevRecentCheck: Identifiable {
     private var errorIsTransient = false
     private let localRoot: URL
     private var sessionAvailable = true
-    private var retryAfter = Date.distantPast
+    private var retryAfter = Date.distantPast { didSet { nextRetryAt = retryAfter > Date() ? retryAfter : nil } }
+    /// When the next automatic try happens after a failed send, for the page to show. Nil when no retry is waiting.
+    @Published private(set) var nextRetryAt: Date?
     private var settingsSignature = ""
     private var started = false
     private let inbox: JevIngress
@@ -73,11 +77,12 @@ struct JevRecentCheck: Identifiable {
          consents: GoalongCapabilityConsentStore? = nil,
          sessionProvider: (() -> UUID?)? = nil, blocksProvider: (() -> Set<UUID>)? = nil,
          legacySettings: (() -> JevInterventionSettings)? = nil, inbox: JevIngress? = nil, loadLocalSettings: Bool = true,
-         localRoot: URL? = nil) {
+         localRoot: URL? = nil, planActionProvider: (() -> String?)? = nil) {
         self.scopePreferences = scopePreferences ?? .shared
         self.surveillance = surveillance ?? .shared
         self.consents = consents ?? .shared
         self.sessionProvider = sessionProvider ?? { ConcentrationRuntime.shared.controller?.jevSessionID }
+        self.planActionProvider = planActionProvider ?? { ConcentrationRuntime.shared.controller?.currentJevPlanAction }
         self.blocksProvider = blocksProvider ?? {
             Self.runningBlockIDs(BlockingRuntime.shared.controller?.activeBlocks ?? [], now: Date()) // wall: the controller's block dates
         }
@@ -105,7 +110,7 @@ struct JevRecentCheck: Identifiable {
             if let data = try JevLocalFiles.read("break.json", root: localRoot) {
                 let value = try JSONDecoder().decode(JevTimedBreak.self, from: data)
                 guard value.isValid else { throw JevError.invalidResponse }
-                timedBreak = value; remainingSeconds = value.remaining(at: Date())
+                timedBreak = value; remainingSeconds = Self.remaining(value, at: Date())
             }
             // No file: keep a break that is running in memory (its save may have failed);
             // the countdown still ends it through endBreak().
@@ -122,7 +127,8 @@ struct JevRecentCheck: Identifiable {
         migrateSurveillance()
         let center = NotificationCenter.default
         // These notifications are posted on the main actor. End/disable cancels synchronously.
-        for name in [Notification.Name.goalongFocusSessionDidChange, .jevSurveillanceDidChange] {
+        for name in [Notification.Name.goalongFocusSessionDidChange, .jevSurveillanceDidChange,
+                     Notification.Name("goalongFocusPlanContextDidChange")] {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.reconfigure() }
             })
@@ -244,14 +250,20 @@ struct JevRecentCheck: Identifiable {
     private static func validKey(_ value: String) -> Bool {
         (8...1024).contains(value.utf8.count) && value.utf8.allSatisfy { (33...126).contains($0) }
     }
+    /// The pause's remaining seconds on the wall clock and, in its boot, on continuous time (T-057 F2, bugs-temps-01).
+    static func remaining(_ pause: JevTimedBreak, at now: Date) -> Int {
+        let live = JevSurveillanceStore.liveClock()
+        return pause.remaining(at: now, continuous: live.continuous, boot: live.boot)
+    }
     func startBreak(minutes: Int) {
         // A break pauses running reminders; with monitoring off there is nothing to pause,
         // and ending such a break must never switch monitoring on.
-        guard enabled, let value = JevTimedBreak(minutes: minutes, now: Date()) else { return }
+        guard enabled, let value = JevTimedBreak(minutes: minutes, now: Date(), continuous: BlockingClock.continuous(),
+                                                    boot: BlockingClock.bootID()) else { return }
         JevWarningPanel.shared.hide(resetPosition: true)
         // Suspend before touching disk: a failed save must never leave monitoring on.
         cancelPending(); inbox.configure(enabled: false)
-        timedBreak = value; remainingSeconds = value.remaining(at: Date())
+        timedBreak = value; remainingSeconds = Self.remaining(value, at: Date())
         do {
             try JevLocalFiles.write(try JSONEncoder().encode(value), name: "break.json", root: localRoot)
             breakStorageInvalid = false; error = nil
@@ -286,7 +298,7 @@ struct JevRecentCheck: Identifiable {
     }
     private func cancelPending() {
         epoch = UUID(); request?.cancel(); request = nil; resetInterventions()
-        lastPayload = ""; JevWarningPanel.shared.hide()
+        lastPayload = ""; planActionNotice = nil; JevWarningPanel.shared.hide()
     }
     /// Whether a protected surveillance ran at the last look; nil until the first one (T-050 B1, question 2).
     private var wasProtected: Bool?
@@ -324,7 +336,7 @@ struct JevRecentCheck: Identifiable {
     private func tick() {
         let now = Date()
         if let timedBreak {
-            remainingSeconds = timedBreak.remaining(at: now)
+            remainingSeconds = Self.remaining(timedBreak, at: now)
             if remainingSeconds == 0, !breakStorageInvalid { endBreak() }
             return
         }
@@ -341,10 +353,11 @@ struct JevRecentCheck: Identifiable {
             SupportDiagnostics.shared.recordIfChanged(.monitorCycle, component: .monitoring, values: [.state: .state(.skipped)]); resetInterventions(); status = "Aucune nouvelle activité observable, aucun appel"; return
         }
         guard now >= retryAfter else { resetInterventions(); return }
-        let body: Data
+        let payload: JevPlannedActionPayload
         let workStore = JevWorkContextStore.shared
         let workRevision = workStore.revision
-        do { body = try JevPayload.build(window, work: workStore.context) }
+        let plannedAction = planActionProvider()
+        do { payload = try JevPlannedActionPayload.build(window, work: workStore.context, action: plannedAction) }
         catch {
             SupportDiagnostics.shared.failure(error, component: .monitoring)
                 resetInterventions(); status = "Fenêtre trop complexe : classement indéterminé"; return }
@@ -352,14 +365,22 @@ struct JevRecentCheck: Identifiable {
         let pause = GoalongGlobalPause.load()
         guard !policy.blocked, !pause.blocksActivity, gate == nil else { reconfigure(); return }
         let token = epoch, generation = inbox.generation, key = apiKey, focusID = focusSessionID
+        let body = payload.body
+        planActionNotice = payload.inclusion.omissionNotice
         lastRequestBytes = body.count; lastPayload = String(data: body, encoding: .utf8) ?? ""
         status = "Classification des 15 dernières secondes…"
         request = Task { @MainActor [weak self] in
-            guard let self, self.gate == nil, self.epoch == token,
-                  self.focusSessionID == focusID,
+            guard let self else { return }
+            guard self.gate == nil, self.epoch == token,
+                  self.focusSessionID == focusID, self.planActionProvider() == plannedAction,
                   self.inbox.generation == generation, workStore.revision == workRevision,
                   GoalongPrivacyPolicy.load(in: AppPaths.applicationSupportDirectory).revision == policy.revision,
-                  GoalongGlobalPause.load().revision == pause.revision else { return }
+                  GoalongGlobalPause.load().revision == pause.revision else {
+                if self.epoch == token {
+                    self.request = nil; self.planActionNotice = nil; self.resetInterventions()
+                }
+                return
+            }
             do {
                 let decision = try await JevTransport().classify(body: body, key: key)
                 guard !Task.isCancelled, self.epoch == token else { return }
@@ -369,9 +390,9 @@ struct JevRecentCheck: Identifiable {
                       Date().throttleElapsed(since: end) < 15,
                       GoalongPrivacyPolicy.load(in: AppPaths.applicationSupportDirectory).revision == policy.revision,
                       GoalongGlobalPause.load().revision == pause.revision else {
-                    self.resetInterventions(); return
+                    self.planActionNotice = nil; self.resetInterventions(); return
                 }
-                let verdict = JevWorkContextStore.reviewedVerdict(decision.verdict, work: workStore.context, window: window)
+                let verdict = JevWorkContextStore.reviewedVerdict(decision.verdict, work: payload.work, window: window)
                 if verdict == .procrastination, let focusID {
                     do {
                         try ConcentrationRuntime.shared.controller?.recordJevDistraction(window: window, verdict: verdict, sessionID: focusID)
@@ -380,7 +401,7 @@ struct JevRecentCheck: Identifiable {
                         ConcentrationRuntime.shared.controller?.error = "Les suggestions de cette séance n’ont pas pu être enregistrées."
                     }
                 }
-                self.consecutiveFailures = 0
+                self.consecutiveFailures = 0; self.nextRetryAt = nil
                 // A later success proves a 5xx/429/network failure is over; other errors stay.
                 if self.errorIsTransient { self.error = nil; self.errorIsTransient = false }
                 SupportDiagnostics.shared.recordIfChanged(.monitorCycle, component: .monitoring, values: [

@@ -17,14 +17,20 @@ AmbianceTests.AmbianceTests/testMappedPCM16MatchesOriginalDecodedSampler  # othe
 LocalHistoryAppTests.ActivityAnalysisRuntimeIncrementalTests/testOptInRealActivityDayLoaderHandlesCompactIntegrityReadOnly  # GOALONG_TEST_REAL_ACTIVITY_ROOT + GOALONG_TEST_REAL_ACTIVITY_DAY
 LocalHistoryAppTests.AgentActivityDiscoveryConsentTests/testCaseDistinctTombstoneDoesNotSuppressAnotherSource  # other: The fixture volume is case-insensitive
 LocalHistoryAppTests.AmbiancePageRenderingTests/testRenderAmbiancePage  # other: Opt-in native rendering with fixed data only
+LocalHistoryAppTests.BlockingActivationRegressionTests/testNativePanelStopsAFreeRunningRule  # other: Opt-in native blocking activation with an in-memory list
 LocalHistoryAppTests.BlockingActivationRegressionTests/testNativePanelSwitchStartsAndStopsBlocking  # other: Opt-in native blocking activation with an in-memory list
 LocalHistoryAppTests.BlockingPageRenderingTests/testRenderBlockingSurfaces  # other: Opt-in native rendering with fixed data only
 LocalHistoryAppTests.BlockingRuntimeCostTests/testSampleCost  # other: Opt-in measurement on this Mac
 LocalHistoryAppTests.BlockingTimerTests/testRenderCapsules  # other: Opt-in native rendering with fixed data only
 LocalHistoryAppTests.BraisePageRenderingTests/testRenderPanelAndEditor  # other: Opt-in Braise render
+LocalHistoryAppTests.PersoUpdateStatusTests/testRenderStatusLineAndHistory  # other: Opt-in perso status render
+LocalHistoryAppTests.PhoneLinkWebTests/testServeThePageForABrowser  # GOALONG_PHONE_LINK_WEB_PREVIEW
+LocalHistoryAppTests.SettingsSearchAndSessionChoiceTests/testRenderMockups  # other: Opt-in T-057 M2 mockup render
+LocalHistoryAppTests.T057M1MockupTests/testRenderMockups  # other: Opt-in T-057 M1 mockup render
 LocalHistoryAppTests.ChatGPTRecapTests/testOptInRealDailyAgentAnalysisCompletesFromOriginalCodexSources  # GOALONG_TEST_REAL_CODEX_SOURCE_ROOT + GOALONG_TEST_REAL_AGENT_DAY
 LocalHistoryAppTests.ConcentrationHubRenderingTests/testRenderConcentrationTabs  # other: Opt-in native rendering with fixed data only
 LocalHistoryAppTests.ConcentrationRenderingTests/testRenderConcentrationSurfaces  # other: Opt-in native rendering with fixed data only
+LocalHistoryAppTests.ConcentrationRenderingTests/testRenderGuidedDayWithParallelProcessesHeadlessly  # other: Requires the headless test harness and an explicit render directory
 LocalHistoryAppTests.ConcentrationRuntimeCostTests/testDetectionCPUCost  # other: Opt-in local CPU measurement
 LocalHistoryAppTests.DashboardDataReaderIncrementalTests/testOptInRealDashboardRootLoadsExistingDayWithoutEmptyReplacement  # GOALONG_TEST_REAL_DASHBOARD_ROOT + GOALONG_TEST_REAL_DASHBOARD_DAY
 LocalHistoryAppTests.ForegroundPresenceRuntimeTests/testLiveForegroundReadingProbeWithoutControlLabels  # other: Opt-in native foreground probe
@@ -46,8 +52,13 @@ LocalHistoryAppTests.GoalongWebsiteSharingRenderingTests/testRenderSharingWindow
 LocalHistoryAppTests.JevEffectsRenderingTests/testDurationBoundaryAndStrongPresetInAnIsolatedNativeWindow  # other: Opt-in synthetic window; no production settings or screen effects
 LocalHistoryAppTests.JevObservationSemanticTests/testSyntheticObservationSemantics  # other: Opt-in API evaluation with synthetic observations only
 LocalHistoryAppTests.JevProcrastinationRenderingTests/testRenderIsolatedCriteriaWithSyntheticData  # other: Opt-in native rendering with synthetic criteria only
+LocalHistoryAppTests.JevSendTransparencyTests/testRenderSyntheticTransparency  # other: Opt-in native rendering, fixtures only
 LocalHistoryAppTests.JevSemanticEvaluationTests/testExplicitSyntheticSemanticEvaluation  # other: Opt-in paid API evaluation with synthetic data only
 LocalHistoryAppTests.MenuBarPanelRenderingTests/testRenderPanelStates  # other: Opt-in native rendering with fixed data only
+LocalHistoryAppTests.MenuBarPanelResizeTraceTests/testTraceResize  # other: Opt-in frame trace of the panel resize (GOALONG_PANEL_TRACE)
+LocalHistoryAppTests.MenuBarPanelResizeTraceTests/testProbeMusicOpen  # other: Opt-in timing probe of opening the panel sounds (GOALONG_PANEL_PROBE)
+LocalHistoryAppTests.MenuBarPanelResizeTraceTests/testProbeTremble  # other: Opt-in on-screen tremble probe of the panel header (GOALONG_PANEL_TREMBLE)
+LocalHistoryAppTests.MenuBarPanelResizeTraceTests/testProbeFooterClip  # other: Opt-in offscreen probe of the panel footer cut by the window edge (GOALONG_PANEL_CLIP)
 LocalHistoryAppTests.PerformanceProbeTests/testActivityCachedDaysMatchFullRead  # GOALONG_PERF_ROOT + GOALONG_PERF_DAY
 LocalHistoryAppTests.PerformanceProbeTests/testActivityDayRead  # GOALONG_PERF_ROOT + GOALONG_PERF_DAY
 LocalHistoryAppTests.PerformanceProbeTests/testActivityMemory  # GOALONG_PERF_ROOT + GOALONG_PERF_DAY

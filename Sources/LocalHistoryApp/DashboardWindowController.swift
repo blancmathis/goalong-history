@@ -219,12 +219,12 @@
         /// Lot 2a (4): ⌘F. Only while the dashboard window is the key one and no sheet is open.
         var canFocusSearch: Bool {
             guard isWindowLoaded, let window, window.isKeyWindow, window.attachedSheet == nil else { return false }
-            return !DashboardKeyboard.searchFields(in: window).isEmpty
+            return viewModel.navigationStore.canRevealSettingsSearch || !DashboardKeyboard.searchFields(in: window).isEmpty
         }
 
         func focusSearch() {
             guard isWindowLoaded, let window, window.isKeyWindow else { return }
-            DashboardKeyboard.focusSearchField(in: window)
+            DashboardKeyboard.focusSearchField(in: window, navigation: viewModel.navigationStore)
         }
 
         func show(section requested: DashboardSection? = nil) {

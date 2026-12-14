@@ -51,7 +51,7 @@ import SwiftUI
         switch kind {
         case .phase: return 380
         case .sessionReview: return 460
-        case .morning, .evening, .limit, .commitment: return 420
+        case .morning, .evening, .limit, .commitment, .agenda: return 420
         }
     }
 
@@ -77,6 +77,31 @@ import SwiftUI
             FocusPromptPanelView(morning: content.kind == .morning, onNow: { controller.promptNow() }, onLater: { controller.promptLater() })
         case .limit:
             FocusLimitPanelView(text: content.text, onClose: { controller.dismissPanel() })
+        case .agenda:
+            FocusPanelSurface {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(controller.plan.agenda?.slots.first(where: { $0.id == content.slotID })?.title ?? "Votre programme")
+                        .font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                    Text(content.text).foregroundStyle(LHTheme.secondaryText).lineLimit(5)
+                    HStack {
+                        Button(controller.currentSession == nil ? "Commencer" : "Voir le programme") {
+                            if controller.currentSession != nil { controller.promptNow() }
+                            else if let id = content.slotID {
+                                do { try controller.startAgendaSlot(id) }
+                                catch { controller.reportPanelError(FocusUIError.message(error)) }
+                            }
+                        }
+                        Button("Dans 15 min") { controller.snoozeAgendaPrompt() }
+                        Spacer()
+                        Button { controller.dismissPanel() } label: { Image(systemName: "xmark") }
+                            .accessibilityLabel("Fermer le rappel")
+                    }
+                    Button("Voir les consignes et le programme") { controller.promptNow() }
+                        .buttonStyle(.link).font(.system(size: 12))
+                    Text("Fermer ce rappel ne termine pas l’action.")
+                        .font(.system(size: 11)).foregroundStyle(LHTheme.secondaryText)
+                }
+            }.accessibilityIdentifier("concentration-agenda-notice")
         case .commitment:
             FocusCommitmentPanelView(cards: controller.commitmentCards.filter { content.commitmentIDs.contains($0.id) },
                                      lists: controller.blockLists, now: GoalongToday.now,
@@ -156,52 +181,67 @@ struct FocusReviewPanelView: View {
     let facts: FocusFacts
     var onAnswer: (FocusSession.Outcome?, String?) -> Void
     var onClose: () -> Void
+    /// Inside the menu bar popover: no raised surface of its own, the popover's margins.
+    let inline: Bool
     @State private var note: String
 
     /// Starts from the note already saved (for example by `goalong session stop --note`), so an answer keeps it.
-    init(intent: String, seconds: TimeInterval, facts: FocusFacts, initialNote: String? = nil,
+    init(intent: String, seconds: TimeInterval, facts: FocusFacts, initialNote: String? = nil, inline: Bool = false,
          onAnswer: @escaping (FocusSession.Outcome?, String?) -> Void, onClose: @escaping () -> Void) {
         self.intent = intent; self.seconds = seconds; self.facts = facts; self.onAnswer = onAnswer; self.onClose = onClose
+        self.inline = inline
         _note = State(initialValue: initialNote ?? "")
     }
 
     var body: some View {
-        FocusPanelSurface {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("C’est fait ?").font(LHTheme.cardTitleFont)
-                        Text(seconds >= 60 ? "\(intent), \(BlockingFormat.duration(minutes: Int((seconds / 60).rounded())))" : intent)
-                            .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
-                    }
-                    Spacer(minLength: 8)
-                    Button(action: onClose) {
-                        Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(LHTheme.secondaryText)
-                            .frame(width: 22, height: 22).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Fermer sans répondre")
-                    .accessibilityLabel("Fermer sans répondre")
+        if inline {
+            content
+                .padding(.horizontal, 16).padding(.vertical, 14)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .foregroundStyle(LHTheme.text)
+                .font(.system(size: 13))
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("menubar-review-panel")
+        } else {
+            FocusPanelSurface { content }
+                .accessibilityIdentifier("concentration-review-panel")
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("C’est fait ?").font(LHTheme.cardTitleFont)
+                    Text(seconds >= 60 ? "\(intent), \(BlockingFormat.duration(minutes: Int((seconds / 60).rounded())))" : intent)
+                        .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
                 }
-                FocusFactsView(facts: facts)
-                GoalongFormField(title: "Note") {
-                    TextField("", text: $note)
-                        .textFieldStyle(GoalongFieldStyle())
-                        .goalongPlaceholder("Si vous voulez", isEmpty: note.isEmpty)
-                        .accessibilityLabel("Note")
-                        .onChange(of: note) { value in if value.count > 140 { note = String(value.prefix(140)) } }
-                        .accessibilityIdentifier("concentration-review-note")
+                Spacer(minLength: 8)
+                Button(action: onClose) {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(LHTheme.secondaryText)
+                        .frame(width: 22, height: 22).contentShape(Rectangle())
                 }
-                HStack(spacing: 8) {
-                    Spacer()
-                    Button("Pas fait") { answer(.notDone) }
-                    Button("En partie") { answer(.partly) }
-                    Button("Fait") { answer(.done) }.buttonStyle(LHPrimaryButtonStyle())
-                        .keyboardShortcut(.defaultAction)
-                }
+                .buttonStyle(.plain)
+                .help("Fermer sans répondre")
+                .accessibilityLabel("Fermer sans répondre")
+            }
+            FocusFactsView(facts: facts)
+            GoalongFormField(title: "Note") {
+                TextField("", text: $note)
+                    .textFieldStyle(GoalongFieldStyle())
+                    .goalongPlaceholder("Si vous voulez", isEmpty: note.isEmpty)
+                    .accessibilityLabel("Note")
+                    .onChange(of: note) { value in if value.count > 140 { note = String(value.prefix(140)) } }
+                    .accessibilityIdentifier("concentration-review-note")
+            }
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Pas fait") { answer(.notDone) }
+                Button("En partie") { answer(.partly) }
+                Button("Fait") { answer(.done) }.buttonStyle(LHPrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
             }
         }
-        .accessibilityIdentifier("concentration-review-panel")
     }
 
     private func answer(_ outcome: FocusSession.Outcome) {
@@ -213,6 +253,13 @@ struct FocusReviewPanelView: View {
 /// What was measured during a session: active time split as the data colours, then two facts.
 struct FocusFactsView: View {
     let facts: FocusFacts
+
+    /// Said only when it is established: no measure at all, nothing active, or under a minute measured.
+    static func unmeasuredText(_ facts: FocusFacts) -> String {
+        if !facts.available { return "Pas de mesure pour cette séance : enregistrement suspendu ou lecture indisponible." }
+        if facts.activeSeconds <= 0 { return "Aucune activité mesurée pendant cette séance." }
+        return "Moins d’une minute d’activité mesurée."
+    }
 
     var body: some View {
         if facts.available, facts.activeSeconds >= 60 {
@@ -241,7 +288,7 @@ struct FocusFactsView: View {
             }
             .accessibilityElement(children: .combine)
         } else {
-            Text("Pas de mesure : l’enregistrement était suspendu pendant cette séance.")
+            Text(Self.unmeasuredText(facts))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }

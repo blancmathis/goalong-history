@@ -81,9 +81,11 @@ import LocalHistoryQueryCLI
         .taskWhenShown { if model.catalog == nil { await model.loadCatalog() } }
         .onChange(of: model.draft.date) { _ in Task { await model.loadCatalog() } }
         .onChange(of: model.draft.includeWebsites) { _ in Task { await model.includeWebsitesChanged() } }
-        .onReceive(NotificationCenter.default.publisher(for: .goalongWebsiteConnected)) { _ in model.connectionChanged() }
-        .onChange(of: origin) { _ in model.connectionChanged() }
-        .onChange(of: tokenPath) { _ in model.connectionChanged() }
+        .onReceive(NotificationCenter.default.publisher(for: .goalongWebsiteConnected)) { _ in
+            Task { await model.connectionChangedAndReload() }
+        }
+        .onChange(of: origin) { _ in Task { await model.connectionChangedAndReload() } }
+        .onChange(of: tokenPath) { _ in Task { await model.connectionChangedAndReload() } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongExclusionsDidChange)) { _ in model.connectionChanged(); Task { await model.loadCatalog() } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongGlobalPauseDidChange)) { _ in
             model.cancelPreparation()
@@ -124,7 +126,7 @@ import LocalHistoryQueryCLI
                 HStack {
                     DatePicker("La veille, après", selection: scheduleTime, displayedComponents: .hourAndMinute).goalongDateField(label: "La veille, après")
                     Spacer()
-                    GoalongHelpButton(text: "Fuseau : \(model.draft.timezone). L’envoi se fait lorsque Goalong est ouvert et le Mac connecté. Seule la veille est envoyée. Les journées plus anciennes ne sont pas rattrapées. La sélection ne s’élargit jamais automatiquement.")
+                    GoalongHelpButton(text: "Fuseau : \(model.draft.timezone). L’envoi se fait lorsque Goalong est ouvert et le Mac connecté. Chaque jour, la veille est envoyée. Si les envois ont été interrompus, les journées enregistrées en attente sont envoyées à la reprise, au plus les trois dernières. Une journée sans relevé n’est pas envoyée. La sélection ne s’élargit jamais automatiquement.")
                 }
                 Text("Nouvelles applications, nouveaux sites et textes exclus.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }

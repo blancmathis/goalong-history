@@ -1,4 +1,4 @@
-.PHONY: check test test-ui build app dmg audit install install-source uninstall clean dev dev-stop dev-status local \
+.PHONY: check test test-ui build app dmg audit install install-source uninstall clean dev dev-stop dev-status local perso \
 	gallery gallery-diff gallery-accept gallery-index gallery-clean gallery-compare
 
 VERSION ?= 0.6.0
@@ -20,6 +20,7 @@ test:
 	bash scripts/test_stable_release_identity.sh
 	bash scripts/test_skip_report.sh
 	bash scripts/test_clean_leaked_test_prefs.sh
+	bash scripts/test_perso_keep_symbols.sh
 	bash scripts/test_run_swift_tests.sh
 	bash scripts/test_headless_signal_cleanup.sh
 	bash scripts/test_gallery_script.sh
@@ -81,11 +82,15 @@ dev-stop:
 dev-status:
 	$(GOALONG_DEV_ENV) ./scripts/dev_app.sh status
 
-# make local: this checkout as the real Goalong in /Applications, signed like a release, without
-# GitHub (scripts/local_try.sh). NO_INSTALL=1 OUT=/abs/dir stops before install (agents, dry runs).
+# Test and install the current local commit. Never push or publish from this target.
+# FILTER=Regex as for make check. NO_INSTALL=1 OUT=/abs/dir stops before installation.
 local:
-	GOALONG_LOCAL_NO_INSTALL="$(call goalong_dev_setting,NO_INSTALL)" \
+	GOALONG_LOCAL_PERSO=1 GOALONG_LOCAL_NO_INSTALL="$(call goalong_dev_setting,NO_INSTALL)" \
+	GOALONG_PERSO_TEST_FILTER="$(call goalong_dev_setting,FILTER)" \
 	GOALONG_LOCAL_OUT="$(call goalong_dev_setting,OUT)" ./scripts/local_try.sh
+
+# Compatibility with older owner scripts. No branch named "perso" is needed.
+perso: local
 
 dmg: app
 	./scripts/package_release.sh

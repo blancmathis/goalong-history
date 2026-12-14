@@ -13,6 +13,8 @@ struct FocusStore {
         Self(directory: channel.dataRoot(base: base).appendingPathComponent("Focus"))
     }
     static let maximumBytes = 2 * 1024 * 1024
+    /// Tests count the session day files decoded (bugs-donnees-02).
+    var onSessionsRead: ((String) -> Void)? = nil
     private func openDirectory(_ area: String?, create: Bool) throws -> Int32? {
         let path = area.map { directory.appendingPathComponent($0) } ?? directory
         guard path.isFileURL, path.path.hasPrefix("/"), !path.pathComponents.contains("..") else { throw FocusFailure.storageFailed }
@@ -77,6 +79,7 @@ struct FocusStore {
     }
     func sessions(_ day: String) throws -> [FocusSession] {
         guard FocusValidation.day(day) else { throw FocusFailure.invalidArgument }
+        onSessionsRead?(day)
         let result = try load([FocusSession].self, area: "sessions", name: day + ".json") ?? []
         guard result.count <= 200, Set(result.map(\.id)).count == result.count, result.allSatisfy(\.valid) else { throw FocusFailure.storageFailed }
         return result
@@ -190,11 +193,20 @@ struct FocusStore {
     private static func validCommitments(_ values: [FocusCommitment]) -> Bool {
         Set(values.map(\.id)).count == values.count && Set(values.map(\.period)).count == values.count && values.allSatisfy(\.valid)
     }
-    struct Transaction: Codable { var plans: [FocusPlan]; var review: FocusReview? }
+    struct Transaction: Codable {
+        var plans: [FocusPlan]
+        var review: FocusReview?
+        // Optional for pending changes from versions that only saved plans and reviews.
+        var settings: FocusSettings? = nil
+        var valid: Bool {
+            plans.allSatisfy(\.valid) && Set(plans.map(\.day)).count == plans.count
+                && (review?.valid ?? true) && (settings?.valid ?? true)
+        }
+    }
     /// Preflighted multi-day changes are replayable after interruption; app remains the only writer.
-    func savePlans(_ plans: [FocusPlan], review: FocusReview? = nil) throws {
-        guard plans.allSatisfy(\.valid), Set(plans.map(\.day)).count == plans.count, review?.valid ?? true else { throw FocusFailure.invalidArgument }
-        let transaction = Transaction(plans: plans, review: review)
+    func savePlans(_ plans: [FocusPlan], review: FocusReview? = nil, settings: FocusSettings? = nil) throws {
+        let transaction = Transaction(plans: plans, review: review, settings: settings)
+        guard transaction.valid else { throw FocusFailure.invalidArgument }
         try save(transaction, area: nil, name: "pending.json")
         try apply(transaction)
     }
@@ -215,18 +227,26 @@ struct FocusStore {
             for i in value.items.indices where value.items[i].project?.localizedCaseInsensitiveCompare(old) == .orderedSame && value.items[i].project != new {
                 value.items[i].project = new; touched = true
             }
-            if touched { changed.append(value) }
+            if touched {
+                guard value.effectiveRevision < 1_000_000_000 else { skipped.append(day); continue }
+                value.revision = value.effectiveRevision + 1
+                value.changes = Array(((value.changes ?? []) + [.init(at: Date(), actor: "member", reason: "Nom du projet mis à jour", revision: value.effectiveRevision)]).suffix(64)) // wall: audit timestamp for a project rename, never a block deadline or stake decision.
+                changed.append(value)
+            }
         }
         if !changed.isEmpty { try savePlans(changed) }
         return (changed, skipped)
     }
-    func recover() throws {
-        if let value = try load(Transaction.self, area: nil, name: "pending.json") { try apply(value) }
+    @discardableResult func recover() throws -> FocusSettings? {
+        guard let value = try load(Transaction.self, area: nil, name: "pending.json") else { return nil }
+        try apply(value)
+        return value.settings
     }
     private func apply(_ value: Transaction) throws {
-        guard value.plans.allSatisfy(\.valid), value.review?.valid ?? true else { throw FocusFailure.storageFailed }
+        guard value.valid else { throw FocusFailure.storageFailed }
         for plan in value.plans { try save(plan, area: "plans", name: plan.day + ".json") }
         if let review = value.review { try save(review, area: "reviews", name: review.day + ".json") }
+        if let settings = value.settings { try saveSettings(settings) }
         guard let fd = try openDirectory(nil, create: false) else { return }; defer { close(fd) }
         guard unlinkat(fd, "pending.json", 0) == 0, fsync(fd) == 0 else { throw FocusFailure.storageFailed }
     }
@@ -236,12 +256,30 @@ struct FocusStore {
     /// Latest clock set right soon after boot (T-044 C5-05): proof recorded before it is superseded.
     func clockCorrection() throws -> BlockingClockState? { try load(BlockingClockState.self, area: nil, name: "clock-correction.json") }
     func saveClockCorrection(_ value: BlockingClockState) throws { try save(value, area: nil, name: "clock-correction.json") }
+    /// bugs-donnees-01: a refused file moves to `<name>.damaged-<seconds>.json` beside it, never over an older copy
+    /// and never deleted. The new name is no day key, so no listing reads it again.
+    func setAside(area: String?, name: String, now: Date) throws {
+        guard name.hasSuffix(".json"), let fd = try openDirectory(area, create: false) else { return }; defer { close(fd) }
+        let stem = String(name.dropLast(5)), stamp = Int(max(0, now.timeIntervalSince1970))
+        for attempt in 0..<8 {
+            let target = stem + ".damaged-\(stamp)" + (attempt == 0 ? "" : "-\(attempt)") + ".json"
+            if renameatx_np(fd, name, fd, target, UInt32(RENAME_EXCL)) == 0 { guard fsync(fd) == 0 else { throw FocusFailure.storageFailed }; return }
+            if errno == ENOENT { return }
+            guard errno == EEXIST else { throw FocusFailure.storageFailed }
+        }
+        throw FocusFailure.storageFailed
+    }
+    func setAsideSessions(_ day: String, now: Date) throws {
+        guard FocusValidation.day(day) else { throw FocusFailure.invalidArgument }
+        try setAside(area: "sessions", name: day + ".json", now: now)
+    }
     func prompts() throws -> FocusPromptState? { try load(FocusPromptState.self, area: nil, name: "prompts.json") }
     func savePrompts(_ value: FocusPromptState) throws { try save(value, area: nil, name: "prompts.json") }
     func marks() throws -> [FocusLimitMark] { try load([FocusLimitMark].self, area: nil, name: "limit-marks.json") ?? [] }
     func saveMarks(_ value: [FocusLimitMark]) throws { try save(Array(value.suffix(800)), area: nil, name: "limit-marks.json") }
     func appendStatus(_ data: Data, day: String) throws {
         guard FocusValidation.day(day), data.count <= 8192, let dir = try openDirectory("status", create: true) else { throw FocusFailure.invalidArgument }; defer { close(dir) }
+        rotateStatus(dir, day: day, adding: data.count + 1)
         let fd = openat(dir, day + ".jsonl", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw FocusFailure.storageFailed }; defer { close(fd) }
         var info = stat()
@@ -249,6 +287,30 @@ struct FocusStore {
         var line = data; line.append(10)
         let result = line.withUnsafeBytes { write(fd, $0.baseAddress!, $0.count) }
         guard result == line.count, fsync(fd) == 0 else { throw FocusFailure.storageFailed }
+    }
+    static let previousStatus = "previous.jsonl"
+    /// bugs-donnees-06: the status log keeps today's file and one previous file. A new day moves the latest older day
+    /// to `previous.jsonl` and removes the rest; a full file becomes `previous.jsonl` and today starts again.
+    /// Best effort: the log is a diagnostic, a failed rotation never stops a session.
+    private func rotateStatus(_ dir: Int32, day: String, adding count: Int) {
+        let current = day + ".jsonl"
+        var info = stat()
+        if fstatat(dir, current, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+            guard info.st_mode & S_IFMT == S_IFREG, info.st_size + Int64(count) > Int64(Self.maximumBytes) else { return }
+            _ = renameat(dir, current, dir, Self.previousStatus); fsync(dir); return
+        }
+        guard errno == ENOENT, let handle = fdopendir(dup(dir)) else { return }
+        var older: [String] = []
+        while let entry = readdir(handle) {
+            let name = withUnsafePointer(to: &entry.pointee.d_name) { $0.withMemoryRebound(to: CChar.self, capacity: Int(MAXNAMLEN)) { String(cString: $0) } }
+            if name.hasSuffix(".jsonl"), FocusValidation.day(String(name.dropLast(6))), name != current { older.append(name) }
+        }
+        closedir(handle)
+        older.sort()
+        guard let latest = older.popLast() else { return }
+        _ = renameat(dir, latest, dir, Self.previousStatus)
+        for name in older { _ = unlinkat(dir, name, 0) }
+        fsync(dir)
     }
     /// R-77 (R9C-54): « Supprimer les données… » is held back when there is nothing to delete.
     /// Something to delete: any file in the folder, even one the safe reads would refuse (R-77).

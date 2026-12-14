@@ -163,6 +163,29 @@ final class LotAGamma: BraiseGammaDriving {
         XCTAssertEqual(BlockLock.ordered.count, 4)
     }
 
+    func testOneOffEditorKeepsSelectionDurationAndStopOnTheDirectPath() {
+        let lists = blocking(BlockingDocument(lists: [list("Jeux")]))
+        let text = visibleText(editor(.quickBlock, blocking: lists, draft: BlockRuleDraft()))
+        for id in ["blocking-new-list-inline", "block-rule-duration", "block-rule-stop", "block-rule-pause", "block-rule-start-session", "Bloquer maintenant"] {
+            XCTAssertTrue(text.contains(id), id)
+        }
+        for id in ["block-rule-when", "block-rule-whole-mac", "concentration-intent", "block-rule-session-keep", "block-rule-red"] {
+            XCTAssertFalse(text.contains(id), id)
+        }
+        XCTAssertTrue(lists.activeBlocks.isEmpty)
+    }
+
+    func testAnExistingScreenEffectOpensInFull() {
+        let lists = blocking()
+        let basic = visibleText(editor(.new, blocking: lists))
+        XCTAssertFalse(basic.contains("block-rule-red"))
+        var draft = BlockRuleDraft()
+        draft.red = true
+        let active = visibleText(editor(.new, blocking: lists, draft: draft))
+        XCTAssertTrue(active.contains("block-rule-red"))
+        XCTAssertTrue(active.contains("block-rule-brightness"))
+    }
+
     /// Point 5: one footer — « Supprimer » only for a rule that exists, « Annuler », one main button.
     func testPoint5OneFooter() throws {
         let games = list("Jeux", [BlockProgramRange(weekdays: Set(1...5), startMinute: 21 * 60, endMinute: 23 * 60)])

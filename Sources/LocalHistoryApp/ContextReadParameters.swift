@@ -49,6 +49,8 @@ struct ContextReadParameters {
     var permissionRevision: UInt64 = 0
     /// Explicit blocking rules only. The history reader never uses this field.
     var blockingKeywords: [String] = []
+    /// T-060 L4: window-title conditions of active lists, by bundle id. Only these apps get their title read.
+    var blockingWindowTitleFilters: [String: [BlockWindowTitleFilter]] = [:]
 
     func hasSameAuthority(as other: Self) -> Bool {
         foregroundApplication == other.foregroundApplication && config == other.config

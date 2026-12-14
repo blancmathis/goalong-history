@@ -1,12 +1,18 @@
 name: Continuous Community macOS release
-run-name: ${{ github.event_name == 'push' && format('Publish main {0}', github.sha) || inputs.signed_stage && format('Publish {0}', inputs.signed_stage) || 'Manual Community release' }}
+run-name: ${{ inputs.signed_stage && format('Publish {0}', inputs.signed_stage) || format('Publish main {0}', github.sha) }}
 
 on:
-  # The exact-main run: promote the prepared PR candidate, or build in full as fallback.
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
+      publish:
+        description: Publish this main revision to all Goalong users
+        type: boolean
+        required: true
+        default: false
+      expected_sha:
+        description: Exact main commit approved for publication (defaults to the selected main revision)
+        type: string
+        required: false
       signed_stage:
         description: Optional release staging tag for an already certificate-signed local build
         type: string
@@ -20,9 +26,7 @@ on:
         type: string
         required: false
 
-# Whole runs are serialized. A pending run is replaced only by a newer run, so the
-# newest main commit is always published and a deferred-delta job of an older run
-# can no longer cancel a pending main publication in the job-level writer group.
+# Serialize explicit requests so deferred deltas cannot interrupt a publication.
 concurrency:
   group: goalong-history-main-publication
   cancel-in-progress: false
@@ -36,9 +40,25 @@ permissions:
   checks: read
   pull-requests: read
 
+env:
+  CONFIRM_PUBLICATION: ${{ inputs.publish }}
+  EXPECTED_MAIN: ${{ inputs.expected_sha }}
+
 jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Require explicit publication of the current main commit
+        run: |
+          python3 scripts/release_publication_policy.py
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+
   promote-prepared:
-    if: github.event_name == 'push'
+    needs: authorize
+    if: inputs.signed_stage == ''
     runs-on: macos-15
     timeout-minutes: 30
     concurrency:
@@ -127,8 +147,11 @@ jobs:
           exit 1
 
   signing-plan:
-    needs: promote-prepared
-    if: always() && (github.event_name == 'workflow_dispatch' || needs.promote-prepared.outputs.result == 'fallback')
+    needs: [authorize, promote-prepared]
+    if: >-
+      !cancelled() && needs.authorize.result == 'success' &&
+      ((inputs.signed_stage != '' && needs.promote-prepared.result == 'skipped') ||
+      (needs.promote-prepared.result == 'success' && needs.promote-prepared.outputs.result == 'fallback'))
     runs-on: ubuntu-latest
     permissions:
       contents: read

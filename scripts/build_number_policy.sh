@@ -38,7 +38,7 @@ localhistory_local_try_build_number() {
 
 # make local trusts the public manifest only as a base: a forged far-future build would otherwise
 # pin the try above every real release. Its run slot (high part) must stay near the installed build
-# and below a generous ceiling from a known point (high 4266167 on 2026-11-10, +5000 per day).
+# and below a generous ceiling from a known point (high 4266167 on 2026-11-10, +20000 per day: run ids grew ~9600 per day in November 2026).
 LOCALHISTORY_PLAUSIBLE_ANCHOR_HIGH=4266167
 LOCALHISTORY_PLAUSIBLE_ANCHOR_EPOCH=1794268800
 localhistory_manifest_base_plausible() { # BUILD [INSTALLED_BUILD] [NOW_EPOCH]
@@ -47,7 +47,7 @@ localhistory_manifest_base_plausible() { # BUILD [INSTALLED_BUILD] [NOW_EPOCH]
   [[ "$build" =~ $re ]] || return 1
   local high="${BASH_REMATCH[1]}" days=$(( (now - LOCALHISTORY_PLAUSIBLE_ANCHOR_EPOCH) / 86400 ))
   (( days < 0 )) && days=0
-  local ceiling=$(( LOCALHISTORY_PLAUSIBLE_ANCHOR_HIGH + days * 5000 + 1000 ))
+  local ceiling=$(( LOCALHISTORY_PLAUSIBLE_ANCHOR_HIGH + days * 20000 + 1000 ))
   if [[ "$installed" =~ $re ]]; then
     local near=$(( BASH_REMATCH[1] + 3000 ))
     (( near < ceiling )) && ceiling=$near
@@ -88,4 +88,25 @@ localhistory_validate_build_number() {
   echo "this way would outrank future releases and block Check for Updates. Omit" >&2
   echo "LOCALHISTORY_BUILD_NUMBER or use a value below $LOCALHISTORY_RELEASE_BUILD_EPOCH." >&2
   return 1
+}
+
+# make perso: a make local try that also records its exact source commit (Info.plist
+# GoalongPersoSourceCommit). Same build number as make local (the try slot above): the app itself then
+# installs a newer release only when that release's tag contains the commit (PersoReleaseGate), so a
+# perso build is replaced by the first release that has its work and never downgraded. Only the owner's
+# Mac builds it: never in CI, never without a try base, always a full 40-hex commit.
+localhistory_validate_perso_source() { # COMMIT
+  local commit="$1"
+  if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "make perso needs the full 40-hex source commit; got: $commit" >&2
+    return 1
+  fi
+  if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+    echo "make perso is for the owner's Mac, not CI." >&2
+    return 1
+  fi
+  if ! localhistory_local_try_build_number "${LOCALHISTORY_LOCAL_TRY_BASE:-}" >/dev/null 2>&1; then
+    echo "make perso needs a published release as its try base (LOCALHISTORY_LOCAL_TRY_BASE)." >&2
+    return 1
+  fi
 }

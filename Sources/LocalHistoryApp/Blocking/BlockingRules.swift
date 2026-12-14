@@ -7,7 +7,8 @@ struct BlockingObservation: Equatable {
     var pid: Int32
     var windowFrame: CGRect?
     var isBrowser: Bool
-    /// Host and path only, or a browser internal-page identifier. Never query/credentials.
+    /// Host and path (explicit port for loopback), or a browser internal-page identifier.
+    /// Never query, fragment or credentials.
     var url: String?
     var privateWindow: Bool
     var at: Date
@@ -22,12 +23,17 @@ struct BlockingObservation: Equatable {
     var isActivation = false
     /// Only configured, folded keywords, never the tab/window title itself.
     var titleKeywordMatches: Set<String> = []
+    /// T-060 L4: keys of the configured window-title conditions the focused window matched, never the title.
+    /// Nil = not read (no condition for this app) or unreadable.
+    var windowTitleMatches: Set<String>? = nil
 }
 
 struct BlockingMatchExplanation: Equatable {
     enum Reason: Equatable {
         case exempt, appRule, internalPage, exception(String), keyword(String, Source)
         case siteRule(String), unlistedSite, unlistedApp, unreadableURL, noMatch
+        /// T-060 L4: a window-title condition of this app (its configured pattern), none of them, or no readable title.
+        case windowTitle(String), unlistedWindowTitle, unreadableTitle
     }
     enum Source: Equatable { case url, title }
     var blocked: Bool
@@ -44,6 +50,9 @@ struct BlockingMatchExplanation: Equatable {
         case .unlistedApp: return "Cette application ne figure pas parmi les applications autorisées."
         case .unreadableURL: return "L’adresse n’est pas lisible ; la protection du navigateur est évaluée séparément."
         case .noMatch: return "Aucune règle de cette liste ne bloque cette cible."
+        case .windowTitle(let pattern): return "Le titre de la fenêtre répond à la condition « \(pattern) » de cette app."
+        case .unlistedWindowTitle: return "Le titre de la fenêtre ne répond à aucune condition de cette app."
+        case .unreadableTitle: return "Le titre de la fenêtre n’est pas lisible."
         }
     }
 }
@@ -86,22 +95,53 @@ enum BlockingRules {
         let full = value.contains("://") ? value : "https://" + value
         guard let url = URL(string: full), ["http", "https"].contains(url.scheme),
               var host = url.host?.lowercased() else { return nil }
-        if host.hasPrefix("www.") { host.removeFirst(4) }
         if host.hasSuffix(".") { host.removeLast() }
+        // Local services are scoped to an explicit port. They are ordinary list entries, never
+        // globally exempt; aliases and other ports do not inherit an allowed service's access.
+        let loopbackHost: String?
+        switch host {
+        case "localhost", "127.0.0.1": loopbackHost = host
+        case "::1", "[::1]": loopbackHost = "[::1]"
+        default: loopbackHost = nil
+        }
+        if let loopbackHost {
+            guard let port = url.port, (1...65535).contains(port) else { return nil }
+            return loopbackHost + ":" + String(port) + normalizedPath(url)
+        }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
         guard host.contains("."), !host.contains(":"), !host.hasPrefix("["),
               !host.allSatisfy({ $0.isNumber || $0 == "." }), host.count <= 253,
               host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ label in
                   !label.isEmpty && label.count <= 63 && label.first != "-" && label.last != "-"
                     && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
               }) else { return nil }
-        var path = url.path.lowercased()
-        while path.hasSuffix("/") { path.removeLast() }
-        return host + path
+        return host + normalizedPath(url)
     }
 
-    /// The blocking form of an address that was read: normalized host and path, or, when it does not
-    /// normalize (IP, localhost, non-web scheme), its scheme and host only. Such an address is read, not
-    /// unreadable: no site rule matches it, so a block list leaves it alone and allowOnly blocks the tab.
+    private static func normalizedPath(_ url: URL) -> String {
+        var path = url.path.lowercased()
+        while path.hasSuffix("/") { path.removeLast() }
+        return path
+    }
+
+    /// The blocking form of an address that was read: normalized host and path (with an explicit
+    /// port for loopback services), or, for an unsupported address, its scheme and host only.
+    /// An unsupported address is read, not unreadable: no site rule matches it, so a block list
+    /// leaves it alone and allowOnly blocks the tab. Credentials, query and fragment never survive.
+    /// T-060 revue F2: the one form of a browser address that `enforce` sees (the AX reader, the tab lane) and that
+    /// `goalong blocking evaluate --url` uses. An internal page keeps its lowercased path, without query or fragment.
+    static func observedAddress(_ raw: String) -> (url: String, isInternalPage: Bool) {
+        let lower = raw.lowercased()
+        let internalPage = isInternalAddress(lower)
+        return (internalPage ? observedAddress(raw, internalPage: true) : blockingAddress(raw), internalPage)
+    }
+    static func observedAddress(_ raw: String, internalPage: Bool) -> String {
+        internalPage ? raw.lowercased().components(separatedBy: "?")[0].components(separatedBy: "#")[0] : blockingAddress(raw)
+    }
+    static func isInternalAddress(_ lower: String) -> Bool {
+        lower.hasPrefix("about:") || lower.hasPrefix("favorites:") || lower.hasPrefix("chrome://newtab") || lower.hasPrefix("edge://newtab")
+    }
+
     static func blockingAddress(_ raw: String) -> String {
         if let normalized = normalize(raw) { return normalized }
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -115,7 +155,10 @@ enum BlockingRules {
         guard let normalized = normalize(url), let pattern = normalize(rule.pattern) else { return false }
         let candidate = normalized.split(separator: "/", maxSplits: 1).map(String.init)
         let expected = pattern.split(separator: "/", maxSplits: 1).map(String.init)
-        guard candidate[0] == expected[0] || candidate[0].hasSuffix("." + expected[0]) else { return false }
+        // Only domain rules include subdomains. Loopback authorities contain a port and match
+        // exactly, so allowing one local service never allows a different host or port.
+        let exactAuthority = candidate[0].contains(":") || expected[0].contains(":")
+        guard candidate[0] == expected[0] || (!exactAuthority && candidate[0].hasSuffix("." + expected[0])) else { return false }
         guard expected.count == 2 else { return true }
         guard candidate.count == 2 else { return false }
         return candidate[1] == expected[1] || candidate[1].hasPrefix(expected[1] + "/")
@@ -145,6 +188,122 @@ enum BlockingRules {
         return Set(keywords.filter { matchesKeyword($0, text: title) }.map(foldKeyword))
     }
 
+    // MARK: Window-title conditions (T-060 L4)
+
+    static let windowTitlePatternLimit = 256
+    static let windowTitleReadLimit = 1024
+
+    static func validWindowTitle(_ filter: BlockWindowTitleFilter) -> Bool {
+        guard filter.pattern.count <= windowTitlePatternLimit,
+              !filter.pattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !filter.pattern.contains(where: \.isNewline) else { return false }
+        return filter.match != .regex || titleExpression(filter.pattern) != nil
+    }
+
+    /// Time a regular expression may take on one title (T-060 revue F3): the main thread polls it.
+    static let windowTitleRegexBudgetNanoseconds: UInt64 = 5_000_000
+
+    /// The title is used for this call only, cut to 1024 characters, and never kept. False on a timeout.
+    static func matches(_ filter: BlockWindowTitleFilter, title: String) -> Bool { boundedMatch(filter, title: title) == true }
+
+    /// Nil = the regular expression ran out of time: the title counts as unreadable (allow-only blocks after its
+    /// 3 s, a block list does not block).
+    static func boundedMatch(_ filter: BlockWindowTitleFilter, title: String) -> Bool? {
+        let text = String(title.prefix(windowTitleReadLimit))
+        switch filter.match {
+        case .prefix: return foldKeyword(text).hasPrefix(foldKeyword(filter.pattern))
+        case .contains: return foldKeyword(text).contains(foldKeyword(filter.pattern))
+        case .regex:
+            guard let expression = titleExpression(filter.pattern) else { return false }
+            let deadline = DispatchTime.now().uptimeNanoseconds &+ windowTitleRegexBudgetNanoseconds
+            var found = false, timedOut = false
+            expression.enumerateMatches(in: text, options: [.reportProgress], range: NSRange(text.startIndex..., in: text)) { result, _, stop in
+                if result != nil { found = true; stop.pointee = true }
+                else if DispatchTime.now().uptimeNanoseconds > deadline { timedOut = true; stop.pointee = true }
+            }
+            return found ? true : timedOut ? nil : false
+        }
+    }
+
+    /// The conditions configured for `bundleIdentifier` in `lists` (active lists only, given by the controller).
+    static func windowTitleFilters(_ lists: [BlockList]) -> [String: [BlockWindowTitleFilter]] {
+        var result: [String: Set<BlockWindowTitleFilter>] = [:]
+        for list in lists { for app in list.apps { if let filter = app.windowTitle { result[app.bundleIdentifier, default: []].insert(filter) } } }
+        return result.mapValues { $0.sorted { $0.key < $1.key } }
+    }
+
+    /// Keys of the conditions the title matches; nil when the title is unreadable.
+    static func matchingWindowTitleKeys(_ filters: [BlockWindowTitleFilter], readTitle: () -> String?) -> Set<String>? {
+        guard !filters.isEmpty else { return nil }
+        guard let title = readTitle() else { return nil }
+        var keys = Set<String>(), timedOut = false
+        for filter in filters {
+            switch boundedMatch(filter, title: title) {
+            case true?: keys.insert(filter.key)
+            case false?: break
+            case nil: timedOut = true
+            }
+        }
+        // A condition out of time is unknown: with no clean match the title is unreadable. A clean match still
+        // counts (the timed-out condition then reads as « no match », never weaker than unreadable).
+        return timedOut && keys.isEmpty ? nil : keys
+    }
+
+    /// True when every title `narrow` accepts is accepted by `broad` too (nil = the whole app).
+    static func titleFilter(_ broad: BlockWindowTitleFilter?, covers narrow: BlockWindowTitleFilter?) -> Bool {
+        guard let broad else { return true }
+        guard let narrow else { return false }
+        if broad == narrow { return true }
+        let wide = foldKeyword(broad.pattern), tight = foldKeyword(narrow.pattern)
+        switch (broad.match, narrow.match) {
+        case (.contains, .contains), (.contains, .prefix): return tight.contains(wide)
+        case (.prefix, .prefix): return tight.hasPrefix(wide)
+        default: return false
+        }
+    }
+
+    /// Every rule of `narrow` is covered by a rule of `broad` for the same app (« stricter only » checks).
+    static func appRules(_ broad: [BlockAppRule], cover narrow: [BlockAppRule]) -> Bool {
+        narrow.allSatisfy { rule in
+            broad.contains { $0.bundleIdentifier == rule.bundleIdentifier && titleFilter($0.windowTitle, covers: rule.windowTitle) }
+        }
+    }
+
+    enum AppRuleMatch: Equatable { case none, whole, title(String), unmatched, unreadable
+        var matched: Bool { switch self { case .whole, .title: return true; default: return false } }
+    }
+
+    static func appRuleMatch(_ target: BlockingObservation, list: BlockList, title: String? = nil) -> AppRuleMatch {
+        let rules = list.apps.filter { $0.bundleIdentifier == target.bundleIdentifier }
+        guard !rules.isEmpty else { return .none }
+        if rules.contains(where: { $0.windowTitle == nil }) { return .whole }
+        let filters = rules.compactMap(\.windowTitle)
+        if let title {
+            let results = filters.map { ($0, boundedMatch($0, title: title)) }
+            if let hit = results.first(where: { $0.1 == true }) { return .title(hit.0.pattern) }
+            return results.contains { $0.1 == nil } ? .unreadable : .unmatched
+        }
+        guard let keys = target.windowTitleMatches else { return .unreadable }
+        return filters.first { keys.contains($0.key) }.map { .title($0.pattern) } ?? .unmatched
+    }
+
+    private final class TitleExpressions: @unchecked Sendable {
+        let lock = NSLock()
+        var values: [String: NSRegularExpression?] = [:]
+    }
+    private static let titleExpressions = TitleExpressions()
+    /// Compiled once per pattern; an invalid or too long pattern is nil.
+    static func titleExpression(_ pattern: String) -> NSRegularExpression? {
+        guard pattern.count <= windowTitlePatternLimit else { return nil }
+        let cache = titleExpressions
+        cache.lock.lock(); defer { cache.lock.unlock() }
+        if let known = cache.values[pattern] { return known }
+        if cache.values.count >= 128 { cache.values.removeAll() }
+        let compiled = try? NSRegularExpression(pattern: pattern)
+        cache.values[pattern] = compiled
+        return compiled
+    }
+
     static func hasSites(_ list: BlockList) -> Bool { list.mode == .allowOnly || !list.sites.isEmpty || !(list.keywords ?? []).isEmpty }
     static func wouldBlock(_ target: BlockingObservation, list: BlockList) -> Bool {
         explain(target, list: list).blocked
@@ -153,9 +312,13 @@ enum BlockingRules {
     /// Pure, per-list explanation; title is consumed only for this call and never returned.
     static func explain(_ target: BlockingObservation, list: BlockList, title: String? = nil) -> BlockingMatchExplanation {
         guard !exempt(target) else { return .init(blocked: false, reason: .exempt) }
-        let appMatch = list.apps.contains { $0.bundleIdentifier == target.bundleIdentifier }
+        let appRule = appRuleMatch(target, list: list, title: target.isBrowser ? nil : title)
+        let appMatch = appRule.matched
         if target.isBrowser {
-            if list.mode == .block && appMatch { return .init(blocked: true, reason: .appRule) }
+            if list.mode == .block && appMatch {
+                if case .title(let pattern) = appRule { return .init(blocked: true, reason: .windowTitle(pattern)) }
+                return .init(blocked: true, reason: .appRule)
+            }
             if target.isInternalPage { return .init(blocked: false, reason: .internalPage) }
             let rawURL = target.url
             let url = rawURL.flatMap(normalize)
@@ -170,21 +333,27 @@ enum BlockingRules {
                 }
             }
             guard rawURL != nil else { return .init(blocked: false, reason: .unreadableURL) }
-            // An address that does not normalize (IP, localhost) matches no rule: allowOnly still blocks it.
+            // Unsupported addresses match no rule: allowOnly still blocks them.
             if let url, let rule = list.sites.first(where: { matches($0, url: url) }) {
                 return .init(blocked: list.mode == .block, reason: .siteRule(rule.pattern))
             }
             return .init(blocked: list.mode == .allowOnly, reason: list.mode == .allowOnly ? .unlistedSite : .noMatch)
         }
-        return .init(blocked: list.mode == .block ? appMatch : !appMatch, reason: appMatch ? .appRule : (list.mode == .allowOnly ? .unlistedApp : .noMatch))
+        switch appRule {
+        case .whole: return .init(blocked: list.mode == .block, reason: .appRule)
+        case .title(let pattern): return .init(blocked: list.mode == .block, reason: .windowTitle(pattern))
+        case .none: return .init(blocked: list.mode == .allowOnly, reason: list.mode == .allowOnly ? .unlistedApp : .noMatch)
+        case .unmatched: return .init(blocked: list.mode == .allowOnly, reason: list.mode == .allowOnly ? .unlistedWindowTitle : .noMatch)
+        // Unreadable title: allowOnly fails closed (after the same 3 s grace as an unreadable address, in
+        // `enforce`); a block list leaves the app alone.
+        case .unreadable: return .init(blocked: list.mode == .allowOnly, reason: .unreadableTitle)
+        }
     }
 
     static func explain(url: String?, title: String? = nil, list: BlockList) -> BlockingMatchExplanation {
         var target = BlockingObservation(bundleIdentifier: "", pid: -1, windowFrame: nil, isBrowser: true,
                                          url: url, privateWindow: false, at: .distantPast)
-        let lower = url?.lowercased() ?? ""
-        target.isInternalPage = lower.hasPrefix("about:") || lower.hasPrefix("favorites:")
-            || lower.hasPrefix("chrome://newtab") || lower.hasPrefix("edge://newtab")
+        target.isInternalPage = isInternalAddress(url?.lowercased() ?? "")
         return explain(target, list: list, title: title)
     }
 
@@ -203,7 +372,8 @@ enum BlockingRules {
                   list.reason.map({ normalizeReason($0) == $0 }) ?? true,
                   list.triggers.map({ validTriggers($0, list: list) }) ?? true,
                   list.earn.map({ $0.valid && list.quotaMinutesPerDay != nil }) ?? true,
-                  list.apps.allSatisfy({ !$0.bundleIdentifier.isEmpty }),
+                  list.softLimit.map({ $0.valid && list.quotaMinutesPerDay != nil }) ?? true,
+                  list.apps.allSatisfy({ !$0.bundleIdentifier.isEmpty && ($0.windowTitle.map(validWindowTitle) ?? true) }),
                   (3...60).contains(list.delaySeconds), (1...60).contains(list.allowanceMinutes),
                   list.quotaMinutesPerDay.map({ (1...720).contains($0) }) ?? true,
                   list.breaks.map({ (1...12).contains($0.count) && (1...30).contains($0.minutes) }) ?? true,
@@ -223,6 +393,11 @@ enum BlockingRules {
             document.usage.map(validPlusUsage) ?? true,
             document.usageHistory?.values.allSatisfy(validPlusUsage) ?? true,
             document.usageHistory.map({ $0.count <= 366 }) ?? true else { return false }
+        // T-060 L2: profiles have unique ids and valid names. A reference to a missing profile is not refused here
+        // (an unreadable profile is dropped at decoding; its rules count as « Verrouillé »): edits refuse new ones.
+        let profiles = document.passwordProfiles ?? []
+        guard profiles.count <= BlockPasswordProfile.maximumCount, Set(profiles.map(\.id)).count == profiles.count,
+              profiles.allSatisfy({ BlockPasswordProfile.normalizedName($0.name) == $0.name }) else { return false }
         if let freeze = document.freeze { return freeze.end > freeze.start }
         return true
     }

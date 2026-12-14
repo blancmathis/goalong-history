@@ -4,33 +4,22 @@
 
     struct ActivityPage: View {
         let model: DashboardViewModel
-        @ObservedObject var navigationStore: DashboardNavigation
+        // The history header already observes navigation. The timeline only needs its chosen day.
+        private let day: Date
         @ObservedObject var snapshotStore: DashboardSnapshotStore
-        @Environment(\.accessibilityReduceMotion) var reduceMotion
         @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
         @StateObject var computerHistoryModel = ComputerHistoryPageModel()
         @AppStorage(ActivityAnalysisPreferences.richContextEnabledKey)
         var richContextEnabled = false
 
-        private let showsHeader: Bool
-
-        init(
-            model: DashboardViewModel,
-            showsHeader: Bool = true
-        ) {
+        init(model: DashboardViewModel, day: Date) {
             self.model = model
-            _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
+            self.day = day
             _snapshotStore = ObservedObject(wrappedValue: model.snapshotStore)
-            self.showsHeader = showsHeader
         }
 
         var body: some View {
-            if showsHeader {
-                // One form for this history wherever it opens: « Historique », its tabs and Partager.
-                UnifiedHistoryPage(model: model)
-            } else {
-                SourceAccessGate(capability: .localComputerHistory) { pageBody }
-            }
+            SourceAccessGate(capability: .localComputerHistory) { pageBody }
         }
 
         private var pageBody: some View {
@@ -41,7 +30,7 @@
                     } else {
                         ComputerHistoryPage(
                             model: computerHistoryModel,
-                            day: navigationStore.selectedDay,
+                            day: day,
                             snapshot: snapshotStore.snapshot,
                             snapshotGeneration: snapshotStore.snapshotGeneration,
                             isSnapshotLoading: snapshotStore.isRefreshing,
@@ -58,19 +47,19 @@
             .padding(.bottom, 22)
             .background(LHTheme.pageBackground)
             .onAppearWhenShown {
-                refreshVisibleAnalysis(day: navigationStore.selectedDay)
+                refreshVisibleAnalysis(day: day)
             }
-            .onChange(of: navigationStore.selectedDay) { day in
+            .onChange(of: day) { day in
                 refreshVisibleAnalysis(day: day)
             }
             .onChange(of: consents.document) { _ in
-                refreshVisibleAnalysis(day: navigationStore.selectedDay)
+                refreshVisibleAnalysis(day: day)
             }
             .onChange(of: richContextEnabled) { _ in
                 ActivityAnalysisRuntime.shared.richContextPreferenceDidChange()
             }
             .onChange(of: snapshotStore.historyDeletionGeneration) { _ in
-                refreshVisibleAnalysis(day: navigationStore.selectedDay, forceRebuild: true)
+                refreshVisibleAnalysis(day: day, forceRebuild: true)
             }
         }
 

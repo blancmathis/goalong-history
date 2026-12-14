@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import GoalongHeadlessTestSupport
 import SwiftUI
 import XCTest
 @testable import LocalHistoryApp
@@ -39,36 +40,35 @@ final class GoalongDisclosureInteractionTests: XCTestCase {
             throw XCTSkip("Opt-in native interaction test; synthetic window only")
         }
         let app = NSApplication.shared
-        let previousApplication = NSWorkspace.shared.frontmostApplication
-        app.setActivationPolicy(.regular)
-        app.finishLaunching()
         // Materialize only this test process’s SwiftUI accessibility tree.
-        app.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = app.accessibilityAttributeValue(enhanced) as? Bool ?? false
+        app.accessibilitySetValue(true, forAttribute: enhanced)
+        defer { app.accessibilitySetValue(previous, forAttribute: enhanced) }
         let state = DisclosureFixtureState()
         let controller = NSHostingController(rootView: DisclosureInteractionFixture(state: state))
-        let window = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 600, height: 500),
-                              styleMask: [.titled], backing: .buffered, defer: false)
+        let window = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 600, height: 500),
+                             styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.becomesKeyOnlyIfNeeded = true
+        if GoalongHeadlessActive() { window.alphaValue = 0 }
         window.contentViewController = controller
-        window.makeKeyAndOrderFront(nil)
-        window.orderFrontRegardless()
-        app.activate(ignoringOtherApps: true)
+        window.orderFront(nil)
         defer {
-            window.orderOut(nil); window.contentViewController = nil
-            previousApplication?.activate(options: [.activateIgnoringOtherApps])
+            window.orderOut(nil); window.contentViewController = nil; window.close()
         }
         pump()
 
         let first = try button("Heures et valeurs", in: controller.view)
         XCTAssertGreaterThan(first.accessibilityFrame().width, 500, "The click target must include empty header space")
         XCTAssertFalse(state.first)
-        try click(first.accessibilityFrame(), fraction: 0.95, in: window)
-        XCTAssertTrue(state.first, "Clicking the empty right side must expand the section")
+        try press(first, fraction: 0.95, in: controller.view)
+        XCTAssertTrue(state.first, "Pressing the empty right side must expand the section")
         XCTAssertFalse(state.second)
 
         let refreshedFirst = try button("Heures et valeurs", in: controller.view)
-        try click(refreshedFirst.accessibilityFrame(), fraction: 0.18, in: window)
-        XCTAssertFalse(state.first, "Clicking the title, not just the chevron, must collapse it")
+        try press(refreshedFirst, fraction: 0.18, in: controller.view)
+        XCTAssertFalse(state.first, "Pressing the title, not just the chevron, must collapse it")
 
         XCTAssertTrue(try button("Heures et valeurs", in: controller.view).accessibilityPerformPress())
         pump()
@@ -143,23 +143,36 @@ final class GoalongDisclosureInteractionTests: XCTestCase {
         throw NSError(domain: "GoalongDisclosureInteractionTests", code: 1)
     }
 
-    @MainActor private func click(_ frame: NSRect, fraction: CGFloat, in window: NSWindow) throws {
-        let point = window.convertPoint(fromScreen: NSPoint(x: frame.minX + frame.width * fraction, y: frame.midY))
+    @MainActor private func press(_ button: NativeAccessibilityNode, fraction: CGFloat, in view: NSView) throws {
+        let window = try XCTUnwrap(view.window)
+        let frame = button.accessibilityFrame()
+        let screenPoint = NSPoint(x: frame.minX + frame.width * fraction, y: frame.midY)
+        let point = window.convertPoint(fromScreen: screenPoint)
+        // The headless guard makes every window click-through and prohibits application activation.
+        // Resolve the actual control at each coordinate through SwiftUI's native hit test. Press the
+        // hit result, never the button found by title, so a gap in the row still fails this test.
+        if GoalongHeadlessActive() {
+            let hit = try XCTUnwrap(view.accessibilityHitTest(screenPoint) as? NSObject)
+            let target = NativeAccessibilityNode(object: hit)
+            XCTAssertEqual(target.accessibilityFrame(), frame)
+            XCTAssertTrue(target.accessibilityPerformPress())
+            pump()
+            return
+        }
         let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
             modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
             context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
         let up = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point,
             modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime + 0.01, windowNumber: window.windowNumber,
             context: nil, eventNumber: 2, clickCount: 1, pressure: 0))
-        // Only the fixture's own window receives these events; no system pointer movement.
+        // The application is deliberately inactive. Avoid spending the first click activating it.
+        // AppKit may consume mouseUp in a tracking loop, as in GoalongControlsInteractionTests.
         let app = NSApplication.shared
-        app.postEvent(down, atStart: false)
-        app.postEvent(up, atStart: false)
-        let deadline = Date().addingTimeInterval(0.5)
-        while Date() < deadline {
-            if let event = app.nextEvent(matching: .any, until: Date().addingTimeInterval(0.02), inMode: .default, dequeue: true) {
-                app.sendEvent(event)
-            }
+        app.postEvent(up, atStart: true)
+        window.sendEvent(down)
+        if let pending = app.nextEvent(matching: .leftMouseUp, until: Date(), inMode: .default, dequeue: true) {
+            XCTAssertEqual(pending.windowNumber, window.windowNumber)
+            window.sendEvent(pending)
         }
         pump()
     }

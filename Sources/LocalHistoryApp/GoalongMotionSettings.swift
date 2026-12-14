@@ -21,11 +21,10 @@ enum GoalongMotionPreference {
 /// the value: turning the switch never rebuilds the views under it.
 private struct GoalongMotionSwitch: ViewModifier {
     @AppStorage(GoalongMotionPreference.offKey) private var off = false
-    @Environment(\.accessibilityReduceMotion) private var system
     @Environment(\.goalongReduceMotion) private var inherited
 
     func body(content: Content) -> some View {
-        let still = off || system || inherited
+        let still = off || inherited
         return content
             .environment(\.goalongReduceMotion, still)
             .transaction { if still { $0.disablesAnimations = true; $0.animation = nil } }
@@ -50,13 +49,14 @@ struct GoalongMotionSettings: View {
     }
 
     var body: some View {
-        GoalongSettingsGroup(title: "Affichage") {
+        VStack(alignment: .leading, spacing: 4) {
             Toggle("Animations", isOn: Binding(get: { !off }, set: { off = !$0 }))
                 .toggleStyle(.goalongSwitch)
                 .accessibilityIdentifier("settings-animations")
             Text(system
-                 ? "« Réduire les animations » est actif dans macOS : Goalong n’anime rien, quel que soit ce réglage."
-                 : "Désactivées, les pages changent d’un coup : aucun fil tracé, aucun chiffre qui défile, aucun glissement.")
+                 ? "« Réduire les animations » est actif dans macOS. Goalong respecte ce choix, même si ce réglage est activé."
+                 : off ? "Les changements de page et de date sont instantanés."
+                       : "Les pages, les dates et les graphiques s’animent pendant la navigation.")
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }

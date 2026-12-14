@@ -26,7 +26,8 @@ import Foundation
         return noErr
     }
 
-    func install(store: PreparedSessionStore = .shared, action: @escaping () -> Void) {
+    func install(store: PreparedSessionStore? = nil, action: @escaping () -> Void) {
+        let store = store ?? .shared
         self.action = action
         if handler == nil {
             var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))

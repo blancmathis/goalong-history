@@ -142,7 +142,7 @@ public enum GoalongDevDataGuard {
     /// What an older clone copied from the real data. Same list as `legacyPurgedTopLevel`, `skippedNested`
     /// and `skippedNestedPrefixes` in scripts/dev_app.swift.
     public static let legacyItems = [
-        "device-signing-key-v2.bin", "website-connections", "seals", "receipts", "integrity-state.json",
+        "device-signing-key-v2.bin", "website-connections", "seals", "receipts", "integrity-state.json", "PhoneLink",
         "app-backups", "setup-backups",
         "jev/api-key", "chatgpt/codex-home", "chatgpt/site-analysis-codex-home", "chatgpt/proofs/private-evidence",
     ]

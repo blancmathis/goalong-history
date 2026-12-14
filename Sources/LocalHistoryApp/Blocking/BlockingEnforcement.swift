@@ -10,13 +10,29 @@ import SwiftUI
     var browsers: [BlockingBrowserSupport] { get }
     var appStillBlocked: ((BlockingObservation) -> Bool)? { get set }
     var siteActionStillRequired: ((BlockingObservation) -> Bool)? { get set }
+    /// T-063 point 3: the block screen's code (list id, then what to lift). Set by the controller.
+    var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)? { get set }
     var siteActionDeadline: ((BlockingObservation) -> Date?)? { get set }
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get set }
     func observeBrowser(_ target: BlockingObservation)
     func updateProtection(locked: Bool) -> BlockingProtectionState
     func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String)
+    /// T-061: Goalong never quits a blocked app by itself. The app in front is covered; a background one,
+    /// or one Goalong cannot cover, is hidden. Only the member's click on « Quitter » asks it to quit.
+    func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?)
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String)
+    /// T-060 L1: a Goalong panel over the app in front, with the keyboard. Never terminate, hide or kill.
+    func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?)
+    func clearCover()
+    var coveredTarget: BlockingObservation? { get }
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void)
+    /// T-060 L3: the same veil, with « Finir en cours » when the presentation offers the day's grace.
+    func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void,
+                   onGrace: @escaping () -> Void)
+    /// T-060 L3: a quiet banner, once a day per list, when its quota nears its end. No activation, no focus.
+    func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int)
+    /// T-060 B: a quiet banner a few minutes before a block of `listName` starts (`start` = wall time). No activation, no focus.
+    func upcomingBlockWarning(_ target: BlockingObservation, listName: String, start: Date, minutes: Int)
     func clearSite()
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void)
     func clearSlowDown()
@@ -30,10 +46,23 @@ import SwiftUI
 
 extension BlockingEnforcementBackend {
     var siteActionStillRequired: ((BlockingObservation) -> Bool)? { get { nil } set {} }
+    var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)? { get { nil } set {} }
     var siteActionDeadline: ((BlockingObservation) -> Date?)? { get { nil } set {} }
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get { nil } set {} }
     func invalidateSiteActions() {}
+    func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void,
+                   onGrace: @escaping () -> Void) {
+        blockSite(target, presentation: presentation, onBreak: onBreak)
+    }
+    func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int) {}
+    func upcomingBlockWarning(_ target: BlockingObservation, listName: String, start: Date, minutes: Int) {}
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {}
+    func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
+        blockApp(target, app: app, block: block, listName: listName)
+    }
+    func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {}
+    func clearCover() {}
+    var coveredTarget: BlockingObservation? { nil }
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void) {}
     func clearSlowDown() {}
     func renounceSlowDown(_ target: BlockingObservation) {}
@@ -52,12 +81,35 @@ private final class BlockingFreezePanel: NSPanel {
 /// What a blocked app is asked to do. No force-quit here on purpose: unsaved work is never lost.
 protocol BlockingQuittableApp: AnyObject {
     var isTerminated: Bool { get }
+    var isHidden: Bool { get }
     func terminate() -> Bool
     func hide() -> Bool
 }
 extension NSRunningApplication: BlockingQuittableApp {}
 
+/// T-061 (2026-12-06: a list quit T3 Code and its running agents): what Goalong does to a blocked app by itself.
+enum BlockingAppAction: Equatable {
+    /// The Goalong cover goes over the app in front, with the keyboard.
+    case cover
+    /// The app was hidden: it keeps running and keeps its work.
+    case hide
+    /// Already hidden: nothing to do.
+    case none
+}
+
 enum BlockingAppQuit {
+    /// Never terminates: this is the only decision Goalong takes alone for a blocked app.
+    static func enforce(_ app: BlockingQuittableApp, foreground: Bool, canCover: Bool) -> BlockingAppAction {
+        if foreground, canCover { return .cover }
+        guard !app.isTerminated, !app.isHidden else { return .none }
+        _ = app.hide()
+        return .hide
+    }
+    /// The one polite quit request, sent only from the member's click on « Quitter » in the cover.
+    static func quitOnClick(_ app: BlockingQuittableApp) {
+        guard !app.isTerminated else { return }
+        _ = app.terminate()
+    }
     /// After the polite quit request: an app still open (for example a save dialog) is hidden, never killed.
     /// Returns true when the app was hidden, so the notice stays on screen.
     @discardableResult static func followUp(_ app: BlockingQuittableApp, stillBlocked: Bool) -> Bool {
@@ -73,6 +125,8 @@ enum BlockingAppQuit {
     var canLockScreen: Bool { accessibilityAvailable }
     var appStillBlocked: ((BlockingObservation) -> Bool)?
     var siteActionStillRequired: ((BlockingObservation) -> Bool)?
+    var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)?
+    private var codePanel: NSPanel?
     var siteActionDeadline: ((BlockingObservation) -> Date?)?
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)?
     private(set) var appNoticeFeedback: BlockingListFeedback?
@@ -175,23 +229,24 @@ enum BlockingAppQuit {
         return result
     }
     func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {
+        blockApp(target, app: app, block: block, listName: listName, returnTo: nil)
+    }
+    func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
         guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
               running.activationPolicy == .regular, running.bundleIdentifier == target.bundleIdentifier else { return }
-        if terminations[target.pid] == nil {
-            _ = running.terminate()
-            let work = DispatchWorkItem { [weak self, running] in
-                // Retain and revalidate the original object, never a potentially recycled PID.
-                let stillBlocked = running.activationPolicy == .regular && running.bundleIdentifier == target.bundleIdentifier
-                    && self?.appStillBlocked?(target) == true
-                if BlockingAppQuit.followUp(running, stillBlocked: stillBlocked) {
-                    self?.showAppNotice(target, app: app, block: block, listName: listName, held: true)
-                }
-                self?.terminations[target.pid] = nil
-            }
-            terminations[target.pid] = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+        // The covered app stays visible behind its cover, even when Goalong took the keyboard.
+        if coverTarget?.pid == target.pid, !coverPanels.isEmpty, !target.isForeground { return }
+        switch BlockingAppQuit.enforce(running, foreground: target.isForeground, canCover: !NSScreen.screens.isEmpty) {
+        case .cover:
+            coverApp(target, app: app, block: block, listName: listName, returnTo: returnTo)
+            guard coverPanels.isEmpty else { return }
+            // No cover could be shown: hide, never quit.
+            if !running.isHidden { _ = running.hide(); showAppNotice(target, app: app, block: block, listName: listName, held: true) }
+        case .hide:
+            showAppNotice(target, app: app, block: block, listName: listName, held: true)
+        case .none:
+            break
         }
-        showAppNotice(target, app: app, block: block, listName: listName)
     }
     private func showAppNotice(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String,
                                held: Bool = false) {
@@ -208,6 +263,26 @@ enum BlockingAppQuit {
         let work = DispatchWorkItem { [weak self] in self?.notice?.close(); self?.notice = nil; self?.appNoticeFeedback = nil }
         noticeClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
     }
+    func softLimitWarning(_ target: BlockingObservation, listName: String, minutesLeft: Int) {
+        showQuietBanner(target, height: BlockingSoftLimitNotice.height,
+                        view: BlockingSoftLimitNotice(listName: listName, minutesLeft: minutesLeft), seconds: 6)
+    }
+    func upcomingBlockWarning(_ target: BlockingObservation, listName: String, start: Date, minutes: Int) {
+        showQuietBanner(target, height: BlockingUpcomingNotice.height,
+                        view: BlockingUpcomingNotice(listName: listName, start: start, minutes: minutes), seconds: 8)
+    }
+    /// A banner at the top of the screen in front; never activates Goalong, never takes the keyboard.
+    private func showQuietBanner<V: View>(_ target: BlockingObservation, height: CGFloat, view: V, seconds: Double) {
+        let screen = target.windowFrame.flatMap { frame in NSScreen.screens.first { $0.frame.intersects(Self.appKitFrame(frame)) } } ?? NSScreen.main
+        guard let screen else { return }
+        let frame = NSRect(x: screen.visibleFrame.midX - 190, y: screen.visibleFrame.maxY - 16 - height, width: 380, height: height)
+        let panel = notice ?? makePanel(frame: frame)
+        panel.contentView = host(view, frame: frame)
+        panel.setFrame(frame, display: true); panel.orderFrontRegardless(); notice = panel
+        noticeClear?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.notice?.close(); self?.notice = nil; self?.appNoticeFeedback = nil }
+        noticeClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
     /// Even an exhausted quota of a slow-down list preserves the member's open work.
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) {
         guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
@@ -216,7 +291,157 @@ enum BlockingAppQuit {
         running.hide()
         showAppNotice(target, app: app, block: block, listName: listName)
     }
+    // MARK: Cover (T-060 L1)
+
+    private var coverPanels: [NSPanel] = []
+    private var coverTarget: BlockingObservation?
+    private var coverPresentation: CoveredAppPresentation?
+    private var coverReturn: BlockingCoverReturn?
+    private var coverTokens: [NSObjectProtocol] = []
+    private var coverInputs: (app: BlockAppRule, block: BlockingActiveBlock, listName: String)?
+    var coveredTarget: BlockingObservation? { coverTarget }
+
+    func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
+        guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
+              running.bundleIdentifier == target.bundleIdentifier, running.activationPolicy == .regular else { return }
+        coverInputs = (app, block, listName)
+        if let id = block.feedback?.listID { _ = onBlockPresented?(target, id) }
+        // Only a still-running app is offered: the cover never launches anything.
+        let back = returnTo.flatMap { value -> BlockingCoverReturn? in
+            guard value.pid != target.pid, value.bundleIdentifier != target.bundleIdentifier,
+                  let other = NSRunningApplication(processIdentifier: value.pid), !other.isTerminated,
+                  other.bundleIdentifier == value.bundleIdentifier else { return nil }
+            return value
+        }
+        let returnName = back.flatMap { value in NSRunningApplication(processIdentifier: value.pid).map { $0.localizedName ?? value.bundleIdentifier } }
+        let presentation = CoveredAppPresentation(appName: running.localizedName ?? app.name, bundleIdentifier: target.bundleIdentifier,
+                                                  listName: listName, end: block.end, lock: block.lock, returnName: returnName,
+                                                  screen: block.screen ?? BlockScreenOffer())
+        coverTarget = target; coverReturn = back
+        if coverPresentation != presentation || coverPanels.isEmpty { coverPresentation = presentation; rebuildCover() }
+        if coverTokens.isEmpty {
+            coverTokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.rebuildCover() }
+            })
+            coverTokens.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+                Task { @MainActor in if let self, pid != nil, pid == self.coverTarget?.pid { self.clearCover() } }
+            })
+        }
+        for panel in coverPanels { panel.orderFrontRegardless() }
+        // The keyboard comes to Goalong, so typing never reaches the covered app.
+        NSApp.activate(ignoringOtherApps: true); coverPanels.first?.makeKeyAndOrderFront(nil)
+    }
+    private func rebuildCover() {
+        for panel in coverPanels { panel.close() }; coverPanels.removeAll()
+        guard let presentation = coverPresentation, coverTarget != nil else { return }
+        for screen in NSScreen.screens {
+            let panel = BlockingFreezePanel(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            configure(panel)
+            // Above the Dock and every app window, under the menu bar: Goalong's menu stays reachable.
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
+            panel.contentView = host(CoveredAppShield(presentation: presentation, onReturn: { [weak self] in self?.returnFromCover() },
+                                                         onHide: { [weak self] in self?.hideFromCover() },
+                                                         onQuit: { [weak self] in self?.quitFromCover() },
+                                                         onOpen: { [weak self] in self?.openFromBlockScreen($0) },
+                                                         release: codeReleaseAction(presentation.screen)), frame: screen.frame)
+            panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless(); coverPanels.append(panel)
+        }
+    }
+    /// T-063 point 3: the code closure for one list's screen, nil when the screen offers no code.
+    private func codeReleaseAction(_ offer: BlockScreenOffer) -> BlockingCodeReleaseView.Release? {
+        guard offer.codeRelease, let listID = offer.listID, codeRelease != nil else { return nil }
+        return { [weak self] typed, what in
+            guard let release = self?.codeRelease else { return .refused(reason: "Goalong ne peut pas vérifier le code maintenant.") }
+            return await release(typed, listID, what)
+        }
+    }
+    /// T-063 point 2: a member's click on an open button. An app already running comes forward; otherwise it opens
+    /// through the reviewed LaunchServices policy (a local app bundle, or an https / loopback address). Never automatic.
+    private func openFromBlockScreen(_ action: BlockOpenAction) {
+        guard action.validationError == nil else { return }
+        if let id = action.bundleIdentifier {
+            if let running = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { !$0.isTerminated }) {
+                running.unhide(); running.activate(options: [.activateIgnoringOtherApps])
+            } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) {
+                GoalongWorkspaceOpenPolicy.open(url, purpose: .localFile)
+            }
+        } else if let value = action.url, let url = BlockOpenAction.openableURL(value) {
+            GoalongWorkspaceOpenPolicy.open(url, purpose: .plannedContext)
+        }
+    }
+    /// T-063 point 3: the veil never takes the keyboard; « Saisir le code… » opens this small key panel over it.
+    private func showCodePanel(_ offer: BlockScreenOffer) {
+        guard let release = codeReleaseAction(offer) else { return }
+        closeCodePanel()
+        let size = CGSize(width: 440, height: 230)
+        let anchor = veil?.frame ?? NSScreen.main?.frame ?? .zero
+        let frame = CGRect(x: anchor.midX - size.width / 2, y: anchor.midY - size.height / 2, width: size.width, height: size.height)
+        let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        configure(panel); panel.hasShadow = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
+        let card = BlockingCodeReleaseView(release: release, onCancel: { [weak self] in self?.closeCodePanel() },
+                                           onDone: { [weak self] in self?.closeCodePanel() })
+            .padding(24).frame(width: size.width, height: size.height)
+            .background(LHTheme.pageBackground).foregroundStyle(LHTheme.text)
+        panel.contentView = host(card, frame: frame)
+        panel.setFrame(frame, display: true)
+        codePanel = panel
+        // The member asked to type: Goalong takes the keyboard for this field only.
+        NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
+    }
+    private func closeCodePanel() { codePanel?.close(); codePanel = nil }
+    private func returnFromCover() {
+        guard let back = coverReturn else { return }
+        // Activation only, never a launch (privacy audit: one reviewed launcher in this file).
+        guard let running = NSRunningApplication(processIdentifier: back.pid), running.bundleIdentifier == back.bundleIdentifier,
+              !running.isTerminated else { return }
+        running.activate(options: [.activateIgnoringOtherApps])
+        // The activation of that app lifts the cover through `enforce`.
+    }
+    /// « Masquer » (default): the app keeps running, hidden; the cover lifts. Back to the last allowed app if any.
+    private func hideFromCover() {
+        guard let target = coverTarget else { return }
+        let back = coverReturn
+        if let running = NSRunningApplication(processIdentifier: target.pid), running.bundleIdentifier == target.bundleIdentifier,
+           !running.isTerminated { _ = running.hide() }
+        clearCover()
+        if let back, let other = NSRunningApplication(processIdentifier: back.pid), other.bundleIdentifier == back.bundleIdentifier,
+           !other.isTerminated { other.activate(options: [.activateIgnoringOtherApps]) }
+    }
+    /// « Quitter » : a polite quit request, only on this click. An app that stays (a save dialog) is hidden, never killed.
+    private func quitFromCover() {
+        guard let target = coverTarget, let running = NSRunningApplication(processIdentifier: target.pid),
+              running.bundleIdentifier == target.bundleIdentifier, !running.isTerminated else { return }
+        let inputs = coverInputs
+        BlockingAppQuit.quitOnClick(running)
+        terminations[target.pid]?.cancel()
+        let work = DispatchWorkItem { [weak self, running] in
+            guard let self else { return }
+            self.terminations[target.pid] = nil
+            // Retain and revalidate the original object, never a potentially recycled PID.
+            let stillBlocked = running.activationPolicy == .regular && running.bundleIdentifier == target.bundleIdentifier
+                && self.appStillBlocked?(target) == true
+            guard BlockingAppQuit.followUp(running, stillBlocked: stillBlocked) else { return }
+            if self.coverTarget?.pid == target.pid { self.clearCover() }
+            if let inputs { self.showAppNotice(target, app: inputs.app, block: inputs.block, listName: inputs.listName, held: true) }
+        }
+        terminations[target.pid] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+    func clearCover() {
+        guard coverTarget != nil || !coverPanels.isEmpty else { return }
+        for panel in coverPanels { panel.close() }; coverPanels.removeAll()
+        for token in coverTokens { NotificationCenter.default.removeObserver(token); NSWorkspace.shared.notificationCenter.removeObserver(token) }
+        coverTokens.removeAll()
+        coverTarget = nil; coverPresentation = nil; coverReturn = nil; coverInputs = nil
+    }
+
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void) {
+        blockSite(target, presentation: presentation, onBreak: onBreak, onGrace: {})
+    }
+    func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void,
+                   onGrace: @escaping () -> Void) {
         var presentation = presentation
         if let id = presentation.feedback?.listID { presentation.feedback = onBlockPresented?(target, id) ?? presentation.feedback }
         veilClear?.cancel(); veilClear = nil
@@ -224,7 +449,11 @@ enum BlockingAppQuit {
         let panel = veil ?? makePanel(frame: frame)
         // One hosting view per veil; rebuild its content only when what it says changes.
         if veilHost == nil || veilPresentation != presentation {
-            let content = AnyView(BlockedSiteVeil(presentation: presentation, onBreak: onBreak).tint(LHTheme.accent).goalongControls())
+            let offer = presentation.screen
+            let content = AnyView(BlockedSiteVeil(presentation: presentation, onBreak: onBreak, onGrace: onGrace,
+                                                  onOpen: { [weak self] in self?.openFromBlockScreen($0) },
+                                                  onCode: { [weak self] in self?.showCodePanel(offer) })
+                .tint(LHTheme.accent).goalongControls())
             if let veilHost { veilHost.rootView = content } else {
                 let host = NSHostingView(rootView: content)
                 host.sizingOptions = []; host.frame = CGRect(origin: .zero, size: frame.size); host.autoresizingMask = [.width, .height]
@@ -234,7 +463,7 @@ enum BlockingAppQuit {
         }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         panel.alphaValue = 1; panel.orderFrontRegardless(); veil = panel
-        if veilTarget?.pid != target.pid || veilTarget?.windowBoundary != target.windowBoundary
+        if !presentation.keepsTab, veilTarget?.pid != target.pid || veilTarget?.windowBoundary != target.windowBoundary
             || veilTarget?.url != target.url || veilTarget?.privateWindow != target.privateWindow
             || target.at.throttleElapsed(since: lastTabClose) >= 1.5 {
             lastTabClose = target.at
@@ -252,6 +481,7 @@ enum BlockingAppQuit {
                 context.duration = GoalongMotionPreference.reduced() ? 0 : 0.2; panel?.animator().alphaValue = 0
             } completionHandler: { panel?.close() }
             self.veil = nil; self.veilHost = nil; self.veilPresentation = nil; self.veilTarget = nil; self.veilClear = nil
+            self.closeCodePanel()
         }
         veilClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
@@ -319,6 +549,18 @@ enum BlockingAppQuit {
             panel.contentView = host(FrozenMacShield(freeze: freeze, onOpen: { [weak self] app in self?.openAllowed(app) }), frame: screen.frame)
             panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless(); shields.append(panel)
         }
+        // A screen change rebuilds the shields in front of everything. An app the current freeze allows stays usable;
+        // any other front app keeps them in front, and `enforce` raises them again on the next switch (bugs-cycle-de-vie-03).
+        if Self.shieldsStayBehind(frontmost: NSWorkspace.shared.frontmostApplication?.bundleIdentifier, freeze: freeze) { lowerShields() }
+    }
+    /// True only while the front app is one the current freeze allows. Goalong itself, an unknown app or a lifted
+    /// permission keep the shields in front.
+    nonisolated static func shieldsStayBehind(frontmost bundleIdentifier: String?, freeze: BlockFreeze?) -> Bool {
+        guard let freeze, freeze.mode == .shield, let bundleIdentifier else { return false }
+        return freeze.allowedApps.contains { $0.bundleIdentifier == bundleIdentifier }
+    }
+    private func lowerShields() {
+        for shield in shields { shield.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1); shield.orderBack(nil) }
     }
     /// The Goalong family is never blocked: a freeze in one Goalong never hides the other one.
     nonisolated static func hidesBehindKeptApps(_ bundleIdentifier: String?, kept: Set<String>) -> Bool {
@@ -339,7 +581,7 @@ enum BlockingAppQuit {
         NSWorkspace.shared.openApplication(at: url, configuration: config) { [weak self] app, error in
             Task { @MainActor in
                 guard error == nil, let app, self?.freeze?.allowedApps.contains(where: { $0.bundleIdentifier == app.bundleIdentifier }) == true else { return }
-                for shield in self?.shields ?? [] { shield.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1); shield.orderBack(nil) }
+                self?.lowerShields()
             }
         }
     }
@@ -359,6 +601,7 @@ enum BlockingAppQuit {
     func shutdown() {
         invalidateSiteActions()
         clearSlowDown()
+        clearCover()
         updateFreeze(nil)
         veilClear?.cancel(); noticeClear?.cancel()
         for work in terminations.values { work.cancel() }; terminations.removeAll()

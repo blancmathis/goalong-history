@@ -172,6 +172,16 @@ final class SupportStallMonitor {
         os_unfair_lock_unlock(&lock)
     }
 
+    // Intel stack pointers can use bits 44–46. Clearing them breaks the chain
+    // at the first system frame, before the caller in the app can be found.
+    @inline(__always) static func frameAddress(_ address: UInt) -> UInt {
+        #if arch(arm64)
+        return address & 0x0000_0FFF_FFFF_FFFF // Strip pointer authentication bits.
+        #else
+        return address
+        #endif
+    }
+
     private func copyFrames() -> Int {
         #if arch(arm64)
         var state = arm_thread_state64_t()
@@ -188,20 +198,19 @@ final class SupportStallMonitor {
             }
         }
         guard result == KERN_SUCCESS else { return 0 }
-        let mask: UInt = 0x0000_0FFF_FFFF_FFFF // strips pointer-authentication bits
         #if arch(arm64)
         var count = 0
-        buffer[count] = UInt(state.__pc) & mask; count += 1
-        buffer[count] = UInt(state.__lr) & mask; count += 1
-        var frame = UInt(state.__fp) & mask
+        buffer[count] = Self.frameAddress(UInt(state.__pc)); count += 1
+        buffer[count] = Self.frameAddress(UInt(state.__lr)); count += 1
+        var frame = Self.frameAddress(UInt(state.__fp))
         #else
         var count = 0
         buffer[count] = UInt(state.__rip); count += 1
         var frame = UInt(state.__rbp)
         #endif
-        while count < Self.maximumFrames, frame >= stackLow, frame + 16 <= stackHigh, frame % 8 == 0 {
+        while count < Self.maximumFrames, frame >= stackLow, frame < stackHigh, stackHigh - frame >= 16, frame % 8 == 0 {
             let pointer = UnsafePointer<UInt>(bitPattern: frame)!
-            let next = pointer[0] & mask, returnAddress = pointer[1] & mask
+            let next = Self.frameAddress(pointer[0]), returnAddress = Self.frameAddress(pointer[1])
             guard returnAddress != 0 else { break }
             buffer[count] = returnAddress; count += 1
             guard next > frame else { break }

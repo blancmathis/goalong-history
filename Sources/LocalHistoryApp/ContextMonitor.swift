@@ -26,6 +26,10 @@
             get { provider.blockingKeywords }
             set { provider.blockingKeywords = newValue }
         }
+        var blockingWindowTitleFilters: (() -> [String: [BlockWindowTitleFilter]])? {
+            get { provider.blockingWindowTitleFilters }
+            set { provider.blockingWindowTitleFilters = newValue }
+        }
         private(set) var blockingObservationEnabled = false
         private var historyRequested = false
         func setBlockingObservationEnabled(_ enabled: Bool) {

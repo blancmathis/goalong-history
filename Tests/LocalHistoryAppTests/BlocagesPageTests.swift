@@ -91,6 +91,67 @@ import XCTest
         XCTAssertTrue(DashboardSection.preheated.contains(.blocking), "built at rest: the first click draws nothing new")
     }
 
+    func testProgrammeRequestMountsTheGuidedDayInTheProductionPage() throws {
+        let now = wednesday10h
+        let instructions = "Ouvrir la documentation et écrire le premier exemple."
+        let store = FocusStore(directory: try root().appendingPathComponent("Focus"))
+        var settings = FocusSettings()
+        settings.dayGuide = .init(enabled: true, introVersion: 1, remindersEnabled: false)
+        try store.saveSettings(settings)
+        let focus = try ConcentrationController(store: store, clock: { now }, calendar: paris,
+            blocking: { nil }, runsTimers: false, continuous: { now.timeIntervalSince1970 }, boot: { "programme-test" })
+        defer { focus.shutdown() }
+        var plan = focus.plan
+        plan.agenda = FocusAgenda(timeZoneID: "Europe/Paris", slots: [
+            FocusAgendaSlot(title: "Rédiger le livrable", startMinute: 600, endMinute: 630, fixed: true,
+                            instructions: instructions)
+        ])
+        plan.processes = [
+            FocusAgentProcess(title: "Vérifier le format", status: .waitingForYou, question: "Quel format retenir ?")
+        ]
+        try focus.applyDayPlan(plan, expectedRevision: plan.effectiveRevision)
+        let current = try XCTUnwrap(FocusDayPlanner.currentSlot(plan: focus.plan, at: now))
+        XCTAssertEqual(current.title, "Rédiger le livrable")
+        XCTAssertEqual(current.instructions, instructions)
+
+        let sessions = visibleText(BlocagesPageContent(blocking: nil, braise: nil, focus: focus,
+            now: now, target: .sessions), width: 900, height: 2_400)
+        XCTAssertTrue(sessions.contains("blocages-start-session"))
+        XCTAssertFalse(sessions.contains("concentration-guided-day"), "ordinary session navigation does not force the plan open")
+
+        focus.requestDayPlan()
+        XCTAssertEqual(focus.requestedEditor, .agenda)
+        let programme = visibleText(BlocagesPageContent(blocking: nil, braise: nil, focus: focus,
+            now: now, target: .sessions), width: 900, height: 3_000)
+        // SwiftUI can propagate the enclosing group's identifier to selectable text.
+        // Check the instruction itself in the production AX tree, not a child identifier.
+        for expected in ["concentration-guided-day", instructions,
+                         "Rédiger le livrable", "Agenda", "Réponses attendues", "Quel format retenir ?"] {
+            XCTAssertTrue(programme.contains(expected), "production page missing: \(expected)")
+        }
+        XCTAssertFalse(programme.contains("Première tâche du jour"), "the legacy form must not replace the guided day")
+        XCTAssertNil(focus.currentSession, "opening the programme must not start a session")
+    }
+
+    func testProgrammeSummaryIncludesRoutineSlotsAndParallelProcessesWithoutHumanItems() {
+        var plan = FocusPlan(day: "2026-11-04")
+        XCTAssertEqual(BlocagesPageContent.planSummary(plan), "Vide")
+        plan.agenda = FocusAgenda(timeZoneID: "Europe/Paris", slots: (0..<8).map { index in
+            FocusAgendaSlot(title: "Étape \(index + 1)", startMinute: 600 + index * 30,
+                            endMinute: 630 + index * 30, fixed: true)
+        })
+        XCTAssertEqual(BlocagesPageContent.planSummary(plan), "8 créneaux")
+        plan.processes = [FocusAgentProcess(title: "Préparer", status: .running),
+                          FocusAgentProcess(title: "Vérifier", status: .done)]
+        XCTAssertEqual(BlocagesPageContent.planSummary(plan), "8 créneaux · 1 processus")
+        XCTAssertTrue(BlocagesPageContent.opensPlan(.agenda))
+        XCTAssertTrue(BlocagesPageContent.opensPlan(.morning))
+        XCTAssertFalse(BlocagesPageContent.opensPlan(.evening))
+        XCTAssertFalse(BlocagesPageContent.opensPlan(.sessionReview))
+        XCTAssertFalse(BlocagesPageContent.opensPlan(nil))
+        XCTAssertEqual(BlocagesTarget(.concentration), .sessions)
+    }
+
     /// « Mon travail » is no page: the old destination is the pane « Définition du travail » of Réglages.
     func testTheWorkDestinationIsASettingsPane() throws {
         XCTAssertEqual(DashboardSection.work.keptPage, "settings")
@@ -117,7 +178,7 @@ import XCTest
 
     func testANewMemberSeesEveryPartAndHowToStart() {
         let text = page(blocking())
-        for expected in ["blocages-page", "Garde-fous", "Règles", "blocages-new-rule", "blocages-no-rule", "blocages-rule-jev",
+        for expected in ["blocages-page", "Garde-fous", "Règles", "blocages-jump", "blocages-new-rule", "blocages-quick-block", "blocages-no-rule", "blocages-rule-jev",
                          "Listes", "Séances", "Protection", "blocking-state-idle"] {
             XCTAssertTrue(text.contains(expected), "missing: \(expected)")
         }
@@ -130,7 +191,7 @@ import XCTest
 
     func testEveryModuleOffStillSaysWhatThePageHolds() {
         let text = page(nil)
-        for expected in ["blocages-page", "blocages-idle", "blocages-new-rule", "blocages-rule-jev", "module-enable-blocking",
+        for expected in ["blocages-page", "blocages-idle", "blocages-jump", "blocages-new-rule", "blocages-rule-jev", "module-enable-blocking",
                          "Règles", "Listes", "Séances", "Protection"] {
             XCTAssertTrue(text.contains(expected), "missing: \(expected)")
         }
@@ -145,6 +206,8 @@ import XCTest
         let text = page(controller)
         for (index, rule) in rules.enumerated() {
             XCTAssertTrue(text.contains("blocages-rule-\(index)"), "no row \(index)")
+            XCTAssertTrue(text.contains("blocages-rule-actions-\(index)"))
+            XCTAssertFalse(text.contains("blocages-rule-switch-\(index)"), "A window stop must not look like a recurring on/off switch")
             XCTAssertTrue(text.contains(rule.spokenLabel(now: wednesday10h)), "row \(index): \(rule.spokenLabel(now: wednesday10h))")
         }
         XCTAssertFalse(text.contains("blocages-no-rule")); XCTAssertTrue(text.contains("blocages-rule-jev"))

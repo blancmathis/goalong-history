@@ -34,6 +34,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 @MainActor struct BlockRuleEditor: View {
     enum Subject: Identifiable {
         case new
+        /// A one-off block, independent of the last Pomodoro or prepared session.
+        case quickBlock
         case session(FocusComposerDraft)
         case rule(BlockRule)
         case jev
@@ -45,6 +47,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         var id: String {
             switch self {
             case .new: return "new"
+            case .quickBlock: return "quick-block"
             case .session: return "session"
             case .rule(let rule): return "rule-\(rule.id)"
             case .jev: return "jev"
@@ -76,11 +79,11 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     static let alwaysLockedReason = "Une règle « Toujours » verrouillée ne s’arrêterait jamais."
     /// A range typed by hand in « Horaires » with the form of « Toujours » (every day, 00:00 → 24:00) and « Verrouillé ».
     static let hoursAlwaysLockedReason = "Tous les jours, de 00:00 à 24:00, c’est une règle « Toujours » : verrouillée, elle ne s’arrêterait jamais. Changez les heures ou le niveau d’arrêt."
-    static let focusLockReason = "Une séance Pomodoro ou avec intention s’arrête librement ou se verrouille, sans autre niveau."
-    static let focusScreenReason = "Une séance Pomodoro ou avec intention ne porte pas encore l’écran rouge ni la luminosité."
+    static let focusLockReason = "En séance de travail, l’arrêt est libre ou verrouillé. Les autres choix sont dans « Blocage ponctuel »."
+    static let focusScreenReason = "Pour régler l’écran, choisissez « Blocage ponctuel »."
     static let freezeScreenReason = "Tout le Mac couvre déjà l’écran."
     static let freezeLockReason = "Tout le Mac est toujours verrouillé."
-    static let wholeMacReason = "Tout le Mac ne se bloque que pendant une séance en Continu, sans intention."
+    static let wholeMacReason = "Tout le Mac ne se bloque que dans un « Blocage ponctuel »."
     /// A session started without an intention still needs one for Concentration.
     static let defaultIntent = "Séance"
 
@@ -98,6 +101,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     var onClose: () -> Void
     /// Where « Enregistrer pour plus tard » and « Relancer » keep the sessions; renders give their own.
     let preparedStore: PreparedSessionStore
+    @State private var sessionMode: SessionMode
 
     @State private var trigger: Trigger
     @State private var draft: BlockRuleDraft
@@ -118,12 +122,16 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     @State private var confirmingFreeze = false
     @State private var confirmingFocusLock = false
     @State private var confirmingJev = false
+    @State private var showEffects = false
     // Séance préparée (T-050 B2)
     @State private var naming = false
     @State private var name = ""
     /// The window as it opened: a click outside asks first once it differs.
     private let initial: Snapshot
-    @Environment(\.openJevSettings) private var openJevSettings
+    @State private var configuringJev = false
+    private enum LinkedSettings { case recording, work }
+    @State private var requestedSettings: LinkedSettings?
+    @State private var confirmingLeave = false
     /// The plan the open alert promises: a click on it keeps this end (R5-regressions-01).
     @State private var pending: BlockingNowPlan?
     @State private var pendingFreezePromise: BlockingFreezePromise?
@@ -131,7 +139,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     init(subject: Subject, blocking: BlockingController?, braise: BraiseController?, focus: ConcentrationController?,
          now: Date? = nil, trigger: Trigger? = nil, draft startDraft: BlockRuleDraft? = nil, maxHeight: CGFloat? = nil, sessionDraft: FocusComposerDraft? = nil,
-         preparedStore: PreparedSessionStore = .shared, onOpenRecording: @escaping () -> Void = {},
+         preparedStore: PreparedSessionStore? = nil, sessionMode startMode: SessionMode? = nil, onOpenRecording: @escaping () -> Void = {},
          onOpenWork: @escaping () -> Void = {}, onPrepareRed: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
         self.subject = subject
         self.blocking = blocking
@@ -143,11 +151,14 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         self.onOpenWork = onOpenWork
         self.onPrepareRed = onPrepareRed
         self.onClose = onClose
-        self.preparedStore = preparedStore
+        self.preparedStore = preparedStore ?? .shared
         // Nil = the remembered session draft (the app). A render gives a fixed one: it reads no preference.
         var first = Trigger.schedule, composer = sessionDraft, rule = BlockRuleDraft()
         switch subject {
         case .new: break
+        case .quickBlock:
+            first = .session
+            composer = FocusComposerDraft()
         case .session(let value):
             first = .session; composer = value
             rule.listIDs = value.blockListIds
@@ -155,28 +166,45 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         case .rule(let value): first = value.key.isAlways ? .always : .schedule; rule = BlockRuleDraft(value)
         case .jev: break
         case .prepared(let value): first = .session; composer = value.composer; rule = value.ruleDraft
-        case .preset(let value): first = value.trigger; rule = value.draft
+        case .preset(let value):
+            first = value.trigger; rule = value.draft
+            if first == .session { composer = FocusComposerDraft() }
         }
         switch subject {
         case .rule, .prepared, .preset: break
-        case .new, .session, .jev: if (trigger ?? first) == .session { rule.surveillance = Self.sessionSurveillance }
+        case .new, .quickBlock, .session, .jev: if (trigger ?? first) == .session { rule.surveillance = Self.sessionSurveillance }
         }
         let clock = now ?? GoalongToday.now
         var start = Snapshot(trigger: trigger ?? first, draft: startDraft ?? rule, session: composer ?? .remembered(),
                              minutes: 60, wholeMac: false, freezeMode: .shield, kept: [], name: "")
         if case .preset(let value) = subject, let minutes = value.minutes { start.minutes = minutes }
+        if case .quickBlock = subject { start.minutes = 25 }
         if case .prepared(let value) = subject {
             (start.name, start.wholeMac, start.freezeMode, start.kept) = (value.name, value.wholeMac, value.freezeMode, value.kept)
             start.minutes = Self.minutes(of: value.span, now: clock)
         }
-        initial = start
         _trigger = State(initialValue: start.trigger)
         _sessionDraft = State(initialValue: start.session)
+        // T-057 idée 2: the app opens a new session on the last type used (« Séance de travail » the first time). A given
+        // draft (a render, a prepared session, a preset) opens on the type it already implies.
+        var firstMode = SessionMode.implied(kind: start.session.kind, intent: start.session.intent, focusAvailable: focus != nil)
+        if case .prepared(let value) = subject { firstMode = value.mode }
+        if sessionDraft == nil, trigger == nil, startDraft == nil {
+            switch subject {
+            case .new, .session: firstMode = focus == nil ? .block : SessionMode.remembered()
+            default: break
+            }
+        }
+        let mode = startMode ?? firstMode
+        start.sessionMode = mode
+        initial = start
+        _sessionMode = State(initialValue: mode)
         _draft = State(initialValue: start.draft)
         _minutes = State(initialValue: start.minutes)
         _otherDuration = State(initialValue: !Self.shortcuts.contains(start.minutes))
         _name = State(initialValue: start.name)
         _wholeMac = State(initialValue: start.wholeMac)
+        _showEffects = State(initialValue: start.draft.hasRedPart || start.draft.surveillance != nil)
         _freezeMode = State(initialValue: start.freezeMode)
         _kept = State(initialValue: start.kept)
     }
@@ -203,20 +231,25 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         return nil
     }
 
-    /// The trigger is fixed once the rule exists: the selector stays shown, on its choice.
+    private var isQuickBlock: Bool {
+        if case .quickBlock = subject { return true }
+        return false
+    }
+
+    /// An existing rule or a direct one-off block keeps its trigger.
     var triggerIsFixed: Bool {
         switch subject {
-        case .rule, .prepared: return true
+        case .rule, .prepared, .quickBlock: return true
         case .new, .session, .jev, .preset: return false
         }
     }
 
     var title: String {
         if savedPrepared != nil { return "Modifier la séance" }
-        if trigger == .session { return "Nouvelle séance" }
+        if trigger == .session { return isQuickBlock ? "Bloquer maintenant" : "Nouvelle séance" }
         switch subject {
         case .rule, .jev: return "Modifier la règle"
-        case .new, .session, .prepared, .preset: return "Nouvelle règle"
+        case .new, .session, .quickBlock, .prepared, .preset: return "Nouvelle règle"
         }
     }
 
@@ -242,6 +275,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         var freezeMode: BlockFreeze.Mode
         var kept: [BlockAppRule]
         var name: String
+        var sessionMode: SessionMode? = nil
     }
 
     /// A click outside closes the window at once until something changed; then it asks first.
@@ -249,13 +283,14 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     private var snapshot: Snapshot {
         Snapshot(trigger: trigger, draft: draft, session: sessionDraft, minutes: minutes, wholeMac: wholeMac,
-                 freezeMode: freezeMode, kept: kept, name: name)
+                 freezeMode: freezeMode, kept: kept, name: name, sessionMode: sessionMode)
     }
 
     /// The window as a prepared session: what « Enregistrer pour plus tard » keeps, and what « Relancer » starts again.
     func preparedSession(id: UUID = UUID(), name: String = "") -> PreparedSession {
         var value = PreparedSession(id: id, name: name)
-        value.pomodoro = sessionDraft.kind == .pomodoro
+        value.sessionMode = sessionMode
+        value.pomodoro = usesFocus && sessionDraft.kind == .pomodoro
         switch sessionDraft.rhythm {
         case .classic: value.rhythm = 0
         case .long: value.rhythm = 1
@@ -264,10 +299,10 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         (value.work, value.shortBreak, value.longBreak, value.every) = (sessionDraft.work, sessionDraft.shortBreak,
                                                                         sessionDraft.longBreak, sessionDraft.every)
         value.cycles = sessionDraft.cycles
-        value.intent = intent
+        value.intent = usesFocus ? intent : ""
         value.span = .minutes(minutes)
         value.listIDs = freezing ? [] : chosenIDs
-        value.blockDuringBreaks = sessionDraft.blockDuringBreaks
+        value.blockDuringBreaks = value.pomodoro && sessionDraft.blockDuringBreaks
         value.wholeMac = freezing
         value.freezeMode = freezeMode
         value.kept = kept
@@ -277,6 +312,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         value.brightness = screen ? draft.brightness : nil
         value.surveillance = draft.surveillance
         value.lock = stopLevel
+        value.passwordProfileID = stopLevel == .password ? draft.passwordProfileID : nil
         value.pause = freezing ? nil : draft.pause
         return value
     }
@@ -287,10 +323,22 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     private var intent: String { sessionDraft.intent.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Pomodoro, or an intention: the session runs in Concentration. Continu without an intention is a block.
-    var usesFocus: Bool { focus != nil && (sessionDraft.kind == .pomodoro || !intent.isEmpty) }
+    var usesFocus: Bool {
+        guard focus != nil else { return false }
+        return sessionMode == .work
+    }
+    /// The choice as a binding: « Blocage ponctuel » has no Pomodoro, so choosing it puts the rhythm back to Continu.
+    private var sessionModeChoice: Binding<SessionMode> {
+        Binding(get: { sessionMode }, set: { sessionMode = $0; if $0 == .block { sessionDraft.kind = .free } })
+    }
     private var freezing: Bool { trigger == .session && wholeMac && !usesFocus }
     private var lists: [BlockList] { blocking?.lists ?? [] }
     private var chosenIDs: [UUID] { lists.map(\.id).filter(draft.listIDs.contains) }
+    private var missingListIDs: Set<UUID> {
+        guard prepared != nil, !freezing else { return [] }
+        return draft.listIDs.subtracting(lists.map(\.id))
+    }
+    private var needsFocus: Bool { prepared != nil && sessionMode == .work && focus == nil }
 
     /// Why the « Bloquer » block is greyed for this « Quand ». Nil = it works.
     var blockUnavailable: String? {
@@ -336,6 +384,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     var stopLevel: BlockLock {
         if freezing { return .locked }
         if let rule, draft.lock == rule.key.lock { return draft.lock }
+        if let prepared, draft.lock == prepared.lock { return draft.lock }
         return lockUnavailable(draft.lock) == nil ? draft.lock : .free
     }
 
@@ -370,7 +419,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                     Text(Self.jevTitle).font(LHTheme.sheetTitleFont).tracking(-0.4).accessibilityAddTraits(.isHeader)
                         .accessibilityIdentifier("block-rule-title")
                     LHCard {
-                        JevMonitoringPage(onOpenRecording: { onClose(); onOpenRecording() }, onOpenWork: { onClose(); onOpenWork() },
+                        JevMonitoringPage(onOpenRecording: { requestSettings(.recording) }, onOpenWork: { requestSettings(.work) },
                                           part: .when)
                     }
                 }
@@ -380,7 +429,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             GoalongSheetFooter(inset: 28) {
                 Spacer()
                 // Jev's global settings are written as they change: there is nothing to cancel or to save.
-                Button("Fermer", action: onClose).buttonStyle(LHPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                Button("Fermer", action: closeJev).buttonStyle(LHPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("block-rule-close")
             }
         }
@@ -388,9 +437,40 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         .frame(width: Self.width)
         .background(LHTheme.pageBackground)
         .foregroundStyle(LHTheme.text)
-        .goalongDismissOnOutsideClick(onCancel: onClose)
+        .goalongDismissOnOutsideClick(onCancel: closeJev)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("block-rule-editor")
+    }
+
+    private func closeJev() {
+        if case .jev = subject { onClose() } else { configuringJev = false }
+    }
+
+    private func requestSettings(_ destination: LinkedSettings) {
+        if case .jev = subject {
+            openSettings(destination)
+        } else {
+            requestedSettings = destination
+            configuringJev = false
+        }
+    }
+
+    private func finishConfiguringJev() {
+        guard let requestedSettings else { return }
+        if Self.isDirty(initial: initial, now: snapshot) || !unreadableFields.isEmpty {
+            confirmingLeave = true
+        } else {
+            openSettings(requestedSettings)
+        }
+    }
+
+    private func openSettings(_ destination: LinkedSettings) {
+        requestedSettings = nil
+        close()
+        switch destination {
+        case .recording: onOpenRecording()
+        case .work: onOpenWork()
+        }
     }
 
     private var ruleBody: some View {
@@ -402,25 +482,34 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                         VStack(spacing: 0) {
                             GoalongSheetScroll(cap: cap) {
                                 VStack(alignment: .leading, spacing: 16) {
-                                    Text(title).font(LHTheme.sheetTitleFont).tracking(-0.4).accessibilityAddTraits(.isHeader)
-                                        .accessibilityIdentifier("block-rule-title")
-                                    if case .new = subject {
-                                        // A1: a template fills the window; nothing is saved before « Enregistrer ».
-                                        BlockRuleTemplatesRow(lists: lists) { preset in
-                                            trigger = preset.trigger; draft = preset.draft
-                                            if let length = preset.minutes {
-                                                minutes = length; otherDuration = !Self.shortcuts.contains(length)
-                                            }
-                                            if preset.trigger == .session { sessionDraft.kind = .free }
+                                    HStack {
+                                        Text(title).font(LHTheme.sheetTitleFont).tracking(-0.4).accessibilityAddTraits(.isHeader)
+                                            .accessibilityIdentifier("block-rule-title")
+                                        Spacer()
+                                        if case .new = subject {
+                                            BlockRuleTemplatesRow(lists: lists, onPick: applyTemplate)
                                         }
                                     }
-                                    box("Quand", id: "when") { whenBox(now: now) }
-                                    box("Quoi", id: "what") { whatBox }
+                                    if isQuickBlock {
+                                        box("Sites et apps", id: "what") { blockPart }
+                                        box("Durée", id: "when") { durationRow }
+                                    } else {
+                                        box("Quand", id: "when") { whenBox(now: now) }
+                                        box("Quoi", id: "what") { whatBox }
+                                    }
                                     box("Arrêt", id: "stop") { stopBox }
+                                    if isQuickBlock { extraEffects }
                                     notes
                                 }
                                 .padding(28)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            // Out of the scroll (Mathis, 2026-11-21): a refused « Supprimer » or « Enregistrer » is
+                            // always in view, never below the fold.
+                            if let refusal {
+                                GoalongNote(refusal, tone: .warning).accessibilityIdentifier("block-rule-refusal")
+                                    .padding(.horizontal, 28).padding(.vertical, 10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             sentence(now: now)
                             footer(now: now)
@@ -437,13 +526,25 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             refusal = nil; braise?.endPreview()
             if rule == nil, next == .session, draft.surveillance == nil { draft.surveillance = Self.sessionSurveillance }
         }
+        .onChange(of: draft.hasRedPart) { if $0 { showEffects = true } }
         .onDisappear { braise?.endPreview() }
-        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) }, onCancel: close)
+        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) || !unreadableFields.isEmpty }, onCancel: close)
+        .sheet(isPresented: $configuringJev, onDismiss: finishConfiguringJev) {
+            jevBody.goalongControls()
+        }
+        .alert("Quitter sans enregistrer ?", isPresented: $confirmingLeave) {
+            Button("Continuer la modification", role: .cancel) { requestedSettings = nil }
+            Button("Ouvrir les réglages", role: .destructive) {
+                if let requestedSettings { openSettings(requestedSettings) }
+            }
+        } message: {
+            Text("Ouvrir les réglages fermera cette fenêtre et supprimera les modifications en cours.")
+        }
         .alert(savedPrepared == nil ? "Supprimer cette règle ?" : "Supprimer cette séance ?", isPresented: $confirmingDelete) {
             Button("Supprimer", role: .destructive) { delete() }
             Button("Annuler", role: .cancel) {}
         } message: {
-            Text(savedPrepared == nil ? "Les listes restent. Seules leurs plages à ces heures sont retirées." : "Les listes et les règles restent.")
+            Text(savedPrepared == nil ? "La règle et ses prochaines plages seront supprimées. Vos listes seront conservées." : "Les listes et les règles restent.")
         }
         .alert("Enregistrer la séance", isPresented: $naming) {
             TextField("Nom", text: $name).accessibilityIdentifier("block-rule-session-name")
@@ -534,16 +635,35 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     private var moduleOff: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Les listes de sites et d’apps viennent du module Garde-fous.").foregroundStyle(LHTheme.secondaryText)
+            Text("Activez les listes pour choisir les sites et les apps à bloquer.").foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Activer Garde-fous") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
+            Button("Activer les listes") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
                 .buttonStyle(LHSecondaryButtonStyle())
+                .help("Activer le blocage de sites et d’apps dans Garde-fous")
                 .accessibilityIdentifier("block-rule-enable-blocking")
         }
         .frame(minHeight: 32, alignment: .leading)
     }
 
     // MARK: Quand
+
+    private func applyTemplate(_ preset: BlockRulePreset) {
+        braise?.endPreview()
+        refusal = nil
+        wholeMac = false
+        draft = preset.draft
+        trigger = preset.trigger
+        showEffects = preset.draft.hasRedPart
+        if let length = preset.minutes {
+            minutes = length
+            otherDuration = !Self.shortcuts.contains(length)
+        }
+        if preset.trigger == .session {
+            sessionMode = .block
+            sessionDraft = FocusComposerDraft()
+            if draft.surveillance == nil { draft.surveillance = Self.sessionSurveillance }
+        }
+    }
 
     @ViewBuilder private func whenBox(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -556,9 +676,13 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                         .frame(minHeight: 32)
                 }
             }
-            GoalongSegmentedControl("Quand", selection: $trigger,
-                                    options: Self.whenOptions(fixed: triggerIsFixed, current: trigger)) { $0.title }
-                .accessibilityIdentifier("block-rule-when")
+            if triggerIsFixed {
+                Text(trigger.title).font(.system(size: 13, weight: .medium))
+                    .accessibilityIdentifier("block-rule-when")
+            } else {
+                GoalongSegmentedControl("Quand", selection: $trigger, options: Trigger.allCases) { $0.title }
+                    .accessibilityIdentifier("block-rule-when")
+            }
             switch trigger {
             case .always:
                 help(Self.alwaysSentence).accessibilityIdentifier("block-rule-always")
@@ -635,10 +759,24 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     @ViewBuilder private func sessionRows(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            if needsFocus {
+                HStack(spacing: 12) {
+                    help("Cette séance de travail nécessite le module Concentration.")
+                    Button("Activer les séances") { GoalongModuleStore.shared.setEnabled(.concentration, true) }
+                        .buttonStyle(LHSecondaryButtonStyle()).fixedSize()
+                        .accessibilityIdentifier("block-rule-enable-focus")
+                }
+            }
             if usesFocus, focus?.currentSession != nil {
                 GoalongNote("Une séance est déjà en cours. Terminez-la pour en lancer une autre.")
                     .accessibilityIdentifier("block-rule-session-running")
             }
+            if focus != nil {
+                row("Type") {
+                    SessionModeChoice(selection: sessionModeChoice, blockUnavailable: nil, workUnavailable: nil)
+                }
+            }
+            if usesFocus {
             row("Rythme") {
                 VStack(alignment: .leading, spacing: 10) {
                     GoalongSegmentedControl("Rythme", selection: $sessionDraft.kind, options: [.free, .pomodoro],
@@ -650,18 +788,17 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                     if sessionDraft.kind == .pomodoro { phases }
                 }
             }
+            }
             row("Pendant") { durationRow }
-            if focus != nil {
+            if focus != nil, usesFocus {
                 row("Intention") {
                     VStack(alignment: .leading, spacing: 6) {
                         TextField("", text: $sessionDraft.intent)
                             .textFieldStyle(GoalongFieldStyle())
-                            .goalongPlaceholder("Facultatif. Ex. : relire le contrat", isEmpty: sessionDraft.intent.isEmpty)
+                            .goalongPlaceholder("Facultative. Sinon la séance s’appelle « Séance »", isEmpty: sessionDraft.intent.isEmpty)
                             .accessibilityLabel("Intention, facultative")
                             .accessibilityIdentifier("concentration-intent")
                             .frame(minHeight: 32)
-                        help(usesFocus ? "Avec une intention ou en Pomodoro, la séance a son minuteur, ses repos et son bilan."
-                                       : "Sans intention, en Continu, c’est un blocage simple.")
                     }
                 }
             }
@@ -772,12 +909,38 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             row("Bloquer") { blockPart }
             row("Surveillance") { surveillancePart }
-            row("Écran rouge") { redPart }
-            row("Luminosité") { brightnessPart }
-            if let notice = braise?.previewNotice {
-                help(notice).accessibilityIdentifier("block-rule-preview-notice")
+            if usesFocus && trigger == .session {
+                greyed(Self.focusScreenReason, id: "red")
+            } else if freezing {
+                greyed(Self.freezeScreenReason, id: "red")
+            } else {
+                extraEffects
             }
         }
+    }
+
+    /// Keep a simple block short. Existing effects open with their controls and stay named when folded.
+    private var extraEffects: some View {
+        GoalongDisclosureGroup(isQuickBlock ? "Autres options" : "Écran rouge et luminosité", isExpanded: $showEffects) {
+            VStack(alignment: .leading, spacing: 12) {
+                if isQuickBlock { row("Surveillance") { surveillancePart } }
+                row("Écran rouge") { redPart }
+                row("Luminosité") { brightnessPart }
+                if let notice = braise?.previewNotice {
+                    help(notice).accessibilityIdentifier("block-rule-preview-notice")
+                }
+            }
+        }
+        .collapsedSummary(effectsSummary)
+        .onChange(of: showEffects) { if !$0 { braise?.endPreview() } }
+    }
+
+    private var effectsSummary: String? {
+        var active: [String] = []
+        if isQuickBlock && draft.surveillance != nil { active.append("Surveillance") }
+        if draft.red { active.append("Écran rouge") }
+        if draft.brightness != nil { active.append("Luminosité") }
+        return active.isEmpty ? (isQuickBlock ? "Surveillance et écran" : nil) : active.joined(separator: " · ")
     }
 
     // MARK: Surveillance (T-050 B1 points 2 and 5)
@@ -827,19 +990,21 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         let consented = GoalongCapabilityConsentStore.shared.isEnabled(.jevMonitoring)
         let blocked = !consented && !jevReady && draft.surveillance == nil
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(Self.surveillanceToggle, isOn: Binding(get: { draft.surveillance != nil }, set: setSurveillance))
-                .toggleStyle(.goalongSwitchInline).frame(minHeight: 32)
-                .disabled(blocked)
-                .accessibilityLabel("Surveillance")
-                .accessibilityIdentifier("block-rule-jev")
-            if blocked {
-                HStack(spacing: 10) {
-                    help(Self.surveillanceSetupReason).accessibilityIdentifier("block-rule-reason-jev")
-                    Button("Configurer…") { openJevSettings() }
+            HStack(spacing: 10) {
+                Toggle(Self.surveillanceToggle, isOn: Binding(get: { draft.surveillance != nil }, set: { setSurveillance($0) }))
+                    .toggleStyle(.goalongSwitchInline).frame(minHeight: 32)
+                    .disabled(blocked)
+                    .accessibilityLabel("Surveillance")
+                    .accessibilityIdentifier("block-rule-jev")
+                if blocked {
+                    Button("Configurer Jev…") { braise?.endPreview(); configuringJev = true }
                         .buttonStyle(LHQuietButtonStyle()).fixedSize()
+                        .help(Self.surveillanceSetupReason)
+                        .accessibilityHint(Self.surveillanceSetupReason)
                         .accessibilityIdentifier("block-rule-jev-setup")
                 }
-            } else if let settings = draft.surveillance {
+            }
+            if let settings = draft.surveillance {
                 GoalongSegmentedControl("Force", selection: Binding(get: { Self.strength(of: settings) }, set: { value in
                     guard let value, var next = draft.surveillance else { return }
                     next.applyStrength(value); next.effectsEnabled = true
@@ -860,6 +1025,14 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     @ViewBuilder private var blockPart: some View {
         if let blocking {
             VStack(alignment: .leading, spacing: 6) {
+                if !missingListIDs.isEmpty {
+                    HStack(spacing: 10) {
+                        help("Certaines listes de cette séance sont introuvables. Vérifiez la sélection.", warning: true)
+                        Button("Retirer les absentes") { draft.listIDs.subtract(missingListIDs) }
+                            .buttonStyle(LHQuietButtonStyle()).fixedSize()
+                            .accessibilityIdentifier("block-rule-remove-missing-lists")
+                    }
+                }
                 BlockingFlow(spacing: 8) {
                     ForEach(blocking.lists) { list in
                         BlockingListChip(list: list, selected: !freezing && draft.listIDs.contains(list.id)) {
@@ -867,11 +1040,11 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                             if draft.listIDs.contains(list.id) { draft.listIDs.remove(list.id) } else { draft.listIDs.insert(list.id) }
                         }
                     }
-                    BlockingNewListChip { id in wholeMac = false; draft.listIDs.insert(id) }
-                    BlockingWholeMacChip(selected: freezing) { wholeMac.toggle() }
-                        .disabled(wholeMacUnavailable != nil)
-                        .help(wholeMacUnavailable ?? "")
-                        .accessibilityIdentifier("block-rule-whole-mac")
+                    BlockingNewListChip(source: blocking) { id in wholeMac = false; draft.listIDs.insert(id) }
+                    if wholeMacUnavailable == nil, !isQuickBlock {
+                        BlockingWholeMacChip(selected: freezing) { wholeMac.toggle() }
+                            .accessibilityIdentifier("block-rule-whole-mac")
+                    }
                 }
                 .frame(minHeight: 32, alignment: .leading)
                 .disabled(blockUnavailable != nil)
@@ -883,9 +1056,10 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                     if trigger == .session, sessionDraft.kind == .pomodoro, !chosenIDs.isEmpty {
                         Toggle("Aussi pendant les repos", isOn: $sessionDraft.blockDuringBreaks).toggleStyle(.goalongCheckbox)
                     }
-                    if trigger != .session { greyed(wholeMacUnavailable, id: "whole-mac") }
-                    if draft.listIDs.isEmpty, !draft.hasRedPart, draft.surveillance == nil, trigger != .session {
-                        help("Choisissez au moins une liste, la surveillance, l’écran rouge ou la luminosité.")
+                    if isQuickBlock, blocking.lists.isEmpty {
+                        help("Créez une liste avec les sites, les apps ou les mots-clés à bloquer.")
+                    } else if draft.listIDs.isEmpty, !draft.hasRedPart, draft.surveillance == nil, trigger != .session {
+                        help("Choisissez une liste ou activez une option ci-dessous.")
                     }
                 }
             }
@@ -991,14 +1165,18 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                                           ? "Un écran Goalong couvre tout, sauf les apps gardées. Toujours verrouillé."
                                           : "macOS verrouille la session, et la reverrouille à chaque ouverture. Toujours verrouillé.")
             } else {
-                BlockingLockExplainer(lock: stopLevel, text: stopLevel == .locked && draft.pause != nil ? PausePolicy.lockedText : nil)
+                BlockingLockExplainer(lock: stopLevel, text: stopLevel == .locked && draft.pause != nil ? PausePolicy.lockedText : nil,
+                                      passwordName: chosenPasswordName)
             }
             if showsPauses { pauseRows }
             let reasons = BlockLock.ordered.compactMap { lock in lockUnavailable(lock).map { (lock, $0) } }
             ForEach(Array(Set(reasons.map(\.1))).sorted(), id: \.self) { reason in
                 greyed(reason, id: "stop")
             }
-            if stopLevel == .password, let blocking, !blocking.hasPassword {
+            if stopLevel == .password, !freezing, let blocking {
+                BlockingPasswordProfilePicker(controller: blocking, profile: $draft.passwordProfileID)
+            }
+            if stopLevel == .password, let blocking, draft.passwordProfileID == nil, !blocking.hasPassword {
                 HStack(spacing: 10) {
                     Text("Pas encore de mot de passe.").font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize()
                     Button("Le choisir…") { settingPassword = true }
@@ -1020,7 +1198,10 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     /// A pause needs something the rule blocks or watches; a whole-Mac freeze has none (P4: hidden). A focus session
     /// carries its pauses on its blocks (D1b), so it needs a list.
     private var showsPauses: Bool {
-        !freezing && (usesFocus ? !chosenIDs.isEmpty : (!draft.listIDs.isEmpty || draft.surveillance != nil))
+        // A quick block always needs a list. Let the member configure pauses before picking one,
+        // so selecting a list does not move the primary button under the pointer.
+        if isQuickBlock, !lists.isEmpty { return true }
+        return !freezing && (usesFocus ? !chosenIDs.isEmpty : (!draft.listIDs.isEmpty || draft.surveillance != nil))
     }
 
     /// The rule runs under a protected stop: its pauses can only go down (« Durcir seulement »).
@@ -1070,7 +1251,10 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                 .disabled(draft.pause == nil && !pauseAllows(PausePolicy()))
                 .accessibilityIdentifier("block-rule-pause")
             if let pause = draft.pause {
-                pauseSettings(pause)
+                GoalongDisclosureGroup("Durée et limites des pauses") {
+                    VStack(alignment: .leading, spacing: 10) { pauseSettings(pause) }
+                }
+                .collapsedSummary(pause.summary)
             }
             if pausesHardenOnly {
                 greyed(PausePolicy.hardenOnlyReason, id: "pause")
@@ -1138,7 +1322,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             }
             .fixedSize()
             .accessibilityIdentifier("block-rule-pause-extra")
-            help(PausePolicy.extraHelp)
+            help(PausePolicy.extraHelp(passwordName: chosenPasswordName))
         }
     }
 
@@ -1153,10 +1337,34 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     // MARK: Notes and footer
 
+    /// The named password profile the rule uses (L2); nil = the default password.
+    private var chosenPasswordName: String? {
+        guard stopLevel == .password, let id = draft.passwordProfileID else { return nil }
+        return blocking?.passwordProfileName(id)
+    }
+
     /// The rule in one sentence, with what its stop will ask (S3). « Verrouillé » is said as a warning.
+    private var summaryDraft: BlockRuleDraft {
+        var value = ruleDraft
+        if trigger == .session, screenUnavailable != nil {
+            value.red = false
+            value.brightness = nil
+        }
+        return value
+    }
+
     @ViewBuilder private func sentence(now: Date) -> some View {
-        if let text = BlockRuleSentence.text(trigger: trigger, draft: draft, lists: lists, lock: stopLevel,
-                                             session: trigger == .session ? sessionWords(now: now) : nil, now: now) {
+        let summary = BlockRuleSentence.text(trigger: trigger, draft: summaryDraft, lists: lists, lock: stopLevel,
+                                             passwordName: chosenPasswordName,
+                                             session: trigger == .session ? sessionWords(now: now) : nil, now: now)
+        if isQuickBlock, chosenIDs.isEmpty {
+            if blocking?.lists.isEmpty == false {
+                help("Choisissez au moins une liste pour commencer.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 28).padding(.vertical, 10)
+                    .accessibilityIdentifier("block-rule-hint")
+            }
+        } else if let text = summary, !primaryDisabled || trigger != .session || stopLevel == .locked {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if stopLevel == .locked { Image(systemName: BlockLock.locked.symbol).accessibilityHidden(true) }
                 Text(text).fixedSize(horizontal: false, vertical: true)
@@ -1167,6 +1375,11 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             .padding(.horizontal, 28).padding(.vertical, 10)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("block-rule-sentence")
+        } else if let hint = footerHint(now: now) {
+            help(hint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 28).padding(.vertical, 10)
+                .accessibilityIdentifier("block-rule-hint")
         }
     }
 
@@ -1184,9 +1397,6 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     }
 
     @ViewBuilder private var notes: some View {
-        if let refusal {
-            GoalongNote(refusal, tone: .warning).accessibilityIdentifier("block-rule-refusal")
-        }
         if trigger == .session {
             if usesFocus, let error = focus?.error {
                 GoalongNote(FocusUIError.message(raw: error), tone: .warning).accessibilityIdentifier("block-rule-session-error")
@@ -1204,17 +1414,13 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                     .accessibilityIdentifier("block-rule-delete")
             }
             Spacer()
-            if let hint = footerHint(now: now) {
-                Text(hint).font(.system(size: 12)).foregroundStyle(LHTheme.tertiaryText).lineLimit(2)
-                    .accessibilityIdentifier("block-rule-hint")
-            }
             Button("Annuler", action: close).buttonStyle(LHSecondaryButtonStyle()).keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("block-rule-cancel")
             if let saved = savedPrepared {
                 Button("Enregistrer") { savePrepared(id: saved.id, name: name) }
                     .buttonStyle(LHSecondaryButtonStyle())
                     .accessibilityIdentifier("block-rule-session-save")
-            } else if trigger == .session {
+            } else if trigger == .session && !isQuickBlock {
                 // A prepared session starts when it is launched by hand.
                 Button("Enregistrer pour plus tard…") { name = ""; naming = true }
                     .buttonStyle(LHSecondaryButtonStyle())
@@ -1229,6 +1435,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     }
 
     func primaryTitle(now: Date) -> String {
+        if isQuickBlock { return stopLevel.protectsLists ? "Bloquer…" : "Bloquer" }
         guard trigger == .session else { return "Enregistrer" }
         return "Démarrer"
     }
@@ -1238,23 +1445,38 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         guard trigger == .session else { return nil }
         if usesFocus {
             if focus?.currentSession != nil { return nil }
-            return focusEnd(now: now).map { "Jusqu’à \(BlockingFormat.time($0))" }
+            return workSummary(end: focusEnd(now: now), now: now)
         }
         if watchOnly {
             let plan = blockPlan(at: now)
             return plan.startsLater ? BlockingFormat.period(from: plan.start, to: plan.end, now: now).capitalizedFirst
                                     : BlockingFormat.until(plan.end, now: now).capitalizedFirst
         }
-        guard let blocking else { return "Activez Garde-fous, ou donnez une intention." }
+        guard let blocking else { return "Activez les listes pour démarrer un blocage." }
         let hint = BlockingProtectionDetails.startHint(wholeMac: freezing, frozen: blocking.freeze != nil,
                                                        hasLists: !blocking.lists.isEmpty || sessionHoldsScreen,
                                                        anySelected: !chosenIDs.isEmpty || sessionHoldsScreen,
-                                                       needsPassword: stopLevel == .password && !blocking.hasPassword)
+                                                       needsPassword: stopLevel == .password && !blocking.passwordAvailable(draft.passwordProfileID))
         if let hint { return hint }
         if freezing { return BlockingFreezePromise(end: blockPlan(at: now).end, now: now).phrase(now: now).capitalizedFirst }
         let plan = blockPlan(at: now)
         return plan.startsLater ? BlockingFormat.period(from: plan.start, to: plan.end, now: now).capitalizedFirst
                                 : BlockingFormat.until(plan.end, now: now).capitalizedFirst
+    }
+
+    /// « Séance de travail » in one line: the intention, the timer and the end.
+    private func workSummary(end: Date?, now: Date) -> String {
+        let name = intent.isEmpty ? Self.defaultIntent : "« \(intent) »"
+        let timer: String
+        if sessionDraft.kind == .pomodoro {
+            let phases = sessionDraft.mode
+            timer = "Pomodoro \(phases.workMinutes) + \(phases.shortBreakMinutes) min"
+        } else if case .open = sessionDraft.free {
+            timer = "minuteur sans fin"
+        } else {
+            timer = "minuteur \(minutes) min"
+        }
+        return [name, timer, end.map { BlockingFormat.until($0, now: now) }].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var sessionHoldsScreen: Bool { braise != nil && screenUnavailable == nil && draft.hasRedPart }
@@ -1263,15 +1485,19 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         trigger == .session && !usesFocus && !freezing && chosenIDs.isEmpty && !sessionHoldsScreen && draft.surveillance != nil
     }
 
-    private var primaryDisabled: Bool {
+    var primaryDisabled: Bool {
         switch trigger {
         case .always, .schedule: return ruleProblem != nil || !unreadableFields.isEmpty
         case .session:
+            if needsFocus || !missingListIDs.isEmpty { return true }
+            if prepared != nil, lockUnavailable(draft.lock) != nil { return true }
+            if prepared != nil, !usesFocus, !freezing, draft.hasRedPart, screenUnavailable != nil { return true }
+            if isQuickBlock && chosenIDs.isEmpty { return true }
             if usesFocus { return focus?.currentSession != nil }
             if watchOnly { return false }
             guard let blocking else { return true }
             if freezing { return blocking.freeze != nil }
-            return (chosenIDs.isEmpty && !sessionHoldsScreen) || (stopLevel == .password && !blocking.hasPassword)
+            return (chosenIDs.isEmpty && !sessionHoldsScreen) || (stopLevel == .password && !blocking.passwordAvailable(draft.passwordProfileID))
         }
     }
 
@@ -1281,17 +1507,22 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     }
 
     private func savePrepared(id: UUID, name typed: String) {
+        guard !primaryDisabled else { return }
         let clean = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        preparedStore.save(preparedSession(id: id, name: clean.isEmpty ? (savedPrepared?.name ?? Self.defaultIntent) : clean))
+        let session = preparedSession(id: id, name: clean.isEmpty ? (savedPrepared?.name ?? Self.defaultIntent) : clean)
+        preparedStore.save(session)
+        if let message = preparedStore.error { refusal = message; return }
         close()
     }
 
     /// Every session started from this window becomes « la dernière séance ».
     private func recordLast() {
+        if !isQuickBlock { SessionMode.remember(sessionMode) }
         preparedStore.recordLast(preparedSession(id: prepared?.id ?? UUID(), name: prepared?.name ?? ""))
     }
 
     private func primary(now: Date) {
+        guard !primaryDisabled else { return }
         switch trigger {
         case .always, .schedule: save()
         case .session: startSession(now: now)
@@ -1380,7 +1611,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     private func startBlock(_ promised: BlockingNowPlan, _ blocking: BlockingController) {
         let holds = sessionHoldsScreen ? braise : nil
         var session: UUID?
-        if BlockingNowStart.run(promised, listIDs: chosenIDs, lock: stopLevel, pause: draft.pause, controller: blocking, braise: holds,
+        if BlockingNowStart.run(promised, listIDs: chosenIDs, lock: stopLevel, pause: draft.pause,
+                                passwordProfileID: stopLevel == .password ? draft.passwordProfileID : nil, controller: blocking, braise: holds,
                                 red: draft.red, intensity: draft.intensity, brightness: draft.brightness,
                                 refusal: BlockingNowComposer.refusal(.minutes(minutes), freeze: false), started: { session = $0 }) {
             // A block session carries the mark; the red screen alone has no session: the mark keeps its own end.

@@ -223,9 +223,104 @@ final class MenuBarPanelModelTests: XCTestCase {
                 .init(start: day, end: day.addingTimeInterval(3600), kind: kind, application: "A", bundleIdentifier: nil, host: nil)
             ], eventCount: 1, classifierVersions: [])
         }
+        XCTAssertNil(model.unclassifiedSeconds)
         model.applyDay(value(.unclassified)); XCTAssertFalse(model.workKnown)
+        XCTAssertEqual(model.unclassifiedSeconds, 3600)
         model.applyDay(value(.work)); XCTAssertTrue(model.workKnown)
+        XCTAssertEqual(model.unclassifiedSeconds, 0)
         model.applyDay(value(.other)); XCTAssertTrue(model.workKnown, "Mostly classified: work is a real zero")
+        model.applyDay(.init(date: day, end: day.addingTimeInterval(86400), state: .incomplete,
+                             segments: value(.work).segments, eventCount: 1, classifierVersions: []))
+        XCTAssertTrue(model.dayUnavailable)
+        XCTAssertFalse(model.workKnown)
+        XCTAssertNil(model.unclassifiedSeconds)
+        XCTAssertTrue(model.segments.isEmpty)
+    }
+
+    @MainActor func testPlannedMenuStartLinksCurrentActionAndPreservesParallelProcesses() throws {
+        let f = fixture(); try f.startFocusController()
+        let controller = try XCTUnwrap(f.focus)
+        let earlier = FocusPlanItem(title: "Écrire la documentation", project: "A", estimateMinutes: 25)
+        var chosen = FocusPlanItem(title: "Enregistrer la vidéo", project: "B", estimateMinutes: 25)
+        chosen.nextAction = "Enregistrer l’introduction"
+        let minute = try XCTUnwrap(FocusDayPlanner.localMinute(at: f.now, timeZoneID: "UTC"))
+        let slot = FocusAgendaSlot(itemID: chosen.id, title: chosen.title, startMinute: minute, endMinute: minute + 25)
+        let waiting = FocusAgentProcess(title: "Export", status: .waitingForYou, question: "Quel format ?")
+        let answered = FocusAgentProcess(title: "Tests", status: .waitingForYou, question: "Quelle version ?", answer: "La dernière")
+        let review = FocusAgentProcess(title: "Interface", status: .readyForReview)
+        var plan = controller.plan
+        plan.items = [earlier, chosen]
+        plan.agenda = FocusAgenda(timeZoneID: "UTC", autoAdjust: false, slots: [slot])
+        plan.processes = [waiting, answered, review]
+        try controller.applyDayPlan(plan, expectedRevision: controller.plan.effectiveRevision)
+
+        let model = f.model()
+        model.refreshRuntimeState()
+        XCTAssertEqual(model.dayAction?.itemID, chosen.id)
+        XCTAssertEqual(model.dayAction?.nextAction, chosen.nextAction)
+        XCTAssertEqual(model.waitingProcessCount, 1, "An answer recorded for an agent is not another unanswered question")
+        XCTAssertEqual(model.reviewProcessCount, 1)
+        model.startFocus()
+        XCTAssertEqual(controller.currentSession?.planItemId, chosen.id)
+        XCTAssertEqual(model.focusRun?.intent, chosen.title)
+        XCTAssertEqual(model.focusRun?.nextAction, chosen.nextAction)
+        XCTAssertEqual(controller.plan.processes, plan.processes, "A human session never changes concurrent agent states")
+    }
+
+    @MainActor func testRoutineInMenuDoesNotStartUnrelatedWorkOrInventAWorkSession() throws {
+        let f = fixture(); try f.startFocusController()
+        let controller = try XCTUnwrap(f.focus)
+        let item = FocusPlanItem(title: "Relire le projet", project: nil, estimateMinutes: 25)
+        let minute = try XCTUnwrap(FocusDayPlanner.localMinute(at: f.now, timeZoneID: "UTC"))
+        let meal = FocusAgendaSlot(title: "Déjeuner", startMinute: minute, endMinute: minute + 30, fixed: true)
+        var plan = controller.plan
+        plan.items = [item]
+        plan.agenda = FocusAgenda(timeZoneID: "UTC", autoAdjust: false, slots: [meal])
+        try controller.applyDayPlan(plan, expectedRevision: controller.plan.effectiveRevision)
+
+        let model = f.model(); model.refreshRuntimeState()
+        XCTAssertEqual(model.dayAction?.title, meal.title)
+        XCTAssertEqual(model.dayAction?.isRoutine, true)
+        model.startFocus()
+        XCTAssertNil(controller.currentSession)
+        XCTAssertEqual(controller.plan.agenda?.slots.first?.state, .active)
+        XCTAssertEqual(controller.plan.items.first?.status, .open)
+        model.startFocus()
+        XCTAssertNil(controller.currentSession)
+        XCTAssertEqual(controller.plan.agenda?.slots.first?.state, .done)
+        XCTAssertEqual(controller.plan.items.first?.status, .open)
+    }
+
+    @MainActor func testJevPlanActionRequiresOptInAndAnExplicitlyLinkedSession() throws {
+        let f = fixture(); try f.startFocusController()
+        let controller = try XCTUnwrap(f.focus)
+        var item = FocusPlanItem(title: "Écrire le guide", project: "Documentation", estimateMinutes: 25)
+        item.nextAction = "Décrire le premier exemple"
+        item.doneWhen = "PRIVATE_DONE_CRITERION"
+        item.contextURL = "https://example.com/PRIVATE_DOCUMENT"
+        var plan = controller.plan
+        plan.items = [item]
+        plan.processes = [FocusAgentProcess(title: "Autre processus", status: .waitingForYou, question: "PRIVATE_AGENT_QUESTION")]
+        try controller.applyDayPlan(plan, expectedRevision: controller.plan.effectiveRevision)
+        XCTAssertNil(controller.currentJevPlanAction)
+        try controller.startPlannedItem(item.id)
+        XCTAssertNil(controller.currentJevPlanAction, "A chosen session is not consent to disclose its plan")
+        var settings = controller.settings
+        settings.usePlanContext = true
+        try controller.updateSettings(settings)
+        let context = try XCTUnwrap(controller.currentJevPlanAction)
+        XCTAssertTrue(context.contains(item.title))
+        XCTAssertTrue(context.contains(try XCTUnwrap(item.nextAction)))
+        XCTAssertFalse(context.contains("PRIVATE_"), "Neither documents, done criteria nor agent questions are sent")
+        settings.usePlanContext = false
+        try controller.updateSettings(settings)
+        XCTAssertNil(controller.currentJevPlanAction)
+        try controller.stopSession()
+        settings.usePlanContext = true
+        try controller.updateSettings(settings)
+        XCTAssertNil(controller.currentJevPlanAction)
+        try controller.startSession(intent: "Travail libre", mode: FocusMode(minutes: 25))
+        XCTAssertNil(controller.currentJevPlanAction, "An unrelated free session does not inherit another task's context")
     }
 
     @MainActor func testPomodoroAndFreeSessionsUseControllerAndRealPhaseClock() throws {
@@ -261,6 +356,43 @@ final class MenuBarPanelModelTests: XCTestCase {
         XCTAssertNil(f.focus?.currentSession); XCTAssertEqual(asked, 2)
     }
 
+    /// A session stopped from the popover asks « C’est fait ? » inside the popover, with no floating panel; once answered
+    /// or closed, the popover's content comes back. A session ended anywhere else keeps the floating panel.
+    @MainActor func testStopFromPopoverAsksTheReviewInline() throws {
+        let f = fixture(); try f.startFocusController()
+        let model = f.model(); model.focusKind = .free; model.startFocus()
+        let id = try XCTUnwrap(f.focus?.currentSession?.id)
+        f.now = f.now.addingTimeInterval(600)
+        model.stopFocus()
+        let panel = try XCTUnwrap(f.focus?.panel)
+        XCTAssertEqual(panel.kind, .sessionReview); XCTAssertEqual(panel.sessionID, id)
+        XCTAssertFalse(f.focus!.presentsFloating(panel), "a stop from the popover opens no floating window")
+        XCTAssertEqual(model.review?.sessionID, id); XCTAssertEqual(model.review?.intent, "Concentration")
+        XCTAssertEqual(model.review?.seconds ?? 0, 600, accuracy: 1)
+        f.now = f.now.addingTimeInterval(5); model.refreshRuntimeState()
+        XCTAssertEqual(model.review?.sessionID, id, "still asked while pending (popover reopened)")
+        model.answerReview(.partly, note: "Presque")
+        XCTAssertNil(model.review); XCTAssertNil(f.focus?.panel); XCTAssertNil(f.focus?.inlineReviewSessionID)
+        f.focus!.refresh()
+        let saved = try XCTUnwrap(f.focus?.sessions.first { $0.id == id })
+        XCTAssertEqual(saved.outcome, .partly); XCTAssertEqual(saved.note, "Presque")
+
+        // « Fermer sans répondre »: the question goes, nothing is recorded.
+        f.now = f.now.addingTimeInterval(60); model.startFocus()
+        let second = try XCTUnwrap(f.focus?.currentSession?.id)
+        f.now = f.now.addingTimeInterval(300); model.stopFocus()
+        XCTAssertEqual(model.review?.sessionID, second)
+        model.closeReview()
+        XCTAssertNil(model.review); XCTAssertNil(f.focus?.panel)
+        f.focus!.refresh(); XCTAssertNil(f.focus?.sessions.first { $0.id == second }?.outcome)
+
+        // Ended elsewhere (main window, CLI, timer): the floating panel, as before.
+        f.now = f.now.addingTimeInterval(60); model.startFocus()
+        f.now = f.now.addingTimeInterval(300); try f.focus!.stopSession()
+        XCTAssertTrue(f.focus!.presentsFloating(try XCTUnwrap(f.focus?.panel)))
+        model.refreshRuntimeState(); XCTAssertNil(model.review)
+    }
+
     @MainActor func testLockedSessionStopCannotBypassController() throws {
         let f = fixture(), list = LocalHistoryApp.BlockList(name: "Protégée")
         f.blocking = BlockingController(document: BlockingDocument(lists: [list]), clock: { f.now },
@@ -271,6 +403,19 @@ final class MenuBarPanelModelTests: XCTestCase {
         XCTAssertNotNil(f.focus?.currentSession); XCTAssertNotNil(model.focusRun)
         XCTAssertEqual(f.opened.last, .concentration)
         XCTAssertEqual(f.blocking?.activeBlocks.first?.lock, .locked)
+        // T-057 U1 (idea 3): the panel says until when, and offers no stop. Text only: the refusal above is the engine's.
+        model.refreshRuntimeState()
+        let until = try XCTUnwrap(model.focusRun?.lockedUntil)
+        XCTAssertEqual(until, f.blocking?.activeBlocks.first?.end)
+        XCTAssertTrue(try XCTUnwrap(model.focusRun?.lockedLine).hasPrefix("Verrouillé jusqu’à "))
+    }
+
+    @MainActor func testFreeSessionShowsNoLockLine() throws {
+        let f = fixture()
+        try f.startFocusController()
+        try f.focus!.startSession(intent: "Écrire", mode: FocusMode(minutes: 25))
+        let model = f.model(); model.refreshRuntimeState()
+        XCTAssertNotNil(model.focusRun); XCTAssertNil(model.focusRun?.lockedUntil); XCTAssertNil(model.focusRun?.lockedLine)
     }
 
     /// T-050 B2c: the panel shows the running rules of « Blocages », the page's own objects, with the page's stop.
@@ -287,10 +432,31 @@ final class MenuBarPanelModelTests: XCTestCase {
         return (model, list)
     }
 
+    /// ux-popover-02: « Bloque A et B » with a pause pool per list: the button names the one list it suspends.
+    @MainActor func testPauseOfGroupedRuleNamesTheListItSuspends() throws {
+        let f = fixture()
+        func list(_ name: String, minutes: Int) -> LocalHistoryApp.BlockList {
+            var range = BlockProgramRange(weekdays: Set(1...7), startMinute: 600, endMinute: 720, lock: .free)
+            range.pause = PausePolicy(budgetMinutes: minutes, maxPauseMinutes: 5)
+            return LocalHistoryApp.BlockList(name: name, sites: [.init(pattern: "\(name.lowercased()).invalid")], program: BlockProgram(ranges: [range]))
+        }
+        let a = list("Alpha", minutes: 10), b = list("Beta", minutes: 20)
+        f.blocking = BlockingController(document: BlockingDocument(lists: [a, b]), clock: { f.now },
+            calendar: f.calendar, continuous: { f.now.timeIntervalSince1970 }, runningApps: { [] })
+        f.modules.setEnabled(.blocking, true)
+        let model = f.model(); model.braise = { nil }; model.surveillanceRanges = { [] }
+        model.refreshRuntimeState()
+        let item = try XCTUnwrap(model.live.first { $0.pauseMinutes != nil })
+        XCTAssertTrue(item.title.contains("Alpha") && item.title.contains("Beta"), item.title)
+        XCTAssertEqual(item.pauseListName, item.pauseList == a.id ? "Alpha" : "Beta")
+    }
+
     @MainActor func testFreeRunningRuleStopsFromPanelWithThePageSwitch() throws {
         let f = fixture(), (model, list) = liveModel(f, lock: .free)
         let item = try XCTUnwrap(model.live.first)
         XCTAssertEqual(model.live.count, 1); XCTAssertEqual(item.title, "Bloque Vidéo"); XCTAssertEqual(item.stop, .now)
+        XCTAssertEqual(item.stopTitle, "Arrêter")
+        XCTAssertTrue(item.stopHelp.contains("uniquement la plage en cours"))
         XCTAssertEqual(f.blocking?.activeBlocks.first?.listIDs, [list.id])
         model.stopLive(item.id)
         XCTAssertTrue(f.blocking?.activeBlocks.isEmpty == true); XCTAssertTrue(f.opened.isEmpty)
@@ -305,6 +471,8 @@ final class MenuBarPanelModelTests: XCTestCase {
             let locked = item.lock == .locked
             XCTAssertEqual(locked, lock != .typing, "\(lock)")
             XCTAssertEqual(item.stop, locked ? .none : .page, "\(lock)")
+            XCTAssertEqual(item.stopTitle, locked ? "" : "Gérer…")
+            XCTAssertTrue(item.detail.contains(locked ? "Verrouillé" : "Texte à recopier"))
             model.stopLive(item.id)
             XCTAssertEqual(f.blocking?.activeBlocks, before, "\(lock): the panel never weakens a protected rule")
             XCTAssertEqual(f.opened, locked ? [] : [.blocking], "\(lock)")
@@ -399,6 +567,77 @@ final class MenuBarPanelModelTests: XCTestCase {
         continuation?.resume(returning: value)
         await Task.yield()
         XCTAssertEqual(model.workSeconds, 0)
+    }
+
+    @MainActor func testThreadStopsAtTheReadTimeAndLeavesTheSkippedHourEmpty() throws {
+        let f = fixture()
+        f.calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
+        let day = try XCTUnwrap(f.calendar.date(from: DateComponents(year: 2026, month: 3, day: 29)))
+        let start = day.addingTimeInterval(90 * 60), now = day.addingTimeInterval(150 * 60)
+        let model = f.model()
+        model.applyDay(.init(date: day, end: now, state: .ready, segments: [
+            .init(start: start, end: now, kind: .work, application: "Editor", bundleIdentifier: nil, host: nil)
+        ], eventCount: 2, classifierVersions: []))
+        XCTAssertEqual(model.workSeconds, 3600)
+        XCTAssertEqual(model.segments.count, 2)
+        let first = try XCTUnwrap(model.segments.first), last = try XCTUnwrap(model.segments.last)
+        XCTAssertEqual(first.start * 24, 1.5, accuracy: 0.00001)
+        XCTAssertEqual(first.end * 24, 2, accuracy: 0.00001)
+        XCTAssertEqual(last.start * 24, 3, accuracy: 0.00001)
+        XCTAssertEqual(last.end * 24, 3.5, accuracy: 0.00001)
+    }
+
+    @MainActor func testGlobalPauseCancelsAnInFlightDayAndDoesNotReadAgainUntilResume() async throws {
+        let f = fixture()
+        var requests = 0
+        var continuation: CheckedContinuation<GoalongLocalAnalytics.Day, Error>?
+        let day = f.calendar.startOfDay(for: f.now)
+        let value = GoalongLocalAnalytics.Day(date: day, end: day.addingTimeInterval(86400), state: .ready,
+            segments: [.init(start: day, end: day.addingTimeInterval(600), kind: .work, application: "Editor", bundleIdentifier: nil, host: nil)],
+            eventCount: 2, classifierVersions: [])
+        let model = f.model(loadDay: { _ in
+            requests += 1
+            if requests == 1 { return try await withCheckedThrowingContinuation { continuation = $0 } }
+            return value
+        })
+        model.refresh()
+        for _ in 0..<20 where continuation == nil { await Task.yield() }
+        let pending = try XCTUnwrap(continuation)
+        f.globallyPaused.paused = true
+        model.refresh()
+        pending.resume(returning: value)
+        model.refresh()
+        await Task.yield()
+        XCTAssertEqual(requests, 1)
+        XCTAssertFalse(model.workKnown)
+        XCTAssertFalse(model.dayUnavailable)
+        f.globallyPaused.paused = false
+        model.refresh()
+        for _ in 0..<20 where !model.workKnown { await Task.yield() }
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(model.workSeconds, 600)
+    }
+
+    private struct DayReadFailure: Error {}
+
+    @MainActor func testFailedDayReadStaysFlaggedAfterRuntimeRefreshAndClearsOnSuccess() async {
+        let f = fixture()
+        var fail = true
+        let day = f.calendar.startOfDay(for: f.now)
+        let model = f.model(loadDay: { _ in
+            if fail { throw DayReadFailure() }
+            return GoalongLocalAnalytics.Day(date: day, end: day.addingTimeInterval(86400), state: .ready, segments: [], eventCount: 0, classifierVersions: [])
+        })
+        model.refresh()
+        for _ in 0..<20 where !model.dayUnavailable { await Task.yield() }
+        XCTAssertTrue(model.dayUnavailable)
+        model.refreshRuntimeState()
+        XCTAssertTrue(model.dayUnavailable)
+        XCTAssertFalse(model.trackingDetail.contains("Journée indisponible"))
+        fail = false
+        model.refresh()
+        for _ in 0..<20 where model.dayUnavailable { await Task.yield() }
+        XCTAssertFalse(model.dayUnavailable)
     }
 }
 #endif

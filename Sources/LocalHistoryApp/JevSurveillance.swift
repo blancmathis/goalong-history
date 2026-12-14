@@ -40,6 +40,9 @@ struct JevSessionMark: Codable, Equatable {
     var end: Date?
     var lock: BlockLock
     var settings: JevInterventionSettings
+    /// T-057 F2 (bugs-temps-01): wall and continuous time when an `own` mark was written. In the same boot, its run
+    /// follows continuous time: a clock set back or forward neither ends nor stretches it. nil in older documents.
+    var clock: BlockingClockState? = nil
 }
 
 struct JevSurveillanceDocument: Codable, Equatable {
@@ -203,6 +206,18 @@ enum JevRangeWrite: Equatable {
         return lost
     }
 
+    static let unreadableCopyPrefix = "goalong.jev.surveillance.v1.unreadable-"
+
+    /// T-057 bugs-donnees-03: an unreadable value (a newer build's, or damaged) is copied under a timestamped key before
+    /// the first write replaces it, so its free ranges and session choices can still be recovered. Never removed here.
+    private func keepUnreadableCopy() {
+        guard error != nil, let raw = defaults.object(forKey: Self.storageKey) else { return }
+        let stamp = BlockingStore.setAsideStamp(Date()) // wall: only a key name
+        var key = Self.unreadableCopyPrefix + stamp, attempt = 1
+        while defaults.object(forKey: key) != nil { attempt += 1; key = Self.unreadableCopyPrefix + stamp + "-\(attempt)" }
+        defaults.set(raw, forKey: key)
+    }
+
     /// The document exists: the migration ran on this Mac, or a block was saved.
     var exists: Bool { defaults.object(forKey: Self.storageKey) != nil }
 
@@ -219,6 +234,7 @@ enum JevRangeWrite: Equatable {
             case .unavailable: restoredNotice = ProtectedFloor.staleText
             }
         }
+        keepUnreadableCopy()
         defaults.set(data, forKey: Self.storageKey)
         document = next; error = nil
         NotificationCenter.default.post(name: .jevSurveillanceDidChange, object: self)
@@ -258,7 +274,7 @@ enum JevRangeWrite: Equatable {
 
     /// The rules and sessions that carry « Surveillance » now. Pure.
     static func active(_ document: JevSurveillanceDocument, sessions: JevRunningSessions, now: Date,
-                       calendar: Calendar = .current) -> [JevSurveillanceActivity] {
+                       calendar: Calendar = .current, clock: BlockingClockState? = nil) -> [JevSurveillanceActivity] {
         var result: [JevSurveillanceActivity] = []
         for range in document.ranges where isRunning(range, now: now, calendar: calendar) {
             if let pool = range.pause?.id, sessions.pausedPools.contains(pool) { continue }
@@ -275,14 +291,14 @@ enum JevRangeWrite: Equatable {
             switch mark.kind {
             case .focus: continue
             case .block: if sessions.blocks.contains(mark.id), !sessions.pausedSessions.contains(mark.id) { result.append(.init(settings: mark.settings, lock: mark.lock)) }
-            case .own: if ownRuns(mark, now: now) { result.append(.init(settings: mark.settings, lock: mark.lock)) }
+            case .own: if ownRuns(mark, now: now, clock: clock) { result.append(.init(settings: mark.settings, lock: mark.lock)) }
             }
         }
         return result
     }
 
     func active(sessions: JevRunningSessions, now: Date, calendar: Calendar = .current) -> [JevSurveillanceActivity] {
-        error == nil ? Self.active(document, sessions: sessions, now: now, calendar: calendar) : []
+        error == nil ? Self.active(document, sessions: sessions, now: now, calendar: calendar, clock: Self.clockState(now)) : []
     }
 
     /// Inside its days and hours now.
@@ -295,9 +311,23 @@ enum JevRangeWrite: Equatable {
             .first { $0.start <= now && now < $0.end }
     }
 
-    static func ownRuns(_ mark: JevSessionMark, now: Date) -> Bool {
+    static func ownRuns(_ mark: JevSessionMark, now: Date, clock: BlockingClockState? = nil) -> Bool {
         guard mark.kind == .own, let end = mark.end else { return false }
-        return (mark.start ?? .distantPast) <= now && now < end
+        let at = ownNow(mark, now: now, clock: clock)
+        return (mark.start ?? .distantPast) <= at && at < end
+    }
+
+    /// The time an `own` mark runs on: its wall date plus the continuous time elapsed since, in the same boot; the wall
+    /// clock otherwise (no anchor, or after a restart). Pure.
+    static func ownNow(_ mark: JevSessionMark, now: Date, clock: BlockingClockState?) -> Date {
+        FocusCommitRule.anchoredNow(mark.clock, clock: clock) ?? now
+    }
+
+    /// Continuous time and boot read now (wall = `now`). Tests replace `liveClock`.
+    static var liveClock: () -> (continuous: Double, boot: String) = { (BlockingClock.continuous(), BlockingClock.bootID()) }
+    static func clockState(_ now: Date) -> BlockingClockState {
+        let live = liveClock()
+        return BlockingClockState(wall: now, continuous: live.continuous, boot: live.boot)
     }
 
     /// The strongest stop of the « Surveillance » carried by these sessions; Libre without one (a focus session without a
@@ -381,24 +411,64 @@ enum JevRangeWrite: Equatable {
     /// default of the next ones (correction 8: a Blocage session never changes it).
     /// `alive` = the sessions that still exist (the Concentration one, every block, a later one included). Only finished
     /// marks are removed: a mark of a running session is never dropped, however many sessions start (correction 4).
-    func mark(_ mark: JevSessionMark, now: Date, alive: JevRunningSessions) {
+    /// jev-03: refused (false, nothing written, `markRefusal` says why) when the session's settings would lower the effect
+    /// a « Verrouillé » surveillance applies at the same time. The session then runs without its own surveillance.
+    @discardableResult func mark(_ mark: JevSessionMark, now: Date, alive: JevRunningSessions) -> Bool {
+        if error == nil, Self.markWeakens(mark, in: document) {
+            markRefusal = Self.combinedText
+            return false
+        }
+        markRefusal = nil
         var next = error == nil ? document : JevSurveillanceDocument()
-        next.marks = Self.pruned(next.marks.filter { $0.id != mark.id }, now: now, alive: alive)
+        let clock = Self.clockState(now)
+        next.marks = Self.pruned(next.marks.filter { $0.id != mark.id }, now: now, alive: alive, clock: clock)
+        var mark = mark
+        if mark.kind == .own, mark.clock == nil { mark.clock = clock }
         next.marks.append(mark)
         if mark.kind == .focus {
             next.sessionDefault = mark.on
             if mark.on { next.sessionSettings = mark.settings }
         }
-        save(next)
+        return save(next)
+    }
+
+    /// Why the last `mark` was refused; nil when it was written.
+    private(set) var markRefusal: String?
+
+    /// The applied settings (`strongest`) of a locked rule or mark would fall once `mark` is added. A session can run at
+    /// any hour, so every hour of the locked rule counts. Pure; only hardening passes.
+    static func markWeakens(_ mark: JevSessionMark, in document: JevSurveillanceDocument) -> Bool {
+        guard mark.on else { return false }
+        let others = document.marks.filter { $0.id != mark.id && $0.on }
+        var protected: [(settings: JevInterventionSettings, minutes: Set<Int>?)] = []
+        for range in document.ranges where range.lock != .free {
+            protected.append((range.settings, BlockingController.programCoverage(BlockProgram(ranges: [range.program]))))
+        }
+        for other in others where other.lock != .free { protected.append((other.settings, nil)) }
+        for item in protected {
+            var before: [JevInterventionSettings] = []
+            for range in document.ranges {
+                let cover = BlockingController.programCoverage(BlockProgram(ranges: [range.program]))
+                if item.minutes == nil || !cover.isDisjoint(with: item.minutes!) { before.append(range.settings) }
+            }
+            if document.sessionDefault { before.append(document.sessionSettings) }
+            before += others.map(\.settings)
+            guard let was = strongest(before), was == item.settings else { continue }
+            var after = before
+            after.append(mark.settings)
+            if let now = strongest(after), !isAtLeast(now, was) { return true }
+        }
+        return false
     }
 
     /// The marks of sessions that still run. Pure.
-    static func pruned(_ marks: [JevSessionMark], now: Date, alive: JevRunningSessions) -> [JevSessionMark] {
+    static func pruned(_ marks: [JevSessionMark], now: Date, alive: JevRunningSessions,
+                       clock: BlockingClockState? = nil) -> [JevSessionMark] {
         marks.filter { mark in
             switch mark.kind {
             case .focus: return mark.id == alive.focus
             case .block: return alive.blocks.contains(mark.id)
-            case .own: return (mark.end ?? .distantPast) > now
+            case .own: return (mark.end ?? .distantPast) > ownNow(mark, now: now, clock: clock)
             }
         }
     }
@@ -406,13 +476,15 @@ enum JevRangeWrite: Equatable {
     /// A session with « Surveillance » and no engine session, running now.
     func runningOwn(now: Date) -> JevSessionMark? {
         guard error == nil else { return nil }
-        return document.marks.last { $0.on && Self.ownRuns($0, now: now) }
+        let clock = Self.clockState(now)
+        return document.marks.last { $0.on && Self.ownRuns($0, now: now, clock: clock) }
     }
 
     func endOwn(_ id: UUID, now: Date) {
         var next = document
         guard let index = next.marks.firstIndex(where: { $0.id == id && $0.kind == .own }) else { return }
-        next.marks[index].end = now
+        // Ends it on both clocks: the wall one and the one it runs on.
+        next.marks[index].end = min(now, Self.ownNow(next.marks[index], now: now, clock: Self.clockState(now)))
         save(next)
     }
 }

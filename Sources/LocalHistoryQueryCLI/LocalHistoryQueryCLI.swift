@@ -644,6 +644,22 @@ public enum GoalongQueryCLI {
             payload.hint = "Goalong did not answer in time and may have applied the request; run `goalong focus status` before retrying"
         } else if let focus = error as? GoalongFocusError, focus == .itemFinished {
             payload.hint = "Une tâche terminée ou abandonnée ne se déplace pas ; rouvrez-la d’abord."
+        } else if let focus = error as? GoalongFocusError, focus == .wrongPassword {
+            payload.hint = "Mot de passe différent : rien n’a changé et l’essai compte, comme dans l’app. Attention aux majuscules. Après 5 essais, une attente commence."
+        } else if let focus = error as? GoalongFocusError, focus == .passwordWait {
+            payload.hint = "Trop d’essais de mot de passe : rien n’a changé. Réessayez après l’attente affichée dans Goalong."
+        } else if let focus = error as? GoalongFocusError, focus == .declined {
+            payload.hint = "Demande refusée dans Goalong : rien n’a changé. Ne redemandez pas tout de suite (pause d’une minute)."
+        } else if let focus = error as? GoalongFocusError, focus == .askTimeout {
+            payload.hint = "Pas de réponse dans le délai : la demande est annulée et rien n’a changé."
+        } else if let focus = error as? GoalongFocusError, focus == .busy {
+            payload.hint = "Une demande est déjà ouverte, ou la pause d’une minute après un refus ou un délai court encore : rien n’a changé."
+        } else if let focus = error as? GoalongFocusError, focus == .askLimit {
+            payload.hint = "Plafond de 6 demandes par heure atteint : rien n’a changé. Réessayez plus tard."
+        } else if let focus = error as? GoalongFocusError, focus == .conflict {
+            payload.hint = "Relisez goalong plan show DAY, puis adaptez la modification à sa revision ; une révision périmée ne doit pas écraser le plan."
+        } else if let focus = error as? GoalongFocusError, focus == .requestConflict {
+            payload.hint = "Cet identifiant de requête a déjà servi pour un autre contenu. Conservez le même identifiant uniquement pour rejouer exactement la même modification."
         }
         return try? encodedJSON(payload)
     }
@@ -683,12 +699,16 @@ public enum GoalongQueryCLI {
             }
             FileHandle.standardOutput.write(try statusPayload(rootDirectory: root))
 
-        case "focus", "session", "sessions", "plan", "review", "limits", "block-lists", "friction", "commitment", "commitments", "braise":
-            let request = try GoalongFocusCLI.parse(command: command, arguments: arguments.values)
+        case "focus", "session", "sessions", "plan", "routine", "guide", "review", "limits", "block-lists", "block-list", "passwords", "blocking", "friction", "commitment", "commitments", "braise":
+            var request = try GoalongFocusCLI.parse(command: command, arguments: arguments.values)
+            defer { request.wipeSecret() }
             if request.command == "focus watch" {
                 try GoalongFocusCLI.watch(root: root) { data in
                     FileHandle.standardOutput.write(data); FileHandle.standardOutput.write(Data([10]))
                 }
+            } else if request.flags.contains("--ask") {
+                FileHandle.standardOutput.write(try GoalongBlockListAskCLI.run(request, send: { try GoalongFocusCLI.execute($0, root: root) }))
+                FileHandle.standardOutput.write(Data([10]))
             } else {
                 FileHandle.standardOutput.write(try GoalongFocusCLI.execute(request, root: root))
                 FileHandle.standardOutput.write(Data([10]))
@@ -1058,6 +1078,29 @@ public enum GoalongQueryCLI {
             let result = try GoalongHealthImport.read(file: expandedFileURL(path), options: .init(from: first, through: last, timezone: zone, groups: groups))
             if command == "import-health" { try GoalongHealthArchive.save(result, root: root) }
             FileHandle.standardOutput.write(result.payload)
+
+        case "device-usage":
+            let action = arguments.popFirst()
+            switch action {
+            case "import":
+                guard let path = arguments.removeOption("--file"), arguments.values.isEmpty else {
+                    throw CLIError.usage("Use device-usage import --file PATH.")
+                }
+                let value = try GoalongDeviceUsageFile.read(file: expandedFileURL(path))
+                let count = try GoalongDeviceUsageStore.save(value, root: root)
+                try printJSON(GoalongDeviceUsageImportResult(ok: true, device: value.device.id, days: count))
+            case "show":
+                let raw = arguments.popFirst() ?? "today"
+                guard arguments.values.isEmpty else { throw CLIError.usage("Use device-usage show [today|yesterday|YYYY-MM-DD].") }
+                let dayString = GoalongDeviceUsageFile.dayString(try day(raw))
+                let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+                let days = GoalongDeviceUsageStore.days(on: dayString, root: root)
+                let body = try JSONSerialization.jsonObject(with: encoder.encode(days))
+                FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: ["schema": 1, "day": dayString, "devices": body], options: [.sortedKeys]))
+                FileHandle.standardOutput.write(Data([10]))
+            default:
+                throw CLIError.usage("Use device-usage import --file PATH, or device-usage show [DAY].")
+            }
 
         case "health":
             let raw = arguments.popFirst() ?? "yesterday"

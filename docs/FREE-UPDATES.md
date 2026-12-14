@@ -36,7 +36,7 @@ The two signatures serve different purposes:
   require a new paid subscription. It is not Developer ID notarization.
 
 When an explicitly configured code-signing certificate is available in CI, the existing
-hosted release path remains supported. When it is not, pushes to `main` prepare and test a
+hosted release path remains supported. When it is unavailable, an explicit publication request on `main` prepares and tests a
 universal **unpublished signing input**, instead of failing on a missing Apple credential or
 silently switching users to an ad-hoc identity. No new LaunchAgent, runner or persistent
 process is installed on the owner's Mac.

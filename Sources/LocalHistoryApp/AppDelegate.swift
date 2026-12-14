@@ -163,6 +163,9 @@ import AppleScreenTime
         /// T-050 B1: the menu's quit passed the stop of a protected « Surveillance »; the terminate call consumes it.
         private var jevQuitAuthorized = false
         private var ruleQuitAuthorized = false
+        /// An installer's SIGTERM was refused by a protection the member can pass: its prompt is open (Mathis, 2026-11-21).
+        private var quitForInstall = false
+        private var quitAction: String { quitForInstall ? "Quitter Goalong pour l’installation" : "Quitter Goalong" }
         private var protectedSurveillanceObserver: NSObjectProtocol?
         private let continuityPreferences = BackgroundContinuityPreferences()
 
@@ -208,8 +211,9 @@ import AppleScreenTime
             }
 
             runtimeStarted = true
-            // A guard token always belongs to the process that wrote it (spec K).
-            GoalongGuardFiles.standard.clearTokens()
+            // A guard token always belongs to the process that wrote it (spec K), except a perso swap's
+            // lease: its relauncher ends it after health or rollback (installation-05).
+            GoalongGuardFiles.standard.clearTokensAtLaunch()
             installTerminationSignalHandler()
             let buildIdentity = BuildIdentityReader.current()
             LegacyInstallationMigrator.run()
@@ -221,6 +225,8 @@ import AppleScreenTime
             // Goalong Dev: no daily send unless make dev SERVER=on.
             if GoalongBuildChannel.current.allowsServerTraffic { GoalongWebsiteAutoSender.shared.start() }
             SoftwareUpdateManager.shared.start()
+            // Perso builds: `make perso` hands its signed build to this instance (installs during a locked block).
+            PersoSelfUpdate.start()
             // Checked every 15 minutes; calls the agent only with the background consent, 2 times a day at most.
             GoalongWorkAgent.shared.startBackgroundSchedule()
 
@@ -282,6 +288,12 @@ import AppleScreenTime
                     minuteSealer.suspendSigning(reason: "Signing identity unavailable (Keychain)")
                 }
                 minuteSealer.setUploader(nil)
+                // A sealing pause is shown in the menu bar and Privacy page (T-057 d4-01).
+                minuteSealer.setSuspensionObserver { reason in
+                    DispatchQueue.main.async {
+                        DeviceTrustState.shared.setSealJournalPaused(reason != nil)
+                    }
+                }
                 recorder = EventRecorder(
                     store: store,
                     integrityJournal: integrityJournal,
@@ -397,6 +409,8 @@ import AppleScreenTime
                     onQuit: { [weak self] in self?.requestUserQuit() }
                 )
             } catch {
+                // Never report perso health after this, even if the run loop goes on behind the report window.
+                PersoSelfUpdate.startupFailed()
                 SupportDiagnostics.shared.failure(error, component: .app)
                 presentFatalError(error)
                 return
@@ -422,6 +436,8 @@ import AppleScreenTime
                 // A protected red-screen range arms the guard like a severe block (T-048 B4).
                 BraiseRuntime.shared.guardSink = { BlockingRuntime.shared.setRedScreenGuard(until: $0, lock: $1) }
                 BraiseRuntime.shared.start()
+                // T-c1: listens only when « Liaison téléphone » is on (off by default).
+                PhoneLinkRuntime.shared.start()
                 KeyboardBacklightLimiter.shared.start()
                 let panel = MenuBarPanelModel(
                     state: captureState, modules: .shared, concentration: { ConcentrationRuntime.shared.controller },
@@ -451,6 +467,17 @@ import AppleScreenTime
                         self?.menuBarController.closePanel()
                         self?.dashboardViewModel.selectDay(Date())
                         self?.dashboardWindowController.show(section: .overview)
+                    },
+                    onOpenDayPlan: { [weak self] in
+                        self?.menuBarController.closePanel()
+                        self?.dashboardViewModel.selectDay(Date())
+                        DayPlanPresentation.shared.shown = true
+                        self?.dashboardWindowController.show(section: .overview)
+                    },
+                    onOpenRecap: { [weak self] in
+                        self?.menuBarController.closePanel()
+                        self?.dashboardViewModel.selectDay(Date())
+                        self?.dashboardWindowController.show(section: .chatGPTRecap)
                     },
                     onShowClassicMenu: { [weak self] in self?.menuBarController.showClassicMenu() },
                     redScreen: BraiseRuntime.shared
@@ -521,6 +548,8 @@ import AppleScreenTime
             }
             // A URL can arrive before the dashboard exists on a cold launch.
             Task { @MainActor in presentWebsitePairingIfReady() }
+            // Launch complete: a perso relauncher may now keep this build (installation-03).
+            PersoSelfUpdate.startupSucceeded()
         }
 
         func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -586,8 +615,11 @@ import AppleScreenTime
         private func confirmRulesQuitIfNeeded(consumeAuthorization: Bool, passwordGiven: Bool) -> Bool {
             MainActor.assumeIsolated {
                 if consumeAuthorization, ruleQuitAuthorized { ruleQuitAuthorized = false; return true }
-                guard let lock = BlockingRuntime.shared.protectedRuleStop(),
-                      Self.ruleQuitNeedsStop(lock, passwordGiven: passwordGiven) else { return true }
+                guard let lock = BlockingRuntime.shared.protectedRuleStop() else { return true }
+                // T-060 L2: the lists' prompt proved only the passwords of the running blocks.
+                let given = passwordGiven ? Set(BlockingRuntime.shared.controller?.quitPasswordKeys ?? [nil]) : []
+                let missing = BlockingRuntime.shared.protectedRuleKeys().subtracting(given)
+                guard Self.ruleQuitNeedsStop(lock, passwordGiven: passwordGiven) || (lock == .password && !missing.isEmpty) else { return true }
                 if lock == .locked {
                     NSApplication.shared.activate(ignoringOtherApps: true)
                     let alert = NSAlert()
@@ -601,7 +633,7 @@ import AppleScreenTime
                 guard !quitAlertIsVisible else { return false }
                 quitAlertIsVisible = true
                 defer { quitAlertIsVisible = false }
-                guard RuleStopGrant.confirm(lock, action: "Quitter Goalong") else { return false }
+                guard RuleStopGrant.confirm(lock, keys: missing.isEmpty ? [nil] : missing, action: quitAction) else { return false }
                 RuleStopGrant.shared.revoke()
                 ruleQuitAuthorized = !consumeAuthorization
                 return true
@@ -633,7 +665,7 @@ import AppleScreenTime
                 guard !quitAlertIsVisible else { return false }
                 quitAlertIsVisible = true
                 defer { quitAlertIsVisible = false }
-                guard JevStopGate.confirm(action: "Quitter Goalong", step: step) else { return false }
+                guard JevStopGate.confirm(action: quitAction, step: step) else { return false }
                 jevQuitAuthorized = !consumeAuthorization
                 return true
             }
@@ -669,31 +701,52 @@ import AppleScreenTime
             guard !quitAlertIsVisible else { return false }
             quitAlertIsVisible = true
             defer { quitAlertIsVisible = false }
+            // T-060 L2: one prompt per password the running blocks need, the global password first.
+            while true {
+            let key = controller.quitPasswordKeysMissing.first ?? nil
             let alert = NSAlert()
-            alert.messageText = "Mot de passe de blocage exigé"
-            alert.informativeText = "Quitter Goalong suspend le blocage jusqu’au prochain lancement. Le mot de passe choisi pour le blocage est nécessaire."
+            alert.messageText = quitForInstall ? "Une installation demande de quitter Goalong" : "Mot de passe de blocage exigé"
+            alert.informativeText = (quitForInstall ? "Goalong se rouvre à la fin de l’installation. " : "")
+                + (key == nil ? "Quitter Goalong suspend le blocage jusqu’au prochain lancement. Le mot de passe choisi pour le blocage est nécessaire."
+                   : "Quitter Goalong suspend le blocage jusqu’au prochain lancement. Entrez \(RuleStopGrant.passwordWords(key)).")
             let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-            field.placeholderString = "Mot de passe de blocage"
-            alert.accessoryView = field
+            field.placeholderString = key.flatMap { controller.passwordProfileName($0) } ?? "Mot de passe de blocage"
+            alert.accessoryView = BlockingPasswordHelp.accessory(field)
             alert.addButton(withTitle: "Quitter")
             alert.addButton(withTitle: "Annuler")
+            // Mathis (2026-11-21): the password ends a block « Mot de passe », not only this quit.
+            let braise = BraiseRuntime.shared.controller
+            let offersEnd = PasswordDisengagement.hasSomething(blocking: controller, braise: braise)
+            if offersEnd { alert.addButton(withTitle: "Arrêter le blocage") }
             alert.window.initialFirstResponder = field
             NSApplication.shared.activate(ignoringOtherApps: true)
-            guard alert.runModal() == .alertFirstButtonReturn else { field.stringValue = ""; return false }
-            let result = controller.authorizeQuit(password: field.stringValue)
+            let answer = alert.runModal()
+            if offersEnd, answer == .alertThirdButtonReturn {
+                let refusal = PasswordDisengagement.end(password: field.stringValue, key: key, blocking: controller, braise: braise)
+                field.stringValue = ""
+                let done = NSAlert()
+                done.messageText = refusal == nil ? "Blocage arrêté" : "Le blocage continue"
+                done.informativeText = refusal ?? "Les blocages protégés par mot de passe sont arrêtés. Goalong reste ouvert."
+                done.addButton(withTitle: "OK"); NSApplication.shared.activate(ignoringOtherApps: true); done.runModal()
+                return false
+            }
+            guard answer == .alertFirstButtonReturn else { field.stringValue = ""; return false }
+            let result = controller.authorizeQuit(password: field.stringValue, profile: key)
             field.stringValue = ""
             guard result == .ok else {
                 let failure = NSAlert(); failure.messageText = "Goalong reste ouvert"
                 switch result {
-                case .wrong(let remaining): failure.informativeText = "Mot de passe incorrect. \(FrenchCount.count(remaining, "essai", "essais")) avant l’attente."
+                case .wrong(let remaining): failure.informativeText = BlockingPasswordHelp.wrongMessage(remaining: remaining)
                 case .wait(let until): failure.informativeText = "Réessayez \(BlockingFormat.moment(until))."
                 case .refused(let reason): failure.informativeText = reason
                 case .ok: break
                 }
                 failure.addButton(withTitle: "OK"); NSApplication.shared.activate(ignoringOtherApps: true); failure.runModal(); return false
             }
+            if !controller.quitPasswordKeysMissing.isEmpty { continue }
             passwordGiven = true
             return !consumeAuthorization || controller.consumeQuitAuthorization()
+            }
             }
         }
 
@@ -721,14 +774,53 @@ import AppleScreenTime
                     }
                     guard honoured else {
                         Diagnostics.write("SIGTERM ignored during a severe block or a protected red-screen range")
+                        self.askQuitForInstall()
                         return
                     }
                     self.terminatingForSignal = true
-                    NSApplication.shared.terminate(nil)
+                    Self.terminateFromRunLoop()
                 }
             }
             source.resume()
             terminationSignalSource = source
+        }
+
+        /// Mathis (2026-11-21): `make perso` / `make local` stop Goalong with SIGTERM, refused while a protection runs (a
+        /// « Mot de passe » rule, even idle). Sparkle is never refused because Goalong quits itself for it. A source
+        /// install gets the same prompt as « Quitter »: the member's password (or stop) quits, exactly like the menu;
+        /// nothing quits without it, and a « Verrouillé » protection keeps ignoring the signal without a window.
+        private func askQuitForInstall() {
+            let asks = MainActor.assumeIsolated {
+                Self.signalQuitAsks(prompt: Self.quitPrompt(runtime: BlockingRuntime.shared),
+                                    ruleStop: BlockingRuntime.shared.protectedRuleStop(),
+                                    jevStep: JevStopGate.quitStep(JevStopGate.protectedStep()))
+            }
+            guard asks, !quitForInstall, !quitAlertIsVisible else { return }
+            quitForInstall = true
+            defer { quitForInstall = false }
+            guard confirmBlockingQuitIfNeeded(consumeAuthorization: false) else {
+                jevQuitAuthorized = false; ruleQuitAuthorized = false
+                MainActor.assumeIsolated { BlockingRuntime.shared.controller?.revokeQuitAuthorization() }
+                Diagnostics.write("SIGTERM: the install quit was not confirmed")
+                return
+            }
+            userQuitConfirmed = true
+            Self.terminateFromRunLoop()
+        }
+
+        /// True when an installer's refused SIGTERM may open the quit prompt: something the member can pass is asked
+        /// (password or retyped text), and nothing « Verrouillé » refuses. Otherwise the signal stays ignored. Pure.
+        static func signalQuitAsks(prompt: QuitPrompt, ruleStop: BlockLock?, jevStep: JevStopGate.Step) -> Bool {
+            if case .refused = jevStep { return false }
+            if ruleStop == .locked { return false }
+            switch prompt {
+            case .locked, .redScreenPage: return false
+            case .password: return true
+            case .quit:
+                if ruleStop == .password || ruleStop == .typing { return true }
+                if case .allow = jevStep { return false }
+                return true
+            }
         }
 
         /// The blocking-quit confirmation protects the user's own Quit. It never applies to logout,
@@ -804,7 +896,7 @@ import AppleScreenTime
                     pendingSetup: PermissionRecovery.pendingSetup() != nil, alreadyRestarting: PermissionRecovery.isRestarting) else {
                 guard runtimeStarted, let eventTapMonitor else { return .terminateNow }
                 eventTapMonitor.stop {
-                    DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) }
+                    Self.onMainRunLoop { sender.reply(toApplicationShouldTerminate: true) }
                 }
                 return .terminateLater
             }
@@ -813,7 +905,7 @@ import AppleScreenTime
             PermissionRecovery.prepareRelaunch { error in
                 if let error { Diagnostics.write("Permission relaunch preparation failed: \(error)") }
                 if error == nil, self.runtimeStarted, let eventTapMonitor = self.eventTapMonitor {
-                    eventTapMonitor.stop { DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) } }
+                    eventTapMonitor.stop { Self.onMainRunLoop { sender.reply(toApplicationShouldTerminate: true) } }
                 } else { sender.reply(toApplicationShouldTerminate: error == nil) }
             }
             return .terminateLater
@@ -828,6 +920,7 @@ import AppleScreenTime
             MainActor.assumeIsolated {
                 ConcentrationRuntime.shared.flushForTermination(); BraiseRuntime.shared.shutdown(); KeyboardBacklightLimiter.shared.stop()
                 MenuBarHelperHost.shared.stop()
+                PhoneLinkRuntime.shared.shutdown()
             }
             SoftwareUpdateManager.shared.stop()
             permissionTimer?.invalidate()
@@ -1071,6 +1164,8 @@ import AppleScreenTime
 
         /// Retries the keychain load off the main thread; resumes sealing on success.
         private func retryDeviceIdentity() {
+            // « Réessayer » also re-checks a paused seal journal (no-op when none is paused).
+            minuteSealer.retryJournalRecovery()
             guard deviceIdentityStartup.isDegraded, DeviceTrustState.shared.beginRetry() else { return }
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let result = Result { try DeviceIdentity.shared(attempts: 1) }

@@ -72,5 +72,17 @@ final class T043R4aScreensTests: XCTestCase {
         // R282-5: a missing macOS permission keeps « Presque prêt ».
         XCTAssertEqual(LocalHistoryOnboardingView.readyTitle(recordingOn: true, paused: false, permissionMissing: true), "Presque prêt")
     }
+
+    func testOnboardingExplainsTheChoiceBeforeValidationAndDoesNotPromiseUnavailableActivity() {
+        XCTAssertEqual(LocalHistoryOnboardingView.recordingSummary(recording: false, visibleText: true),
+                       LocalHistoryOnboardingView.recordingSummary(recording: false, visibleText: false))
+        XCTAssertTrue(LocalHistoryOnboardingView.recordingSummary(recording: true, visibleText: true).contains("avec lecture du texte"))
+        XCTAssertTrue(LocalHistoryOnboardingView.recordingSummary(recording: true, visibleText: false).contains("sans lecture du texte"))
+        let missing = LocalHistoryOnboardingView.readyMessage(recordingOn: true, paused: false, permissionMissing: true)
+        XCTAssertTrue(missing.contains("Autorisations macOS"))
+        XCTAssertFalse(missing.contains("apparaîtra"))
+        XCTAssertTrue(LocalHistoryOnboardingView.readyMessage(recordingOn: true, paused: true, permissionMissing: true).contains("pause"))
+        XCTAssertTrue(LocalHistoryOnboardingView.readyMessage(recordingOn: false, paused: false, permissionMissing: true).contains("désactivé"))
+    }
 }
 #endif

@@ -20,11 +20,17 @@ CASE = re.compile(r"Test Case '-\[(\S+) (\S+)\]' skipped")
 REASON = re.compile(r"-\[(\S+) (\S+)\] : Test skipped(?: - (.*))?$")
 # XCTest omits "N tests skipped and" when nothing was skipped: that form is a valid summary.
 EXECUTED = re.compile(r"Executed (\d+) tests?, with (?:(\d+) tests? skipped and )?(\d+) failures?")
+ROOT_SUITE = re.compile(r"Test Suite '(?:All|Selected) tests' (started|passed|failed)\b")
 ENV = re.compile(r"GOALONG_[A-Z0-9_]+")
 
 
 def parse(path):
     reasons, skipped, totals = {}, [], None
+    # SwiftPM can run each XCTest bundle in its own process. Each process
+    # repeats the same counts for test classes, the bundle and the root suite.
+    roots = []
+    started = ended = 0
+    awaiting_root_counts = False
     with open(path, errors="replace") as handle:
         for line in handle:
             line = line.rstrip("\n")
@@ -35,9 +41,23 @@ def parse(path):
             if match:
                 key = (match.group(1), match.group(2))
                 skipped.append((f"{key[0]}/{key[1]}", reasons.get(key, "(no reason given)")))
+            match = ROOT_SUITE.search(line)
+            if match:
+                awaiting_root_counts = match.group(1) != "started"
+                if awaiting_root_counts:
+                    ended += 1
+                else:
+                    started += 1
             match = EXECUTED.search(line)
             if match:
-                totals = tuple(int(value or 0) for value in match.groups())  # last one is the overall total
+                totals = tuple(int(value or 0) for value in match.groups())
+                if awaiting_root_counts:
+                    roots.append(totals)
+                    awaiting_root_counts = False
+    if started > ended or ended != len(roots):
+        return skipped, None
+    if roots:
+        totals = tuple(map(sum, zip(*roots)))
     return skipped, totals
 
 
@@ -77,7 +97,7 @@ def main(argv):
             print(f"{name}  # {group_of(reason)}")
         return 0
     if totals is None:
-        print("skip report: no 'Executed N tests' line in the log; the run did not finish", file=sys.stderr)
+        print("skip report: missing or incomplete XCTest summary; the run did not finish", file=sys.stderr)
         return 2
     patterns = load_allowlist(allow_path)
     groups = OrderedDict()
@@ -86,7 +106,8 @@ def main(argv):
         groups.setdefault(group_of(reason), []).append(name)
         if not any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
             unknown.append((name, reason))
-    lines = [f"Skipped tests report: {len(skipped)} skipped of {totals[0]} executed ({totals[2]} failures)"]
+    failure_label = "failure" if totals[2] == 1 else "failures"
+    lines = [f"Skipped tests report: {len(skipped)} skipped of {totals[0]} executed ({totals[2]} {failure_label})"]
     for group, names in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0])):
         lines.append(f"  {len(names):3d}  {group}")
     if unknown:

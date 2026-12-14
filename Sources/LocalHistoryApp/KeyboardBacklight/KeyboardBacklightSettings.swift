@@ -29,13 +29,13 @@ struct KeyboardBacklightSettings: View {
     }
 
     var body: some View {
-        GoalongSettingsGroup(title: "Clavier") {
+        VStack(alignment: .leading, spacing: 6) {
             Toggle("Luminosité max du clavier", isOn: $enabled)
                 .toggleStyle(.goalongSwitch)
                 .accessibilityIdentifier("settings-keyboard-backlight")
             Text(enabled
                  ? "Si le clavier s’éclaire plus fort, Goalong le ramène à ce maximum. Désactivé, macOS reprend la main."
-                 : "Fixe un maximum au rétroéclairage du clavier, plus bas que le premier cran de macOS si besoin.")
+                 : "Limitez le rétroéclairage, même en dessous du premier cran de macOS.")
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if available == false {

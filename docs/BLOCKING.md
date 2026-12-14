@@ -61,6 +61,7 @@ Target: parity with Cold Turkey Blocker Pro, as far as macOS allows.
 | Breaks | « Pauses » |
 | Frozen Turkey | « Geler le Mac » |
 | Friction instead of a block | « Ralentir » (list action), « Renoncer » / « Continuer » |
+| Cover without closing | « Recouvrir sans fermer » (list action) |
 | Protection level | Standard / Renforcée |
 
 The red screen reuses this program model (`BlockProgram`, range locks, `programWeakening`) for its
@@ -87,12 +88,17 @@ and rewritten. A store error refuses edits; it is never a lock and never stops �
   Exceptions use the same normalized host/path as sites. Keywords are trimmed, lowercased,
   NFC, 2…40 characters, at most 50 per list, unique after case/diacritic folding.
   These additive fields keep schema version 1 and old files decode unchanged.
-- `BlockSiteRule.pattern`: normalized `host[/path]`. Normalization: trim, lowercase, drop scheme,
-  `www.`, credentials, port, query, fragment and trailing `/`; IDN to punycode; reject IPs, empty
-  hosts and hosts without a dot (except `localhost` is rejected too). `youtube.com` matches
-  `youtube.com` and every subdomain; `youtube.com/shorts` matches that path prefix on a segment
-  boundary (`/shorts`, `/shorts/x`, not `/shortsx`).
-- `BlockAppRule`: `bundleIdentifier`, `name`.
+- `BlockSiteRule.pattern`: normalized `host[/path]`. Domain normalization: trim, lowercase, drop
+  scheme, `www.`, credentials, port, query, fragment and trailing `/`; IDN to punycode. A domain
+  matches itself and its subdomains. Paths match on a segment boundary (`/shorts`, `/shorts/x`,
+  not `/shortsx`).
+- Local services support `localhost:port[/path]`, `127.0.0.1:port[/path]` and `[::1]:port[/path]`,
+  with an explicit port from 1 to 65535. Host and port match exactly; aliases, other ports and
+  subdomains are not included. Credentials, query and fragment are discarded. Other IP addresses,
+  empty hosts and single-label hosts remain unsupported. A local service needs an ordinary list
+  entry: there is no global loopback exemption. Adding one to a protected allow-list still requires
+  the native stop/password flow. Listing a browser app in `allowOnly` never allows all its sites.
+- `BlockAppRule`: `bundleIdentifier`, `name`, optional `windowTitle` (T-060 L4, see « Window title »).
 - `BlockProgram`: `ranges: [BlockProgramRange]` (`id`, `weekdays: Set<Int>` ISO 1 = Monday … 7,
   `startMinute`, `endMinute` in 0…1440; `end <= start` means it ends the next day, `lock:
   BlockLock?` — absent = `free`, read through `effectiveLock`), `lockedUntil: Date?`.
@@ -124,9 +130,29 @@ app. `allowOnly` ignores exceptions, and keywords can block even a listed allowe
 
 Keywords match whole words, ignoring case and diacritics (`é` = `e`): `sex` does not match `essex`
 or `sex2`. A phrase matches consecutive words. URL matching uses the observed host and path,
-with `.`, `/`, `-`, `_` as separators; never query, fragment, credentials or port. Title matching
+with `.`, `/`, `-`, `_` as separators; never query, fragment or credentials. An explicit loopback
+port remains part of the in-memory address. Title matching
 can therefore catch a Google search such as « école - Recherche Google » without reading its query.
 Keywords do not apply to non-browser apps.
+
+**Window title (T-060 L4).** An app rule may carry `windowTitle: {match, pattern}` with `match`
+`prefix` | `contains` | `regex`. Several rules for the same bundle id combine with OR; a rule without
+`windowTitle` covers the whole app. `prefix` and `contains` ignore case and accents. `regex` is an ICU
+pattern of at most 256 characters, compiled once and matched on the first 1024 characters of the
+title; an invalid pattern is refused by `validate`. `block`: the app is blocked only while the title
+of its focused window matches. `allowOnly`: the app is allowed only while it matches. Unreadable title
+(no window, AX error): `allowOnly` blocks after the same 3 s as an unreadable address (an activation
+starts a fresh window and leaves a cover in place); `block` does not block. Goalong reads the
+focused window's AX title only for the app in front and only when an active list holds a condition
+for its bundle id; the observation keeps the keys of the matched conditions, never the title, and
+the title is never written or logged. A title change without an app change is seen by the regular
+sample (about 1 s). Trigger apps take no condition. An older build ignores the key: the rule then
+covers the whole app (stronger in `block`, wider in `allowOnly`), and a rewrite by that build drops it.
+Under a lock (« stricter only »): in `block`, each rule must stay or widen (adding a condition to a
+listed app, or narrowing one, is a weakening); in `allowOnly`, each rule must stay, narrow or go
+(adding or tightening a condition is stricter; widening or removing one is a weakening). A
+`contains` condition widens a `prefix`/`contains` whose pattern holds it; a `prefix` widens a longer
+`prefix`; a regex only equals itself.
 
 **Never blocked.** Goalong itself, Finder, Dock, `loginwindow`, SystemUIServer, Control Center,
 Notification Center, Spotlight, `SecurityAgent`/`coreautha` prompts, screensaver, and any process
@@ -157,6 +183,32 @@ range popover under « Arrêt »). A window of the range blocks with that lock: 
 `locked` cannot be stopped before the window ends. A `password` range without a valid password
 counts as `locked`. While `program.lockedUntil > now`, every window of the program is `locked`,
 whatever its range lock. Choosing `password` needs a blocking password set first.
+
+**Named passwords (T-060 L2a).** `BlockingDocument.passwordProfiles` (optional, at most 16) holds
+named passwords `{id, name (1…40 characters), lock}`; `lock` is the same PBKDF2 credential as the
+global `passwordLock` (same derivation, own tries and own waits). A `password` range, session or
+held window may carry `passwordProfileID`; nil = the global blocking password. Only that password
+stops it, lightens its lists, passes its pauses or lets Goalong quit over it: the global password
+does not cover a profile, nor the reverse. A profile that is unknown, deleted or unreadable counts as a
+missing password: the rule holds as `locked`. Saving a range that names an unknown or unreadable
+profile is refused. Changing the profile of a protected `password` range is a weakening (same refusal
+as lowering its lock). A profile is changed only while no block or range uses it, and deleted only
+once no rule names it; renaming is free. « Quitter » asks each needed password in turn. The floor copy
+(`BlockingFloor`) keeps the profiles like the global password: a lost profile comes back, a replaced
+credential is restored, tries and waits never go down. Managed in « Protection » under the blocking
+password; the range popover offers the profile once one exists. Builds before L2a ignore
+`passwordProfileID` and read such a range as a global-password range (or `locked` without one).
+
+**Named passwords, second half (T-060 L2b).** Red-screen ranges and held windows carry the same
+`passwordProfileID` (in the red-screen ranges file; builds before L2b read it as global). Each active
+window holds its own key; one stop field never lifts windows of two different passwords (« arrêtez-les
+une par une »). The brightness lock of the page, « Jev » and « Surveillance » keep the global password
+(a Surveillance rule cannot take a profile). « Maintenant » and the « Séance » of the rule editor take a
+profile for the session and its red-screen window; a missing or unreadable profile refuses the start.
+Rules show and group by `(lock, profile)`; the rule editor, the range editors (lists and red screen) and
+the composer show the profile picker under « Mot de passe », with « Nouveau mot de passe… ». Pauses have
+no key of their own: a pause gated by « Mot de passe » asks the key of its rule or block (`PausePolicy`
+unchanged). With no profile defined nothing changes.
 
 **Range lock can only rise.** While the list is stricter-only, saving a program is refused if any
 minute covered at a given lock strength (`typing` < `password` < `locked`) would lose that coverage:
@@ -230,6 +282,38 @@ the delay, lowering `continueMinutes` are allowed (stricter).
 
 **Freeze.** Unchanged: a freeze ignores `slowDown` lists.
 
+## Recouvrir sans fermer (T-060 L1)
+
+A list can cover a target instead of closing it. Nothing is terminated, hidden or killed: the app and
+the tab keep their work.
+
+**Model.** `action` gains `cover`. Strength: `slowDown` < `cover` < `block`. On disk a cover list is
+written `"action":"block","cover":true`, so an older build reads a block (stronger, never a
+data reset); the decoder also accepts `"action":"cover"` (CLI input). `cover:true` with
+`slowDown` is refused. `block-lists` prints `action: "cover"`; `block-list show` prints the stored
+form (`action: "block"`, `cover: true`).
+
+**Stacking.** The strongest active list acts: block, then cover, then slow down.
+
+**App.** When a covered app is in front (activation or sample), Goalong puts a panel over every
+screen and Space (`canJoinAllSpaces`, `fullScreenAuxiliary`, under the menu bar) and takes the
+keyboard. It says the app, the list and the range end, and offers « Revenir à <app> »: the last
+regular app in front that no list stopped (else « Passez à une autre app avec ⌘⇥ »). Goalong in
+front keeps the cover. It falls when an allowed app (or an exempt app such as Finder) comes in
+front, when the covered app quits, or when the rule no longer covers it (range end, pause, a
+stronger rule). Background samples never cover.
+
+**Site.** The usual veil covers the window but the tab is never closed, even for an unreadable
+address; it drops when the address is allowed.
+
+**Allow-only.** With `cover`, any unlisted app in front (exemptions aside) is covered.
+
+**Lock.** Under a lock only a stronger action is accepted: `slowDown` → `cover` → `block`.
+`block` → `cover` and `cover` → `slowDown` are refused. The page only offers stronger choices.
+
+**Limits.** The site veil does not take the keyboard. An older build that rewrites the file drops
+`cover` (the list stays a block).
+
 ## Observation (reuse, no second observer)
 
 `ContextMonitor` gains a blocking-only mode:
@@ -241,7 +325,8 @@ the delay, lowering `continueMinutes` are allowed (stricter).
   activity analysis, and keeps no snapshot after the sample.
 - When Computer History is capturing normally, the same samples feed the sink: no extra sampling.
 - The sink receives `BlockingObservation`: bundle id, pid, window frame (AX, screen coordinates),
-  browser flag, URL (host + path only) when readable, private-window flag, at, and a set of
+  browser flag, URL (host + path, plus an explicit port for loopback services) when readable,
+  private-window flag, at, and a set of
   configured, folded keywords matched in this sample's title. It never contains a raw title.
 - Private windows follow the same site, exception, keyword and quota rules as any window. The
   blocking reader reads their address (host + path) and, while keywords are active, their title,
@@ -609,6 +694,23 @@ site actions. Lowering a cap or turning earn off stops/reduces future grants; it
 time already earned that day. While locked, enabling earn, lowering its work threshold, or
 raising its reward/cap is refused. Disabling it, raising the work threshold and reducing
 reward/cap are permitted. Remove earn together with a quota if removing the quota.
+
+### Soft limit (T-060 L3)
+
+A quota list may carry `softLimit {warnMinutes?, graceMinutes?, graceSites?}` (minutes 1…30, at most
+200 sites, sites only with a grace; refused on a list without quota). Additive field, schema stays 1.
+- Warning: once a day per list, when the quota left is at most `warnMinutes` and above 0, while a
+  matching target is in front. A quiet banner (non-activating panel, no focus, 6 s) with only the
+  list name and the minutes. Marked in `usage.softWarned` before it shows.
+- Grace: once the quota is used, the veil and the Blocking page offer « Finir en cours (+N min) »
+  once per calendar day. `usage.graceStarts[list]` keeps the trusted start; it resets with the
+  usage day. Inside `BlockingRules.quotaAllows` a running grace counts as quota left, so
+  `decide` (enforce and `blocking evaluate`), the HUD (`.grace`), tab close and friction agree.
+- Grace sites: while the grace runs, only list addresses that match `graceSites` pass; the rest of
+  the list stays blocked. Apps are never in a site grace. When the grace ends the block returns.
+- Under a lock: adding a grace, raising `graceMinutes`, widening or emptying non-empty
+  `graceSites` are refused (weaker). Lowering or removing the grace, removing sites, and any
+  `warnMinutes` change are allowed. Taking the configured grace is allowed under a lock.
 
 ### API for the separate UI
 

@@ -3,6 +3,8 @@ import Foundation
 import SwiftUI
 import AppleScreenTime
 import AppleSystemScreenTime
+import LocalHistoryCore
+import LocalHistoryQueryCLI
 @testable import LocalHistoryApp
 
 /// Pages that show data read from another source: Temps d'écran with an imported day.
@@ -50,6 +52,26 @@ extension GalleryCatalog {
         return [
             dashboard("terminal/installe", section: .cli, note: "la commande goalong est installée dans le Terminal",
                       configure: { _, ctx in try installCLILink(ctx) }),
+            GalleryEntry("temps-ecran/telephone", sizes: [.fixed(510, 365), .fitWidth(900)], clock: .injected,
+                         note: "Usage mobile sans lecture Apple, deux sources pour le même téléphone.") { _ in
+                try GalleryFixtureHome.install(.recordingOn)
+                let day = GoalongDeviceUsageFile.dayString(GalleryClock.today)
+                for id in ["pixel-adb", "pixel-app"] {
+                    let record: [String: Any] = [
+                        "day": day, "screenOnSeconds": 5400, "pickups": 28,
+                        "hours": [["hour": 8, "seconds": 900], ["hour": 9, "seconds": 2400], ["hour": 12, "seconds": 2100]],
+                        "apps": [["package": "example.notes", "label": "Carnet de voyage et notes de préparation", "seconds": 3300, "opens": 8],
+                                 ["package": "example.radio", "label": "Radio", "seconds": 2100, "opens": 2]],
+                        "notifications": [["package": "example.notes", "count": 12]]
+                    ]
+                    let data = try JSONSerialization.data(withJSONObject: [
+                        "schema": 1, "device": ["id": id, "name": "Pixel 11"], "days": [record]
+                    ])
+                    let value = try GoalongDeviceUsageFile.parse(data, importedAt: GalleryClock.at(13, 30))
+                    try GoalongDeviceUsageStore.save(value, root: AppPaths.applicationSupportDirectory)
+                }
+                return AnyView(GoalongPhoneUsageSection(day: GalleryClock.today, refreshToken: nil, selectDay: { _ in }).padding(24))
+            },
             GalleryEntry("temps-ecran/importe", sizes: [.window, .full(1240)], clock: .injected,
                          note: "un jour de Temps d'écran lu : applications et site",
                          ready: { _ in screenTime.map { $0.summary != nil && !$0.isBusy } ?? false }) { ctx in

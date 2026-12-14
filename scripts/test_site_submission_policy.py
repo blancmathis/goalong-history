@@ -223,6 +223,23 @@ class CapabilityManifestTests(unittest.TestCase):
         self.fails(lambda value: value["network"]["declaredDestinations"].append({"purpose": "passive-upload"}))
         self.fails(lambda value: value["dataAccess"]["newInstallDefaults"].update(websiteSubmission=True))
 
+    def test_phone_link_stays_inbound_opt_in_and_bounded(self):
+        for key in self.value["network"]["phoneLink"]:
+            with self.subTest(field=key):
+                self.fails(lambda value: value["network"]["phoneLink"].pop(key))
+        for key, replacement in [("defaultEnabled", True), ("wildcardBind", True), ("localWiFi", True),
+                                 ("listEdits", True), ("outboundRequests", True),
+                                 ("bindAddresses", ["tailscale-ipv4-100.64.0.0/10-on-utun", "127.0.0.1"])]:
+            with self.subTest(field=key):
+                self.fails(lambda value: value["network"]["phoneLink"].update({key: replacement}))
+        # T-c1 M: a list change from a phone keeps its limits (password typed on the Mac, « Verrouillé » never weakened).
+        for key, replacement in [("passwordFromPhone", "accepted"), ("lockedRanges", "removed-with-password"),
+                                 ("weakening", "applied-at-once"), ("runningBlock", "lifted-with-password"),
+                                 ("changes", ["addRange", "removeRange", "setQuota", "deleteList"])]:
+            with self.subTest(listEdit=key):
+                self.fails(lambda value: value["network"]["phoneLink"]["listEdits"].update({key: replacement}))
+        self.fails(lambda value: value["dataAccess"]["newInstallDefaults"].update(phoneLink=True))
+
     def test_new_sender_marker_is_distinct_from_retired_transport(self):
         self.assertNotEqual(generator.TRANSPORT_MARKERS["siteSubmission"], generator.TRANSPORT_MARKERS["commitmentUploader"])
         self.assertNotIn(b"URLSessionConfiguration.ephemeral", [generator.TRANSPORT_MARKERS["commitmentUploader"]])

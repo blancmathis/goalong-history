@@ -88,7 +88,7 @@ grep -qF 'let seedMarker = ".goalong-dev-seed-v3"' "$ROOT/scripts/dev_app.swift"
   && grep -qF 'public static let seedMarker = ".goalong-dev-seed-v3"' "$ROOT/Sources/LocalHistoryCore/GoalongBuildChannel.swift" \
   || fail 'make dev and GoalongDevDataGuard use different seed markers'
 # Every identity or credential the clone skips is also refused by the app's guard.
-for item in device-signing-key-v2.bin website-connections seals receipts integrity-state.json app-backups setup-backups \
+for item in device-signing-key-v2.bin website-connections seals receipts integrity-state.json PhoneLink app-backups setup-backups \
             jev/api-key chatgpt/codex-home chatgpt/site-analysis-codex-home chatgpt/proofs/private-evidence \
             blocking-backup- display-recovery; do
   grep -qF "\"$item\"" "$ROOT/scripts/dev_app.swift" && grep -qF "\"$item\"" "$ROOT/Sources/LocalHistoryCore/GoalongBuildChannel.swift" \
@@ -189,6 +189,8 @@ echo '{}' >"$REAL/chatgpt/proofs/p.json"
 echo '{}' >"$REAL/blocking-backup-1.json"; echo '{}' >"$REAL/Focus/prompts.json"
 mkdir -p "$REAL/seals" "$REAL/receipts"; echo '{"deviceID":"REAL"}' >"$REAL/seals/2026-10-01.seals.jsonl"
 echo '{"deviceID":"REAL"}' >"$REAL/receipts/2026-10-01.receipts.jsonl"; echo '{}' >"$REAL/integrity-state.json"
+# T-c1: the linked phones (token hashes) of the installed Goalong.
+mkdir -p "$REAL/PhoneLink"; echo '{"schema":1,"macId":"REAL-MAC","devices":[{"id":"p","tokenHash":"h"}]}' >"$REAL/PhoneLink/devices.json"
 cat >"$REAL/Blocking/blocking.json" <<'JSON'
 {"version":1,"lists":[{"id":"L","name":"n","mode":"block","sites":[],"apps":[],
  "program":{"lockedUntil":"2030-01-01T00:00:00Z","ranges":[{"id":"R","weekdays":[1],"startMinute":0,"endMinute":60,"lock":{"kind":"strict"}}]}}],
@@ -204,7 +206,7 @@ if "$CONTROL" seed-data clone "$DEV" "$REAL" >/dev/null 2>&1; then fail 'swapped
 [[ -f "$DEV/events/a.jsonl" && -f "$DEV/jev/work-context.json" && -f "$DEV/chatgpt/history/h.json" && -f "$DEV/chatgpt/proofs/p.json" ]] || fail 'clone missed data'
 for absent in Blocking Focus runtime app-backups website-connections device-signing-key-v2.bin \
               blocking-backup-1.json jev/api-key chatgpt/codex-home Braise/display-recovery-ABC.json \
-              chatgpt/proofs/private-evidence seals receipts integrity-state.json; do
+              chatgpt/proofs/private-evidence seals receipts integrity-state.json PhoneLink; do
   [[ ! -e "$DEV/$absent" ]] || fail "clone copied $absent"
 done
 [[ -f "$DEV/Braise/preferences.json" && -f "$DEV/.goalong-dev-seed-v3" ]] || fail 'clone missed Braise preferences or its marker'
@@ -225,7 +227,7 @@ mkdir -p "$DEV/Blocking"; echo dev-lists >"$DEV/Blocking/blocking.json"; echo de
 "$CONTROL" seed-data keep "$REAL" "$DEV" >/dev/null
 for absent in device-signing-key-v2.bin website-connections app-backups blocking-backup-1.json jev/api-key \
               chatgpt/codex-home Braise/display-recovery-ABC.json chatgpt/proofs/private-evidence \
-              seals receipts integrity-state.json; do
+              seals receipts integrity-state.json PhoneLink; do
   [[ ! -e "$DEV/$absent" ]] || fail "keep kept the old clone's $absent"
 done
 [[ -f "$DEV/dev-state" && -f "$DEV/Blocking/blocking.json" && -f "$DEV/jev/work-context.json" && -f "$DEV/.goalong-dev-seed-v3" ]] || fail 'keep lost dev state'
@@ -243,6 +245,14 @@ echo own-key >"$DEV/device-signing-key-v2.bin"; echo '{}' >"$DEV/Braise/display-
 cp "$REAL/device-signing-key-v2.bin" "$DEV/device-signing-key-v2.bin"
 "$CONTROL" seed-data keep "$REAL" "$DEV" >/dev/null
 [[ ! -e "$DEV/device-signing-key-v2.bin" ]] || fail 'keep kept the real device key'
+# Same for the phone link: Goalong Dev's own linked phones stay; a copy of the real ones (same macId) never does.
+mkdir -p "$DEV/PhoneLink"; echo '{"schema":1,"macId":"DEV-MAC","devices":[]}' >"$DEV/PhoneLink/devices.json"
+"$CONTROL" seed-data keep "$REAL" "$DEV" >/dev/null
+[[ -f "$DEV/PhoneLink/devices.json" ]] || fail 'keep dropped the dev copy own phone link'
+cp "$REAL/PhoneLink/devices.json" "$DEV/PhoneLink/devices.json"
+"$CONTROL" seed-data keep "$REAL" "$DEV" >/dev/null
+[[ ! -e "$DEV/PhoneLink" ]] || fail 'keep kept the real phone link'
+[[ -f "$REAL/PhoneLink/devices.json" ]] || fail 'the real phone link was removed'
 
 "$CONTROL" copy-blocking "$REAL" "$DEV" >/dev/null
 python3 - "$DEV/Blocking/blocking.json" <<'PY' || fail 'BLOCKING=copy kept a lock'

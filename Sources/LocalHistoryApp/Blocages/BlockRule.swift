@@ -13,16 +13,22 @@ struct BlockRule: Identifiable, Equatable {
         var start: Int
         var end: Int
         var lock: BlockLock
+        /// T-060 L2b: the password of a « Mot de passe » rule, nil = the global one (always nil for another lock).
+        var passwordProfileID: UUID?
 
-        init(weekdays: Set<Int>, start: Int, end: Int, lock: BlockLock) {
+        init(weekdays: Set<Int>, start: Int, end: Int, lock: BlockLock, passwordProfileID: UUID? = nil) {
             self.weekdays = weekdays; self.start = start; self.end = end; self.lock = lock
+            self.passwordProfileID = lock == .password ? passwordProfileID : nil
         }
         init(_ range: BlockProgramRange) {
-            self.init(weekdays: range.weekdays, start: range.startMinute, end: range.endMinute, lock: range.effectiveLock)
+            self.init(weekdays: range.weekdays, start: range.startMinute, end: range.endMinute, lock: range.effectiveLock,
+                      passwordProfileID: range.passwordProfileID)
         }
         /// The same days and hours as a range, for the formatters.
         var range: BlockProgramRange { BlockProgramRange(weekdays: weekdays, startMinute: start, endMinute: end) }
-        var text: String { "\(weekdays.sorted().map(String.init).joined()).\(start)-\(end).\(lock.strength)" }
+        var text: String {
+            "\(weekdays.sorted().map(String.init).joined()).\(start)-\(end).\(lock.strength)" + (passwordProfileID.map { ".\($0.uuidString)" } ?? "")
+        }
         /// Every day, 00:00 → 24:00: the editor's « Toujours » (T-050). Read from the ranges, never stored apart.
         var isAlways: Bool { weekdays == Set(1...7) && start == 0 && end == 1_440 }
         static func always(lock: BlockLock) -> Key { Key(weekdays: Set(1...7), start: 0, end: 1_440, lock: lock) }
@@ -40,7 +46,7 @@ struct BlockRule: Identifiable, Equatable {
 
     /// One list the rule blocks, with the ranges of its program that carry this rule.
     struct ListPart: Identifiable, Equatable {
-        enum Kind: Equatable { case block, slowDown, allowOnly }
+        enum Kind: Equatable { case block, cover, slowDown, allowOnly }
         var id: UUID
         var rangeIDs: [UUID]
         var name: String
@@ -91,11 +97,16 @@ enum BlockRules {
         var red: RedScreenProgram?
         /// Program ranges of the lists that block now (`BlockSession.Origin.program`).
         var runningRanges: Set<UUID> = []
+        /// T-057 F2 (bugs-temps-06): the real end (wall frame) of each program range the engine applies. A window
+        /// held across a zone change no longer matches the new zone's windows, but still runs until this end.
+        var runningRangeEnds: [UUID: Date] = [:]
         /// Program ranges the member stopped until their end (`BlockingDocument.programSkips`).
         var stoppedRanges: Set<UUID> = []
         /// Red ranges in progress with their end (`BraiseController.windows`).
         var redWindows: [UUID: Date] = [:]
         var hasPassword = false
+        /// T-060 L2b: the password profiles that exist and are readable.
+        var availableProfiles: Set<UUID> = []
         /// The « Surveillance » blocks (`JevSurveillanceStore`).
         var jev: [JevSurveillanceRange] = []
         var now: Date
@@ -118,8 +129,9 @@ enum BlockRules {
                 if parts[key] == nil { keys.append(key) }
                 parts[key, default: []].append(BlockRule.ListPart(
                     id: list.id, rangeIDs: ranges.map(\.id), name: list.name,
-                    kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : .block,
-                    state: listState(ranges, running: input.runningRanges, stopped: input.stoppedRanges, now: input.now, calendar: input.calendar),
+                    kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : list.effectiveAction == .cover ? .cover : .block,
+                    state: listState(ranges, running: input.runningRanges, runningEnds: input.runningRangeEnds, stopped: input.stoppedRanges,
+                                     now: input.now, calendar: input.calendar),
                     pause: ranges.lazy.compactMap(\.pause).first))
             }
         }
@@ -141,7 +153,7 @@ enum BlockRules {
                     joined[key] = part
                 } else {
                     alone.append(BlockRule(id: "red-\(range.id.uuidString)", key: key, lists: [], red: part,
-                                           lock: applied(key.lock, hasPassword: input.hasPassword), state: part.state))
+                                           lock: applied(key, input), state: part.state))
                 }
             }
         }
@@ -149,7 +161,7 @@ enum BlockRules {
             let lists = parts[key] ?? []
             let red = joined[key]
             return BlockRule(id: key.text, key: key, lists: lists, red: red,
-                             lock: applied(key.lock, hasPassword: input.hasPassword),
+                             lock: applied(key, input),
                              state: combined(lists.map(\.state) + (red.map { [$0.state] } ?? [])))
         }
         // A « Surveillance » block joins the rule with its days, hours and stop (lists first, then a red rule alone);
@@ -190,6 +202,10 @@ enum BlockRules {
                 if case .program(let id) = block.origin { return id }
                 return nil
             })
+            input.runningRangeEnds = Dictionary(blocking.activeBlocks.compactMap { block -> (UUID, Date)? in
+                if case .program(let id) = block.origin { return (id, blocking.wallFrame(block.end)) }
+                return nil
+            }, uniquingKeysWith: max)
             input.stoppedRanges = blocking.stoppedProgramRanges
         }
         if let braise {
@@ -197,7 +213,12 @@ enum BlockRules {
             input.redWindows = Dictionary(braise.windows.map { ($0.rangeID, $0.end) }, uniquingKeysWith: max)
         }
         input.hasPassword = blocking?.hasPassword ?? braise?.hasBlockingPassword ?? false
+        input.availableProfiles = Set((blocking?.passwordProfiles ?? []).filter(\.defined).map(\.id))
         return rules(input)
+    }
+    /// T-060 L2b: the rule's lock as applied, read with its own password (a missing profile = « Verrouillé »).
+    static func applied(_ key: BlockRule.Key, _ input: Input) -> BlockLock {
+        applied(key.lock, hasPassword: key.passwordProfileID.map(input.availableProfiles.contains) ?? input.hasPassword)
     }
 
     /// « Mot de passe » without a usable password is applied as « Verrouillé » (both engines).
@@ -229,12 +250,14 @@ enum BlockRules {
 
     /// A range inside its hours runs, even before the engine's next tick has made its block: only a stop of the
     /// member says « Arrêtée ».
-    private static func listState(_ ranges: [BlockProgramRange], running: Set<UUID>, stopped: Set<UUID>, now: Date,
-                                  calendar: Calendar) -> BlockRule.State {
+    private static func listState(_ ranges: [BlockProgramRange], running: Set<UUID>, runningEnds: [UUID: Date] = [:],
+                                  stopped: Set<UUID>, now: Date, calendar: Calendar) -> BlockRule.State {
         let windows = BlockingSchedule.windows(of: BlockProgram(ranges: ranges), at: now, calendar: calendar)
         let live = windows.filter { $0.start <= now && now < $0.end }
         let runs = live.filter { running.contains($0.rangeID) || !stopped.contains($0.rangeID) }
-        if let end = runs.map(\.end).max() { return .running(until: end) }
+        // A block the engine applies runs until its own end, whatever the windows of the current zone say.
+        let applied = ranges.compactMap { runningEnds[$0.id] }.filter { $0 > now }
+        if let end = (runs.map(\.end) + applied).max() { return .running(until: end) }
         if let end = live.map(\.end).min() { return .stopped(until: end) }
         if let start = windows.first(where: { $0.start > now })?.start { return .next(start) }
         return .idle
@@ -269,6 +292,7 @@ extension BlockRule {
             if !names.isEmpty { parts.append("\(verb) \(Self.joined(names))") }
         }
         sentence("Bloque", .block)
+        sentence("Recouvre sans fermer", .cover)
         sentence("Ralentit", .slowDown)
         sentence("Autorise seulement", .allowOnly)
         if let red {
@@ -285,8 +309,8 @@ extension BlockRule {
     /// The state in words, never a colour alone.
     func stateText(now: Date) -> String {
         switch state {
-        case .running(let end): return "En cours jusqu’à \(BlockingFormat.endTime(end))"
-        case .stopped(let end): return "Arrêtée jusqu’à \(BlockingFormat.endTime(end))"
+        case .running(let end): return "En cours \(BlockingFormat.until(end, now: now))"
+        case .stopped(let end): return "Arrêtée \(BlockingFormat.until(end, now: now))"
         case .next(let start): return "Commence \(BlockingFormat.moment(start, now: now))"
         case .paused: return "Désactivée"
         case .idle: return "Inactive"

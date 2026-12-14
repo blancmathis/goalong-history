@@ -44,6 +44,18 @@ extension GalleryCatalog {
                 return tab(.concentration, ConcentrationPageContent(controller: planned.controller, now: now,
                                                                     measures: planned.measures, draft: pomodoroDraft))
             },
+            GalleryEntry("concentration-maintenant/editeur-journee", sizes: [.fixed(720, 540), .full(720)],
+                         clock: .injected, note: "Préparer une journée avec plusieurs repères, dont une feuille de hauteur réduite.") { _ in
+                let controller = try GalleryConcentrationFixtures().empty()
+                var plan = controller.plan
+                plan.agenda = FocusAgenda(timeZoneID: TimeZone.current.identifier, slots: [
+                    .init(title: "Préparer la présentation", startMinute: 540, endMinute: 630, fixed: true),
+                    .init(title: "Appeler l’équipe de rédaction", startMinute: 660, endMinute: 690, fixed: true),
+                    .init(title: "Déjeuner", startMinute: 750, endMinute: 810, fixed: true),
+                    .init(title: "Faire le bilan de la journée", startMinute: 1050, endMinute: 1080, fixed: true)
+                ])
+                return AnyView(FocusDayAgendaEditor(controller: controller, plan: plan).goalongControls())
+            },
             page("concentration-maintenant/pomodoro-en-cours", height: 1_350) { f in
                 tab(.concentration, ConcentrationPageContent(controller: try f.pomodoro(), now: now, measures: [], draft: draft))
             },
@@ -189,8 +201,13 @@ extension GalleryCatalog {
                 return AnyView(BraisePageContent(controller: controller))
             },
             panel("braise/echec-demarrage", width: 900, height: 420) { _ in
-                AnyView(BraiseUnavailableView(error: "L’écran rouge n’a pas pu démarrer. Aucun filtre n’a été appliqué.",
+                AnyView(BraiseUnavailableView(error: BraiseRuntime.startupFailureDetail,
                                               onRetry: {}, onTurnOn: {}, onPrepare: {}))
+            },
+            // Mathis, 2026-12-08: « Verr. Maj activé » and « Attention aux majuscules » on the red screen's stop.
+            panel("braise/arret-mot-de-passe-faux-verr-maj", width: 460) { ctx in
+                AnyView(RedScreenPasswordSheet(controller: try braise(ctx), onClose: {}, deriving: nil, capsLock: true,
+                                               initialMessage: RedScreenPasswordSheet.text(.wrong(remaining: 4))))
             },
             panel("braise/editeur-de-regle", width: 650, height: 640) { ctx in
                 let controller = try braise(ctx)

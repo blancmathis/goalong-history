@@ -22,6 +22,8 @@ MICROPHONE_FORBIDDEN='inputNode|AVAudioInputNode|installTap|AVAudioRecorder|AVCa
 SHELL_EXECUTION_FORBIDDEN='NSAppleScript|osascript|NSTask|/bin/sh|/bin/bash'
 CODEX_BRIDGE="$ROOT_DIR/Sources/LocalHistoryApp/ChatGPT/CodexAppServerClient.swift"
 BRAISE_GAMMA="$ROOT_DIR/Sources/LocalHistoryApp/Braise/BraiseGammaController.swift"
+PERSO_SELF_UPDATE="$ROOT_DIR/Sources/LocalHistoryApp/PersoSelfUpdate.swift"
+PHONE_LINK_TAILSCALE="$ROOT_DIR/Sources/LocalHistoryApp/PhoneLink/PhoneLinkTailscaleServe.swift"
 BRAISE_RUNTIME="$ROOT_DIR/Sources/LocalHistoryApp/Braise/BraiseRuntime.swift"
 CLIPBOARD_WRITER="$ROOT_DIR/Sources/LocalHistoryApp/GoalongClipboardWriter.swift"
 CLI_CONTRACT="$ROOT_DIR/Sources/LocalHistoryQueryCLI/GoalongCLIContract.swift"
@@ -153,7 +155,7 @@ fi
 # argument. No shell, arbitrary command, or user-provided argument vector is allowed.
 while IFS= read -r match; do
   file="${match%%:*}"
-  if [[ "$file" != "$BRAISE_GAMMA" && "$file" != "$CODEX_BRIDGE" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/PermissionRecovery.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/PermissionRepair.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/Blocking/GoalongGuardClient.swift" ]]; then
+  if [[ "$file" != "$BRAISE_GAMMA" && "$file" != "$CODEX_BRIDGE" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/PermissionRecovery.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/PermissionRepair.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/Blocking/GoalongGuardClient.swift" && "$file" != "$PERSO_SELF_UPDATE" && "$file" != "$PHONE_LINK_TAILSCALE" ]]; then
     echo "Unexpected Process API outside the fixed Codex, self-relaunch, Braise restoration guardian and user-confirmed TCC reset boundaries: $match" >&2
     failed=true
   fi
@@ -305,13 +307,41 @@ fi
 # uploader stays physically excluded. Jev has its own explicit-consent bounded audit.
 # Every other first-party networking surface is rejected.
 SITE_SUBMISSION="$ROOT_DIR/Sources/LocalHistoryQueryCLI/GoalongSiteSubmission.swift"
+# `make perso` builds only (-DGOALONG_PERSO, never set by CI): anonymous GETs to GitHub's public API
+# for this repository. Public releases compile the inert `#else` branch.
+PERSO_TRANSPORT="$ROOT_DIR/Sources/LocalHistoryApp/PersoGitHubTransport.swift"
+if [[ -f "$PERSO_TRANSPORT" ]]; then
+  perso_network="$(awk '/^ *#if GOALONG_PERSO$/{inside=1; next} /^ *#else$/{inside=0} /^ *#endif$/{inside=0} !inside && /URLSession|HTTPURLResponse|URLRequest/' "$PERSO_TRANSPORT")"
+  if [[ -n "$perso_network" ]] \
+    || ! grep -Fq 'url.host == "api.github.com"' "$PERSO_TRANSPORT" \
+    || ! grep -Fq 'hasPrefix(PersoReleaseGate.apiRepository)' "$PERSO_TRANSPORT" \
+    || ! grep -Fq 'request.httpMethod = "GET"' "$PERSO_TRANSPORT" \
+    || grep -RnE 'GOALONG_PERSO|LOCALHISTORY_PERSO_' "$ROOT_DIR/.github" >/dev/null 2>&1; then
+    echo "Perso GitHub transport must stay a GOALONG_PERSO-only GET to api.github.com for this repository, never enabled by CI." >&2
+    failed=true
+  fi
+fi
 while IFS= read -r match; do
   file="${match%%:*}"
-  if [[ "$file" != "$SITE_SUBMISSION" && "$file" != "$ROOT_DIR/Sources/LocalHistoryQueryCLI/GoalongSitePairing.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/CommitmentUploader.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/JevTransport.swift" && "$file" != "$AMBIANCE_PACK_DOWNLOADER" ]]; then
+  if [[ "$file" != "$SITE_SUBMISSION" && "$file" != "$ROOT_DIR/Sources/LocalHistoryQueryCLI/GoalongSitePairing.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/CommitmentUploader.swift" && "$file" != "$ROOT_DIR/Sources/LocalHistoryApp/JevTransport.swift" && "$file" != "$AMBIANCE_PACK_DOWNLOADER" && "$file" != "$PERSO_TRANSPORT" ]]; then
     echo "Unexpected first-party network API outside the reviewed website, optional Jev and Ambiance pack boundaries: $match" >&2
     failed=true
   fi
 done < <(grep -R -nE 'URLSession|HTTPURLResponse|URLRequest' "${CODE_ROOTS[@]}" || true)
+# T-c1: the only listener is the opt-in phone link, bound to its exact Tailscale address (loopback in Goalong Dev and tests only),
+# and, on a second switch, to the exact private (RFC 1918) address of the Wi-Fi with TLS (T-c1 P).
+PHONE_LINK_SERVER="$ROOT_DIR/Sources/LocalHistoryApp/PhoneLink/PhoneLinkServer.swift"
+while IFS= read -r match; do
+  file="${match%%:*}"
+  if [[ "$file" != "$PHONE_LINK_SERVER" ]]; then
+    echo "Unexpected network listener outside the opt-in phone link: $match" >&2
+    failed=true
+  fi
+done < <(grep -R -nE 'NWListener|NWConnection|^import Network$' "${CODE_ROOTS[@]}" || true)
+if [[ -f "$PHONE_LINK_SERVER" ]] && grep -nE '0\.0\.0\.0|IPv4Address\.any|IPv6Address\.any|INADDR_ANY' "$PHONE_LINK_SERVER"; then
+  echo "The phone link must bind exact addresses, never a wildcard." >&2
+  failed=true
+fi
 if ! /usr/bin/python3 "$ROOT_DIR/scripts/audit_site_submission.py" --source-root "$ROOT_DIR"; then
   failed=true
 fi
@@ -482,7 +512,30 @@ if [[ -f "$GUARD_CLIENT" ]]; then
     echo "The guard client may only run /bin/launchctl kickstart (without -k) on its own agent." >&2; failed=true
   fi
 fi
-if grep -nE 'Process\(|URLSession|AppPaths|NSApplication\.shared|capability-consent' "$RELAUNCHER"; then
+if [[ -f "$PERSO_SELF_UPDATE" ]]; then
+  # make perso self-update: one Process, only the staged bundle's own relauncher, perso builds only.
+  if [[ "$(grep -c 'Process()' "$PERSO_SELF_UPDATE")" != 1 ]] \
+    || ! grep -Fq 'let helper = staged.appendingPathComponent("Contents/MacOS/goalong-relauncher")' "$PERSO_SELF_UPDATE" \
+    || ! grep -Fq 'PersoSignature.check(candidate: staged, reference: reference)' "$PERSO_SELF_UPDATE" \
+    || ! grep -Fq '#if GOALONG_PERSO' "$PERSO_SELF_UPDATE" \
+    || grep -nE 'URLSession|NSWorkspace|openApplication|/bin/' "$PERSO_SELF_UPDATE"; then
+    echo "The perso self-update may only start the verified staged relauncher, in perso builds." >&2; failed=true
+  fi
+fi
+if [[ -f "$PHONE_LINK_TAILSCALE" ]]; then
+  # T-c1 J: one Process, the Tailscale app's own CLI, four fixed argument lists (status, serve status, serve --bg
+  # --https=<port> <link>, serve --https=<port> off), only on the member's click. Never Funnel, never a shell.
+  if [[ "$(grep -c 'Process()' "$PHONE_LINK_TAILSCALE")" != 1 ]] \
+    || ! grep -Fq 'static let executable = "/Applications/Tailscale.app/Contents/MacOS/tailscale"' "$PHONE_LINK_TAILSCALE" \
+    || ! grep -Fq 'process.executableURL = URL(fileURLWithPath: executable)' "$PHONE_LINK_TAILSCALE" \
+    || ! grep -Fq '["serve", "--bg", "--https=\(httpsPort)", target]' "$PHONE_LINK_TAILSCALE" \
+    || ! grep -Fq '["serve", "--https=\(httpsPort)", "off"]' "$PHONE_LINK_TAILSCALE" \
+    || grep -nE '"funnel|"reset|"set-config|"advertise|"clear|run\(\[|URLSession|NSWorkspace' "$PHONE_LINK_TAILSCALE" \
+    || [[ "$(grep -cE 'await run\(Self\.(statusArguments|serveStatusArguments|enableArguments|disableArguments)' "$PHONE_LINK_TAILSCALE")" != "$(grep -cE 'await run\(' "$PHONE_LINK_TAILSCALE")" ]]; then
+    echo "The phone link may only run the Tailscale CLI's fixed serve commands (tailnet HTTPS, never Funnel)." >&2; failed=true
+  fi
+fi
+if grep -R -nE 'Process\(|URLSession|AppPaths|NSApplication\.shared|capability-consent' "$ROOT_DIR/Sources/GoalongRelauncher"; then
   echo "The one-shot relauncher must not execute commands, open history, or become the app." >&2
   failed=true
 fi
@@ -966,4 +1019,4 @@ if [[ "$failed" == true ]]; then
   exit 1
 fi
 
-echo "Privacy-boundary audit passed: sensitive capture APIs remain prohibited; Apple Screen Time and Agent Activity sources remain direct-read and read-only; the CLI cannot bypass Goalong consent; Agent Activity persists only bounded metadata; Process execution is confined to the fixed Codex bridge, bundled one-shot self-relauncher, confirmed single-service Goalong permission reset and same-executable Braise restoration guardian; public gamma APIs are confined to the Braise driver; private DisplayServices brightness is confined to the brightness-lock driver; output-only Ambiance audio is confined to one file with microphone APIs and rights prohibited everywhere; first-party networking is confined to confirmed website pairing, reviewed sends, separately consented bounded Jev classification and explicit pinned Ambiance pack downloads; retired uploaders remain absent; the only remote Swift dependency is exact-pinned Sparkle for signed, user-approved updates."
+echo "Privacy-boundary audit passed: sensitive capture APIs remain prohibited; Apple Screen Time and Agent Activity sources remain direct-read and read-only; the CLI cannot bypass Goalong consent; Agent Activity persists only bounded metadata; Process execution is confined to the fixed Codex bridge, bundled one-shot self-relauncher, confirmed single-service Goalong permission reset and same-executable Braise restoration guardian; public gamma APIs are confined to the Braise driver; private DisplayServices brightness is confined to the brightness-lock driver; output-only Ambiance audio is confined to one file with microphone APIs and rights prohibited everywhere; first-party networking is confined to confirmed website pairing, reviewed sends, separately consented bounded Jev classification and explicit pinned Ambiance pack downloads; the only listener is the opt-in phone link on its exact Tailscale address, and on its exact private Wi-Fi address with pinned TLS by a second switch (loopback in Goalong Dev only); retired uploaders remain absent; the only remote Swift dependency is exact-pinned Sparkle for signed, user-approved updates."

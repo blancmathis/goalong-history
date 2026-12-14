@@ -18,6 +18,7 @@ var appDependencies: [Target.Dependency] = [
     "LocalHistoryQueryCLI",
     "GoalongGuardCore",
     "GoalongMenuBarRelay",
+    .target(name: "GoalongPhoneKey", condition: .when(platforms: [.macOS])),
     .product(name: "Sparkle", package: "Sparkle"),
 ]
 let appExcludes: [String] = [
@@ -25,6 +26,8 @@ let appExcludes: [String] = [
     "CommitmentUploader.swift",
     "LocalOnlySoftwareUpdateManager.swift",
     "LocalOnlyCodexAppServerClient.swift",
+    // T-c1 H: sources of the phone link's web page, joined into PhoneLinkWebAssets.swift by scripts/generate_phone_link_web.py.
+    "PhoneLink/Web",
 ]
 let appSwiftSettings: [SwiftSetting] = [.define("GOALONG_UNIFIED_APP")]
 let appTestExcludes: [String] = [
@@ -61,9 +64,10 @@ let package = Package(
                 exclude: ["GenerativeRenderer.swift", "TransitionRenderer.swift", "PlaybackSelection.swift"]),
         .target(name: "Ambiance", dependencies: ["OndeCore", "OndeDSP", "AppleScreenTime"], path: "Features/Ambiance/Sources"),
         .testTarget(name: "AmbianceTests", dependencies: ["Ambiance", "OndeCore", "GoalongHeadlessTestSupport"], path: "Features/Ambiance/Tests"),
-        .executableTarget(name: "GoalongRelauncher", path: "Sources/GoalongRelauncher"),
+        .executableTarget(name: "GoalongRelauncher", dependencies: ["GoalongGuardCore"], path: "Sources/GoalongRelauncher"),
         // Kill protection during a severe block (spec K): pure logic shared by the guard and the app.
-        .target(name: "GoalongGuardCore", path: "Sources/GoalongGuardCore"),
+        .target(name: "GoalongGuardCore", path: "Sources/GoalongGuardCore",
+                linkerSettings: [.linkedFramework("Security", .when(platforms: [.macOS]))]),
         .executableTarget(
             name: "GoalongGuard",
             dependencies: ["GoalongGuardCore"],
@@ -75,6 +79,10 @@ let package = Package(
         ),
         // T-048 C4: the menu bar icon under a second bundle id when Control Centre blocks the app's own.
         .target(name: "GoalongMenuBarRelay", path: "Sources/GoalongMenuBarRelay"),
+        .target(
+            name: "GoalongPhoneKey",
+            linkerSettings: [.linkedFramework("Security", .when(platforms: [.macOS]))]
+        ),
         .executableTarget(
             name: "GoalongMenuBarHelper",
             dependencies: ["GoalongMenuBarRelay"],

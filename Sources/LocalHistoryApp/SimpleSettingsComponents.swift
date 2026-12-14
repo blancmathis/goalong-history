@@ -36,20 +36,26 @@ struct GoalongSettingsLink: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
+                GoalongNavigationSymbol(symbol: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
                     .frame(width: 22).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 13, weight: .medium))
                     if let detail {
-                        Text(detail).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
+                        Text(detail).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 12)
-                Text(value).font(.system(size: 13)).foregroundStyle(valueTint ?? LHTheme.secondaryText).lineLimit(1)
+                if !value.isEmpty {
+                    Text(value).font(.system(size: 13)).foregroundStyle(valueTint ?? LHTheme.secondaryText)
+                        .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                }
                 GoalongRowChevron()
-            }.padding(.horizontal, LHTheme.cardInset).frame(minHeight: detail == nil ? 44 : 56).contentShape(Rectangle())
+            }.padding(.horizontal, LHTheme.cardInset).padding(.vertical, 8)
+                .frame(minHeight: detail == nil ? 44 : 56).contentShape(Rectangle())
         }.buttonStyle(LHNavigationButtonStyle(cornerRadius: 0))
-            .accessibilityElement(children: .combine)
+            // Read the state before the explanatory text, including when a long value is truncated.
+            .accessibilityLabel(Text([title, value, detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")))
     }
 }
 
@@ -104,13 +110,11 @@ enum GoalongHomeRows {
 
 @MainActor struct GoalongDataStatus: View {
     let model: DashboardViewModel
-    @ObservedObject var navigationStore: DashboardNavigation
     @ObservedObject var settingsStore: DashboardSettingsState
     @ObservedObject var runtimeStore: DashboardRuntimeState
 
     init(model: DashboardViewModel) {
         self.model = model
-        _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
         _settingsStore = ObservedObject(wrappedValue: model.settingsStore)
         _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
     }
@@ -123,18 +127,16 @@ enum GoalongHomeRows {
     @ObservedObject private var exclusions = GoalongExclusionStore.shared
     @AppStorage(ActivityAnalysisPreferences.richContextEnabledKey) private var visibleText = false
     var body: some View {
-        LHCard(padding: 0) {
-            VStack(spacing: 0) {
-                row("Enregistrement", status: !consents.isEnabled(.localComputerHistory) ? "Désactivé" : runtimeStore.runtime.state == .paused ? "Suspendu" : GoalongRecordingSetup.profile(settingsStore.appliedSettings, visibleText: visibleText),
-                    detail: "Ce que Goalong conserve sur ce Mac", symbol: GoalongHomeRows.recordingSymbol, pane: .recording)
-                GoalongRowDivider()
-                row("Envoyer au site Goalong", status: Self.websiteStatus(enabled: sender.enabled, hasPlan: sender.savedConfiguration != nil, pauseReason: sender.pauseReason),
-                    detail: "Compte, données et fréquence des envois",
-                    symbol: GoalongHomeRows.sendSymbol, pane: .website, tint: !sender.enabled && sender.pauseReason != nil ? LHTheme.warning : nil)
-                GoalongRowDivider()
-                row("Analyse ChatGPT", status: chatGPTStatus,
-                    detail: "Applications, textes, noms masqués et consignes", symbol: GoalongHomeRows.chatGPTSymbol, pane: .chatGPT)
-            }
+        GoalongSettingsList(title: "Données et partage") {
+            row("Enregistrement", status: !consents.isEnabled(.localComputerHistory) ? "Désactivé" : runtimeStore.runtime.state == .paused ? "Suspendu" : GoalongRecordingSetup.profile(settingsStore.appliedSettings, visibleText: visibleText),
+                detail: "Ce que Goalong conserve sur ce Mac", symbol: GoalongHomeRows.recordingSymbol, pane: .recording)
+            GoalongRowDivider()
+            row("Envoyer au site Goalong", status: Self.websiteStatus(enabled: sender.enabled, hasPlan: sender.savedConfiguration != nil, pauseReason: sender.pauseReason),
+                detail: "Compte, données et fréquence des envois",
+                symbol: GoalongHomeRows.sendSymbol, pane: .website, tint: !sender.enabled && sender.pauseReason != nil ? LHTheme.warning : nil)
+            GoalongRowDivider()
+            row("Analyse ChatGPT", status: chatGPTStatus,
+                detail: "Applications, textes, noms masqués et consignes", symbol: GoalongHomeRows.chatGPTSymbol, pane: .chatGPT)
         }.onReceive(NotificationCenter.default.publisher(for: .goalongGlobalPauseDidChange)) { _ in pause = .load() }
             .onReceive(NotificationCenter.default.publisher(for: .goalongAnalysisSelectionDidChange)) { _ in analysisSelection = .load() }
     }
@@ -163,7 +165,7 @@ enum GoalongHomeRows {
         // A disabled or unconfigured service is not "suspended": the global pause changes nothing for it.
         GoalongSettingsLink(title: title, value: pause.blocksActivity && !["Désactivé", "À configurer", "Non connecté"].contains(status) ? "Suspendu" : status,
                             symbol: symbol, detail: detail, valueTint: pause.blocksActivity ? nil : tint) {
-            model.selectSection(.settings); navigationStore.settingsPane = pane
+            model.openSettingsPane(pane)
         }
         .accessibilityIdentifier("settings-\(pane)")
     }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Exercises the actual parent handshake and helper across real process exits.
-# Only the bundle identifier is substituted to avoid touching the installed app.
+# Use a unique bundle identifier and keep every launch in the background.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TEST_ROOT="$(mktemp -d /tmp/goalong-relaunch-e2e.XXXXXX)"
@@ -9,10 +9,16 @@ python3 - <<'PY'
 import os, pathlib, plistlib, re
 root=pathlib.Path(os.environ['ROOT']); target=pathlib.Path(os.environ['TEST_ROOT'])
 identifier='ai.goalong.relaunch-fixture.'+target.name.split('.')[-1]
-for source,name in [('Sources/LocalHistoryApp/PermissionRecovery.swift','PermissionRecovery.swift'),('Sources/GoalongRelauncher/main.swift','helper.swift')]:
- # The guard and AppleScreenTime modules are not linked: main.swift stubs the few calls.
- text=re.sub(r'(?m)^[ \t]*import (GoalongGuardCore|AppleScreenTime)\n','',(root/source).read_text())
- (target/name).write_text(text.replace('ai.goalong.localhistory',identifier))
+recovery=(root/'Sources/LocalHistoryApp/PermissionRecovery.swift').read_text()
+# Only the parent stubs guard leases and AppleScreenTime. The helper links the real guard core.
+recovery=re.sub(r'(?m)^[ \t]*import (GoalongGuardCore|AppleScreenTime)\n','',recovery)
+(target/'PermissionRecovery.swift').write_text(recovery.replace('ai.goalong.localhistory',identifier))
+helper=(root/'Sources/GoalongRelauncher/main.swift').read_text()
+activation='configuration.activates = persoRequest == nil'
+if helper.count(activation) != 1:
+    raise SystemExit('Review fixture launch policy before running the relauncher')
+helper=helper.replace(activation,'configuration.activates = false')
+(target/'helper.swift').write_text(helper.replace('ai.goalong.localhistory',identifier))
 app=target/'Goalong Relaunch Fixture.app'; (app/'Contents/MacOS').mkdir(parents=True)
 (app/'Contents/Info.plist').write_bytes(plistlib.dumps({'CFBundleIdentifier':identifier,'CFBundleName':'Goalong Relaunch Fixture','CFBundleExecutable':'fixture','CFBundlePackageType':'APPL','LSUIElement':True,'NSPrincipalClass':'NSApplication'}))
 (target/'main.swift').write_text(r'''import AppKit
@@ -56,7 +62,7 @@ func log(_ kind: String) {
     if !FileManager.default.fileExists(atPath: events.path) { FileManager.default.createFile(atPath: events.path, contents: Data()) }
     let handle = try! FileHandle(forWritingTo: events); try! handle.seekToEnd(); try! handle.write(contentsOf: bytes); try! handle.close()
 }
-final class Fixture: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         log("started")
         let all = (try? String(contentsOf: events)) ?? ""
@@ -86,13 +92,18 @@ final class Fixture: NSObject, NSApplicationDelegate {
     }
 }
 let app = NSApplication.shared
-let delegate = Fixture(); app.delegate = delegate
-app.setActivationPolicy(.accessory)
+let delegate = AppDelegate(); app.delegate = delegate
+app.setActivationPolicy(.prohibited)
 app.run()
 '''.replace('ai.goalong.localhistory',identifier))
 PY
-xcrun swiftc -swift-version 5 "$TEST_ROOT/PermissionRecovery.swift" "$TEST_ROOT/main.swift" -o "$TEST_ROOT/Goalong Relaunch Fixture.app/Contents/MacOS/fixture"
-xcrun swiftc -swift-version 5 "$TEST_ROOT/helper.swift" -o "$TEST_ROOT/Goalong Relaunch Fixture.app/Contents/MacOS/goalong-relauncher"
+xcrun swiftc -swift-version 5 "$ROOT/Sources/LocalHistoryApp/AppDelegate+RunLoop.swift" \
+  "$TEST_ROOT/PermissionRecovery.swift" "$TEST_ROOT/main.swift" -o "$TEST_ROOT/Goalong Relaunch Fixture.app/Contents/MacOS/fixture"
+xcrun swiftc -swift-version 5 -emit-module -emit-library -static -module-name GoalongGuardCore \
+  -emit-module-path "$TEST_ROOT/GoalongGuardCore.swiftmodule" "$ROOT"/Sources/GoalongGuardCore/*.swift \
+  -o "$TEST_ROOT/libGoalongGuardCore.a"
+xcrun swiftc -swift-version 5 -I "$TEST_ROOT" "$TEST_ROOT/helper.swift" "$TEST_ROOT/libGoalongGuardCore.a" \
+  -framework Security -o "$TEST_ROOT/Goalong Relaunch Fixture.app/Contents/MacOS/goalong-relauncher"
 codesign --force --sign - "$TEST_ROOT/Goalong Relaunch Fixture.app/Contents/MacOS/goalong-relauncher" >/dev/null 2>&1
 codesign --force --sign - "$TEST_ROOT/Goalong Relaunch Fixture.app" >/dev/null 2>&1
 open -g -j -n "$TEST_ROOT/Goalong Relaunch Fixture.app"

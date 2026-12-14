@@ -63,6 +63,32 @@ final class GoalongAppleUsagePresentationTests: XCTestCase {
             deviceSourceLabels: [:], latestAppleUpdate: end, knowledgeIntervalCount: 0, biomeIntervalCount: 0)
     }
 
+    @MainActor func testReturningToPageKeepsBusyUntilCurrentReadFinishesAndDisablingClearsData() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("apple-return-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = AppleScreenTimeDashboardModel(rootDirectory: root, deviceID: "test-device", selectedDay: date,
+            refreshInterval: 600, includesUnfilteredSummary: true, collectionProvider: { self.collection($0) })
+        defer { model.setActive(false) }
+        // Both completions are queued on main. The old one must not clear the new visit's loading state.
+        model.setActive(true)
+        model.setActive(false)
+        model.setActive(true)
+        let ready = expectation(description: "current read completed")
+        let observation = model.$isBusy.dropFirst().filter { !$0 }.prefix(1).sink { _ in
+            XCTAssertNotNil(model.summary)
+            XCTAssertNotNil(model.lastRefreshAt)
+            ready.fulfill()
+        }
+        wait(for: [ready], timeout: 5)
+        observation.cancel()
+        model.setAccessEnabled(false)
+        XCTAssertNil(model.summary)
+        XCTAssertNil(model.unfilteredSummary)
+        XCTAssertNil(model.lastRefreshAt)
+        XCTAssertNil(model.latestAppleUpdate)
+        XCTAssertTrue(model.availableDevices.isEmpty)
+    }
+
     @MainActor func testDayAndScopeChangesImmediatelyInvalidateOldDisplayedData() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("apple-selection-ui-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

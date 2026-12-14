@@ -18,7 +18,8 @@ enum BlockRuleSwitch: Equatable {
         if rule.lists.isEmpty, let red = rule.red {
             if !red.enabled { return .off }
             // A protected red range in progress refuses any weakening until its end: « En cours » has its stop.
-            if case .running = red.state, stop != .free { return .hidden }
+            // « Mot de passe » is the exception (Mathis, 2026-11-21): the password ends the range, then turns it off.
+            if case .running = red.state, stop != .free, stop != .password { return .hidden }
         } else if rule.red != nil {
             return .hidden
         } else if case .running = rule.state {
@@ -57,13 +58,14 @@ enum BlockRuleSwitchAction {
 
     /// The text to retype for a « Difficile » rule: the engine's own for a list block, a fresh one for the red screen.
     /// The red screen's text is issued by `grant`, which checks it (P3, T-059).
-    @MainActor static func challenge(_ rule: BlockRule, blocking: BlockingController?, grant: RuleStopGrant = .shared) -> String {
+    @MainActor static func challenge(_ rule: BlockRule, blocking: BlockingController?, grant: RuleStopGrant? = nil) -> String {
         if let first = blockIDs(rule, blocking: blocking).first, let blocking { return blocking.typingChallenge(for: first) }
-        return grant.newChallenge()
+        return (grant ?? .shared).newChallenge()
     }
 
     @MainActor static func turnOff(_ rule: BlockRule, proof: BlockRuleStopProof, blocking: BlockingController?,
-                                   braise: BraiseController?, grant: RuleStopGrant = .shared) -> String? {
+                                   braise: BraiseController?, grant suppliedGrant: RuleStopGrant? = nil) -> String? {
+        let grant = suppliedGrant ?? .shared
         guard case .on(let stop) = BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil) else {
             return "Cette règle ne s’arrête pas ici."
         }
@@ -77,11 +79,17 @@ enum BlockRuleSwitchAction {
                 guard blocking != nil else { return "Le mot de passe vient du module Garde-fous." }
             default: return "L’arrêt de cette règle est demandé d’abord."
             }
-            if let refusal = grant.pass(stop, proof: proof, verify: blocking.map { blocking in { blocking.verifyRedScreenPassword($0) } }) {
+            // T-060 L2b: a red rule's own password (nil = the global one).
+            if let refusal = grant.pass(stop, proof: proof, verify: blocking.map { blocking in { blocking.verifyRedScreenPassword($0) } },
+                                        key: stop == .password ? rule.key.passwordProfileID : nil) {
                 return refusal
             }
             defer { grant.revoke() }
             guard let braise else { return "L’écran rouge n’est pas disponible sur ce Mac pour l’instant." }
+            if case .running = red.state, stop == .password, case .password(let password) = proof {
+                // The window in progress ends first: then switching the range off is no longer a running weakening.
+                if let refusal = RedScreenPasswordSheet.stopWords(braise.stopRange(red.rangeID, password: password)) { return refusal }
+            }
             do { try braise.setRangeEnabled(red.rangeID, false, asking: false) } catch { return words(error) }
             return nil
         }
@@ -170,7 +178,7 @@ enum BlockRuleSentence {
 
     /// Nil = nothing chosen yet: the footer already says what is missing.
     static func text(trigger: BlockRuleEditor.Trigger, draft: BlockRuleDraft, lists: [BlockList], lock: BlockLock,
-                     session: Session? = nil, now: Date) -> String? {
+                     passwordName: String? = nil, session: Session? = nil, now: Date) -> String? {
         let what: String
         if session?.wholeMac == true {
             what = "Bloque tout le Mac"
@@ -194,7 +202,7 @@ enum BlockRuleSentence {
         switch lock {
         case .free: stop = "Arrêt libre."
         case .typing: stop = "Pour l’arrêter, il faudra recopier un texte."
-        case .password: stop = "Pour l’arrêter, il faudra le mot de passe."
+        case .password: stop = "Pour l’arrêter, il faudra \(passwordName.map { "le mot de passe « \($0) »" } ?? "le mot de passe")."
         case .locked:
             if trigger == .session, let end = session?.end {
                 stop = "Vous ne pourrez pas l’arrêter avant \(BlockingFormat.deadline(end, now: now))."
@@ -213,7 +221,7 @@ private extension BlockRule {
         let key = BlockRule.Key(weekdays: draft.weekdays, start: draft.startMinute, end: draft.endMinute, lock: draft.lock)
         let parts = lists.filter { draft.listIDs.contains($0.id) }.map { list in
             ListPart(id: list.id, rangeIDs: [], name: list.name,
-                     kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : .block, state: .idle)
+                     kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : list.effectiveAction == .cover ? .cover : .block, state: .idle)
         }
         let red = draft.hasRedPart ? RedPart(rangeID: UUID(), intensity: draft.red ? draft.intensity : 0,
                                              brightness: draft.brightness, enabled: true, state: .idle) : nil
@@ -232,6 +240,31 @@ extension BlockingNowPlan {
         return lock == .password
             ? "Sans le mot de passe, la surveillance reste active \(BlockingFormat.untilPhrase(deadline))."
             : "Personne ne pourra arrêter la surveillance avant \(deadline). Goalong reste ouvert jusqu’à sa fin."
+    }
+}
+/// Mathis' rule (2026-11-21): a block protected by the password is a commitment until that password is entered; then it
+/// ends — lists blocks « Mot de passe » and the red-screen ranges « Mot de passe » in progress, with their guard.
+/// « Verrouillé » and « Difficile » are left as they are. Nil = everything ended; otherwise the words of the refusal.
+enum PasswordDisengagement {
+    @MainActor static func hasSomething(blocking: BlockingController?, braise: BraiseController?) -> Bool {
+        (blocking?.activeBlocks.contains { $0.lock == .password } ?? false) || braise?.protectedWindow?.lock == .password
+    }
+
+    /// `key`: the password typed (T-060 L2; nil = the global one). Only the blocks of that password end: another
+    /// profile's counter never sees it.
+    @MainActor static func end(password: String, key: UUID? = nil, blocking: BlockingController?, braise: BraiseController?) -> String? {
+        guard let blocking else { return "Le mot de passe vient du module Garde-fous." }
+        if password.isEmpty { return BlockingController.emptyPasswordText }
+        var ended = false
+        for block in blocking.activeBlocks where block.lock == .password && block.passwordProfileID == key {
+            if let refusal = BlockRuleSwitchAction.passwordWords(blocking.unlockWithPassword(password, blockID: block.id)) { return refusal }
+            ended = true
+        }
+        if let braise, braise.protectedWindow?.lock == .password, braise.passwordKeys == [key] {
+            if let refusal = RedScreenPasswordSheet.stopWords(braise.stopActiveRanges(password: password)) { return refusal }
+            ended = true
+        }
+        return ended ? nil : "Aucun blocage par mot de passe n’est en cours."
     }
 }
 #endif

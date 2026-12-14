@@ -128,6 +128,74 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
         "timedBreakStopsRecorder": False,
     }:
         fail("Jev intervention safety contract differs from bounded opt-in local overlays")
+    expected_phone_link = {
+        "direction": "inbound", "defaultEnabled": False, "trigger": "explicit-member-switch",
+        "bindAddresses": ["tailscale-ipv4-100.64.0.0/10-on-utun"], "developmentOnlyBindAddresses": ["127.0.0.1"],
+        "wildcardBind": False, "localWiFi": {
+            "defaultEnabled": False,
+            "trigger": "explicit-member-switch-apart-from-the-link-switch",
+            "bindAddresses": ["rfc1918-ipv4-of-the-first-en-interface"],
+            "wildcardBind": False,
+            "port": 47735,
+            "developmentPort": 47736,
+            "transport": "TLS-1.2-or-later-HTTP/1.1-JSON",
+            "certificate": "self-signed-ecdsa-p256-10-years-made-on-the-mac",
+            "certificateKey": "login-keychain-non-extractable-never-exported",
+            "clientCheck": "android-app-pins-sha256-of-the-certificate-given-by-the-pairing-qr",
+            "peers": "rfc1918-only",
+            "browserRequests": "any-origin-refused",
+            "webPage": "not-served",
+            "routesTokensAndLimits": "same-as-the-tailscale-listener",
+        },
+        "port": 47731, "developmentPort": 47732, "transport": "HTTP/1.1-JSON-inside-Tailscale-WireGuard",
+        "peers": "tailscale-100.64.0.0/10-only", "pairing": "single-use-8-symbol-code-600s-cancelled-after-5-failures",
+        "authentication": "per-device-bearer-token-32-random-bytes", "tokenStorage": "sha256-only-0600-file",
+        "requestBodyMaximumBytes": 2 * 1024 * 1024, "smallRequestBodyMaximumBytes": 8 * 1024,
+        "connections": "16-open-4-per-address-10-seconds-except-the-https-proxy-own-address",
+        "browserRequests": "refused-unless-origin-is-exactly-the-listeners-own-page-foreign-host-or-non-json-post-no-cors",
+        "webPage": {
+            "files": ["GET /", "GET /manifest.webmanifest", "GET /icon.svg", "GET /apple-touch-icon.png"],
+            "tokenRequired": False, "holdsData": False, "externalResources": False,
+            "contentSecurityPolicy": "default-src-none-inline-script-and-style-by-sha256-self-images-fetch-manifest-no-frames",
+            "clientTokenStorage": "browser-localStorage-of-the-page-origin-no-cookie-no-service-worker",
+            "passwordStorage": "never-sent-once-field-emptied", "transportCheckedByPage": False,
+            "https": {
+                "defaultEnabled": False, "trigger": "explicit-member-button",
+                "mechanism": "tailscale-serve-tailnet-only-never-funnel", "httpsPort": 47733, "developmentHttpsPort": 47734,
+                "proxyTarget": "this-listener-on-the-tailscale-ipv4",
+                "commands": ["tailscale status --json", "tailscale serve status --json",
+                             "tailscale serve --bg --https=<port> http://<tailscale-ip>:<link-port>",
+                             "tailscale serve --https=<port> off"],
+                "otherServeEntries": "never-changed-checked-before-and-after",
+                "plainPageOnceEnabled": "moved-page-clears-plain-origin-storage-and-goes-to-https",
+                "plainOriginOnceEnabled": "refused", "webDevicesLinkedOverHttp": "removed-on-enable",
+            },
+        },
+        "wrongPasswordsPerDevicePerDay": 5,
+        "routes": ["POST /v1/pair", "GET /v1/status", "GET /v1/today", "GET /v1/block-lists", "POST /v1/device-usage",
+                   "POST /v1/requests", "GET /v1/requests/<id>", "POST /v1/requests/<id>/cancel", "GET /v1/plan", "POST /v1/unpair",
+                   "GET /v1/passwords"],
+        "writes": "own-device-usage-days-password-checked-releases-and-list-changes-accepted-on-the-mac",
+        "releases": "pause-5-or-15-min-or-stop-once-password-lists-only-same-tries-and-waits-as-block-screen",
+        "listEdits": {
+            "route": "POST /v1/requests kind=change", "changes": ["addRange", "removeRange", "setQuota"],
+            "path": "same-as-goalong-block-list-put-ask", "hardening": "applied-at-once-when-the-app-allows-it",
+            "weakening": "mac-window-password-typed-on-the-mac-300-seconds", "passwordFromPhone": "refused",
+            "lockedRanges": "never-weakened-never-created-from-a-phone", "runningBlock": "never-weakened-never-lifted",
+            "windows": "one-at-a-time-60-seconds-after-a-refusal-6-per-hour-shared-with-agents",
+            "requestStorage": "memory-only-one-hour-own-device-only",
+        },
+        "passwords": {
+            "route": "GET /v1/passwords",
+            "gives": "mac-stored-pbkdf2-sha256-verifiers-salt-hash-iterations-general-and-named",
+            "never": "password-tries-or-waits", "browsers": "refused",
+            "releaseCheck": "running-blocks-own-password-two-passwords-at-once-refused",
+            "risk": "stolen-linked-phone-allows-offline-guessing",
+        },
+        "outboundRequests": False,
+    }
+    if value.get("network", {}).get("phoneLink") != expected_phone_link:
+        fail("phone link differs from the reviewed inbound opt-in contract")
     destinations = value.get("network", {}).get("declaredDestinations", [])
     if len(destinations) != 6 or {item.get("purpose") for item in destinations} != {
         "opt-in-jev-activity-classification", "managed-ChatGPT-analysis-after-explicit-consent", "explicit-selected-website-import", "explicit-website-pairing", "signed-software-updates", "explicit-ambiance-pack-download"

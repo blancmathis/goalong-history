@@ -173,8 +173,15 @@ run_step "Checking verbose state preservation" mutate_run_step_state \
 /usr/bin/grep -Fq 'verbose state preservation fixture' "$LOG_FILE"
 VERBOSE=0
 
+# make local / make perso export these to install_from_source.sh, which runs this test.
+# Child installers must not inherit them: a leaked prebuilt app or local-try flag turns
+# the rejection checks below into a real install (and a recursive safety test).
+CLEAN_INSTALL_ENV=(env -u LOCALHISTORY_PREBUILT_APP -u GOALONG_LOCAL_TRY -u LOCALHISTORY_RUN_TESTS
+  -u LOCALHISTORY_LOCAL_TRY_BASE -u GOALONG_LOCAL_PERSO -u GOALONG_LOCAL_NO_INSTALL -u GOALONG_LOCAL_OUT
+  -u GOALONG_INSTALL_DURING_LOCK -u GOALONG_QUIT_WAIT_TENTHS -u GOALONG_QUIT_PROMPT_WAIT_TENTHS)
+
 set +e
-test_override_output="$(LOCALHISTORY_RUN_TESTS=0 "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
+test_override_output="$("${CLEAN_INSTALL_ENV[@]}" LOCALHISTORY_RUN_TESTS=0 "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
 test_override_status=$?
 set -e
 if [[ "$test_override_status" -ne 64 ]] || ! /usr/bin/grep -Fq 'Source installation requires the full test suite' <<<"$test_override_output"; then
@@ -182,7 +189,7 @@ if [[ "$test_override_status" -ne 64 ]] || ! /usr/bin/grep -Fq 'Source installat
   exit 1
 fi
 set +e
-prebuilt_output="$(LOCALHISTORY_PREBUILT_APP=/nonexistent.app "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
+prebuilt_output="$("${CLEAN_INSTALL_ENV[@]}" LOCALHISTORY_PREBUILT_APP=/nonexistent.app "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
 prebuilt_status=$?
 set -e
 if [[ "$prebuilt_status" -ne 64 ]] || ! /usr/bin/grep -Fq 'only accepted from make local' <<<"$prebuilt_output"; then
@@ -206,24 +213,60 @@ write_build "$TARGET_DIR/$APP_NAME.app" 30000000.4266167.303702
 GOALONG_LOCAL_TRY=1 refuse_local_try_downgrade "$TEST_ROOT/downgrade-src.app"
 # make local never force-quits and never installs over a scheduled lock.
 set +e
-sigkill_output="$(GOALONG_LOCAL_TRY=1 GOALONG_QUIT_WAIT_TENTHS=1 /bin/bash -c '
+sigkill_output="$(GOALONG_LOCAL_TRY=1 GOALONG_QUIT_WAIT_TENTHS=1 GOALONG_QUIT_PROMPT_WAIT_TENTHS=1 GOALONG_LATE_QUIT_DIR="$TEST_ROOT/late-quit" /bin/bash -c '
   source "$1"; /usr/bin/pgrep() { return 0; }; /usr/bin/pkill() { [[ "$1" != -KILL ]] || echo KILLED; return 0; }
   quit_running_goalong goalong-test-never' _ "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
 sigkill_status=$?
 HOME_LOCK="$TEST_ROOT/home-lock"
 /bin/mkdir -p "$HOME_LOCK/Library/Application Support/LocalHistory/Blocking"
 /bin/date -v+1H +%s >"$HOME_LOCK/Library/Application Support/LocalHistory/Blocking/locked-until"
-lock_output="$(HOME="$HOME_LOCK" GOALONG_LOCAL_TRY=1 /bin/bash -c 'source "$1"; refuse_install_during_severe_block' _ "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
+lock_output="$("${CLEAN_INSTALL_ENV[@]}" HOME="$HOME_LOCK" GOALONG_LOCAL_TRY=1 /bin/bash -c 'source "$1"; refuse_install_during_severe_block' _ "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
 lock_status=$?
 set -e
 if [[ "$sigkill_status" -ne 1 ]] || [[ "$sigkill_output" == *KILLED* ]] || ! grep -Fq 'never force-quits' <<<"$sigkill_output"; then
   echo "make local quit path force-killed or did not stop: $sigkill_output" >&2
   exit 1
 fi
+if ! grep -Fq 'blocking password to quit' <<<"$sigkill_output"; then
+  echo "make local did not say Goalong asks its password to quit: $sigkill_output" >&2
+  exit 1
+fi
 if [[ "$lock_status" -ne 3 ]] || ! grep -Fq 'scheduled' <<<"$lock_output"; then
   echo "make local did not refuse a locked-until block: $lock_output" >&2
   exit 1
 fi
+
+# bugs-mise-a-jour-02: the classic installer never force-quits either. A SIGTERM refused by a protection (a locked
+# session that began during the wait) must not end in SIGKILL and a replacement.
+set +e
+classic_kill_output="$(env -u GOALONG_LOCAL_TRY GOALONG_QUIT_WAIT_TENTHS=1 GOALONG_QUIT_PROMPT_WAIT_TENTHS=1 GOALONG_LATE_QUIT_DIR="$TEST_ROOT/late-quit-classic" GOALONG_LATE_RELAUNCH_SYNC=0 /bin/bash -c '
+  source "$1"; /usr/bin/pgrep() { return 0; }; /usr/bin/pkill() { [[ "$1" != -KILL ]] || echo KILLED; return 0; }
+  start_late_quit_watch() { :; }
+  quit_running_goalong goalong-test-never; echo REPLACED' _ "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
+classic_kill_status=$?
+set -e
+if [[ "$classic_kill_status" -ne 1 ]] || [[ "$classic_kill_output" == *KILLED* ]] || [[ "$classic_kill_output" == *REPLACED* ]] \
+   || ! grep -F 'never force-quits' <<<"$classic_kill_output" >/dev/null; then
+  echo "classic install quit path force-killed Goalong or went on to replace it: $classic_kill_output" >&2
+  exit 1
+fi
+
+# bugs-mise-a-jour-03: without a severe block, the continuity guard is still released before the quit, so it cannot
+# reopen Goalong in the middle of the replacement. Classic and make local, no marker or a scheduled lock only.
+HOME_FREE="$TEST_ROOT/home-free"
+/bin/mkdir -p "$HOME_FREE/Library/Application Support/LocalHistory/Blocking"
+for local_try in 0 1; do
+  release_output="$("${CLEAN_INSTALL_ENV[@]}" HOME="$HOME_FREE" GOALONG_LOCAL_TRY="$local_try" /bin/bash -c '
+    source "$1"; release_blocking_guard() { echo "RELEASED $*"; }; refuse_install_during_severe_block' _ "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
+  if ! grep -F "RELEASED /Applications/$APP_NAME.app $HOME_FREE/Applications/$APP_NAME.app" <<<"$release_output" >/dev/null; then
+    echo "the installer did not release the continuity guard before quitting (local try $local_try): $release_output" >&2
+    exit 1
+  fi
+done
+/bin/date -v+1H +%s >"$HOME_FREE/Library/Application Support/LocalHistory/Blocking/locked-until"
+release_output="$("${CLEAN_INSTALL_ENV[@]}" HOME="$HOME_FREE" /bin/bash -c '
+  source "$1"; release_blocking_guard() { echo "RELEASED"; }; refuse_install_during_severe_block' _ "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
+grep -Fx RELEASED <<<"$release_output" >/dev/null || { echo "scheduled lock: guard not released: $release_output" >&2; exit 1; }
 
 MARKER_FILE="$TEST_ROOT/legacy-marker"
 /usr/bin/printf '%s\n' 'captureFullContents' >"$MARKER_FILE"

@@ -64,8 +64,10 @@ func checkedDataPaths(_ realPath: String, _ devPath: String) -> (real: URL, dev:
 /// backups, and every device or account identity (the dev copy creates its own device key).
 /// seals/, receipts/ and integrity-state.json are the installed Goalong's signed anchor chain: they carry
 /// its device ID and public key. Goalong Dev starts its own chain (the event cursor is rebuilt from events/).
+/// PhoneLink/devices.json holds the Mac's link id and the hashes of the linked phones' tokens (T-c1): with a copy,
+/// Goalong Dev would accept the real phone's token, even after « Retirer » in the installed Goalong.
 let identityTopLevel: Set<String> = [
-    "device-signing-key-v2.bin", "website-connections", "seals", "receipts", "integrity-state.json",
+    "device-signing-key-v2.bin", "website-connections", "seals", "receipts", "integrity-state.json", "PhoneLink",
 ]
 let skippedTopLevel: Set<String> = identityTopLevel.union([
     "Blocking", "Focus", "app-backups", "setup-backups", "runtime",
@@ -110,6 +112,13 @@ func writeMarker(in dev: URL) {
                                          attributes: [.posixPermissions: 0o600]) else { fail("Cannot write \(seedMarker).") }
 }
 
+/// `macId` of `<root>/PhoneLink/devices.json`, or nil (no link, unreadable).
+func phoneLinkMacID(_ root: URL) -> String? {
+    guard let data = FileManager.default.contents(atPath: root.appendingPathComponent("PhoneLink/devices.json").path),
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+    return object["macId"] as? String
+}
+
 /// DATA=keep on an existing folder: keep the dev state, but never the real identity. A folder seeded
 /// before the exclusions loses everything the clone now skips; any folder loses a device key equal to the real one.
 func cleanKeptData(real: URL, dev: URL) {
@@ -119,6 +128,11 @@ func cleanKeptData(real: URL, dev: URL) {
     if let a = FileManager.default.contents(atPath: realKey.path), let b = FileManager.default.contents(atPath: devKey.path), a == b {
         removeIfPresent(devKey, "the real device key")
         print("Removed the real device key from the dev data.")
+    }
+    // A marked folder cloned before PhoneLink was skipped still holds the real phones' token hashes.
+    if let realLink = phoneLinkMacID(real), let devLink = phoneLinkMacID(dev), realLink == devLink {
+        removeIfPresent(dev.appendingPathComponent("PhoneLink", isDirectory: true), "the real phone link")
+        print("Removed the real phone link (linked phones) from the dev data.")
     }
     guard lstat(dev.appendingPathComponent(seedMarker).path, &info) != 0 else { return }
     let names = (try? FileManager.default.contentsOfDirectory(atPath: dev.path)) ?? []
