@@ -69,8 +69,10 @@ run_case open_fails "$REPLACED"'; OPEN_FAILS_FOR=new; complete_installation'
 [[ "$(opens open_fails | grep -c 'marker=new')" == 3 ]] || fail "new app not tried 3 times: $(opens open_fails)"
 [[ "$(opens open_fails | tail -n 1)" == *"marker=old" ]] || fail "old app not reopened last: $(opens open_fails)"
 
-# 5. Success: the new app is opened once, the backup removed, no rollback.
+# 5. A regular build has no local timestamp. Some plutil versions report a missing
+# key on stdout even on failure. That diagnostic must not trigger the health wait.
 run_case success "$REPLACED"'; safe_remove_backup_bundle() { /bin/rm -rf "$1"; }
+  /usr/bin/plutil() { echo "Could not extract value: no value at that key path"; return 1; }
   remove_verified_legacy_bundle() { return 1; }; complete_installation'
 [[ "$(status_of success)" == 0 ]] || fail "success path failed: $(cat "$TEST_ROOT/success/out.log")"
 [[ "$(opens success)" == *"-g -j"*"marker=new" && "$(opens success | wc -l | tr -d ' ')" == 1 ]] || fail "success open: $(opens success)"

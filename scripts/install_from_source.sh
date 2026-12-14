@@ -930,7 +930,12 @@ main() {
 # (a live Goalong pid and the installed bundle's build time). Other builds write no health: `open` stays the proof.
 INSTALL_HEALTH_FILE_REL="Library/Application Support/LocalHistory/PersoUpdate/health.json"
 installed_built_at() {
-  /usr/bin/plutil -extract GoalongPersoBuiltAt raw -o - "$TARGET_APP/Contents/Info.plist" 2>/dev/null || true
+  # On some macOS versions plutil writes extraction errors to stdout. Only
+  # a successful read of the optional key indicates a build that reports health.
+  local value
+  if value="$(/usr/bin/plutil -extract GoalongPersoBuiltAt raw -expect string -o - "$TARGET_APP/Contents/Info.plist" 2>/dev/null)"; then
+    printf '%s' "$value"
+  fi
 }
 
 # Argument: the bundle build time. 0: the new app proved its start. 1: no Goalong process is left (it died, or never started).
@@ -940,9 +945,10 @@ await_install_health() {
   local seen=0 pids pid built
   while (( waited < limit )); do
     pids="$(/usr/bin/pgrep -x "$EXECUTABLE_NAME" 2>/dev/null || true)"
-    pid="$(/usr/bin/plutil -extract pid raw -o - "$health" 2>/dev/null || true)"
-    built="$(/usr/bin/plutil -extract builtAt raw -o - "$health" 2>/dev/null || true)"
-    if [[ -n "$pid" && "$built" == "$built_at" ]] && grep -Fx -- "$pid" <<<"$pids" >/dev/null; then return 0; fi
+    if pid="$(/usr/bin/plutil -extract pid raw -o - "$health" 2>/dev/null)" &&
+       built="$(/usr/bin/plutil -extract builtAt raw -o - "$health" 2>/dev/null)" &&
+       [[ "$pid" =~ ^[1-9][0-9]*$ && "$built" == "$built_at" ]] &&
+       grep -Fx -- "$pid" <<<"$pids" >/dev/null; then return 0; fi
     if [[ -n "$pids" ]]; then seen=1
     # Gone after it was seen, or never seen within 10 s of an accepted open: it did not start.
     elif (( seen == 1 || waited >= 100 )); then return 1; fi
