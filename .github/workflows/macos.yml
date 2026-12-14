@@ -13,7 +13,9 @@ jobs:
   build-test-package:
     # Use the Intel pool for PRs. Pushes to main exercise Apple Silicon.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 45
+    # On hosted Intel the initial build and tests alone took 36 minutes,
+    # before the UI checks, release compilation and packaging.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 90 || 45 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 

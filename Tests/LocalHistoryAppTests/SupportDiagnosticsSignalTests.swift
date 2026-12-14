@@ -251,6 +251,16 @@ final class SupportDiagnosticsSignalTests: XCTestCase {
         XCTAssertTrue(body.contains("aucun contenu d’activité"))
     }
 
+    func testStallMonitorPreservesFrameAddressesForTheCurrentArchitecture() {
+        #if arch(x86_64)
+        // A translated XCTest process can use low stack addresses even for Intel code.
+        let stack: UInt = 0x0000_7FF7_BFFE_F920
+        XCTAssertEqual(SupportStallMonitor.frameAddress(stack), stack)
+        #elseif arch(arm64)
+        XCTAssertEqual(SupportStallMonitor.frameAddress(0xABCD_0001_2345_6780), 0x0000_0001_2345_6780)
+        #endif
+    }
+
     @inline(never) static func stallTestBlockingWork() { usleep(300_000) }
 
     func testStallMonitorNamesTheAppFrameThatBlockedMain() throws {
