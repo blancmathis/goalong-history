@@ -373,7 +373,13 @@
 
     /// A page's hosting view. Out of the window it is frozen: no update is run even if SwiftUI asks for one.
     final class DashboardKeptHost: NSHostingView<AnyView> {
-        var frozen = false
+        var frozen = false {
+            didSet {
+                // AppKit can clear the pending layout even when our frozen host
+                // skipped it. Refresh the observed values on the first frame back.
+                if oldValue && !frozen { needsLayout = true }
+            }
+        }
         let gate = KeptPageGate()
         /// What its root was built from: a new root is given only when one of them changes.
         var inputs: any Equatable = 0

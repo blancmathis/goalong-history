@@ -272,7 +272,11 @@ never `0.0.0.0`, a `utun` or a `bridge`, port 47735 (Goalong Dev: 47736). It fol
 (checked every 30 s); without a private address nothing listens. Only private peers are served.
 - Encryption: TLS 1.2 or later, with a self-signed ECDSA P-256 certificate made once on the Mac
   (common name « Goalong <name of the Mac> », 10 years, written in DER by `PhoneLinkTLS.swift`). Its key is
-  made in the login keychain, not extractable, and never leaves it. Tests use a keychain of their own.
+  generated in the login keychain with extraction disabled. On macOS versions before 26 the file
+  keychain also requires the sensitive flag at generation, set by the small `GoalongPhoneKey` compatibility
+  target. The listener refuses an existing identity that lacks the required protection and leaves the
+  pairing intact. Tests use a separate disposable keychain and check that private key export fails both
+  at creation and after reloading the same certificate.
 - The pairing QR code carries the SHA-256 of the certificate (`tls=`, 64 hex digits). The Android app
   pins it: any other certificate is refused, with no system authority and no name check. The code is
   shown only on the Mac, so a machine on the same Wi-Fi cannot get it.

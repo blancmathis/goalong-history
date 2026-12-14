@@ -3400,3 +3400,43 @@ settings/non-enregistre--   # La recherche reste au-dessus du bandeau de modific
 settings/chatgpt--   # Les valeurs des lignes disposent de la hauteur de leur texte
 settings/chatgpt-consentement--   # Même alignement quand l’analyse est autorisée
 settings/connexions--   # Même alignement des états de connexion
+
+# Concentration
+concentration-maintenant/plan-du-jour--   # Prochaine action, agenda et bilan précèdent la liste des actions du jour
+concentration-maintenant/reglages--   # Les réglages de séance se déplient sous les engagements et les séances
+concentration-maintenant/reglages-jour-choisi--   # Le choix des jours du bilan reste visible dans les réglages dépliés
+concentration-maintenant/verrouille--   # Le plan du jour surplombe le minuteur et le verrou de la séance
+concentration-maintenant/vide--   # L’invitation à ajouter une première action précède la séance libre
+concentration-panneaux/feuille-bilan--   # « Fait » est présélectionné pour l’action terminée lors de la revue de séance
+concentration-panneaux/revue-sans-mesure--   # Le message distingue la suspension de l’enregistrement d’une lecture indisponible
+
+# Barre des menus
+menubar/repos--   # Le fil de la journée dessine les segments dans un même Canvas, y compris en contraste renforcé
+menubar/pause--   # Même tracé des activités déjà enregistrées avant la pause
+menubar/permission-manquante--   # Même tracé sous l’avertissement de permission
+menubar/seances-preparees--   # Même tracé sous les séances préparées
+menubar/focus-indisponible--   # Même tracé quand Concentration est indisponible
+menubar/ambiance-chargement--   # Même tracé pendant le chargement du son
+menubar/ambiance-erreur--   # Même tracé en cas d’erreur de lecture du son
+menubar/ecran-rouge-allume--   # Panneau compact avec intensité, luminosité et lien vers les règles du filtre actif
+menubar/ecran-rouge-eteint--   # Les mêmes commandes gardent leur place et leur hauteur quand le filtre est éteint
+
+# Informations sur les données, visibles en bas de page
+mon-travail/classement-avec-donnees--   # Détail dépliable des champs envoyés au classement
+mon-travail/reponses-et-usage--   # Même détail sous les réponses et l’usage du classement
+mon-travail/vide--light--full.png   # Détail du classement disponible avant la première réponse, en bas de page
+mon-travail/vide--dark--full.png   # Même ligne en bas de page en mode sombre
+temps-ecran/importe--light--full.png   # Emplacement de l’usage du téléphone entre les données Apple et les sources
+temps-ecran/importe--dark--full.png   # Même espacement avant les sources en mode sombre
+
+# Listes, protection et écrans de blocage
+programme/feuille-liste--   # Réglages du préavis, du sursis et des boutons proposés pendant le blocage
+programme/feuille-liste-verrouillee--   # Choix de l’action à l’ouverture et explication sous les restrictions du verrou
+programme/feuille-liste-limite-douce--   # Préavis et sursis activés avec durée et sites autorisés
+programme/protection-mot-de-passe--   # Ajout d’un mot de passe nommé sous le mot de passe de blocage
+programme/protection-mots-de-passe-nommes--   # Ligne dédiée à chaque mot de passe nommé avec son état
+blocking-surfaces/avis-limite-douce--   # Préavis indiquant la liste et le temps restant avant la limite
+blocking-surfaces/couverture-code-saisie--   # Saisie du code et choix de durée sur l’app recouverte
+blocking-surfaces/voile-code-boutons--   # Raccourcis autorisés et accès au code sur un site bloqué
+blocking-surfaces/voile-quota-sursis--   # Sursis unique et pauses restantes après épuisement du quota
+blocking-surfaces/voile-sursis-sites--   # Précision sur les sites accessibles pendant le sursis

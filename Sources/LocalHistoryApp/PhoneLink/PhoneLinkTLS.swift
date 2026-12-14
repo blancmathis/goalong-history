@@ -1,6 +1,7 @@
 #if os(macOS)
 import CryptoKit
 import Foundation
+import GoalongPhoneKey
 import Security
 
 /// T-c1 P: the identity of the Wi-Fi listener (TLS). A self-signed ECDSA P-256 certificate, made once by Goalong.
@@ -53,6 +54,13 @@ final class PhoneLinkTLSIdentityStore: @unchecked Sendable {
               let attributes = SecKeyCopyAttributes(key) as? [String: Any],
               attributes[kSecAttrIsExtractable as String] as? Bool == false else {
             throw PhoneLinkTLSError.keychain("protection de la clé privée non confirmée")
+        }
+        // Earlier file keychains need both flags. Keep the existing identity
+        // intact if it cannot be used safely, including after an OS downgrade.
+        if #unavailable(macOS 26) {
+            guard attributes[kSecAttrIsSensitive as String] as? Bool == true else {
+                throw PhoneLinkTLSError.keychain("cette clé Wi-Fi nécessite une version plus récente de macOS")
+            }
         }
         cached = value
         return value
@@ -127,30 +135,46 @@ final class PhoneLinkTLSIdentityStore: @unchecked Sendable {
         SecItemDelete(key as CFDictionary)
     }
 
+    private func signingKeys() throws -> (privateKey: SecKey, publicKey: SecKey) {
+        if #available(macOS 26, *) {
+            // The file keychain uses the top-level application tag and extraction policy.
+            var attributes: [String: Any] = [
+                kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
+                kSecAttrKeySizeInBits as String: 256,
+                kSecAttrLabel as String: label,
+                kSecAttrIsPermanent as String: true,
+                kSecAttrApplicationTag as String: tag,
+                kSecAttrIsExtractable as String: false,
+                kSecPrivateKeyAttrs as String: [
+                    kSecAttrIsExtractable as String: false,
+                    kSecAttrIsSensitive as String: true,
+                ],
+            ]
+            store(&attributes)
+            var error: Unmanaged<CFError>?
+            guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
+                throw PhoneLinkTLSError.keychain("clé \(error.map { CFErrorGetCode($0.takeRetainedValue()) } ?? 0)")
+            }
+            guard let publicKey = SecKeyCopyPublicKey(privateKey) else {
+                removeAll(); throw PhoneLinkTLSError.keychain("clé publique")
+            }
+            return (privateKey, publicKey)
+        }
+        var pub: SecKey?, priv: SecKey?
+        let status = GoalongCreatePhoneKeyPair(keychain, tag as CFData, &pub, &priv)
+        guard status == errSecSuccess, let privateKey = priv, let publicKey = pub else {
+            throw PhoneLinkTLSError.keychain("clé \(status)")
+        }
+        return (privateKey, publicKey)
+    }
+
     private func create() throws -> PhoneLinkTLSIdentity {
         removeAll()
-        var attributes: [String: Any] = [
-            kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-            kSecAttrKeySizeInBits as String: 256,
-            // The file keychain reads the tag and extraction policy at the top level.
-            kSecAttrLabel as String: label,
-            kSecAttrIsPermanent as String: true,
-            kSecAttrApplicationTag as String: tag,
-            kSecAttrIsExtractable as String: false,
-            kSecPrivateKeyAttrs as String: [
-                kSecAttrIsExtractable as String: false,
-                kSecAttrIsSensitive as String: true,
-            ],
-        ]
-        store(&attributes)
-        var error: Unmanaged<CFError>?
-        guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
-            throw PhoneLinkTLSError.keychain("clé \(error.map { CFErrorGetCode($0.takeRetainedValue()) } ?? 0)")
-        }
-        guard let publicKey = SecKeyCopyPublicKey(privateKey),
-              let point = SecKeyCopyExternalRepresentation(publicKey, nil) as Data? else {
+        let (privateKey, publicKey) = try signingKeys()
+        guard let point = SecKeyCopyExternalRepresentation(publicKey, nil) as Data? else {
             removeAll(); throw PhoneLinkTLSError.keychain("clé publique")
         }
+        var error: Unmanaged<CFError>?
         let now = Date() // wall: certificate validity, never shown
         let tbs = PhoneLinkCertificate.tbs(publicKey: point, commonName: commonName(), serial: PhoneLinkCertificate.randomSerial(),
                                            notBefore: now.addingTimeInterval(-86_400),

@@ -94,21 +94,34 @@ import XCTest
         let rig = try rig(.history)
         defer { close(rig) }
         let host = try XCTUnwrap(rig.window.contentView)
-        func displayedDate() throws -> String {
-            host.layoutSubtreeIfNeeded()
-            let calendar = try XCTUnwrap(ViewSwitchAX.first(in: host) { $0 == "Choisir un jour" })
-            return try XCTUnwrap(ViewSwitchAX.read(calendar, "accessibilityValue") as? String)
+        func checkDate(_ expected: Date, line: UInt = #line) {
+            XCTAssertEqual(rig.model.navigationStore.selectedDay, expected, line: line)
+            let label = expected.formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(GoalongUIFormat.locale))
+            // The accessibility tree of a remounted hosting view can be a frame
+            // behind the selection. Require the exact new date after that refresh.
+            let deadline = Date().addingTimeInterval(1)
+            var displayed: String?
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                host.displayIfNeeded()
+                displayed = ViewSwitchAX.first(in: host) { $0 == "Choisir un jour" }
+                    .flatMap { ViewSwitchAX.read($0, "accessibilityValue") as? String }
+                if displayed == label { break }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+            } while Date() < deadline
+            XCTAssertEqual(displayed, label, line: line)
         }
 
         let today = rig.model.navigationStore.selectedDay
-        let initial = try displayedDate()
+        let yesterday = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: -1, to: today))
+        checkDate(today)
         XCTAssertTrue(press(rig, left))
-        XCTAssertNotEqual(try displayedDate(), initial)
+        checkDate(yesterday)
         rig.model.selectSection(.settings)
         host.layoutSubtreeIfNeeded()
         rig.model.selectDay(today)
         rig.model.selectSection(.history)
-        XCTAssertEqual(try displayedDate(), initial)
+        checkDate(today)
     }
 
     func testArrowsOnActiviteReachThePageAndStayOffOtherPages() throws {

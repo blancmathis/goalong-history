@@ -18,6 +18,7 @@ var appDependencies: [Target.Dependency] = [
     "LocalHistoryQueryCLI",
     "GoalongGuardCore",
     "GoalongMenuBarRelay",
+    .target(name: "GoalongPhoneKey", condition: .when(platforms: [.macOS])),
     .product(name: "Sparkle", package: "Sparkle"),
 ]
 let appExcludes: [String] = [
@@ -78,6 +79,10 @@ let package = Package(
         ),
         // T-048 C4: the menu bar icon under a second bundle id when Control Centre blocks the app's own.
         .target(name: "GoalongMenuBarRelay", path: "Sources/GoalongMenuBarRelay"),
+        .target(
+            name: "GoalongPhoneKey",
+            linkerSettings: [.linkedFramework("Security", .when(platforms: [.macOS]))]
+        ),
         .executableTarget(
             name: "GoalongMenuBarHelper",
             dependencies: ["GoalongMenuBarRelay"],

@@ -8,9 +8,9 @@
         var bodyProbe = DashboardBodyProbe("historique")
         private let model: DashboardViewModel
         @ObservedObject private var navigationStore: DashboardNavigation
-        // The dashboard passes the selected day by value in DashboardPageInputs.
-        // A kept page can miss the publication while it is out of the window.
-        private let day: Date
+        // Keyboard changes can arrive before the dashboard replaces the page's root.
+        // Read the same live selection for the calendar, the active tab and the other sources.
+        private var day: Date { navigationStore.selectedDay }
         @ObservedObject var runtimeStore: DashboardRuntimeState
         @ObservedObject var snapshotStore: DashboardSnapshotStore
         @ObservedObject private var agents: AgentActivityRuntime
@@ -22,7 +22,6 @@
             let deviceStore = model.deviceStore, navigationStore = model.navigationStore
             self.model = model
             _navigationStore = ObservedObject(wrappedValue: navigationStore)
-            day = navigationStore.selectedDay
             _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
             _snapshotStore = ObservedObject(wrappedValue: model.snapshotStore)
             _agents = ObservedObject(wrappedValue: model.agentActivityRuntime)

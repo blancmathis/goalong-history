@@ -124,11 +124,21 @@ import XCTest
         XCTAssertEqual(SecIdentityCopyPrivateKey(first.identity, &key), errSecSuccess)
         // Do not let XCTest print even a test key on failure.
         let privateKey = try XCTUnwrap(key)
+        let attributes = try XCTUnwrap(SecKeyCopyAttributes(privateKey) as? [String: Any])
+        if #unavailable(macOS 26) {
+            XCTAssertEqual(attributes[kSecAttrIsSensitive as String] as? Bool, true)
+        }
+        XCTAssertEqual(attributes[kSecAttrIsExtractable as String] as? Bool, false)
         XCTAssertTrue(SecKeyCopyExternalRepresentation(privateKey, nil) == nil, "the private key cannot be exported")
 
         // Another launch: the same certificate, so the phones already linked keep their pin.
         let again = PhoneLinkTLSIdentityStore(label: store.label, keychain: keychain, commonName: { "Autre nom" })
-        XCTAssertEqual(try again.identity().fingerprint, first.fingerprint)
+        let reloaded = try again.identity()
+        XCTAssertEqual(reloaded.fingerprint, first.fingerprint)
+        var storedKey: SecKey?
+        XCTAssertEqual(SecIdentityCopyPrivateKey(reloaded.identity, &storedKey), errSecSuccess)
+        XCTAssertTrue(SecKeyCopyExternalRepresentation(try XCTUnwrap(storedKey), nil) == nil,
+                      "the stored key must remain protected after reopening the identity")
     }
 
     func testTheMembersKeychainIsNeverUsedByTests() {
