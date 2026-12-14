@@ -76,10 +76,22 @@ final class PersoRollbackTests: XCTestCase {
     func testAParentEndingAfterTheRollbackStillGetsItsSuccessor() throws {
         let parent = try spawn()
         var oldApp: Int32?
-        let subject = rollback(parent: parent, candidates: { [] }, parentAlive: { [unowned self] in isAlive(parent) }, open: {
+        var subject = rollback(parent: parent, candidates: { [] }, parentAlive: { [unowned self] in isAlive(parent) }, open: {
+            XCTAssertFalse(self.isAlive(parent), "the parent must have exited before reopening")
             oldApp = try? self.spawn(); return oldApp
         })
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { [unowned self] in note("parent ends"); kill(parent, SIGKILL) }
+        // End the parent on the first wait after restore. A wall-clock timer can fire during
+        // the initial scans on a busy runner. The order of endLease and report stays under test.
+        let pause = subject.pause
+        var exitRequested = false
+        subject.pause = { [unowned self] interval in
+            if !exitRequested && entries.contains("restore") {
+                exitRequested = true
+                note("parent ends")
+                XCTAssertEqual(kill(parent, SIGKILL), 0)
+            }
+            pause(interval)
+        }
         let outcome = subject.run()
         XCTAssertEqual(outcome, .reopened(try XCTUnwrap(oldApp)))
         XCTAssertEqual(entries, ["restore", "endLease", "report true", "parent ends", "open"])
