@@ -16,7 +16,7 @@ concurrency:
 jobs:
   # Keep the required check name. The merge tree is tested only on this runner.
   prepare:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       LOCALHISTORY_VERSION: 0.6.0-ci

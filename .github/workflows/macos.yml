@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   build-test-package:
-    runs-on: macos-15
+    # Use the Intel pool for PRs. Pushes to main exercise Apple Silicon.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
