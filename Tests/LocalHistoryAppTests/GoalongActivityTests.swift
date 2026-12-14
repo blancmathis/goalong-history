@@ -45,6 +45,25 @@ final class GoalongActivityTests: XCTestCase {
         XCTAssertEqual(DashboardSection.analytics.simpleTitle, "Activité")
     }
 
+    func testSharingWaitsForObservationsFromTheSelectedDay() {
+        let selection = GoalongActivityNavigation(day: date(20), now: date(20), calendar: calendar)
+        let example = GoalongAnalyticsPreview.make(ending: date(20), count: 1, calendar: calendar, now: date(20))
+        func payload(_ period: GoalongLocalAnalytics.Period) -> GoalongAnalyticsPayload {
+            .init(current: period, previous: .init(days: []), cards: [], archiveNotice: nil, updatedAt: date(20))
+        }
+        func reason(_ data: GoalongAnalyticsPayload?, paused: Bool = false, failed: Bool = false) -> String? {
+            selection.shareBlockedReason(payload: data, paused: paused, readFailed: failed, calendar: calendar)
+        }
+        XCTAssertNotNil(reason(nil))
+        XCTAssertNotEqual(reason(nil, failed: true), reason(nil))
+        XCTAssertNotNil(reason(example))
+        XCTAssertNotNil(reason(payload(example.previous)))
+        XCTAssertNotNil(reason(payload(example.current), paused: true))
+        let empty = GoalongLocalAnalytics.build(events: [], day: date(20), now: date(21), calendar: calendar)
+        XCTAssertNotNil(reason(payload(.init(days: [empty]))))
+        XCTAssertNil(reason(payload(example.current)))
+    }
+
     func testDefaultPeriodIsDay() {
         XCTAssertEqual(GoalongActivityNavigation(day: date(20), calendar: calendar).period, 1)
         XCTAssertEqual(GoalongActivityNavigation(day: date(20), period: 999, calendar: calendar).period, 1)

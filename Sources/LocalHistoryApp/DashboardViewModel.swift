@@ -531,11 +531,16 @@ import AppleScreenTime
             return true
         }
 
-        /// Opens Réglages on one pane. `selectSection(.settings)` resets the pane, so it is set after.
+        /// Settings listens to the pane and Find requests, independently of day and sidebar changes.
+        var settingsRoute: DashboardNavigation.SettingsRoute { navigationStore.settingsRoute }
+
+        /// Only a sidebar click should reset the current pane to home.
         func openSettingsPane(_ pane: SettingsPane) {
-            selectSection(.settings)
+            if selectedSection != .settings { selectSection(.settings) }
             settingsPane = pane
         }
+
+        func reviewOnboarding() { showWelcome = true }
 
         /// Lot 2a (11): the last main page, read again when the window reopens.
         static let lastPageKey = "goalong.dashboard.lastPage"

@@ -8,7 +8,7 @@
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.isFocused) private var isFocused
         @Environment(\.controlSize) private var controlSize
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
         @State private var isHovered = false
 
         func makeBody(configuration: Configuration) -> some View {

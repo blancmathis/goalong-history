@@ -519,7 +519,8 @@ struct FocusPlanChip: View {
             HStack(alignment: .center, spacing: 12) {
                 if !lists.isEmpty {
                     BlockingIconCluster(lists: lists, size: 20, limit: 6, overflowFont: 12)
-                    Text(blockingWords).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
+                    Text(blockingWords).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 12)
                 if locked {
@@ -530,15 +531,17 @@ struct FocusPlanChip: View {
                         Button(phase.isWork ? "Passer au repos" : "Reprendre le travail") { act { try controller.skipPhase() } }
                             .accessibilityIdentifier("concentration-skip")
                     }
-                    Button("Arrêter") {
+                    Button("Arrêter la séance") {
                         // T-050 B1 correction 2: a session that carries a protected « Surveillance » asks its stop.
                         guard JevStopGate.confirm(action: "Arrêter la séance", step: JevStopGate.focusStep()) else { return }
                         act { try controller.stopSession(surveillanceConfirmed: true) }
                     }
-                        .accessibilityIdentifier("concentration-stop")
+                    .fixedSize()
+                    .accessibilityIdentifier("concentration-stop")
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("concentration-session")
     }
 

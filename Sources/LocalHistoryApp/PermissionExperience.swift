@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Combine
 import SwiftUI
 import LocalHistoryCore
 
@@ -294,13 +295,12 @@ extension Notification.Name {
         if resumedAfterRestart { progress.relaunches = max(1, progress.relaunches) }
         let available = status == .accessibility ? snapshot.accessibility
             : status == .inputMonitoring ? snapshot.inputMonitoringDirectlyGranted : false
-        let runtime = SupportDiagnosticsRuntime.shared.snapshot()
         advice = PermissionRecoveryAdvice.resolve(accessAvailable: available,
             observationPending: status == .fullDiskAccess ? false : snapshot.observationPending,
             stableInstallation: PermissionRepair.canResetInstallation(path: ProductIdentity.bundleURL.path),
             signatureValid: signatureValid,
             runningCopies: NSRunningApplication.runningApplications(withBundleIdentifier: PermissionRepair.bundleIdentifier).count,
-            identityChanged: status == .accessibility && runtime[.permissionIdentityChanged] == .flag(true),
+            identityChanged: status == .accessibility && SupportDiagnosticsRuntime.shared.permissionIdentityChanged,
             progress: progress)
     }
     private func reveal() { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }

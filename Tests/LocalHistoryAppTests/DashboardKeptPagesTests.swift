@@ -149,6 +149,58 @@ import XCTest
         }
     }
 
+    func testPageArrivalUsesOneLayerAndStopsWhenMotionIsOff() throws {
+        try GalleryRenderer.withPreparedApplication {
+            let source = Source(), counts = Counts()
+            let window = GalleryWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                                       styleMask: [.titled], backing: .buffered, defer: true)
+            window.isReleasedWhenClosed = false
+            defer { window.contentView = nil; window.close() }
+            func root(_ key: String, still: Bool = false, contrast: ColorSchemeContrast = .standard) -> some View {
+                Root(source: source, selected: key, counts: counts)
+                    .environment(\.goalongReduceMotion, still)
+                    .environment(\._colorSchemeContrast, contrast)
+            }
+            let host = DashboardWindowContent(rootView: root("a"))
+            window.contentView = host
+            spin(host)
+            let pages = try XCTUnwrap(Self.keptView(in: host))
+            let layer = try XCTUnwrap(pages.layer)
+            let key = DashboardKeptPagesView.arrivalKey
+            XCTAssertNil(layer.animation(forKey: key))
+
+            host.setRootView(root("b"))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertNil(pages.hosts["a"]?.superview)
+            XCTAssertTrue(pages.hosts["b"]?.superview === pages)
+            XCTAssertEqual(layer.opacity, 1)
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                XCTAssertNil(layer.animation(forKey: key))
+            } else {
+                let fade = try XCTUnwrap(layer.animation(forKey: key) as? CABasicAnimation)
+                XCTAssertEqual(fade.keyPath, "opacity")
+                XCTAssertEqual(fade.duration, 0.16, accuracy: 0.001)
+                XCTAssertTrue(fade.isRemovedOnCompletion)
+            }
+
+            // Same page, preference changed mid-flight. Then navigate with each opt-out.
+            host.setRootView(root("b", still: true))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertNil(layer.animation(forKey: key))
+            host.setRootView(root("a", still: true))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertNil(layer.animation(forKey: key))
+            host.setRootView(root("b", contrast: .increased))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertNil(layer.animation(forKey: key))
+            host.pagesWithoutAnimation = true
+            host.setRootView(root("a"))
+            host.layoutSubtreeIfNeeded()
+            XCTAssertNil(layer.animation(forKey: key))
+            XCTAssertEqual(pages.shownKey, "a")
+        }
+    }
+
     func testASecondaryPageIsReleasedOnceLeft() throws {
         try GalleryRenderer.withPreparedApplication {
             let source = Source(), counts = Counts()

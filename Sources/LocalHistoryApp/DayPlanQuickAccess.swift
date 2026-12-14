@@ -138,7 +138,7 @@ struct DayPlanRow: View {
     }
 }
 
-/// The two entries under Activity's period controls, plus the end-of-day sentence once the day is done.
+/// The two Activity shortcuts, plus the end-of-day sentence once the day is done.
 struct ActivityQuickAccessBar: View {
     var onPlan: (() -> Void)?
     var onRecap: (() -> Void)?

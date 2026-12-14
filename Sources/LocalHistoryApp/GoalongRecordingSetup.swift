@@ -57,7 +57,7 @@ enum GoalongRecordingSetup {
     static func profile(_ settings: DashboardSettingsDraft, visibleText: Bool) -> String {
         let count = enabledCount(settings, visibleText: visibleText)
         if count == 8 { return "Complet, 8/8" }
-        if count == 0 { return "Applications seules" }
+        if count == 0 { return settings.captureCallPresence ? "Applications, durées et appels" : "Applications et durées" }
         return "Personnalisé, \(count)/8"
     }
 }
@@ -290,23 +290,29 @@ struct GoalongRecordingCoverageNotice: View {
     @AppStorage(ActivityAnalysisPreferences.richContextEnabledKey) private var visibleText = false
     @AppStorage(GoalongRecordingCoverageNotice.dismissedProfileKey) private var dismissedProfile = ""
     private var count: Int { GoalongRecordingSetup.enabledCount(settingsStore.appliedSettings, visibleText: visibleText) }
-    private var profile: String { GoalongRecordingSetup.profile(settingsStore.appliedSettings, visibleText: visibleText) }
+    // Keep an acknowledgement made before the zero-detail profile was renamed.
+    private var dismissalID: String {
+        count == 0 ? "Applications seules" : GoalongRecordingSetup.profile(settingsStore.appliedSettings, visibleText: visibleText)
+    }
     var body: some View {
-        if !hidden && consents.isEnabled(.localComputerHistory) && count < 8 && !(dismissible && dismissedProfile == profile) {
+        if !hidden && consents.isEnabled(.localComputerHistory) && count < 8 && !(dismissible && dismissedProfile == dismissalID) {
             // A note is a tinted block without a border (DESIGN §8).
             HStack(spacing: 16) {
                 HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(count == 0 ? "Seules les applications sont enregistrées" : "Suivi personnalisé, \(count)/8 types de détails")
+                        Text(count == 0 ? GoalongRecordingSetup.profile(settingsStore.appliedSettings, visibleText: visibleText)
+                                        : "Suivi personnalisé, \(count)/8 types de détails")
                             .font(.system(size: 13, weight: .semibold))
-                        Text("Selon vos choix, une partie des interactions et des textes n’est pas enregistrée. Les durées et les applications restent mesurées.")
+                        Text(count == 0
+                             ? "Les interactions, les titres de fenêtres, les adresses et le texte affiché ne sont pas enregistrés."
+                             : "Selon vos choix, une partie des interactions et des textes n’est pas enregistrée. Les durées et les applications restent mesurées.")
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     GoalongCompleteRecordingButton(model: model)
                     if dismissible {
-                        Button { dismissedProfile = profile } label: {
+                        Button { dismissedProfile = dismissalID } label: {
                             Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(LHTheme.secondaryText)
                         }
                         .buttonStyle(LHQuietButtonStyle())

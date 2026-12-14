@@ -28,7 +28,25 @@ LOG
 out="$(python3 "$ROOT/scripts/skip_report.py" "$dir/noskip.log" --allowlist "$dir/allow.txt")" || { echo "zero-skip summary rejected" >&2; exit 1; }
 [[ "$out" == *"0 skipped of 5 executed"* ]] || { echo "bad zero-skip report: $out" >&2; exit 1; }
 printf '\t Executed 1 test, with 1 failure (0 unexpected) in 0.1 (0.1) seconds\n' > "$dir/one.log"
-python3 "$ROOT/scripts/skip_report.py" "$dir/one.log" --allowlist "$dir/allow.txt" | grep -q "0 skipped of 1 executed (1 failures)" || { echo "singular summary not parsed" >&2; exit 1; }
+python3 "$ROOT/scripts/skip_report.py" "$dir/one.log" --allowlist "$dir/allow.txt" | grep -q "0 skipped of 1 executed (1 failure)" || { echo "singular summary not parsed" >&2; exit 1; }
+# An earlier failure must survive a passing last bundle. Count only the root summaries.
+cat > "$dir/bundles.log" <<'LOG'
+Test Suite 'All tests' started at 10:00.
+Test Case '-[Mod.Known testOptIn]' skipped (0.001 seconds).
+Test Suite 'Mod.xctest' failed at 10:01.
+	 Executed 3 tests, with 1 test skipped and 1 failure (0 unexpected) in 0.1 (0.1) seconds
+Test Suite 'All tests' failed at 10:01.
+	 Executed 3 tests, with 1 test skipped and 1 failure (0 unexpected) in 0.1 (0.1) seconds
+Test Suite 'All tests' started at 10:02.
+Test Suite 'All tests' passed at 10:03.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.1 (0.1) seconds
+LOG
+out="$(python3 "$ROOT/scripts/skip_report.py" "$dir/bundles.log" --allowlist "$dir/allow.txt")"
+[[ "$out" == *"1 skipped of 8 executed (1 failure)"* ]] || { echo "bad bundle totals: $out" >&2; exit 1; }
+echo "Test Suite 'Selected tests' started at 10:04." >> "$dir/bundles.log"
+if python3 "$ROOT/scripts/skip_report.py" "$dir/bundles.log" --allowlist "$dir/allow.txt" 2>"$dir/incomplete.err"; then
+  echo "an incomplete last bundle was accepted" >&2; exit 1
+fi
 echo "incomplete run" > "$dir/short.log"
 if python3 "$ROOT/scripts/skip_report.py" "$dir/short.log" --allowlist "$dir/allow.txt" 2>/dev/null; then
   echo "a log without a summary was accepted" >&2; exit 1

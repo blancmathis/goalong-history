@@ -1,8 +1,55 @@
 #if os(macOS)
     import SwiftUI
 
-    /// Stable day navigation shared by the two daily reading surfaces.
-    struct DayNavigationHeader: View {
+    /// Keep a single calendar and a single segmented control alive across window resizes.
+    /// Only the second group wraps, so neither the arrow under the pointer nor keyboard focus moves.
+    struct DayNavigationRow: Layout {
+        private let gap: CGFloat = 12
+        /// A title, its subtitle and the optional explanation for a disabled share button.
+        static let headingHeight: CGFloat = 58
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard subviews.count == 2 else { return .zero }
+            let date = subviews[0].sizeThatFits(.unspecified)
+            let choices = subviews[1].sizeThatFits(.unspecified)
+            let together = date.width + gap + choices.width
+            let available = proposal.width ?? together
+            let width = available.isFinite ? max(available, date.width, choices.width) : together
+            let height = together <= width ? max(date.height, choices.height) : date.height + gap + choices.height
+            return CGSize(width: width, height: height)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            guard subviews.count == 2 else { return }
+            let date = subviews[0].sizeThatFits(.unspecified)
+            let choices = subviews[1].sizeThatFits(.unspecified)
+            let together = date.width + gap + choices.width <= bounds.width
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: together ? bounds.midY : bounds.minY + date.height / 2),
+                              anchor: .leading, proposal: .unspecified)
+            subviews[1].place(at: CGPoint(x: together ? bounds.maxX - choices.width : bounds.minX,
+                                         y: together ? bounds.midY : bounds.minY + date.height + gap + choices.height / 2),
+                              anchor: .leading, proposal: .unspecified)
+        }
+    }
+
+    /// The two pages share positions and hit targets, but keep their own day/period stepping rules.
+    struct DashboardDateControls: View {
+        let picker: DateSelectionControl
+        let onToday: () -> Void
+
+        var body: some View {
+            HStack(spacing: 8) {
+                picker
+                Button("Aujourd’hui", action: onToday)
+                    .modifier(GoalongHeaderButtonState(enabled: !GoalongToday.isToday(picker.date)))
+                    .help("Revenir à aujourd’hui (T)")
+                    .accessibilityIdentifier("\(picker.identifierPrefix ?? "day")-today")
+            }
+            .controlSize(.regular)
+        }
+    }
+
+    struct DayNavigationHeader<Sources: View>: View {
         let title: String
         let day: Date
         let isRefreshing: Bool
@@ -11,8 +58,8 @@
         var sharingEnabled = true
         /// Why sharing is grey; nil keeps the preview wording.
         var sharingDisabledReason: String? = nil
+        @ViewBuilder var sources: () -> Sources
 
-        /// Same order as Activité: Actualiser then Partager beside the title, the day on the line below.
         var body: some View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .firstTextBaseline, spacing: 16) {
@@ -20,9 +67,16 @@
                     Spacer(minLength: 8)
                     actions
                 }
-                DateSelectionControl(date: day, onChange: onSelectDay)
-                    .controlSize(.regular)
+                .frame(minHeight: DayNavigationRow.headingHeight, alignment: .top)
+                DayNavigationRow {
+                    DashboardDateControls(
+                        picker: DateSelectionControl(date: day, onChange: onSelectDay, identifierPrefix: "history",
+                                                     showsToday: false, stableWidth: true),
+                        onToday: { onSelectDay(GoalongToday.now) })
+                    sources()
+                }
             }
+            .frame(maxWidth: LHTheme.pageWidth, alignment: .leading)
             .padding(.horizontal, LHTheme.pageInset)
             .padding(.top, 28).padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -32,7 +86,7 @@
         private var heading: some View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).goalongPageTitle()
-                Text(day.formatted(.dateTime.weekday(.wide).locale(Locale(identifier: "fr_FR"))).capitalized(with: Locale(identifier: "fr_FR")))
+                Text(day.formatted(.dateTime.weekday(.wide).locale(GoalongUIFormat.locale)).capitalized(with: GoalongUIFormat.locale))
                     .font(.system(size: 13))
                     .foregroundStyle(LHTheme.secondaryText)
             }
@@ -65,6 +119,7 @@
             Text(text).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 260, alignment: .trailing)
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 

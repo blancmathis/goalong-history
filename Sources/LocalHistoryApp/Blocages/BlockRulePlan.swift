@@ -179,10 +179,11 @@ enum BlockRulePlan {
     /// once (`confirmStop`, which passes it in `grant`), then every engine checks the grant itself; « Verrouillé » refuses.
     @MainActor static func apply(_ writes: Writes, blocking: BlockingController?, braise: BraiseController?,
                                  surveillance: JevSurveillanceStore? = nil, now: Date = Date(),
-                                 grant: RuleStopGrant = .shared,
+                                 grant suppliedGrant: RuleStopGrant? = nil,
                                  confirmStop: ((BlockLock) -> Bool)? = nil,
                                  confirmProfileStop: ((BlockLock, Set<UUID?>) -> Bool)? = nil,
                                  askPassword: ((String) -> String?)? = nil) -> String? {
+        let grant = suppliedGrant ?? .shared
         let confirmStop = confirmStop ?? { RuleStopGrant.confirm($0, grant: grant) }
         let confirmProfileStop = confirmProfileStop ?? { RuleStopGrant.confirm($0, keys: $1, grant: grant) }
         if !writes.jev.isEmpty, surveillance == nil { return "La surveillance n’a pas pu être enregistrée." }

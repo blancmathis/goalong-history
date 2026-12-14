@@ -219,6 +219,49 @@ import XCTest
         XCTAssertEqual(unpair.status, 401)
     }
 
+    func testDayLabelsFollowTheMacClockAtBothTimeChanges() throws {
+        let js = try pageRules()
+        js.evaluateScript("state.timeZone = 'Europe/Paris'")
+        func days(_ a: String, _ b: String) -> Int32? {
+            js.evaluateScript("dayOffset(new Date('\(a)'), new Date('\(b)'))")?.toInt32()
+        }
+        XCTAssertEqual(days("2026-03-29T22:15:00Z", "2026-03-28T23:15:00Z"), 1)
+        XCTAssertEqual(days("2026-10-24T22:15:00Z", "2026-10-25T23:15:00Z"), -1)
+        XCTAssertEqual(days("2026-10-25T22:45:00Z", "2026-10-24T22:15:00Z"), 0)
+    }
+
+    func testRefreshKeepsOneLinkAndOneDayAndDistinguishesUnreadablePlans() throws {
+        let script = try String(contentsOf: Self.sources.appendingPathComponent("page.js"), encoding: .utf8)
+        let start = try XCTUnwrap(script.range(of: "  function refresh()"))
+        let end = try XCTUnwrap(script.range(of: "  // MARK: pairing", range: start.upperBound..<script.endIndex))
+        let js = try pageRules()
+        js.evaluateScript("""
+            state.link = {}; state.plan = {day: 'yesterday'};
+            var mode = 'planUnavailable', calls = [], renders = 0;
+            function render() { renders++; }
+            function api(method, path) {
+              calls.push(path);
+              if (path === '/v1/status') return Promise.resolve({timeZone: 'UTC'});
+              if (path === '/v1/today') {
+                if (mode === 'replace') { state.link = {}; state.refreshing = true; }
+                return Promise.resolve({day: '2026-11-25'});
+              }
+              if (path === '/v1/block-lists') return Promise.resolve({lists: []});
+              return Promise.reject({code: mode, message: 'Réessayez.'});
+            }
+            """ + String(script[start.lowerBound..<end.lowerBound]))
+        js.evaluateScript("refresh()")
+        XCTAssertEqual(js.evaluateScript("calls.join(',')")?.toString(),
+                       "/v1/status,/v1/today,/v1/block-lists,/v1/plan?day=2026-11-25")
+        XCTAssertEqual(js.evaluateScript("state.planError")?.toString(), "Réessayez.")
+        XCTAssertTrue(js.evaluateScript("!state.plan && !state.planMissing && !state.offline && !state.refreshing").toBool())
+        js.evaluateScript("mode = 'notFound'; refresh()")
+        XCTAssertTrue(js.evaluateScript("!state.planError && state.planMissing && renders === 2").toBool())
+        js.evaluateScript("calls = []; mode = 'replace'; refresh()")
+        XCTAssertEqual(js.evaluateScript("calls.join(',')")?.toString(), "/v1/status,/v1/today")
+        XCTAssertTrue(js.evaluateScript("state.refreshing && renders === 2").toBool())
+    }
+
     // MARK: Asking for a list change (T-c1 O)
 
     func testTheChangeRulesOfThePage() throws {

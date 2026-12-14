@@ -52,6 +52,8 @@ final class GoalongDeviceUsageImportTests: XCTestCase {
             file(#"{"day":"2026-11-24","hours":[{"hour":24,"seconds":10}]}"#),
             file(#"{"day":"2026-11-24","hours":[{"hour":3,"seconds":3601}]}"#),
             file(#"{"day":"2026-02-30"}"#),
+            file(#"{"day":"２０２６-１１-２４"}"#),
+            file(#"{"day":"2026-11-٢٤"}"#),
             file(#"{"day":"2026-11-24","listUsage":[{"listId":"nope","seconds":10}]}"#),
             file(#"{"day":"2026-11-24","sites":[{"host":"a.example/path","seconds":10}]}"#),
             file(""),
@@ -67,6 +69,44 @@ final class GoalongDeviceUsageImportTests: XCTestCase {
         XCTAssertNotNil(run(file(#"{"day":"2026-11-24","pickups":99},{"day":"2026-11-25","pickups":-1}"#)).error)
         XCTAssertEqual(GoalongDeviceUsageStore.days(on: "2026-11-24", root: root).first?.pickups, 3, "a bad file leaves the old day")
         XCTAssertTrue(GoalongDeviceUsageStore.days(on: "2026-11-25", root: root).isEmpty)
+    }
+
+    func testDamagedDayIsNotUsedForDisplayOrQuotas() throws {
+        let day = "2026-11-24"
+        XCTAssertNil(run(file(#"{"day":"2026-11-24","screenOnSeconds":90000},{"day":"2026-11-23"}"#)).error)
+        let path = store.appendingPathComponent("pixel-11/\(day).json")
+        let original = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [String: Any])
+        XCTAssertEqual(GoalongDeviceUsageStore.days(on: day, root: root).first?.screenOnSeconds, 90_000)
+        let changes: [(String, Any)] = [
+            ("schema", 2), ("day", "2026-11-23"), ("screenOnSeconds", 1e40),
+            ("notifications", [["package": "one", "count": Int.max], ["package": "two", "count": 1]]),
+            ("listUsage", [["listId": UUID().uuidString, "seconds": -1]])
+        ]
+        for (key, value) in changes {
+            var damaged = original
+            damaged[key] = value
+            try JSONSerialization.data(withJSONObject: damaged).write(to: path)
+            XCTAssertTrue(GoalongDeviceUsageStore.days(on: day, root: root).isEmpty, key)
+            XCTAssertEqual(GoalongDeviceUsageStore.knownDevices(root: root).map(\.name), ["Pixel 11"], key)
+            XCTAssertEqual(GoalongDeviceUsageStore.days(on: "2026-11-23", root: root).count, 1)
+        }
+    }
+
+    func testBlockedSecondDestinationLeavesFirstDayAndNoTemporaryFiles() throws {
+        let original = file(#"{"day":"2026-11-24","pickups":3}"#)
+        XCTAssertNil(run(original).error)
+        let folder = store.appendingPathComponent("pixel-11")
+        let second = folder.appendingPathComponent("2026-11-25.json")
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: false)
+        let replacement = file(#"{"day":"2026-11-24","pickups":99},{"day":"2026-11-25","pickups":1}"#)
+        XCTAssertNotNil(run(replacement).error)
+        XCTAssertEqual(GoalongDeviceUsageStore.days(on: "2026-11-24", root: root).first?.pickups, 3)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["2026-11-24.json", "2026-11-25.json"])
+        try FileManager.default.removeItem(at: second)
+        try FileManager.default.createSymbolicLink(at: second, withDestinationURL: folder.appendingPathComponent("2026-11-24.json"))
+        XCTAssertNotNil(run(replacement).error)
+        XCTAssertTrue(GoalongDeviceUsageStore.days(on: "2026-11-25", root: root).isEmpty)
+        XCTAssertEqual(GoalongDeviceUsageStore.days(on: "2026-11-24", root: root).first?.pickups, 3)
     }
 
     func testReimportReplacesTheWholeDayOnly() throws {

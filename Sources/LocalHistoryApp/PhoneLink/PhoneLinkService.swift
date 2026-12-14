@@ -8,6 +8,7 @@ import LocalHistoryQueryCLI
 /// controllers, read the same way as the pages and the CLI.
 @MainActor final class PhoneLinkService {
     static let linkVersion = 1
+    static let usageStored = Notification.Name("GoalongPhoneUsageStored")
 
     struct Environment {
         /// Wall time: pairing expiry, `lastSeen`, `now`. Blocking dates come from the controller's own clock.
@@ -18,6 +19,8 @@ import LocalHistoryQueryCLI
         var blocking: @MainActor () -> BlockingController? = { BlockingRuntime.shared.controller }
         /// Where `device-usage/<appareil>/<jour>.json` lives (same folder as `goalong device-usage import`).
         var usageRoot: URL = AppPaths.applicationSupportDirectory
+        /// Read alongside uploads on the same actor. Tests can hold the read while the link changes.
+        var readUsage: @Sendable (String, URL) -> [GoalongDeviceUsageDay] = { GoalongDeviceUsageStore.days(on: $0, root: $1) }
         /// Writes one upload (tests watch the thread, or make it fail). Called off the main thread.
         var storeUsage: @Sendable (GoalongDeviceUsageImport, URL) throws -> Void = { try GoalongDeviceUsageStore.save($0, root: $1) }
         /// The day's plan (`goalong plan show`), nil when Concentration is off.
@@ -44,8 +47,8 @@ import LocalHistoryQueryCLI
     static let maximumWrongPasswordsPerDevice = 5
     static let wrongPasswordWindow: TimeInterval = 24 * 3600
     /// Upload days accepted around today (the phone's zone may be a day ahead of the Mac's).
-    static let usageDaysBack = 62
-    static let usageDaysAhead = 1
+    nonisolated static let usageDaysBack = 62
+    nonisolated static let usageDaysAhead = 1
     private var wrongPasswords: [String: [Date]] = [:]
     /// The last wait the password check answered: the same wait again is not a new try.
     private var lastPasswordWait: Date?
@@ -160,7 +163,7 @@ import LocalHistoryQueryCLI
         }
         switch (request.method, request.path) {
         case ("GET", "/v1/status"): return status(device)
-        case ("GET", "/v1/today"): return today(request)
+        case ("GET", "/v1/today"): return await today(request, device: device)
         case ("GET", "/v1/block-lists"): return blockLists()
         case ("POST", "/v1/device-usage"): return await deviceUsage(request, device: device)
         case ("POST", "/v1/requests"): return await release(request, device: device)
@@ -265,22 +268,28 @@ import LocalHistoryQueryCLI
         ])
     }
 
-    private func today(_ request: PhoneLinkRequest) -> PhoneLinkResponse {
+    private func today(_ request: PhoneLinkRequest, device: PhoneLinkDevice) async -> PhoneLinkResponse {
         let blocking = environment.blocking()
         blocking?.refresh(enforceLast: false)
         let todayKey = blocking?.todayUsage().day ?? GoalongDeviceUsageFile.dayString(environment.wallClock(), calendar: calendar)
         guard let day = Self.day(request.query["day"], today: todayKey) else {
             return .error(.badRequest, "day doit être une date AAAA-MM-JJ.")
         }
-        // One row per phone, even when it is imported under two ids (adb, then its own app).
-        let stored = GoalongDeviceUsageStore.onePerDevice(GoalongDeviceUsageStore.days(on: day, root: environment.usageRoot))
+        // Read between uploads, without holding the UI thread while opening every phone archive.
+        let stored = await usageWriter.days(on: day, root: environment.usageRoot, read: environment.readUsage)
+        // The owner can remove the phone, or link it again with a new token, during the read.
+        guard state.devices.contains(where: { $0.id == device.id && $0.tokenHash == device.tokenHash }) else {
+            return .error(.unauthorized, "Téléphone non relié, ou retiré sur le Mac : reliez-le de nouveau.")
+        }
         let devices = stored.map { value -> [String: Any] in
             ["id": value.device.id, "name": value.device.name, "platform": value.device.platform,
              "activeSeconds": Int(value.screenOnSeconds.rounded()), "asOf": value.generatedAt ?? value.importedAt]
         }
         let total = devices.reduce(0) { $0 + ($1["activeSeconds"] as? Int ?? 0) }
         var lists: [[String: Any]] = []
-        if let blocking, day == todayKey { lists = blocking.lists.map { todayRow($0, blocking: blocking) } }
+        if let blocking = environment.blocking(), day == todayKey, day == blocking.todayUsage().day {
+            lists = blocking.lists.map { todayRow($0, blocking: blocking) }
+        }
         return .json(["day": day, "devices": devices, "totalActiveSeconds": total, "lists": lists])
     }
 
@@ -399,6 +408,7 @@ import LocalHistoryQueryCLI
             }
         }
         onChange?()
+        NotificationCenter.default.post(name: Self.usageStored, object: nil)
         return .json(["accepted": true, "quotas": quotas])
     }
 
@@ -522,7 +532,8 @@ import LocalHistoryQueryCLI
             return .error(.badRequest, "day doit être une date AAAA-MM-JJ.")
         }
         let plan: FocusPlan?
-        do { plan = try environment.plan(day) } catch { return .error(.notFound, "Le plan de ce jour est illisible sur le Mac.") }
+        do { plan = try environment.plan(day) }
+        catch { return .error(.planUnavailable, "Le Mac n’a pas pu lire le programme de cette journée. Réessayez.") }
         guard let plan, !(plan.items.isEmpty && (plan.agenda?.slots ?? []).isEmpty && (plan.processes ?? []).isEmpty) else {
             return .error(.notFound, "Pas de plan pour ce jour.")
         }
@@ -575,6 +586,7 @@ import LocalHistoryQueryCLI
         func date(_ text: String) -> Date? {
             guard GoalongDeviceUsageFile.validDay(text) else { return nil }
             let parts = text.split(separator: "-").compactMap { Int($0) }
+            guard parts.count == 3 else { return nil }
             return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
         }
         guard let from = date(today), let to = date(day) else { return nil }
@@ -634,9 +646,13 @@ import LocalHistoryQueryCLI
     }
 }
 
-/// T-c1: reads and stores a phone's upload off the main thread, one upload at a time (an actor): 31 days are
-/// 31 `fsync`, and two uploads of the same phone never interleave.
+/// Serializes archive reads and uploads off the main thread. A 31-day upload includes 31 fsyncs,
+/// and a concurrent request for the day's totals must see a complete update.
 actor PhoneLinkUsageWriter {
+    func days(on day: String, root: URL, read: @Sendable (String, URL) -> [GoalongDeviceUsageDay]) -> [GoalongDeviceUsageDay] {
+        GoalongDeviceUsageStore.onePerDevice(read(day, root))
+    }
+
     enum Outcome: Sendable {
         case stored(GoalongDeviceUsageImport)
         /// What is wrong in the file, in French, without any path.

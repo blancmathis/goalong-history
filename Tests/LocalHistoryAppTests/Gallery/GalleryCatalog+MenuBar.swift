@@ -59,9 +59,11 @@ extension GalleryCatalog {
             },
             state("blocage-verrouille") { model in
                 // T-050 B2c: running rules with the page's stop: locked (no stop), typing (asked in the page).
-                model.live = [.init(id: "social", title: "Bloque Réseaux sociaux", detail: "En cours jusqu’à 16:34",
+                model.live = [.init(id: "social", title: "Bloque Réseaux sociaux",
+                                    detail: MenuBarPanelModel.LiveItem.status(lock: .locked, end: GalleryClock.at(16, 34), now: GalleryClock.at(9)),
                                     lock: .locked, stop: .none),
-                              .init(id: "news", title: "Bloque Actualités", detail: "En cours jusqu’à 12:00",
+                              .init(id: "news", title: "Bloque Actualités",
+                                    detail: MenuBarPanelModel.LiveItem.status(lock: .typing, end: GalleryClock.at(12), now: GalleryClock.at(9)),
                                     lock: .typing, stop: .page)]
             },
             // T-050 B2a: « Relancer la dernière séance », its shortcut and the prepared sessions in one click.

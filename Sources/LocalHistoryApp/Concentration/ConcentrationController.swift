@@ -280,14 +280,15 @@ struct FocusPanel: Equatable {
         plan = value; review = try store.review(day)
     }
     private func admit() throws { if storageFailed { throw FocusFailure.storageFailed } }
-    /// Clears the write latch only after the files read back cleanly. No write happens here.
+    /// Replay any interrupted change and clear the write latch only after the files read back cleanly.
     @discardableResult func retryStorage() -> Bool {
         guard storageFailed else { return true }
         defer { scheduleTimer() }
         let now = clock(), day = FocusCalendar.dayKey(now, calendar: calendar)
         lastStorageRetry = now
         do {
-            try store.recover(); try loadDay(day)
+            if let recoveredSettings = try store.recover() { settings = recoveredSettings }
+            try loadDay(day)
             sessionCache.removeAll()
             if day != currentDay { currentDay = day; promptState = FocusPromptState(day: day); measurementRefresh?() }
         } catch { return false }
@@ -1117,7 +1118,9 @@ extension ConcentrationController {
         let result = FocusDayPlanner.reflow(plan: value, now: clock())
         if result.agenda != value.agenda { value.previousAgenda = value.agenda; value.agenda = result.agenda }
         var messages = result.conflicts
-        if !result.unplaced.isEmpty { messages.append("\(result.unplaced.count) créneau(x) à replacer : la journée n’a pas été prolongée.") }
+        if !result.unplaced.isEmpty {
+            messages.append("\(FrenchCount.count(result.unplaced.count, "créneau", "créneaux")) à replacer. La journée n’a pas été prolongée.")
+        }
         if !messages.isEmpty { error = messages.joined(separator: " ") }
         return value
     }
@@ -1184,14 +1187,32 @@ extension ConcentrationController {
     }
     /// The agenda editor's Save: day, Jev context choice and repeated anchors apply together on Save only.
     /// Cancelling the editor never reaches this method, so a draft choice is never kept by Cancel.
-    func saveAgendaDraft(_ updated: FocusPlan, expectedRevision: Int, repeatTemplate: FocusAgenda?, usePlanContext: Bool) throws {
-        guard repeatTemplate?.validTemplate ?? true else { throw FocusFailure.invalidArgument }
-        try applyDayPlan(updated, expectedRevision: expectedRevision, reason: "Agenda préparé")
-        if usePlanContext != (settings.usePlanContext == true) {
-            var next = settings; next.usePlanContext = usePlanContext; try updateSettings(next)
+    func saveAgendaDraft(_ updated: FocusPlan, expectedRevision: Int, expectedGuideRevision: Int,
+                         repeatTemplate: FocusAgenda?, usePlanContext: Bool) throws {
+        try admit()
+        guard settings.effectiveGuideRevision == expectedGuideRevision else { throw FocusFailure.conflict }
+        guard repeatTemplate?.validTemplate ?? true,
+              repeatTemplate.map({ TimeZone(identifier: $0.timeZoneID) == calendar.timeZone }) ?? true else {
+            throw FocusFailure.invalidArgument
         }
-        if let repeatTemplate { try updateAgendaTemplate(repeatTemplate) }
-        else if settings.agendaTemplate != nil { try updateAgendaTemplate(nil) }
+        var next = settings
+        next.agendaTemplate = repeatTemplate
+        if usePlanContext != (settings.usePlanContext == true) { next.usePlanContext = usePlanContext }
+        guard next != settings else {
+            try applyDayPlan(updated, expectedRevision: expectedRevision, reason: "Agenda préparé")
+            return
+        }
+        let old = try plan(on: updated.day)
+        guard old.effectiveRevision == expectedRevision else { throw FocusFailure.conflict }
+        guard expectedGuideRevision < 1_000_000_000 else { throw FocusFailure.invalidArgument }
+        next.guideRevision = expectedGuideRevision + 1
+        // A day inherited from a template may have no file yet. Keep today's anchors even if
+        // the only edit is to stop repeating them tomorrow.
+        let value = try versioned(updated, replacing: old, actor: "member", reason: "Agenda préparé")
+        try saving { try store.savePlans([value], settings: next) }
+        settings = next
+        if value.day == currentDay { plan = value }
+        updateMeasures(); publishStatus(); scheduleTimer()
     }
     private func preparedStart(_ id: UUID, in source: FocusPlan) throws -> FocusPlan {
         guard var agenda = source.agenda, let i = agenda.slots.firstIndex(where: { $0.id == id }),

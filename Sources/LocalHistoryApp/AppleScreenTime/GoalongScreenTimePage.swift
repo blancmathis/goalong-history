@@ -67,7 +67,7 @@ struct GoalongScreenTimePage: View {
                     }.font(.system(size: 13))
                 } else {
                     emptyState
-                    GoalongPhoneUsageSection(day: navigationStore.selectedDay, refreshToken: nil)
+                    GoalongPhoneUsageSection(day: navigationStore.selectedDay, refreshToken: nil, selectDay: selectDay)
                 }
             }
             .frame(maxWidth: 1100)

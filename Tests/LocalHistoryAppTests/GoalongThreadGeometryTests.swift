@@ -55,6 +55,46 @@ final class GoalongThreadGeometryTests: XCTestCase {
         XCTAssertEqual(stretches[0].end, origin.addingTimeInterval(600))
     }
 
+    func testWeavePlacesTheLastHalfHourAt2330OnBothClockChanges() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
+        for (month, day) in [(3, 29), (10, 25)] {
+            let late = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 23, minute: 30)))
+            let interval = try XCTUnwrap(calendar.dateInterval(of: .day, for: late))
+            let active = GoalongLocalAnalytics.Segment(start: late, end: interval.end, kind: .work,
+                                                       application: "App", bundleIdentifier: nil, host: nil)
+            let value = GoalongLocalAnalytics.Day(date: interval.start, end: interval.end, state: .ready,
+                                                   segments: [active], eventCount: 1, classifierVersions: [])
+            XCTAssertEqual(GoalongThreadGeometry.sharedHours([value], calendar: calendar), 18...24)
+            let clock = GoalongThreadGeometry.WallClockAxis(day: value.date, calendar: calendar)
+            XCTAssertEqual(GoalongThreadGeometry.runs(value.segments, from: clock.origin, to: clock.origin.addingTimeInterval(86400),
+                                                       bins: 48, clock: clock), [.init(lower: 47, upper: 48, kind: .work)])
+            XCTAssertEqual(value.activeSeconds, 1800)
+        }
+    }
+
+    func testOnlyTheWeaveSplitsAContinuousSegmentAtTheClockChange() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
+        for (month, day) in [(3, 29), (10, 25)] {
+            let midnight = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day)))
+            let clock = GoalongThreadGeometry.WallClockAxis(day: midnight, calendar: calendar)
+            let change = try XCTUnwrap(clock.transition)
+            let segment = GoalongLocalAnalytics.Segment(start: change.addingTimeInterval(-1800), end: change.addingTimeInterval(1800),
+                                                        kind: .other, application: "App", bundleIdentifier: nil, host: nil)
+            let end = midnight.addingTimeInterval(86400)
+            let weave = GoalongThreadGeometry.runs([segment], from: midnight, to: end, bins: 48, clock: clock)
+            let dayThread = GoalongThreadGeometry.runs([segment], from: midnight, to: end, bins: 48)
+            if month == 3 {
+                XCTAssertEqual(weave, [.init(lower: 3, upper: 4, kind: .other), .init(lower: 6, upper: 7, kind: .other)])
+                XCTAssertEqual(dayThread, [.init(lower: 3, upper: 5, kind: .other)])
+            } else {
+                XCTAssertEqual(weave, [.init(lower: 4, upper: 6, kind: .other)])
+                XCTAssertEqual(dayThread, [.init(lower: 5, upper: 7, kind: .other)])
+            }
+        }
+    }
+
     func testSharedHoursCoverEveryDayOnWholeHoursAndAtLeastSixHours() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!

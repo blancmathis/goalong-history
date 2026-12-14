@@ -21,7 +21,7 @@
             /// True when a Goalong event lands in the panel's window or one opened from it (a click there keeps the panel open).
             var isInsidePanel: (NSEvent) -> Bool = { _ in false }
             /// Brings Goalong forward so the panel takes the keyboard.
-            var activate: () -> Void
+            var activate: @MainActor () -> Void
             /// True when the app in front shows a full-screen window. Activating Goalong there makes macOS hide
             /// the menu bar of that Space (seen 2026-11-24: `hideBackstopMenuBar` 30-40 ms after Goalong comes forward).
             var frontIsFullScreen: (NSRunningApplication?) -> Bool = { _ in false }

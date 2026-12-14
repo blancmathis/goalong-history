@@ -50,13 +50,13 @@ struct RecordingChoicesView: View {
     /// Locks the switches only, so each « En savoir plus » stays usable (R281-7). nil: locked when the view is disabled.
     var locked: Bool? = nil
     @Environment(\.isEnabled) private var environmentEnabled
-    private var isEnabled: Bool { !(locked ?? !environmentEnabled) }
+    private var isEnabled: Bool { environmentEnabled && locked != true }
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
-    /// Why the switches are locked. « Appels » is named only when it stays on (UI-12C, screens 24/44).
+    /// The saved preference for calls can be on, but the monitor also requires local recording.
     static func lockedReason(localRecordingOn: Bool, callsOn: Bool) -> String {
         guard !localRecordingOn else { return "Ces choix restent verrouillés tant que le fichier de réglages est illisible." }
         let reason = "Activez l’enregistrement de ce Mac pour modifier ces choix."
-        return callsOn ? reason + " « Appels » est une source à part : il reste allumé." : reason
+        return callsOn ? reason + " Votre choix pour « Appels » est conservé. Aucun appel n’est suivi." : reason
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -72,7 +72,9 @@ struct RecordingChoicesView: View {
             HStack {
                 Text("Applications et durées").font(.system(size: 13, weight: .medium))
                 Spacer()
-                Text("Toujours enregistré").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                Text(locked == true ? "Suivi désactivé" : "Pendant l’enregistrement")
+                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
             }
             Rectangle().fill(LHTheme.separator).frame(height: 1)
             signalGroup("Interactions", choices: choices([.clicks, .scrolling, .typing, .shortcuts]) + [calls])
@@ -111,14 +113,11 @@ struct RecordingChoicesView: View {
                                 Text(choice.title).font(.system(size: 13))
                                 GoalongHelpButton(text: choice.detail)
                                 Spacer(minLength: 8)
-                                if !isEnabled && choice.id == "calls" && choice.isOn.wrappedValue {
-                                    // Says on the row why this locked switch alone is on (UI-14, 24/44).
-                                    Text("Réglé à part, dans Appels").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
-                                }
                                 Toggle(choice.title, isOn: choice.isOn)
                                     .labelsHidden().toggleStyle(.goalongSwitchOnly).disabled(!isEnabled)
                                     .accessibilityIdentifier("recording-\(choice.id)")
                             }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .id("rec-\(choice.id)")
                         }
                     }
                 }

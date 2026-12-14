@@ -102,12 +102,13 @@
         var readableWhenDisabled = false
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.isFocused) private var isFocused
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
         @State private var isHovered = false
 
         func makeBody(configuration: Configuration) -> some View {
             configuration.label
                 .environment(\.goalongRowHovered, isHovered && isEnabled)
+                .environment(\.goalongRowPressed, configuration.isPressed && isEnabled)
                 .background(
                     !isEnabled ? Color.clear : configuration.isPressed ? LHTheme.pressedBackground
                         : selected ? LHTheme.selectionBackground : isHovered ? LHTheme.hoverBackground : .clear,
@@ -414,6 +415,8 @@
         var earliest: Date? = nil
         /// Days shown at once (7 or 28 in Activité): « précédent » stops when the period starts on `earliest` (R-265).
         var periodDays: Int = 1
+        /// On the dashboard the step arrows must not shift when the month or day gains a character.
+        var stableWidth = false
 
         var body: some View {
             HStack(spacing: 8) {
@@ -432,7 +435,8 @@
             HStack(spacing: 2) {
                 stepButton(-1, symbol: "chevron.left", label: previousLabel, identifier: "previous-period")
                     .disabled(Self.isAtEarliest(date, earliest: earliest, periodDays: periodDays))
-                GoalongCalendarButton(date: date, onChange: onChange, label: dateLabel, earliest: earliest)
+                GoalongCalendarButton(date: date, onChange: onChange, label: dateLabel, earliest: earliest,
+                                      minimumWidth: stableWidth ? (periodDays > 1 ? 152 : 112) : nil)
                     .accessibilityIdentifier(identifierPrefix.map { "\($0)-date-picker" } ?? "")
                 stepButton(1, symbol: "chevron.right", label: nextLabel, identifier: "next-period")
                     .disabled(GoalongToday.isToday(date))
@@ -464,7 +468,8 @@
                 if let onStep { onStep(direction) }
                 else if let day = Self.steppedDay(from: date, by: direction, now: GoalongToday.now, earliest: earliest) { onChange(day) }
             } label: {
-                Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).frame(width: 26, height: 24)
+                GoalongNavigationSymbol(symbol: symbol, direction: CGFloat(direction))
+                    .font(.system(size: 11, weight: .semibold)).frame(width: 26, height: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(LHNavigationButtonStyle(cornerRadius: 6))
@@ -484,8 +489,19 @@
         var accessibilityName = "Choisir un jour"
         /// First day with history: older days are not offered (M3, UI-17A).
         var earliest: Date? = nil
+        var minimumWidth: CGFloat? = nil
         @State private var showsCalendar = false
         @State private var calendarDate = GoalongToday.now
+        @Environment(\.goalongReduceMotion) private var reduceMotion
+
+        private var dateTransition: ContentTransition {
+            if reduceMotion { return .identity }
+            if #available(macOS 14, *) {
+                // Follow the date, including the 31 → 1 rollover, not the lexicographic order of the label.
+                return .numericText(value: date.timeIntervalSinceReferenceDate)
+            }
+            return .opacity
+        }
 
         private var calendarRange: ClosedRange<Date> {
             let now = GoalongToday.now
@@ -493,20 +509,25 @@
         }
 
         var body: some View {
+            let title = label ?? date.formatted(.dateTime.day().month(.abbreviated).year().locale(GoalongUIFormat.locale))
             Button {
                 calendarDate = date
                 showsCalendar.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    Text(label ?? date.formatted(.dateTime.day().month(.abbreviated).year().locale(GoalongUIFormat.locale)))
+                    Text(title)
                         .font(.system(size: 13, weight: .medium)).monospacedDigit()
+                        .contentTransition(dateTransition)
+                        .animation(reduceMotion ? nil : LHTheme.settle, value: title)
                     if chevron {
                         Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(LHTheme.secondaryText).accessibilityHidden(true)
+                            .rotationEffect(.degrees(showsCalendar ? 180 : 0))
+                            .animation(reduceMotion ? nil : LHTheme.settle, value: showsCalendar)
                     }
                 }
                 .fixedSize()
-                .padding(.horizontal, 8).frame(height: 24)
+                .padding(.horizontal, 8).frame(minWidth: minimumWidth).frame(height: 24)
                 .contentShape(Rectangle())
             }
             .buttonStyle(LHNavigationButtonStyle(cornerRadius: 6))

@@ -11,6 +11,7 @@ import SwiftUI
 struct PhoneLinkPage: View {
     @ObservedObject private var runtime = PhoneLinkRuntime.shared
     @State private var removing: PhoneLinkDevice?
+    @State private var usage: (day: String, seconds: [String: Int])?
     /// T-c1 P: which QR code when both ways listen (Tailscale first: it works away from home too).
     @State private var pairByWifi = false
 
@@ -25,7 +26,9 @@ struct PhoneLinkPage: View {
                     pairingGroup
                     webGroup
                 }
-                devicesGroup
+                TimelineView(.everyMinute) { tick in
+                    devicesGroup(now: GoalongToday.timeline(tick.date))
+                }
                 if runtime.removalNotSaved { removalNotSaved }
                 rightsGroup
             }
@@ -148,8 +151,9 @@ struct PhoneLinkPage: View {
 
     private var pairingGroup: some View {
         GoalongSettingsGroup(title: "Relier un téléphone") {
-            // The code lasts 10 min: looked at again every minute, so an expired code leaves the page by itself.
-            TimelineView(.everyMinute) { _ in
+            // Invalidate at expiry, including when a code was issued just after the minute tick.
+            let dates = [Date.distantPast] + (runtime.currentPairing.map { [$0.expires] } ?? [])
+            TimelineView(.explicit(dates)) { _ in
                 if let pairing = runtime.currentPairing {
                     pairingCard(pairing)
                 } else {
@@ -219,10 +223,10 @@ struct PhoneLinkPage: View {
 
     // MARK: Devices
 
-    private var devicesGroup: some View {
+    private func devicesGroup(now: Date) -> some View {
         let devices = runtime.devices
-        let now = GoalongToday.now
-        let seconds = devices.isEmpty ? [:] : runtime.screenSeconds(on: GoalongDeviceUsageFile.dayString(now))
+        let day = GoalongDeviceUsageFile.dayString(now)
+        let seconds = usage?.day == day ? usage?.seconds : nil
         return GoalongSettingsList(title: "Appareils reliés") {
             if devices.isEmpty {
                 Text("Aucun appareil relié.").font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
@@ -235,8 +239,8 @@ struct PhoneLinkPage: View {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(device.name).font(.system(size: 13, weight: .medium))
-                        Text(Self.deviceDetail(device, screenSeconds: seconds[device.id], now: now))
-                            .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(2)
+                        Text(Self.deviceDetail(device, screenSeconds: seconds?[device.id], now: now))
+                            .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 12)
                     Button("Retirer") { removing = device }.buttonStyle(LHSecondaryButtonStyle())
@@ -245,6 +249,12 @@ struct PhoneLinkPage: View {
                 .padding(.horizontal, LHTheme.cardInset).frame(minHeight: 56)
                 if device.id != devices.last?.id { GoalongRowDivider() }
             }
+        }
+        .taskWhenShown(id: "\(day)|\(runtime.revision)") {
+            guard !devices.isEmpty else { usage = nil; return }
+            let latest = await runtime.screenSeconds(on: day)
+            guard !Task.isCancelled else { return }
+            usage = (day, latest)
         }
     }
 
@@ -264,8 +274,8 @@ struct PhoneLinkPage: View {
     static func deviceDetail(_ device: PhoneLinkDevice, screenSeconds: Int?, now: Date) -> String {
         var parts = [platformName(device.platform)]
         if let seen = device.lastSeen { parts.append("vu " + BlockingFormat.moment(seen, now: now)) }
-        if let screenSeconds, screenSeconds >= 60 {
-            parts.append("écran aujourd’hui : \(DashboardFormatters.duration(minutes: screenSeconds / 60))")
+        if let screenSeconds, screenSeconds >= 0 {
+            parts.append("écran aujourd’hui : \(DashboardFormatters.duration(seconds: Double(screenSeconds)))")
         }
         return parts.joined(separator: " · ")
     }

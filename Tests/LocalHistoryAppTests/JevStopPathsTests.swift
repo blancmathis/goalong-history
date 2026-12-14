@@ -44,8 +44,10 @@ import LocalHistoryCore
         let runtime = ConcentrationRuntime(storeFactory: { focusStore }, factory: { _ in controller },
                                            blockingProvider: { nil }, presentsPanels: false)
         runtime.start(modules: modules)
+        XCTAssertNil(GoalongModulesSettings.deletionRefusal(runtime))
         controller.surveillanceLock = { _ in .password }
         try controller.startSession(intent: "Écrire", mode: FocusMode(minutes: 5))
+        XCTAssertEqual(GoalongModulesSettings.deletionRefusal(runtime), "Arrêtez la séance protégée avant de supprimer ses données.")
         XCTAssertThrowsError(try runtime.handle(.init(command: "session stop")))
         XCTAssertThrowsError(try runtime.deleteData())
         modules.setEnabled(.concentration, false)
@@ -53,6 +55,7 @@ import LocalHistoryCore
         runtime.surveillanceOffConfirmed = true
         modules.setEnabled(.concentration, false)
         XCTAssertFalse(modules.isEnabled(.concentration)); XCTAssertNil(runtime.controller)
+        XCTAssertNil(GoalongModulesSettings.deletionRefusal(runtime))
     }
 
     /// Point (a): quitting asks the stop of what runs; « Verrouillé » refuses and says the window can be closed.

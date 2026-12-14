@@ -22,8 +22,27 @@ import XCTest
     func testTheNewSearchFindsAWordOfAScreenAndACommand() {
         XCTAssertEqual(SettingsSearchIndex.search("conservation").first?.id, "storage-retention")
         XCTAssertEqual(SettingsSearchIndex.search("agenda").first?.id, "perm-calendar")
+        for keyword in ["Appels", "micro", "caméra"] {
+            XCTAssertEqual(SettingsSearchIndex.search(keyword).first?.id, "rec-calls", keyword)
+        }
         XCTAssertEqual(SettingsSearchIndex.search("suspendre").first?.id, "cmd-pause")
+        for query in ["arrêter un blocage", "desactiver les blocages", "débloquer", "mot de passe blocage"] {
+            let result = SettingsSearchIndex.search(query).first
+            XCTAssertEqual(result?.id, "current-blocks", query)
+            XCTAssertEqual(result?.kind, .setting, "Finding a stop must only navigate")
+        }
+        for query in ["désactiver Garde-fous", "activer les garde fous"] {
+            let result = SettingsSearchIndex.search(query).first
+            XCTAssertEqual(result?.id, "guardrails", query)
+            XCTAssertEqual(result?.pane, .modules)
+        }
         XCTAssertEqual(SettingsSearchIndex.search("signaler un problème").first?.id, "cmd-report")
+        XCTAssertFalse(SettingsSearchIndex.search("clavier").contains { $0.id == "home-motion" })
+        XCTAssertEqual(SettingsSearchIndex.search("rétroéclairage").first?.id, "home-keyboard")
+        for query in ["telephone", "QR code", "Tailscale", "Wi-Fi", "Android", "iPhone"] {
+            XCTAssertEqual(SettingsSearchIndex.search(query).first?.id, "phone", query)
+        }
+        XCTAssertEqual(SettingsSearchIndex.search("journée guidée").first?.pane, .modules)
         XCTAssertEqual(SettingsSearchIndex.search("ECRAN allumé").first?.id, "rec-idle", "case and accents do not matter, every word must match")
         XCTAssertTrue(SettingsSearchIndex.search("zzzz").isEmpty)
         XCTAssertTrue(SettingsSearchIndex.search("   ").isEmpty)
@@ -34,6 +53,20 @@ import XCTest
             XCTAssertTrue(SettingsSearchIndex.search(entry.title).contains(entry), entry.id)
         }
         XCTAssertEqual(Set(SettingsSearchIndex.entries.map(\.id)).count, SettingsSearchIndex.entries.count)
+    }
+
+    func testSettingsMatchesCountBothCommandsAndSectionsWithoutDuplicatingJev() {
+        for (query, expected) in [("Pomodoro", "sessions"), ("bloquer un site", "lists"), ("Jev", "jev"), ("QR code", "phone")] {
+            let results = SettingsMatches(query)
+            XCTAssertEqual(results.controls.first?.id, expected, query)
+            XCTAssertEqual(results.count, 1, query)
+        }
+        let broader = SettingsMatches("agenda")
+        XCTAssertEqual(broader.count, 2)
+        XCTAssertEqual(broader.controls.map(\.id), ["perm-calendar", "guide"])
+        XCTAssertEqual(SettingsMatches("rien-de-ce-nom").count, 0)
+        XCTAssertTrue(SettingsMatches("stockage").panes.contains(.storage))
+        XCTAssertEqual(SettingsPane.activityItems + SettingsPane.systemItems, SettingsPane.matches(""))
     }
 
     // MARK: Idea 2
@@ -72,6 +105,43 @@ import XCTest
         XCTAssertTrue(editor(c, f, intent: "", mode: .work).usesFocus, "Séance de travail, even without an intention")
         XCTAssertFalse(editor(c, f, intent: "relire le contrat", mode: .block).usesFocus, "Blocage ponctuel wins over a typed intention")
         XCTAssertFalse(BlockRuleEditor(subject: .new, blocking: c, braise: nil, focus: nil, now: wednesday10h, onClose: {}).usesFocus, "no Concentration module: only the block exists")
+    }
+
+    func testOneOffBlockAndDurationTemplatesDoNotInheritTheLastWorkSession() throws {
+        let c = blocking(lists()), f = try focus()
+        var old = FocusComposerDraft()
+        old.kind = .pomodoro
+        old.intent = "Relire"
+        old.blockListIds = Set(c.lists.map(\.id))
+        let quick = BlockRuleEditor(subject: .quickBlock, blocking: c, braise: nil, focus: f, now: wednesday10h,
+                                    sessionDraft: old, onClose: {})
+        XCTAssertFalse(quick.usesFocus)
+        XCTAssertTrue(quick.triggerIsFixed)
+        XCTAssertEqual(quick.title, "Bloquer maintenant")
+        let fresh = quick.preparedSession()
+        XCTAssertTrue(fresh.listIDs.isEmpty)
+        XCTAssertFalse(fresh.wholeMac)
+        XCTAssertEqual(fresh.span, .minutes(25))
+        XCTAssertEqual(fresh.lock, .free)
+        for template in BlockRulePreset.templates(lists: c.lists) where template.trigger == .session {
+            let editor = BlockRuleEditor(subject: .preset(template), blocking: c, braise: nil, focus: f, now: wednesday10h,
+                                         sessionDraft: old, onClose: {})
+            XCTAssertFalse(editor.usesFocus, template.title)
+            XCTAssertEqual(editor.preparedSession().lock, template.draft.lock)
+        }
+        XCTAssertTrue(c.activeBlocks.isEmpty)
+        XCTAssertNil(f.currentSession)
+    }
+
+    func testClosingAnInlineListKeepsKeywordOnlyTargetsAndCleansEmptyDrafts() {
+        let keywords = BlockList(name: "Achats", keywords: ["soldes"])
+        let empty = BlockList(name: "Nouvelle liste")
+        let c = blocking([keywords, empty])
+        var picked = [UUID]()
+        for list in [keywords, empty] { BlockingNewListChip.finish(list.id, in: c) { picked.append($0) } }
+        XCTAssertEqual(picked, [keywords.id])
+        XCTAssertEqual(c.list(keywords.id)?.keywords, ["soldes"])
+        XCTAssertNil(c.list(empty.id))
     }
 
     func testTheLastTypeIsRememberedAndWorkIsTheFirst() throws {

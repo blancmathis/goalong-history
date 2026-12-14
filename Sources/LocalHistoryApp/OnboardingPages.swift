@@ -34,7 +34,7 @@
         }
 
         var privacyPage: some View {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Voyez où va votre temps").goalongPageTitle()
                     Text("Goalong observe l’app au premier plan et retrace, sur ce Mac, le fil de votre journée.")
@@ -51,7 +51,7 @@
                         HStack(alignment: .center, spacing: 14) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Enregistrer l’activité de ce Mac").font(.system(size: 15, weight: .semibold))
-                                Text("Tout reste sur ce Mac. Aucun envoi, aucune capture d’écran, aucun texte tapé.")
+                                Text("Tout reste sur ce Mac. Aucune capture d’écran. Le compteur de frappes ignore les caractères.")
                                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -71,18 +71,15 @@
                         RecordingChoicesView(draft: $settingsStore.settingsDraft)
                     }
                 }
-                Text(localRecordingDraft ? "Valider démarre le suivi local avec ces choix, après les accès macOS nécessaires. Aucun envoi." : "Le suivi ne démarrera pas. Vos choix restent modifiables.")
-                    .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
-                GoalongDisclosureGroup("Choisir des exclusions avant de commencer") {
+                GoalongDisclosureGroup("Choisir des exclusions avant de commencer", isExpanded: $exclusionsExpanded) {
                     GoalongOnboardingExclusions(model: model, website: $pendingWebsite).padding(.top, 12)
                 }.font(.system(size: 13))
-                if let note { GoalongNote(note, tone: .warning) }
             }
         }
 
         @ViewBuilder private var benefits: some View {
             benefit("Temps actif", detail: "Heure par heure, jour après jour")
-            benefit("Travail et concentration", detail: "Selon votre propre définition du travail")
+            benefit("Travail et concentration", detail: "Selon vos critères de travail")
             benefit("Apps et sites", detail: "Ce qui prend réellement votre temps")
         }
 
@@ -151,18 +148,26 @@
             recordingOn && !paused && !permissionMissing ? "Vous pouvez commencer" : "Presque prêt"
         }
 
+        static func readyMessage(recordingOn: Bool, paused: Bool, permissionMissing: Bool) -> String {
+            guard recordingOn else {
+                return "L’enregistrement local est désactivé. Vous pourrez l’activer dans Réglages › Enregistrement."
+            }
+            if paused { return "Le suivi est en pause. Reprenez l’enregistrement pour voir votre activité." }
+            if permissionMissing {
+                return "L’accès Accessibilité manque pour enregistrer l’activité. Ouvrez Réglages › Autorisations macOS pour le rétablir."
+            }
+            return "Votre fil apparaîtra dans Activité dès les premières minutes d’utilisation de ce Mac."
+        }
+
         var readyPage: some View {
-            VStack(alignment: .leading, spacing: 20) {
+            let recording = consents.isEnabled(.localComputerHistory)
+            let paused = pauseRevision >= 0 && GoalongGlobalPause.load().blocksActivity
+            let missing = !GoalongAccessibilityTrust.isTrusted
+            return VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     // R-79: the title says the real state; nothing recorded yet reads « Presque prêt ».
-                    Text(Self.readyTitle(recordingOn: consents.isEnabled(.localComputerHistory),
-                                         paused: pauseRevision >= 0 && GoalongGlobalPause.load().blocksActivity,
-                                         permissionMissing: !GoalongAccessibilityTrust.isTrusted)).goalongPageTitle()
-                    Text(pauseRevision >= 0 && GoalongGlobalPause.load().blocksActivity
-                         ? "Tout l’enregistrement est suspendu : rien n’est enregistré pour l’instant. Reprenez l’enregistrement pour que votre fil apparaisse dans Activité."
-                         : consents.isEnabled(.localComputerHistory)
-                         ? "Votre fil apparaîtra dans Activité dès les premières minutes d’utilisation de ce Mac."
-                         : "L’enregistrement local est désactivé : rien n’apparaîtra dans Activité. Vous pourrez l’activer dans Réglages › Enregistrement.")
+                    Text(Self.readyTitle(recordingOn: recording, paused: paused, permissionMissing: missing)).goalongPageTitle()
+                    Text(Self.readyMessage(recordingOn: recording, paused: paused, permissionMissing: missing))
                         .font(.system(size: 14)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -172,9 +177,13 @@
                             HStack {
                                 Text(capability.title).font(.system(size: 13, weight: .medium))
                                 Spacer()
-                                Label(consents.isEnabled(capability) ? PrivacyChoicesOverview.sourceStateTitle(capability, enabled: true, paused: false) : "Non activé", systemImage: consents.isEnabled(capability) ? "checkmark" : "minus")
+                                let enabled = consents.isEnabled(capability)
+                                let needsAccess = enabled && !paused && capability == .localComputerHistory && missing
+                                let state = PrivacyChoicesOverview.sourceStateTitle(capability, enabled: enabled, paused: paused)
+                                Label(needsAccess ? "Accès à rétablir" : state,
+                                      systemImage: !enabled ? "minus" : paused ? "pause" : needsAccess ? "exclamationmark.triangle" : "checkmark")
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(consents.isEnabled(capability) ? LHTheme.success : LHTheme.secondaryText)
+                                    .foregroundStyle(needsAccess ? LHTheme.warning : enabled && !paused ? LHTheme.success : LHTheme.secondaryText)
                             }
                         }
                     }
@@ -193,7 +202,6 @@
                 }
                 Text("Les envois au site Goalong et les analyses ChatGPT se règlent séparément, dans Réglages.")
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
-                if let note { GoalongNote(note, tone: .warning) }
                 if launchAtLoginPreference && launchAtLogin.requiresApproval {
                     Button("Ouvrir Réglages Système") { launchAtLogin.openLoginItemsSettings() }
                 }

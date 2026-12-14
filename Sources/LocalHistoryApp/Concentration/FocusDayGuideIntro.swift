@@ -38,6 +38,7 @@ import SwiftUI
             }
             if let error { GoalongNote(error, tone: .warning) }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-day-guide")
         .sheet(isPresented: $showingIntroduction) {
             FocusDayGuideIntro(enabled: runtime.controller?.settings.dayGuideSettings.enabled == true,

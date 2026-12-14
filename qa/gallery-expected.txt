@@ -3292,3 +3292,111 @@ programme/mot-de-passe-verr-maj   # T-c1 F : nouveau rendu, « Verr. Maj activé
 programme/mot-de-passe-regle-verr-maj   # T-c1 F : nouveau rendu, arrêt d’une règle
 braise/arret-mot-de-passe-faux-verr-maj   # T-c1 F : nouveau rendu, arrêt de l’écran rouge
 telephone/code-et-appareil-   # T-c1 J : groupe « Page web (iPhone) » : adresse HTTPS, bouton Activer/Retirer
+concentration-maintenant/editeur-journee--   # Éditeur de journée en hauteur réduite et complète, actions fixes en bas de la feuille
+temps-ecran/telephone--   # Téléphone importé par câble et par l’app, navigation sans activer la source Apple
+fenetre/pause-globale--   # Activité explique la lecture suspendue quand aucune période n’a encore été chargée
+settings/enregistrement--   # Les préférences conservées n’indiquent plus qu’un suivi continue quand il est coupé
+settings/enregistrement-actif--   # Applications et durées sont recueillies pendant l’enregistrement
+onboarding/etape-0--   # Résumé du suivi et du texte affiché à côté de la validation, ligne Appels dégagée
+onboarding/etape-1--   # Haut de page aligné, bouton de poursuite dans la barre fixe
+onboarding/etape-2--   # Le message de fin dépend du suivi, de la pause et de l’accès macOS
+agenda/reglages-acces-non-demande--   # L’écran Enregistrement précise le suivi des appels et des durées
+agenda/reglages-acces-refuse--   # Même résumé du suivi au-dessus des autorisations refusées
+braise/echec-demarrage--   # Le texte sous le titre précise l’effet et la reprise sans répéter la panne
+activite/etat-en-attente--   # Les 88 minutes de la journée comprennent une minute d’activités trop brèves
+activite/etat-a-preciser--   # Les durées à confirmer, en attente et trop brèves correspondent au temps actif
+activite/classement-incomplet--   # Récupération du classement sans masquer la durée du jour
+# Activité et Historique partagent les positions de date. Bilan rejoint le titre quand la place le permet.
+activite/jour-realiste--   # En-tête sur deux lignes et résumé de l’enregistrement plus court
+activite/etat-classe--   # Même en-tête au-dessus des durées classées
+activite/7-jours--   # Période à droite et raison du partage indisponible sur une ligne
+activite/28-jours--   # Même disposition pour les quatre semaines
+activite/journee-vide--   # Une seule explication pour les durées absentes
+activite/mode-developpeur--   # Calendrier aligné, résumé de l’enregistrement plus court
+activite/non-classe--   # Calendrier aligné avant classement
+activite/traces-isolees--   # Calendrier aligné, résumé de l’enregistrement plus court
+activite/apercu-developpeur--   # Même calendrier dans l’aperçu
+activite/enregistrement-desactive--   # Commandes du jour au-dessus de la proposition d’activation
+activite/permission-manquante--   # Commandes du jour au-dessus des accès manquants
+activite/detail-code--   # En-tête commun à la page de détail
+activite/detail-coverage--   # En-tête commun à la page de détail
+activite/detail-reports--   # En-tête commun à la page de détail
+activite/detail-rhythm--   # En-tête commun à la page de détail
+activite/detail-sessions--   # En-tête commun à la page de détail
+activite/detail-sommeil--   # En-tête commun à la page de détail
+activite/detail-texture--   # En-tête commun à la page de détail
+activite/detail-usage--   # En-tête commun à la page de détail
+agenda/acces-refuse--   # Date et bilan d’Activité, résumé de l’enregistrement
+agenda/jour-avec-donnees--   # Date et bilan d’Activité, résumé de l’enregistrement
+agenda/detail-acces-refuse--   # Date et bilan dans le détail des appels et de l’agenda
+agenda/detail-avec-donnees--   # Même en-tête avec des événements
+agenda/detail-non-demande--   # Même en-tête avant la demande d’accès
+agenda/detail-vide--   # Même en-tête dans l’agenda vide
+fenetre/espace-faible--   # Date et bilan sous le bandeau de stockage
+fenetre/interactions-indisponibles--   # Date et bilan sous le bandeau des interactions
+fenetre/stockage-plein--   # Date et bilan sous l’alerte de stockage
+fenetre/stockage-refuse--   # Sélecteur de source aligné, pas de recherche dans l’historique vide
+historique/chronologie--   # Aujourd’hui garde sa place, la source passe dessous à 900 points
+historique/journee-passee-vide--   # Aucun filtre superflu quand la chronologie est vide
+historique/journee-vide--   # Même simplification aujourd’hui
+historique/vide--   # Date et source alignées dans la vue sans suivi
+# Garde-fous garde « Aller à », « Bloquer maintenant… » et « Nouvelle règle » au-dessus du défilement.
+concentration/page--   # Sections Listes et Séances distinctes, fenêtre minimale comprise
+distractions/page--   # Même page Garde-fous depuis Distractions
+programme/page--   # Même page Garde-fous depuis Programme
+braise/page-fenetre--   # Même page Garde-fous depuis Écran rouge
+ambiance/barre-telechargement--   # Garde-fous accompagne le téléchargement dans la barre latérale
+blocages/blocage-en-cours--   # L’arrêt nomme sa cible, les autres restrictions restent identifiables
+blocages/depliants--   # Commandes fixes et accès direct à Modules depuis Protection
+blocages/modules-coupes--   # Activation séparée des listes et des séances
+blocages/mot-de-passe--   # Une plage sur la même liste reste active après le déblocage
+blocages/regles--   # Condition d’arrêt et menu de chaque règle, seuls les vrais interrupteurs persistent
+blocages/seance-en-cours--   # Un seul grand minuteur, deux commandes d’arrêt distinctes
+blocages/seances-preparees--   # Résumés complets, listes en lignes et accès à Modules
+blocages/vide--   # Indication de départ et modèles regroupés dans un menu
+braise/editeur-de-regle--   # Même intitulé « Texte à recopier » pour une plage d’écran rouge
+concentration-engagements/nouvel-engagement--   # Le plus et la coche gardent la même largeur pour les listes d’enjeu
+programme/vide--   # Intitulé explicite de l’arrêt par saisie dès le premier blocage
+blocages/bloquer-maintenant--   # Nouveau parcours ponctuel sans liste sélectionnée
+blocages/bloquer-selection--   # Même fenêtre avec une liste et l’heure de fin
+blocages/bloquer-premiere-liste--   # Création de la première liste directement dans le blocage
+blocages/liste-nom-long--   # Le nom se répartit sur deux lignes sans déborder
+blocages/editeur-horaire--   # Modèles dans le titre et dépliant pour les réglages de l’écran
+blocages/editeur-horaire-sans-ecran-rouge--   # Même présentation au repos sans écran rouge
+blocages/editeur-maintenant--   # Création de liste en place et condition d’arrêt explicite
+blocages/editeur-maintenant-autre--   # Durée personnalisée et réglages secondaires repliés
+blocages/editeur-maintenant-mot-de-passe--   # Durée, listes et profil du mot de passe
+blocages/editeur-toujours--   # Les modèles et options prennent moins de place
+blocages/editeur-regle--   # Résumé des pauses et paramètres avancés repliables
+blocages/editeur-regle-mot-de-passe--   # La phrase de confirmation nomme le profil
+blocages/editeur-regle-verrouillee--   # Restrictions visibles et limites des pauses résumées
+blocages/editeur-seance--   # Type de séance et rythme dans les sélecteurs communs
+blocages/editeur-seance-preparee--   # L’effet d’écran enregistré est déplié à l’ouverture
+concentration-distractions/listes--   # Lignes de listes et effets alignés
+concentration-distractions/vide--   # Premières listes et commande de création
+concentration-maintenant/pomodoro-en-cours--   # Bouton « Arrêter la séance »
+concentration-maintenant/seance-libre--   # Même bouton pour le minuteur continu
+menubar/blocage-verrouille--   # Verrou et texte à recopier, renvoi explicite vers Garde-fous
+menubar/seance--   # Arrêt de séance distinct du blocage
+programme/blocage-actif--   # Heure limite, effet de l’arrêt et liste qui reste bloquée
+programme/blocage-ensuite--   # Les deux actions précisent le blocage et la plage
+programme/blocage-sursis--   # L’arrêt du blocage par saisie se distingue de l’arrêt de la plage
+programme/composer-mot-de-passe-nomme--   # Les listes d’exceptions se distinguent dès le choix
+programme/composer-plus-tard--   # Même choix pour une heure de début future
+programme/declenche--   # La cause du blocage reste visible avec les autres restrictions
+programme/mot-de-passe--   # Le déblocage ne supprime pas les autres plages
+programme/pret--   # Nom et coche des listes à bloquer
+programme/selecteur-de-plage--   # Choix des listes, mode d’exception explicite
+programme/selecteur-mot-de-passe--   # Même choix avec profil de mot de passe
+# Réglages
+modules/actifs-verrouille--   # La consigne explique quelle protection lever
+modules/reglages--   # Espacement de la ligne Garde-fous et action indisponible atténuée
+settings/modules--   # Même ligne dans le panneau complet
+settings/accueil--   # Recherche fixe avec raccourci et rubriques, fenêtre minimale comprise
+settings/accueil-clavier--   # Animations et luminosité du clavier sont regroupées
+settings/accueil-etat-inconnu--   # Le démarrage et ses alertes occupent une rubrique distincte
+settings/accueil-ouverture-desactivee--   # Même rubrique lorsque le démarrage est désactivé
+settings/non-enregistre--   # La recherche reste au-dessus du bandeau de modifications
+settings/chatgpt--   # Les valeurs des lignes disposent de la hauteur de leur texte
+settings/chatgpt-consentement--   # Même alignement quand l’analyse est autorisée
+settings/connexions--   # Même alignement des états de connexion

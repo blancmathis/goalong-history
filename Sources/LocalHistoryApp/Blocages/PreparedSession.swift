@@ -18,6 +18,8 @@ struct PreparedSession: Codable, Equatable, Identifiable {
     var work = 25, shortBreak = 5, longBreak = 15, every = 4
     var cycles: Int?
     var intent = ""
+    /// Old documents inferred this from the intention. A work timer can now have an empty intention.
+    var sessionMode: SessionMode?
     // Pendant
     var span: Span = .minutes(60)
     // Quoi
@@ -32,11 +34,19 @@ struct PreparedSession: Codable, Equatable, Identifiable {
     var surveillance: JevInterventionSettings?
     // Arrêt
     var lock: BlockLock = .free
+    /// A reference only. The credential stays with the blocking controller.
+    var passwordProfileID: UUID?
     /// « Pauses » of the session (T-050 D1). Nil = none.
     var pause: PausePolicy?
 
     var trimmedIntent: String { intent.trimmingCharacters(in: .whitespacesAndNewlines) }
     var holdsScreen: Bool { red || brightness != nil }
+
+    var mode: SessionMode {
+        // A work timer cannot carry any of these effects. In older saves a stale intention could mask them.
+        if wholeMac || holdsScreen || lock == .password || lock == .typing { return .block }
+        return sessionMode ?? (pomodoro || !trimmedIntent.isEmpty ? .work : .block)
+    }
 
     var composer: FocusComposerDraft {
         var draft = FocusComposerDraft()
@@ -58,6 +68,7 @@ struct PreparedSession: Codable, Equatable, Identifiable {
         draft.red = red; draft.intensity = intensity; draft.brightness = brightness
         draft.surveillance = surveillance
         draft.lock = lock
+        draft.passwordProfileID = lock == .password ? passwordProfileID : nil
         draft.loadPause(pause)
         return draft
     }
@@ -93,6 +104,8 @@ struct PreparedSession: Codable, Equatable, Identifiable {
         if brightness != nil { what.append("luminosité") }
         if surveillance != nil { what.append("surveillance") }
         let stop = wholeMac ? BlockLock.locked.title : lock.title
+        if mode == .work && !pomodoro { length = "Minuteur " + length }
+        if listIDs.contains(where: { listNames[$0] == nil }) && !wholeMac { what.append("liste introuvable") }
         return [length, what.isEmpty ? "rien à bloquer" : what.joined(separator: ", "), stop].joined(separator: " · ")
     }
 }
@@ -144,11 +157,12 @@ enum RelaunchShortcut: String, Codable, CaseIterable {
     /// A session that needs the window (a protected stop, the whole Mac, a refusal): the page « Blocages » opens it.
     @Published var request: PreparedSession?
     private let defaults: UserDefaults
+    private static let maximumDocumentBytes = 512_000
 
     init(defaults: UserDefaults = GoalongDefaults.standard) {
         self.defaults = defaults
         guard defaults.object(forKey: Self.storageKey) != nil else { return }
-        guard let data = defaults.data(forKey: Self.storageKey), data.count <= 512_000,
+        guard let data = defaults.data(forKey: Self.storageKey), data.count <= Self.maximumDocumentBytes,
               let value = try? JSONDecoder().decode(Document.self, from: data), value.schema == 1 else {
             if defaults.object(forKey: Self.unreadableCopyKey) == nil, let raw = defaults.object(forKey: Self.storageKey) {
                 defaults.set(raw, forKey: Self.unreadableCopyKey)
@@ -201,7 +215,11 @@ enum RelaunchShortcut: String, Codable, CaseIterable {
     }
 
     private func write(_ next: Document) {
-        guard let data = try? JSONEncoder().encode(next) else { return }
+        // Do not write a document that this store would reject the next time it opens.
+        guard let data = try? JSONEncoder().encode(next), data.count <= Self.maximumDocumentBytes else {
+            error = "Impossible d’enregistrer ces séances. Raccourcissez le nom ou réduisez le nombre de séances préparées."
+            return
+        }
         defaults.set(data, forKey: Self.storageKey)
         document = next; error = nil
     }
@@ -217,20 +235,20 @@ enum RelaunchShortcut: String, Codable, CaseIterable {
     static func path(_ session: PreparedSession, hasFocus: Bool, hasBlocking: Bool, hasBraise: Bool,
                      lists: Set<UUID>) -> Path {
         // A protected stop (« Mot de passe », « Verrouillé ») never starts in one click, « Surveillance » alone included.
-        if session.lock.protectsLists { return .editor }
-        if hasFocus, session.pomodoro || !session.trimmedIntent.isEmpty {
-            return .focus
-        }
-        if session.pomodoro || session.wholeMac { return .editor }
+        if session.lock.protectsLists || session.wholeMac { return .editor }
+        // A relaunch must not silently drop one of the selected lists or substitute a different engine.
+        guard session.listIDs.allSatisfy(lists.contains) else { return .editor }
+        if session.mode == .work { return hasFocus ? .focus : .editor }
+        if session.pomodoro { return .editor }
         if session.holdsScreen, !hasBraise { return .editor }
-        if session.listIDs.allSatisfy({ !lists.contains($0) }), !session.holdsScreen {
+        if session.listIDs.isEmpty, !session.holdsScreen {
             return session.surveillance == nil ? .editor : .watch
         }
         return hasBlocking ? .block : .editor
     }
 
     static func launch(_ session: PreparedSession, blocking: BlockingController?, braise: BraiseController?,
-                       focus: ConcentrationController?, store: PreparedSessionStore = .shared) -> Outcome {
+                       focus: ConcentrationController?, store: PreparedSessionStore? = nil) -> Outcome {
         let now = Date() // wall: page input; the controllers move it to their trusted frame
         let lists = Set(blocking?.lists.map(\.id) ?? [])
         let ids = session.listIDs.filter(lists.contains)
@@ -278,7 +296,7 @@ enum RelaunchShortcut: String, Codable, CaseIterable {
             if let started { mark(.block, id: started, session: session) }
             else { mark(.own, id: UUID(), session: session, start: plan.start, end: plan.end) }
         }
-        store.recordLast(session)
+        (store ?? .shared).recordLast(session)
         return .started
     }
 
@@ -323,9 +341,9 @@ enum RelaunchShortcut: String, Codable, CaseIterable {
                         .buttonStyle(LHSecondaryButtonStyle())
                         .accessibilityIdentifier("blocages-relaunch")
                     Text(last.summary(listNames: names)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
-                    GoalongMenuPicker("Raccourci", selection: Binding(get: { store.document.shortcut }, set: store.setShortcut),
+                    GoalongMenuPicker("Raccourci", selection: Binding(get: { store.document.shortcut }, set: { store.setShortcut($0) }),
                                       options: RelaunchShortcut.allCases.map { ($0, $0 == .none ? "Sans raccourci" : $0.title) })
                         .fixedSize()
                         .accessibilityIdentifier("blocages-relaunch-shortcut")

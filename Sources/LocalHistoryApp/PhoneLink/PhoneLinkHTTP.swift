@@ -45,6 +45,8 @@ enum PhoneLinkErrorCode: String {
     case unauthorized, notPaired, badRequest, notFound, locked, wrongPassword, throttled, disabled, tooLarge
     /// The request waited more than 10 s on the Mac: nothing was applied, the phone may send it again.
     case timedOut
+    /// A read failed. A successful read with no plan remains a 404 for existing clients.
+    case planUnavailable
 
     var status: Int {
         switch self {
@@ -53,7 +55,7 @@ enum PhoneLinkErrorCode: String {
         case .notFound: return 404
         case .locked, .wrongPassword: return 403
         case .throttled: return 429
-        case .disabled, .timedOut: return 503
+        case .disabled, .timedOut, .planUnavailable: return 503
         case .tooLarge: return 413
         }
     }

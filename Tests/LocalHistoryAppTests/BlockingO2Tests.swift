@@ -12,6 +12,25 @@ final class BlockingO2Tests: XCTestCase {
                             end: now.addingTimeInterval(minutes * 60), lock: lock, origin: .manual)
     }
 
+    func testStopScopeDistinguishesRecurringWindowsAndIndependentBlocks() {
+        var active = block([social], lock: .free, endIn: 40)
+        func scope(session: Bool = false, overlap: Bool = false) -> String? {
+            BlockingStateHero.stopScope(active, alongsideSession: session,
+                                        overlap: overlap ? (["Vidéo"], "jusqu’à 19:00") : nil)
+        }
+        XCTAssertNil(scope())
+        XCTAssertTrue(scope(session: true)?.contains("indépendant") == true)
+        active.origin = .program(UUID())
+        XCTAssertTrue(scope()?.contains("prochaines plages") == true)
+        XCTAssertTrue(scope(overlap: true)?.contains("« Vidéo » jusqu’à 19:00") == true)
+        active.lock = .locked
+        XCTAssertNil(scope(), "No suggestion that a locked window can be stopped")
+        active.origin = .focus
+        XCTAssertTrue(scope(session: true)?.contains("suit la séance") == true)
+        active.origin = .commitment(UUID())
+        XCTAssertTrue(scope(session: true)?.contains("engagement") == true)
+    }
+
     // HL-31: day chips read like every French summary (« Sam, dim »), never « Sa Di ».
     func testDayChipsUseTheFrenchAbbreviationsOfTheSummaries() {
         XCTAssertEqual(BlockingFormat.weekdayLetters, ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"])

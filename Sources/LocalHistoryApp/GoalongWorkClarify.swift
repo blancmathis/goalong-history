@@ -100,6 +100,17 @@ enum GoalongWorkPassLine {
         /// Groups the next pass would send.
         var pendingGroups = 0
         var dayCount = 1
+        var incomplete = false
+
+        /// The work reader and the activity reader finish independently. Allow the small
+        /// sub-minute difference of an ongoing session, never a different day's totals.
+        func issue(activeSeconds: TimeInterval) -> String? {
+            if incomplete { return "Le classement de cette période n’a pas pu être lu en entier." }
+            if seconds.values.reduce(0, +) >= activeSeconds + 60 {
+                return "Les durées du classement et de l’activité ne correspondent plus."
+            }
+            return nil
+        }
         func count(_ bucket: GoalongWorkState.Bucket) -> Int { counts[bucket] ?? 0 }
     }
 
@@ -122,7 +133,16 @@ enum GoalongWorkPassLine {
         var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
         func cancel() { lock.lock(); cancelled = true; lock.unlock() }
     }
-    private var request: (day: Date, period: Int)?
+    private struct Request: Equatable {
+        let day: Date
+        let period: Int
+    }
+    private var request: Request?
+
+    /// SwiftUI can render a new selection before its load task starts.
+    func snapshot(for day: Date, period: Int) -> Snapshot? {
+        request == Request(day: day, period: period) ? snapshot : nil
+    }
     /// Loads not finished yet (the test gallery waits for zero before a capture).
     private(set) static var loadsInFlight = 0
 
@@ -139,13 +159,16 @@ enum GoalongWorkPassLine {
 
     func load(day: Date, period: Int, store: GoalongWorkStore = .shared, agent: GoalongWorkAgent = .shared,
               root: URL = AppPaths.applicationSupportDirectory) {
-        request = (day, period)
+        let next = Request(day: day, period: period)
+        if request != next { apply(nil) }
+        request = next
+        let id = UUID(); operation = id
+        current?.cancel()
         #if DEBUG
         if let override = Self.galleryOverride { apply(override); return }
         #endif
-        let id = UUID(); operation = id
         let days = Self.days(ending: day, period: period)
-        current?.cancel()
+        let now = GoalongToday.now
         let token = LoadToken(); current = token
         Self.loadsInFlight += 1
         Task {
@@ -154,7 +177,7 @@ enum GoalongWorkPassLine {
             // queue: up to 7 days of reads never hold the shared task threads that a period click needs (T-049).
             let (observations, filter) = await withCheckedContinuation { continuation in
                 Self.readQueue.async {
-                    let observed = days.compactMap { GoalongWorkClassification.observe(root: root, day: $0, shouldContinue: { !token.isCancelled }) }
+                    let observed = days.compactMap { GoalongWorkClassification.observe(root: root, day: $0, now: now, shouldContinue: { !token.isCancelled }) }
                     let filter = GoalongWorkSharingFilter(policy: GoalongPrivacyPolicy.load(in: root),
                                                           selection: GoalongAnalysisSelection.load(root: root))
                     continuation.resume(returning: (observed, filter))
@@ -178,7 +201,7 @@ enum GoalongWorkPassLine {
         }
         var finalState: [String: GoalongWorkState] = [:], labels: [String: GoalongWorkContext.Label] = [:]
         var secondsByKey: [String: TimeInterval] = [:]
-        var result = Snapshot(blocker: blocker, dayCount: dayCount)
+        var result = Snapshot(blocker: blocker, dayCount: dayCount, incomplete: observations.count < dayCount)
         var pending = Set<String>()
         for observation in observations {
             // A group already judged answers its new members without a call: they count as classified here too.

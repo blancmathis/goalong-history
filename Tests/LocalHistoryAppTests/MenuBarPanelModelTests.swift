@@ -223,9 +223,18 @@ final class MenuBarPanelModelTests: XCTestCase {
                 .init(start: day, end: day.addingTimeInterval(3600), kind: kind, application: "A", bundleIdentifier: nil, host: nil)
             ], eventCount: 1, classifierVersions: [])
         }
+        XCTAssertNil(model.unclassifiedSeconds)
         model.applyDay(value(.unclassified)); XCTAssertFalse(model.workKnown)
+        XCTAssertEqual(model.unclassifiedSeconds, 3600)
         model.applyDay(value(.work)); XCTAssertTrue(model.workKnown)
+        XCTAssertEqual(model.unclassifiedSeconds, 0)
         model.applyDay(value(.other)); XCTAssertTrue(model.workKnown, "Mostly classified: work is a real zero")
+        model.applyDay(.init(date: day, end: day.addingTimeInterval(86400), state: .incomplete,
+                             segments: value(.work).segments, eventCount: 1, classifierVersions: []))
+        XCTAssertTrue(model.dayUnavailable)
+        XCTAssertFalse(model.workKnown)
+        XCTAssertNil(model.unclassifiedSeconds)
+        XCTAssertTrue(model.segments.isEmpty)
     }
 
     @MainActor func testPlannedMenuStartLinksCurrentActionAndPreservesParallelProcesses() throws {
@@ -446,6 +455,8 @@ final class MenuBarPanelModelTests: XCTestCase {
         let f = fixture(), (model, list) = liveModel(f, lock: .free)
         let item = try XCTUnwrap(model.live.first)
         XCTAssertEqual(model.live.count, 1); XCTAssertEqual(item.title, "Bloque Vidéo"); XCTAssertEqual(item.stop, .now)
+        XCTAssertEqual(item.stopTitle, "Arrêter")
+        XCTAssertTrue(item.stopHelp.contains("uniquement la plage en cours"))
         XCTAssertEqual(f.blocking?.activeBlocks.first?.listIDs, [list.id])
         model.stopLive(item.id)
         XCTAssertTrue(f.blocking?.activeBlocks.isEmpty == true); XCTAssertTrue(f.opened.isEmpty)
@@ -460,6 +471,8 @@ final class MenuBarPanelModelTests: XCTestCase {
             let locked = item.lock == .locked
             XCTAssertEqual(locked, lock != .typing, "\(lock)")
             XCTAssertEqual(item.stop, locked ? .none : .page, "\(lock)")
+            XCTAssertEqual(item.stopTitle, locked ? "" : "Gérer…")
+            XCTAssertTrue(item.detail.contains(locked ? "Verrouillé" : "Texte à recopier"))
             model.stopLive(item.id)
             XCTAssertEqual(f.blocking?.activeBlocks, before, "\(lock): the panel never weakens a protected rule")
             XCTAssertEqual(f.opened, locked ? [] : [.blocking], "\(lock)")
@@ -554,6 +567,55 @@ final class MenuBarPanelModelTests: XCTestCase {
         continuation?.resume(returning: value)
         await Task.yield()
         XCTAssertEqual(model.workSeconds, 0)
+    }
+
+    @MainActor func testThreadStopsAtTheReadTimeAndLeavesTheSkippedHourEmpty() throws {
+        let f = fixture()
+        f.calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
+        let day = try XCTUnwrap(f.calendar.date(from: DateComponents(year: 2026, month: 3, day: 29)))
+        let start = day.addingTimeInterval(90 * 60), now = day.addingTimeInterval(150 * 60)
+        let model = f.model()
+        model.applyDay(.init(date: day, end: now, state: .ready, segments: [
+            .init(start: start, end: now, kind: .work, application: "Editor", bundleIdentifier: nil, host: nil)
+        ], eventCount: 2, classifierVersions: []))
+        XCTAssertEqual(model.workSeconds, 3600)
+        XCTAssertEqual(model.segments.count, 2)
+        let first = try XCTUnwrap(model.segments.first), last = try XCTUnwrap(model.segments.last)
+        XCTAssertEqual(first.start * 24, 1.5, accuracy: 0.00001)
+        XCTAssertEqual(first.end * 24, 2, accuracy: 0.00001)
+        XCTAssertEqual(last.start * 24, 3, accuracy: 0.00001)
+        XCTAssertEqual(last.end * 24, 3.5, accuracy: 0.00001)
+    }
+
+    @MainActor func testGlobalPauseCancelsAnInFlightDayAndDoesNotReadAgainUntilResume() async throws {
+        let f = fixture()
+        var requests = 0
+        var continuation: CheckedContinuation<GoalongLocalAnalytics.Day, Error>?
+        let day = f.calendar.startOfDay(for: f.now)
+        let value = GoalongLocalAnalytics.Day(date: day, end: day.addingTimeInterval(86400), state: .ready,
+            segments: [.init(start: day, end: day.addingTimeInterval(600), kind: .work, application: "Editor", bundleIdentifier: nil, host: nil)],
+            eventCount: 2, classifierVersions: [])
+        let model = f.model(loadDay: { _ in
+            requests += 1
+            if requests == 1 { return try await withCheckedThrowingContinuation { continuation = $0 } }
+            return value
+        })
+        model.refresh()
+        for _ in 0..<20 where continuation == nil { await Task.yield() }
+        let pending = try XCTUnwrap(continuation)
+        f.globallyPaused.paused = true
+        model.refresh()
+        pending.resume(returning: value)
+        model.refresh()
+        await Task.yield()
+        XCTAssertEqual(requests, 1)
+        XCTAssertFalse(model.workKnown)
+        XCTAssertFalse(model.dayUnavailable)
+        f.globallyPaused.paused = false
+        model.refresh()
+        for _ in 0..<20 where !model.workKnown { await Task.yield() }
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(model.workSeconds, 600)
     }
 
     private struct DayReadFailure: Error {}

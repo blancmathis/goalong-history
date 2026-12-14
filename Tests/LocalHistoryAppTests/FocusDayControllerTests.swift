@@ -170,13 +170,74 @@ final class FocusDayControllerTests: XCTestCase {
             .init(title: "Repas", startMinute: 720, endMinute: 780, fixed: true, state: .done)])
         XCTAssertNotEqual(c.settings.usePlanContext, true)
         // A refused template writes nothing: neither the day nor the settings.
-        XCTAssertThrowsError(try c.saveAgendaDraft(value, expectedRevision: 0, repeatTemplate: value.agenda, usePlanContext: true))
+        XCTAssertThrowsError(try c.saveAgendaDraft(value, expectedRevision: 0, expectedGuideRevision: 0,
+                                                  repeatTemplate: value.agenda, usePlanContext: true))
+        var foreign = try XCTUnwrap(value.agenda?.repeatableTemplate)
+        foreign.timeZoneID = "Europe/Paris"
+        XCTAssertThrowsError(try c.saveAgendaDraft(value, expectedRevision: 0, expectedGuideRevision: 0,
+                                                  repeatTemplate: foreign, usePlanContext: true))
         XCTAssertNotEqual(c.settings.usePlanContext, true)
         XCTAssertNil(c.plan.agenda)
-        try c.saveAgendaDraft(value, expectedRevision: 0, repeatTemplate: value.agenda?.repeatableTemplate, usePlanContext: true)
+        XCTAssertNil(try s.plan(day))
+        try c.saveAgendaDraft(value, expectedRevision: 0, expectedGuideRevision: 0,
+                              repeatTemplate: value.agenda?.repeatableTemplate, usePlanContext: true)
         XCTAssertEqual(c.settings.usePlanContext, true)
+        XCTAssertEqual(c.settings.effectiveGuideRevision, 1)
         XCTAssertEqual(c.settings.agendaTemplate?.slots.map(\.title), ["Repas"])
         XCTAssertEqual(c.plan.agenda?.slots.count, 2)
+    }
+
+    @MainActor func testStaleAgendaEditorCannotRestoreEarlierGuideChoices() throws {
+        let s = try store(), instant = now
+        let c = try ConcentrationController(store: s, clock: { instant }, calendar: calendar)
+        let original = c.plan
+        var settings = c.settings
+        settings.usePlanContext = false
+        try c.updateSettings(settings)
+        XCTAssertThrowsError(try c.saveAgendaDraft(original, expectedRevision: 0, expectedGuideRevision: 0,
+                                                  repeatTemplate: nil, usePlanContext: true)) {
+            XCTAssertEqual($0 as? FocusFailure, .conflict)
+        }
+        XCTAssertEqual(try s.settings().usePlanContext, false)
+        XCTAssertNil(try s.plan(day))
+    }
+
+    @MainActor func testInterruptedAgendaSaveRecoversDayAndSettingsTogether() throws {
+        let s = try store(), instant = now
+        let c = try ConcentrationController(store: s, clock: { instant }, calendar: calendar)
+        var value = c.plan
+        value.agenda = FocusAgenda(timeZoneID: "UTC", slots: [.init(title: "Repas", startMinute: 720, endMinute: 780, fixed: true)])
+        // Simulate the second write failing after the plan reached disk in the disposable test store.
+        let file = s.directory.appendingPathComponent("settings.json")
+        try FileManager.default.moveItem(at: file, to: s.directory.appendingPathComponent("settings.backup"))
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try c.saveAgendaDraft(value, expectedRevision: 0, expectedGuideRevision: 0,
+                                                  repeatTemplate: value.agenda, usePlanContext: true))
+        XCTAssertFalse(c.retryStorage())
+        XCTAssertNil(c.plan.agenda)
+        XCTAssertNotEqual(c.settings.usePlanContext, true)
+        try FileManager.default.removeItem(at: file)
+        XCTAssertTrue(c.retryStorage())
+        XCTAssertEqual(c.plan.agenda, value.agenda)
+        XCTAssertEqual(c.settings.agendaTemplate, value.agenda)
+        XCTAssertEqual(c.settings.usePlanContext, true)
+        XCTAssertEqual(try s.settings(), c.settings)
+        XCTAssertEqual(try s.plan(day), c.plan)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: s.directory.appendingPathComponent("pending.json").path))
+    }
+
+    @MainActor func testRemovingDailyTemplatePreservesTodaysInheritedAgendaAfterRelaunch() throws {
+        let s = try store(), instant = now
+        var settings = try s.settings()
+        settings.agendaTemplate = FocusAgenda(timeZoneID: "UTC", slots: [.init(title: "Repas", startMinute: 720, endMinute: 780, fixed: true)])
+        try s.saveSettings(settings)
+        let c = try ConcentrationController(store: s, clock: { instant }, calendar: calendar)
+        XCTAssertNil(try s.plan(day))
+        try c.saveAgendaDraft(c.plan, expectedRevision: 0, expectedGuideRevision: 0, repeatTemplate: nil, usePlanContext: false)
+        let restored = try ConcentrationController(store: s, clock: { instant }, calendar: calendar)
+        XCTAssertEqual(restored.plan.agenda, settings.agendaTemplate)
+        XCTAssertNil(restored.settings.agendaTemplate)
+        XCTAssertNil(try restored.plan(on: "2026-11-26").agenda)
     }
     /// bugs-cycle-de-vie-02: a reminder due behind a locked screen is not used up; it shows once on return while its slot
     /// still runs, and never after the slot ended.

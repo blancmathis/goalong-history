@@ -26,7 +26,7 @@ struct PhoneLinkTailscaleServe: Sendable {
     static let executable = "/Applications/Tailscale.app/Contents/MacOS/tailscale"
     static let timeoutSeconds = 20
 
-    var run: Run = PhoneLinkTailscaleServe.runTailscale
+    var run: Run = { await PhoneLinkTailscaleServe.runTailscale($0) }
 
     // MARK: The only commands
 

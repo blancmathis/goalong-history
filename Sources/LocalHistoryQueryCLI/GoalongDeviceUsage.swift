@@ -2,8 +2,7 @@ import Darwin
 import Foundation
 import CoreFoundation
 
-/// r59 contrat 1 : temps d'écran d'un autre appareil (Pixel, via Folio), importé par la CLI seulement.
-/// L'app ne parle jamais au téléphone : elle lit ce que `goalong device-usage import` a rangé.
+/// Temps d’écran d’un autre appareil, importé par la CLI ou par la liaison téléphone.
 /// Rangement : `<root>/device-usage/<appareil>/<jour>.json` (dossiers 0700, fichiers 0600), un fichier par jour.
 public struct GoalongDeviceUsageDevice: Codable, Equatable, Hashable, Sendable {
     public var id: String
@@ -179,8 +178,9 @@ public enum GoalongDeviceUsageFile {
         value.range(of: #"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$"#, options: .regularExpression) != nil && value.count <= 253
     }
     public static func validDay(_ day: String) -> Bool {
-        guard day.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil else { return false }
+        guard day.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"#, options: .regularExpression) != nil else { return false }
         let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return false }
         var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         guard let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return false }
         let back = calendar.dateComponents([.year, .month, .day], from: date)
@@ -196,9 +196,10 @@ public enum GoalongDeviceUsageFile {
 public enum GoalongDeviceUsageStore {
     public static let directoryName = "device-usage"
 
-    /// Replaces each imported day of this device, all or nothing: every day is staged first, then renamed into place.
+    /// Validate every destination and stage all days before replacing the first one. Each rename is atomic.
     @discardableResult
     public static func save(_ value: GoalongDeviceUsageImport, root: URL) throws -> Int {
+        guard GoalongDeviceUsageFile.validDeviceID(value.device.id) else { throw GoalongDeviceUsageError.invalid("device.id invalide.") }
         let base = root.appendingPathComponent(directoryName, isDirectory: true)
         let folder = base.appendingPathComponent(value.device.id, isDirectory: true)
         try ensureDirectory(root, create: false)
@@ -209,11 +210,24 @@ public enum GoalongDeviceUsageStore {
         defer { for item in staged { unlink(item.temporary.path) } }
         for day in value.days {
             guard day.device == value.device, GoalongDeviceUsageFile.validDay(day.day) else { throw GoalongDeviceUsageError.invalid("jour invalide.") }
+            let final = folder.appendingPathComponent(day.day + ".json")
+            var info = stat()
+            if lstat(final.path, &info) == 0 {
+                guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
+                      info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND) == 0 else {
+                    throw GoalongDeviceUsageError.storage("Remplacement impossible de \(final.lastPathComponent). Aucun jour modifié.")
+                }
+            } else if errno != ENOENT {
+                throw GoalongDeviceUsageError.storage("Vérification impossible de \(final.lastPathComponent). Aucun jour modifié.")
+            }
             let data = try encoder.encode(day)
+            guard data.count <= GoalongDeviceUsageFile.maximumBytes else {
+                throw GoalongDeviceUsageError.invalid("Le jour \(day.day) dépasse la taille maximale une fois enregistré.")
+            }
             let temporary = folder.appendingPathComponent(".tmp-\(UUID().uuidString)")
             let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
             guard fd >= 0 else { throw GoalongDeviceUsageError.storage("Écriture impossible dans \(folder.path).") }
-            staged.append((temporary, folder.appendingPathComponent(day.day + ".json")))
+            staged.append((temporary, final))
             defer { close(fd) }
             let ok = data.withUnsafeBytes { bytes -> Bool in
                 var offset = 0
@@ -238,7 +252,25 @@ public enum GoalongDeviceUsageStore {
         let base = root.appendingPathComponent(directoryName, isDirectory: true)
         guard (try? ensureDirectory(base, create: false)) != nil,
               let names = try? FileManager.default.contentsOfDirectory(atPath: base.path) else { return [] }
-        return names.filter(GoalongDeviceUsageFile.validDeviceID).sorted()
+        return names.filter { id in
+            GoalongDeviceUsageFile.validDeviceID(id)
+                && (try? ensureDirectory(base.appendingPathComponent(id, isDirectory: true), create: false)) != nil
+        }.sorted()
+    }
+
+    /// A valid import can later be damaged on disk. Check the same numeric bounds before adding
+    /// counts, converting seconds to integers or using them for chart geometry and quota totals.
+    private static func readDay(_ url: URL, deviceID: String, day: String) -> GoalongDeviceUsageDay? {
+        guard let data = readSmall(url), let value = try? JSONDecoder().decode(GoalongDeviceUsageDay.self, from: data),
+              value.schema == 1, value.device.id == deviceID, value.day == day else { return nil }
+        let duration = 0...GoalongDeviceUsageFile.maximumDaySeconds
+        guard duration.contains(value.screenOnSeconds), (0...100_000).contains(value.pickups),
+              value.hours.count <= 24, value.hours.allSatisfy({ (0...23).contains($0.hour) && (0...3600).contains($0.seconds) }),
+              value.apps.count <= 2000, value.apps.allSatisfy({ duration.contains($0.seconds) && (0...100_000).contains($0.opens) }),
+              value.sites.count <= 2000, value.sites.allSatisfy({ duration.contains($0.seconds) }),
+              value.notifications.count <= 2000, value.notifications.allSatisfy({ (0...1_000_000).contains($0.count) }),
+              value.listUsage.count <= 500, value.listUsage.allSatisfy({ duration.contains($0.seconds) }) else { return nil }
+        return value
     }
 
     /// The day of every stored device. An unreadable or foreign file is skipped, never trusted.
@@ -247,22 +279,24 @@ public enum GoalongDeviceUsageStore {
         let base = root.appendingPathComponent(directoryName, isDirectory: true)
         return deviceIDs(root: root).compactMap { id in
             let url = base.appendingPathComponent(id, isDirectory: true).appendingPathComponent(day + ".json")
-            guard let data = readSmall(url), let value = try? JSONDecoder().decode(GoalongDeviceUsageDay.self, from: data),
-                  value.device.id == id, value.day == day else { return nil }
-            return value
+            return readDay(url, deviceID: id, day: day)
         }
     }
 
-    /// The last stored device record (its name), even without data on the asked day.
-    public static func knownDevices(root: URL) -> [GoalongDeviceUsageDevice] {
+    /// The latest readable name of each device. A damaged day must not hide the rest of the archive.
+    /// Callers that already have a day's record can avoid opening the same file a second time.
+    public static func knownDevices(root: URL, excluding: Set<String> = []) -> [GoalongDeviceUsageDevice] {
         let base = root.appendingPathComponent(directoryName, isDirectory: true)
         return deviceIDs(root: root).compactMap { id in
+            guard !excluding.contains(id) else { return nil }
             let folder = base.appendingPathComponent(id, isDirectory: true)
-            let last = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?
-                .filter { $0.hasSuffix(".json") && GoalongDeviceUsageFile.validDay(String($0.dropLast(5))) }.max()
-            guard let last, let data = readSmall(folder.appendingPathComponent(last)),
-                  let value = try? JSONDecoder().decode(GoalongDeviceUsageDay.self, from: data), value.device.id == id else { return nil }
-            return value.device
+            guard let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
+            for file in files.sorted(by: >) where file.hasSuffix(".json") {
+                let day = String(file.dropLast(5))
+                if GoalongDeviceUsageFile.validDay(day),
+                   let record = readDay(folder.appendingPathComponent(file), deviceID: id, day: day) { return record.device }
+            }
+            return nil
         }
     }
 
@@ -305,10 +339,15 @@ public enum GoalongDeviceUsageStore {
     }
 
     private static func readSmall(_ url: URL) -> Data? {
+        let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else { return nil }
+        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? file.close() }
         var info = stat()
-        guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
               info.st_size > 0, info.st_size <= GoalongDeviceUsageFile.maximumBytes else { return nil }
-        return FileManager.default.contents(atPath: url.path)
+        guard let data = try? file.read(upToCount: Int(info.st_size)), data.count == info.st_size else { return nil }
+        return data
     }
 
     private static func ensureDirectory(_ url: URL, create: Bool) throws {

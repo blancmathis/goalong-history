@@ -194,12 +194,13 @@ struct ConcentrationHubHeader: View {
 /// « Nouvelle liste… » next to the list chips: makes the list on the spot, opens its editor, then
 /// hands it back selected. A list left empty is removed when the editor closes.
 @MainActor struct BlockingNewListChip: View {
+    var source: BlockingController? = nil
     var onCreated: (UUID) -> Void
     @ObservedObject private var runtime = BlockingRuntime.shared
     @State private var editing: UUID?
 
     var body: some View {
-        if let controller = runtime.controller {
+        if let controller = source ?? runtime.controller {
             Button { create(controller) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus").font(.system(size: 10, weight: .bold))
@@ -224,15 +225,20 @@ struct ConcentrationHubHeader: View {
 
     private func create(_ controller: BlockingController) {
         let list = BlockList(name: "Nouvelle liste")
-        controller.save(list)
+        guard controller.save(list) == nil else { return }
         if controller.list(list.id) != nil { editing = list.id }
     }
 
     private func finish(_ controller: BlockingController) {
         guard let id = editing else { return }
         editing = nil
+        Self.finish(id, in: controller, onCreated: onCreated)
+    }
+
+    static func finish(_ id: UUID, in controller: BlockingController, onCreated: (UUID) -> Void) {
         guard let list = controller.list(id) else { return }
-        if list.mode == .block && list.sites.isEmpty && list.apps.isEmpty { controller.delete(id) } else { onCreated(id) }
+        // A keyword alone is a valid target. Only discard an empty draft.
+        if list.isEmpty { controller.delete(id) } else { onCreated(id) }
     }
 }
 

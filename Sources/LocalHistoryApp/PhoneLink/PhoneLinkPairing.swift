@@ -163,18 +163,28 @@ struct PhoneLinkStore {
 enum PhoneLinkAddress {
     struct Interface: Equatable { var name: String; var ipv4: String }
 
+    /// Require the four decimal octets as printed by the system. Never skip an invalid component.
+    private static func ipv4Prefix(_ ip: String) -> (UInt8, UInt8)? {
+        guard (7...15).contains(ip.utf8.count) else { return nil }
+        let parts = ip.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        let bytes = parts.compactMap { part -> UInt8? in
+            guard let byte = UInt8(part), String(byte) == part else { return nil }
+            return byte
+        }
+        return bytes.count == 4 ? (bytes[0], bytes[1]) : nil
+    }
+
     static func isTailscale(_ ip: String) -> Bool {
-        let parts = ip.split(separator: ".").compactMap { Int($0) }
-        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
-        return parts[0] == 100 && (64...127).contains(parts[1])
+        guard let (a, b) = ipv4Prefix(ip) else { return false }
+        return a == 100 && (64...127).contains(b)
     }
 
     static func isLoopback(_ ip: String) -> Bool { ip == "127.0.0.1" }
 
     /// T-c1 P: a private address of RFC 1918 (10/8, 172.16/12, 192.168/16), the local Wi-Fi's.
     static func isPrivateLAN(_ ip: String) -> Bool {
-        let parts = ip.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
-        guard parts.count == 4, let a = parts[0], let b = parts[1], parts.allSatisfy({ $0.map { (0...255).contains($0) } ?? false }) else { return false }
+        guard let (a, b) = ipv4Prefix(ip) else { return false }
         return a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
     }
 

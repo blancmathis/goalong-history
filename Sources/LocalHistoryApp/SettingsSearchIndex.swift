@@ -19,6 +19,22 @@ struct SettingsSearchEntry: Identifiable, Hashable {
     var breadcrumb: String { path.joined(separator: " › ") }
 }
 
+/// Return should open exactly what the list shows, including sections and the legacy Jev alias.
+struct SettingsMatches {
+    let controls: [SettingsSearchEntry]
+    let panes: [SettingsPane]
+    let showJev: Bool
+    var sectionCount: Int { panes.count + (showJev ? 1 : 0) }
+    var count: Int { controls.count + sectionCount }
+
+    init(_ query: String) {
+        let found = SettingsSearchIndex.search(query)
+        controls = found
+        panes = SettingsPane.matches(query)
+        showJev = SettingsPane.matchesJev(query) && !found.contains { $0.id == "jev" }
+    }
+}
+
 enum SettingsSearchIndex {
     /// The labels below are the ones of the real controls (GoalongStorageSettings, SettingsPage, GoalongMotionSettings…).
     static let entries: [SettingsSearchEntry] = [
@@ -32,13 +48,15 @@ enum SettingsSearchIndex {
               words: "ignorer exclure exclusions masquer application navigateur domaine", symbol: "app.badge.checkmark", pane: .applications),
         .init(id: "rec-idle", kind: .setting, path: ["Enregistrement", "Suivi"], title: "Délai sans interaction",
               words: "inactivité présence absence écran allumé appels vidéo réunion minutes", symbol: "record.circle", pane: .recording),
+        .init(id: "rec-calls", kind: .setting, path: ["Enregistrement", "Données enregistrées"], title: "Appels",
+              words: "appel microphone micro caméra visioconférence réunion", symbol: "phone", pane: .recording),
         .init(id: "rec-private", kind: .setting, path: ["Enregistrement", "Confidentialité avancée"], title: "Fenêtres privées",
               words: "navigation privée incognito paramètres adresses url", symbol: "eye.slash", pane: .recording),
-        .init(id: "home-login", kind: .setting, path: ["Réglages", "Démarrage"], title: "Ouvrir Goalong à l’ouverture de session",
+        .init(id: "home-login", kind: .setting, path: ["Réglages", "Goalong en arrière-plan"], title: "Ouvrir Goalong à l’ouverture de session",
               words: "démarrage démarrer ouverture session login arrière-plan quitter fermer", symbol: "power", pane: .home),
-        .init(id: "home-motion", kind: .setting, path: ["Réglages", "Affichage"], title: "Animations",
+        .init(id: "home-motion", kind: .setting, path: ["Réglages"], title: "Animations",
               words: "animations mouvement réduire transitions affichage", symbol: "wand.and.sparkles", pane: .home),
-        .init(id: "home-keyboard", kind: .setting, path: ["Réglages", "Clavier"], title: "Rétroéclairage du clavier",
+        .init(id: "home-keyboard", kind: .setting, path: ["Réglages"], title: "Luminosité max du clavier",
               words: "clavier luminosité rétroéclairage plages horaires", symbol: "keyboard", pane: .home),
         .init(id: "chatgpt", kind: .setting, path: ["Analyse ChatGPT", "Consignes"], title: "Personnaliser les consignes du bilan",
               words: "chatgpt analyse prompt consignes bilan pseudonyme données", symbol: "sparkles", pane: .chatGPT),
@@ -46,11 +64,23 @@ enum SettingsSearchIndex {
               words: "site compte goalong partager envoyer synchroniser quotidien fréquence", symbol: "arrow.up.circle", pane: .website),
         .init(id: "adv-version", kind: .setting, path: ["Avancé", "Version"], title: "Version et mise à jour",
               words: "version mise à jour build vérifier installer développeur diagnostic", symbol: "wrench.and.screwdriver", pane: .advanced),
+        .init(id: "phone", kind: .setting, path: ["Téléphone", "Liaison"], title: "Relier un téléphone",
+              words: "appareil appareils android iphone pixel mobile code qr appairage tailscale wi-fi wifi réseau local https retirer", symbol: "iphone", pane: nil),
+        .init(id: "guide", kind: .setting, path: ["Modules", "Journée guidée"], title: "Afficher les rappels de mon programme",
+              words: "planning plan quotidien agenda journée guidée plage silencieuse horaires rappels", symbol: "calendar", pane: .modules),
+        .init(id: "guardrails", kind: .setting, path: ["Modules", "Garde-fous"], title: "Activer ou désactiver Garde-fous",
+              words: "garde fous arrêter couper le les module listes séances", symbol: "shield", pane: .modules),
+        .init(id: "current-blocks", kind: .setting, path: ["Garde-fous", "En cours"], title: "Gérer ou arrêter un blocage",
+              words: "désactiver enlever couper lever déverrouiller débloquer blocages règle le les une plage mot de passe verrouillé pause", symbol: "lock.open", pane: nil),
+        .init(id: "lists", kind: .setting, path: ["Garde-fous", "Listes"], title: "Choisir les sites et les apps à bloquer",
+              words: "blocage bloquer une application un site distractions groupes domaines mots", symbol: "list.bullet", pane: nil),
+        .init(id: "sessions", kind: .setting, path: ["Garde-fous", "Séances"], title: "Séances et plan du jour",
+              words: "concentration pomodoro minuterie minuteur préparer session travail libre", symbol: "timer", pane: nil),
         .init(id: "jev", kind: .setting, path: ["Garde-fous", "Règles"], title: "Réglages de Jev",
               words: "jev surveillance temps réel clé api typesafe rappel distraction pause", symbol: "eye.circle", pane: nil),
         .init(id: "cmd-report", kind: .command, path: ["Aide"], title: "Signaler un problème…",
               words: "signaler problème bug aide support diagnostic envoyer", symbol: "stethoscope", pane: nil),
-        .init(id: "cmd-pause", kind: .command, path: ["Aide"], title: "Tout suspendre, pour une activité sensible",
+        .init(id: "cmd-pause", kind: .command, path: ["Aide et confidentialité"], title: "Tout suspendre, pour une activité sensible",
               words: "suspendre pause arrêter historique analyses envois sensible confidentiel", symbol: "pause.circle", pane: nil),
         .init(id: "cmd-welcome", kind: .command, path: ["Aide"], title: "Revoir le démarrage",
               words: "démarrage accueil présentation premiers pas tutoriel", symbol: "sparkles", pane: nil),
@@ -79,13 +109,15 @@ enum SettingsSearchIndex {
 /// Results under the persistent search field: one row per control, its path, and where it leads.
 struct SettingsSearchResults: View {
     let query: String
-    var entries: [SettingsSearchEntry] = SettingsSearchIndex.entries
+    var matches: [SettingsSearchEntry]? = nil
+    var sectionCount = 0
     var onOpen: (SettingsSearchEntry) -> Void = { _ in }
 
     var body: some View {
-        let found = SettingsSearchIndex.search(query, in: entries)
+        let found = matches ?? SettingsSearchIndex.search(query)
+        let total = found.count + sectionCount
         VStack(alignment: .leading, spacing: 8) {
-            if found.isEmpty {
+            if total == 0 {
                 LHCard {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Rien ne correspond à « \(query) ».").font(.system(size: 13, weight: .medium))
@@ -94,9 +126,17 @@ struct SettingsSearchResults: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
-                Text(found.count == 1 ? "1 résultat" : "\(found.count) résultats")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
-                    .accessibilityIdentifier("settings-search-count")
+                HStack {
+                    Text(total == 1 ? "1 résultat" : "\(total) résultats")
+                        .accessibilityIdentifier("settings-search-count")
+                    Spacer()
+                    if total == 1 {
+                        Label("Entrée pour ouvrir", systemImage: "return")
+                    }
+                }
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
+            }
+            if !found.isEmpty {
                 LHCard(padding: 0) {
                     VStack(spacing: 0) {
                         ForEach(found) { entry in

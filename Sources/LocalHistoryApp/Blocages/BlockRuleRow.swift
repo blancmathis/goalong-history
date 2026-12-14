@@ -58,13 +58,14 @@ enum BlockRuleSwitchAction {
 
     /// The text to retype for a « Difficile » rule: the engine's own for a list block, a fresh one for the red screen.
     /// The red screen's text is issued by `grant`, which checks it (P3, T-059).
-    @MainActor static func challenge(_ rule: BlockRule, blocking: BlockingController?, grant: RuleStopGrant = .shared) -> String {
+    @MainActor static func challenge(_ rule: BlockRule, blocking: BlockingController?, grant: RuleStopGrant? = nil) -> String {
         if let first = blockIDs(rule, blocking: blocking).first, let blocking { return blocking.typingChallenge(for: first) }
-        return grant.newChallenge()
+        return (grant ?? .shared).newChallenge()
     }
 
     @MainActor static func turnOff(_ rule: BlockRule, proof: BlockRuleStopProof, blocking: BlockingController?,
-                                   braise: BraiseController?, grant: RuleStopGrant = .shared) -> String? {
+                                   braise: BraiseController?, grant suppliedGrant: RuleStopGrant? = nil) -> String? {
+        let grant = suppliedGrant ?? .shared
         guard case .on(let stop) = BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil) else {
             return "Cette règle ne s’arrête pas ici."
         }

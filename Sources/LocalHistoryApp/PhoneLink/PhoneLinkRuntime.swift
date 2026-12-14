@@ -232,9 +232,12 @@ import LocalHistoryQueryCLI
         service.devices.sorted { ($0.lastSeen ?? $0.pairedAt) > ($1.lastSeen ?? $1.pairedAt) }
     }
     /// Each linked device's screen time on `day` (`YYYY-MM-DD`), from its last upload.
-    func screenSeconds(on day: String) -> [String: Int] {
-        Dictionary(GoalongDeviceUsageStore.days(on: day, root: service.environment.usageRoot)
-            .map { ($0.device.id, Int($0.screenOnSeconds.rounded())) }, uniquingKeysWith: max)
+    func screenSeconds(on day: String) async -> [String: Int] {
+        let root = service.environment.usageRoot
+        return await Task.detached(priority: .userInitiated) {
+            Dictionary(GoalongDeviceUsageStore.days(on: day, root: root)
+                .map { ($0.device.id, Int($0.screenOnSeconds.rounded())) }, uniquingKeysWith: max)
+        }.value
     }
 
     #if DEBUG

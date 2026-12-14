@@ -59,6 +59,8 @@ import LocalHistoryCore
     /// The last day read failed. Kept until a read succeeds; separate from the capture text, which refreshes every second.
     @Published var dayUnavailable = false
     @Published var otherSeconds: TimeInterval = 0
+    /// Nil until we have actually read today's file. A zero is different from a pending read.
+    @Published private(set) var unclassifiedSeconds: TimeInterval?
     @Published var segments: [DaySegment] = []
     @Published var nowFraction: Double = 0
 
@@ -158,6 +160,34 @@ import LocalHistoryCore
         var extendable = false
         /// A running Jev watch (« Surveillance »): shown with its own eye and what Jev does, never as a block.
         var jevWatch: String? = nil
+        /// A red-screen switch changes future days too. Only a list's current window is skipped.
+        var disablesRule = false
+
+        var stopTitle: String {
+            switch stop {
+            case .now: return disablesRule ? "Désactiver" : "Arrêter"
+            case .page: return "Gérer…"
+            case .none: return ""
+            }
+        }
+
+        var stopHelp: String {
+            switch stop {
+            case .now: return disablesRule ? "Désactiver cette règle, y compris les prochaines plages" : "Arrêter uniquement la plage en cours"
+            case .page: return "Ouvrir Garde-fous pour gérer ce blocage"
+            case .none: return "Verrouillé jusqu’à la fin prévue"
+            }
+        }
+
+        static func status(lock: BlockLock, end: Date?, now: Date) -> String {
+            let until = end.map { BlockingFormat.until($0, now: now) } ?? "tant que l’app est ouverte"
+            switch lock {
+            case .free: return "En cours \(until)"
+            case .locked: return "Verrouillé \(until)"
+            case .typing: return "Texte à recopier · \(until)"
+            case .password: return "Mot de passe · \(until)"
+            }
+        }
     }
     @Published var blockingEnabled = false
     @Published var live: [LiveItem] = []
@@ -288,9 +318,9 @@ import LocalHistoryCore
         nowFraction = fraction(now)
         if displayedDay != day {
             stopRefreshing(); displayedDay = day
-            workSeconds = 0; workKnown = false; otherSeconds = 0; segments = []; dayUnavailable = false
+            clearDay()
         }
-        guard dayTask == nil, let loadDay else { return }
+        guard !globalPaused, dayTask == nil, let loadDay else { return }
         let generation = dayGeneration
         dayTask = Task { [weak self] in
             do {
@@ -302,14 +332,17 @@ import LocalHistoryCore
             } catch {
                 guard let self, !Task.isCancelled, self.dayGeneration == generation else { return }
                 self.dayTask = nil
-                self.workSeconds = 0; self.workKnown = false; self.otherSeconds = 0; self.segments = []
-                self.dayUnavailable = true
+                self.clearDay(unavailable: true)
             }
         }
     }
 
-    func stopRefreshing() {
+    private func cancelDayRead() {
         dayTask?.cancel(); dayTask = nil; dayGeneration = UUID()
+    }
+
+    func stopRefreshing() {
+        cancelDayRead()
         // Closed sounds are not kept built between two openings of the panel (the once-a-second refresh would redo them).
         if !ambianceExpanded { ambianceSoundsBuilt = false }
     }
@@ -324,6 +357,10 @@ import LocalHistoryCore
     private func refreshTracking() {
         let pause = globalPause()
         consentOff = !pause.blocksActivity && !localHistoryEnabled()
+        if pause.blocksActivity && !globalPaused {
+            cancelDayRead()
+            clearDay()
+        }
         globalPaused = pause.blocksActivity
         attentionFix = nil
         // Same order as the classic menu: global pause, then consent (consent off also sets the manual pause), then manual pause.
@@ -363,24 +400,38 @@ import LocalHistoryCore
         refreshRuntimeState()
     }
 
+    private func clearDay(unavailable: Bool = false) {
+        workSeconds = 0; workKnown = false; otherSeconds = 0; unclassifiedSeconds = nil
+        segments = []; dayUnavailable = unavailable
+    }
+
     func applyDay(_ day: GoalongLocalAnalytics.Day) {
+        // The resumable reader can return an incomplete day without throwing.
+        guard day.state != .incomplete else { clearDay(unavailable: true); return }
         dayUnavailable = false
         workSeconds = day.seconds(.work); otherSeconds = day.seconds(.other)
+        unclassifiedSeconds = day.seconds(.unclassified)
         let active = day.activeSeconds
         workKnown = workSeconds > 0 || (active > 0 && (workSeconds + otherSeconds) / active >= 0.5)
-        segments = day.segments.enumerated().compactMap { index, segment in
+        let axis = GoalongThreadGeometry.WallClockAxis(day: day.date, calendar: calendar)
+        var thread: [DaySegment] = []
+        for segment in day.segments {
             let kind: DaySegment.Kind
             switch segment.kind {
             case .work: kind = .work
             case .other: kind = .other
             case .unclassified: kind = .unclassified
-            case .idle, .concealed, .unobserved: return nil
+            case .idle, .concealed, .unobserved: continue
             }
-            let start = segment.start <= day.date ? 0 : fraction(segment.start)
-            let end = segment.end >= day.end ? 1 : fraction(segment.end)
-            guard end > start else { return nil }
-            return DaySegment(id: index, start: start, end: end, kind: kind)
+            // Today's read ends at "now", not midnight. Project the actual endpoints on the fixed clock.
+            axis.project(segment) { from, to in
+                let start = max(0, from.timeIntervalSince(axis.origin) / 86400)
+                let end = min(1, to.timeIntervalSince(axis.origin) / 86400)
+                guard end > start else { return }
+                thread.append(DaySegment(id: thread.count, start: start, end: end, kind: kind))
+            }
         }
+        segments = thread
     }
 
     /// Wall-clock coordinates match the view's 0/6/12/18/24 h labels, including DST days.
@@ -626,6 +677,10 @@ import LocalHistoryCore
             }
             var item = LiveItem(id: rule.id, title: rule.summary, detail: rule.stateText(now: now), lock: rule.lock, stop: stop,
                                 pauses: rule.pauseBudget(blocking: controller))
+            if case .running(let end) = rule.state {
+                item.detail = LiveItem.status(lock: rule.lock, end: end, now: now)
+            }
+            item.disablesRule = rule.red != nil && rule.lists.isEmpty
             if let part = rule.jev {
                 item.jevWatch = Self.jevWatchText(part.settings)
                 if rule.lists.isEmpty && rule.red == nil { item.title = "Jev surveille" }
@@ -646,8 +701,9 @@ import LocalHistoryCore
             case .manual, .commitment, .trigger: break
             }
             let what = BlockRule.joined(block.listIDs.compactMap { names[$0] })
+            let end: Date? = if case .trigger = block.origin { nil } else { block.end }
             var item = LiveItem(id: block.id.uuidString, title: what.isEmpty ? "Blocage" : "Bloque \(what)",
-                                detail: "En cours jusqu’à \(BlockingFormat.endTime(block.end))", lock: block.lock,
+                                detail: LiveItem.status(lock: block.lock, end: end, now: now), lock: block.lock,
                                 stop: block.lock == .locked ? .none : .page, extendable: controller.canExtend(block.id))
             item.pauses = block.listIDs.lazy.compactMap { controller.pauseBudget(listID: $0) }.first
             Self.offerPause(&item, blocks: [block], controller: controller)

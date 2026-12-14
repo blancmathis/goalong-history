@@ -6,6 +6,8 @@ import SwiftUI
     var onOpen: (DashboardSection) -> Void
     /// Lets a module stop at once when it is turned off (Ambiance stops its music).
     var onChange: (GoalongModule, Bool) -> Void = { _, _ in }
+    var highlightsGuide = false
+    var highlightsGuardrails = false
     @ObservedObject var modules = GoalongModuleStore.shared
     /// M3 (R4d-19): injectable so a test can render the delete link's state; the app keeps the shared runtime.
     @ObservedObject var concentration: ConcentrationRuntime = .shared
@@ -25,7 +27,16 @@ import SwiftUI
             LHCard(padding: 0) {
                 VStack(spacing: 0) {
                     ForEach(GoalongModule.listed) { module in
-                        row(module)
+                        if module == .blocking {
+                            // Re-evaluate the stop conditions while this pane stays open.
+                            ObservedOptional(object: blockingController ?? blocking.controller) { _ in
+                                ObservedOptional(object: concentration.controller) { _ in row(module) }
+                            }
+                            .background(GoalongTargetHighlight(active: highlightsGuardrails))
+                            .id("guardrails")
+                        } else {
+                            row(module)
+                        }
                         if module != GoalongModule.listed.last { GoalongRowDivider() }
                     }
                 }
@@ -42,6 +53,8 @@ import SwiftUI
                                             concentration.controller?.requestDayPlan()
                                             onOpen(.concentration)
                                         })
+                .background(RoundedRectangle(cornerRadius: 12).fill(LHTheme.accent.opacity(highlightsGuide ? 0.14 : 0)).padding(-8))
+                .id("guide")
                 .padding(.top, 14)
         }
         .onChange(of: concentration.error) { if $0 != nil { deleteMessage = nil } }
@@ -69,10 +82,28 @@ import SwiftUI
         }
     }
 
+    /// The switch uses the same refusal as the engine. A future locked rule can also hold it, without a timer running.
+    static func switchRestriction(blocking: BlockingController?, sessionLocked: Bool) -> String? {
+        if sessionLocked { return "Une séance est verrouillée. Ouvrez Garde-fous pour voir sa fin." }
+        guard let blocking else { return nil }
+        if blocking.moduleOffRuleStop == .locked {
+            return "Une règle ou une séance est verrouillée. Consultez ses horaires dans Garde-fous."
+        }
+        guard blocking.moduleOffRefusal != nil else { return nil }
+        if blocking.activeBlocks.contains(where: { $0.lock == .password }) {
+            return "Dans Garde-fous, débloquez d’abord la liste avec son mot de passe."
+        }
+        if blocking.activeBlocks.contains(where: { $0.lock == .typing }) {
+            return "Dans Garde-fous, arrêtez le blocage en recopiant le texte demandé."
+        }
+        return "Un verrou empêche la désactivation. Ouvrez Garde-fous pour en voir la durée."
+    }
+
     private func row(_ module: GoalongModule) -> some View {
         let parts = Self.parts(of: module)
         let on = parts.contains { modules.isEnabled($0) }
-        let locked = (parts.contains(.blocking) && ((blockingController ?? blocking.controller)?.moduleOffRefusal != nil || (blockingController ?? blocking.controller)?.moduleOffRuleStop == .locked)) || (parts.contains(.concentration) && concentration.controller?.hasLockedBlock == true)
+        let restriction = Self.switchRestriction(blocking: parts.contains(.blocking) ? blockingController ?? blocking.controller : nil,
+                                                 sessionLocked: parts.contains(.concentration) && concentration.controller?.hasLockedBlock == true)
         return HStack(alignment: .center, spacing: 12) {
             // R-98 (R4d-13): the icon sits on the title's line in every row, also in the taller Concentration row.
             HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -80,21 +111,27 @@ import SwiftUI
                 .frame(width: 22).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(module.title).font(.system(size: 13, weight: .medium))
-                Text(locked ? "Un blocage verrouillé ou « Difficile » est en cours : impossible de désactiver avant sa fin." : module.summary)
+                Text(restriction ?? module.summary)
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 // Concentration's data delete sits in its own row, not under every module.
                 // Says which data stay on this Mac before offering to delete them (UI-46), then the link on its own line (UI-9 C).
                 if parts.contains(.concentration) {
+                    let refusal = Self.deletionRefusal(concentration)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(Self.concentrationKeptData).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
+                        if let refusal {
+                            Text(refusal).font(.callout).foregroundStyle(LHTheme.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         // UI-13C (42): the link says what it deletes.
                         Button("Supprimer les données des séances…", role: .destructive) { confirmingDelete = true }
-                            .buttonStyle(.link).font(.system(size: 12)).foregroundStyle(LHTheme.danger)
+                            .buttonStyle(.link).font(.system(size: 12))
+                            .foregroundStyle(refusal == nil && concentration.hasStoredData ? LHTheme.danger : LHTheme.secondaryText)
                             // R-77 (R9C-54): held back, with the reason, when there is nothing to delete.
-                            .disabled(concentration.controller?.hasLockedBlock == true || !concentration.hasStoredData)
-                            .help(concentration.hasStoredData ? "" : "Aucune donnée de séance sur ce Mac.")
+                            .disabled(refusal != nil || !concentration.hasStoredData)
+                            .help(refusal ?? (concentration.hasStoredData ? "" : "Aucune donnée de séance sur ce Mac."))
                             .onAppearWhenShown { concentration.refreshHasData() }
                     }.padding(.top, 2).padding(.bottom, 6) // The red link keeps clear of the row's divider (UI-11C).
                 }
@@ -110,10 +147,17 @@ import SwiftUI
             }
             Toggle(module.title, isOn: Binding(get: { on }, set: { value in switchRow(module, value) }))
                 .toggleStyle(.goalongSwitchOnly).fixedSize()
-                .disabled(locked)
+                .disabled(restriction != nil)
+                .accessibilityHint(restriction ?? module.summary)
                 .accessibilityIdentifier("settings-module-\(module.rawValue)")
         }
-        .padding(.horizontal, LHTheme.cardInset).frame(minHeight: 60)
+        .padding(.horizontal, LHTheme.cardInset).padding(.vertical, 10).frame(minHeight: 60)
+    }
+
+    static func deletionRefusal(_ runtime: ConcentrationRuntime) -> String? {
+        if runtime.controller?.hasLockedBlock == true { return "La suppression sera possible à la fin du blocage." }
+        if runtime.hasProtectedSession { return "Arrêtez la séance protégée avant de supprimer ses données." }
+        return nil
     }
 
     /// T-050 lot C: the parts one row switches. « Garde-fous » = Blocage + Concentration.

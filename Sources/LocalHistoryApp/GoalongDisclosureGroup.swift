@@ -58,7 +58,7 @@ extension EnvironmentValues {
 }
 
 struct GoalongDisclosureGroupStyle: DisclosureGroupStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.goalongReduceMotion) private var reduceMotion
     @Environment(\.goalongDisclosureSummary) private var summary
 
     func makeBody(configuration: Configuration) -> some View {

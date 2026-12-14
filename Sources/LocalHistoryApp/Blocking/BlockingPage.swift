@@ -181,6 +181,7 @@ struct BlockingStopRequest: Identifiable {
     var onStop: (BlockingActiveBlock) -> Void
     var onUnlock: (BlockingActiveBlock) -> Void = { _ in }
     var onExtraBreak: (BlockList) -> Void = { _ in }
+    var alongsideSession = false
 
     /// The strongest block leads, then the one that lasts longest.
     private var blocks: [BlockingActiveBlock] {
@@ -190,10 +191,11 @@ struct BlockingStopRequest: Identifiable {
     }
 
     var body: some View {
+        let current = blocks
         if let freeze = controller.freeze, freeze.end > now {
             frozen(freeze)
-        } else if let main = blocks.first {
-            active(main)
+        } else if let main = current.first {
+            active(main, current: current)
         } else {
             idle
         }
@@ -216,49 +218,92 @@ struct BlockingStopRequest: Identifiable {
         .accessibilityIdentifier("blocking-state-idle")
     }
 
-    private func active(_ block: BlockingActiveBlock) -> some View {
+    private func active(_ block: BlockingActiveBlock, current: [BlockingActiveBlock]) -> some View {
         let lists = block.listIDs.compactMap(controller.list)
-        let others = blocks.dropFirst()
-        return VStack(alignment: .leading, spacing: 18) {
+        let others = current.dropFirst()
+        return VStack(alignment: .leading, spacing: alongsideSession ? 10 : 16) {
             VStack(alignment: .leading, spacing: 6) {
                 lockLine(block)
                 if let apps = triggerApps(block) {
-                    Text(apps).font(LHTheme.heroFont).tracking(LHTheme.heroTracking).lineLimit(1).minimumScaleFactor(0.6)
-                } else {
+                    Text(apps).font(alongsideSession ? LHTheme.sectionTitleFont : LHTheme.heroFont)
+                        .lineLimit(2).minimumScaleFactor(0.7)
+                } else if !alongsideSession {
                     Text(BlockingFormat.remaining(block.end.timeIntervalSince(now)))
                         .font(LHTheme.heroFont).tracking(LHTheme.heroTracking)
                         .goalongNumericTransition()
                         .accessibilityLabel("Encore \(BlockingFormat.remaining(block.end.timeIntervalSince(now)))")
                 }
             }
-            if triggerApps(block) == nil {
+            if !alongsideSession, triggerApps(block) == nil {
                 BlockingSessionThread(start: block.start, end: block.end, now: now, locked: block.lock.protectsLists)
             }
-            HStack(alignment: .center, spacing: 12) {
-                BlockingIconCluster(lists: lists, size: 22, limit: 7)
-                Text(lists.map(\.name).joined(separator: ", "))
-                    .font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Spacer(minLength: 12)
-                actions(block, lists: lists, breaks: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    listNames(lists).fixedSize()
+                    Spacer(minLength: 0)
+                    actions(block, lists: lists, breaks: true)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    listNames(lists)
+                    actions(block, lists: lists, breaks: true)
+                }
             }
+            scopeLine(block, current: current)
             ForEach(lists.filter { block.breakEnds[$0.id] != nil || block.quotaSecondsLeft[$0.id] != nil }) { list in
                 allowanceLine(block, list: list)
             }
             attemptsLine
-            // A list already held by the leading block is named once (UI-17C, écran 1): a block with the same lists
-            // and no stricter lock says only « Ensuite : … » when it lasts longer, and is not shown when it ends sooner.
+            // A shorter overlapping block can still be stopped independently. Never hide its controls.
             ForEach(Array(others)) { other in
-                let continues = continuation(of: block, other)
-                if !(continues && other.end <= block.end) {
-                    Rectangle().fill(LHTheme.separator).frame(height: 1)
-                    secondary(other, continuesLeading: continues)
-                }
+                Rectangle().fill(LHTheme.separator).frame(height: 1)
+                secondary(other, current: current, continuesLeading: other.end > block.end && continuation(of: block, other))
             }
         }
         // `.contain`: the state id marks the group, and its buttons (blocking-stop, -take-break, -extra-break,
         // -unlock) keep their own ids for VoiceOver and the e2e pilot (L3n J-0011, J-0012).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("blocking-state-active")
+    }
+
+    private func listNames(_ lists: [BlockList]) -> some View {
+        HStack(spacing: 10) {
+            BlockingIconCluster(lists: lists, size: 22, limit: 5)
+            Text(lists.map(\.name).joined(separator: ", "))
+                .font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Only describe what stopping this control affects. Other origins have their own stop gates.
+    nonisolated static func stopScope(_ block: BlockingActiveBlock, alongsideSession: Bool,
+                                      overlap: (names: [String], until: String)?) -> String? {
+        switch block.origin {
+        case .focus: return "Ce blocage suit la séance de concentration."
+        case .commitment: return "Ce blocage dépend d’un engagement."
+        case .manual, .trigger, .program: break
+        }
+        if block.lock != .locked, let overlap, !overlap.names.isEmpty {
+            let names = overlap.names.map { "« \($0) »" }.joined(separator: ", ")
+            return "Après l’arrêt, un autre blocage restera actif pour \(names) \(overlap.until)."
+        }
+        if alongsideSession { return "Ce blocage est indépendant de la séance." }
+        if case .program = block.origin, block.lock != .locked { return "L’arrêt conserve les prochaines plages." }
+        return nil
+    }
+
+    private func overlap(_ block: BlockingActiveBlock, current: [BlockingActiveBlock]) -> (names: [String], until: String)? {
+        guard current.count > 1, block.lock != .locked else { return nil }
+        let ids = Set(block.listIDs)
+        guard let other = current.first(where: { $0.id != block.id && !ids.isDisjoint(with: $0.listIDs) }) else { return nil }
+        let names = other.listIDs.filter(ids.contains).compactMap(controller.list).map(\.name)
+        if case .trigger = other.origin { return (names, "tant que l’app reste ouverte") }
+        return (names, BlockingFormat.until(other.end, now: now))
+    }
+
+    @ViewBuilder private func scopeLine(_ block: BlockingActiveBlock, current: [BlockingActiveBlock]) -> some View {
+        if let scope = Self.stopScope(block, alongsideSession: alongsideSession, overlap: overlap(block, current: current)) {
+            Text(scope).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// « Xcode ouvert » for a block started by a trigger app; nil for a block with an end.
@@ -289,11 +334,12 @@ struct BlockingStopRequest: Identifiable {
     private func lockLine(_ block: BlockingActiveBlock) -> some View {
         var symbol = block.lock.symbol
         var words: String
+        let until = BlockingFormat.until(block.end, now: now)
         switch block.lock {
-        case .locked: words = "Verrouillé jusqu’à \(BlockingFormat.endTime(block.end))"
-        case .password: words = "Protégé par mot de passe jusqu’à \(BlockingFormat.endTime(block.end))"
-        case .typing: words = "Difficile à arrêter jusqu’à \(BlockingFormat.endTime(block.end))"
-        case .free: words = "Bloqué jusqu’à \(BlockingFormat.endTime(block.end))"
+        case .locked: words = "Verrouillé \(until)"
+        case .password: words = "Protégé par mot de passe \(until)"
+        case .typing: words = "Bloqué \(until) · Texte à recopier pour arrêter"
+        case .free: words = "Bloqué \(until)"
         }
         let lists = block.listIDs.compactMap(controller.list)
         if !lists.isEmpty, lists.allSatisfy({ $0.effectiveAction == .slowDown }) {
@@ -302,7 +348,7 @@ struct BlockingStopRequest: Identifiable {
             words = words.replacingOccurrences(of: "Bloqué jusqu", with: "Recouvert jusqu")
         }
         let origin: String
-        if case .program = block.origin { origin = ", selon le programme" } else { origin = "" }
+        if case .program = block.origin { origin = " · Plage programmée" } else { origin = "" }
         if triggerApps(block) != nil {
             words = lists.allSatisfy({ $0.effectiveAction == .slowDown }) ? "Ralenti tant que l’app est ouverte"
                 : lists.allSatisfy({ $0.effectiveAction == .cover }) ? "Recouvert tant que l’app est ouverte" : "Bloqué tant que l’app est ouverte"
@@ -317,6 +363,10 @@ struct BlockingStopRequest: Identifiable {
         // Breaks belong to lists: offered once, on the leading block.
         let breakList = breaks ? lists.first { (block.breaksLeft[$0.id] ?? 0) > 0 && block.breakEnds[$0.id] == nil && block.pauses[$0.id] != nil } : nil
         let extraList = breaks && breakList == nil ? lists.first { controller.offersExtraBreak(listID: $0.id) } : nil
+        let program = if case .program = block.origin { true } else { false }
+        let stop = program ? "Arrêter la plage" : "Arrêter le blocage"
+        let stopLabel = program ? "Arrêter la plage de \(lists.map(\.name).joined(separator: ", "))"
+            : Self.actionAccessibilityLabel("Arrêter", lists: lists, named: true)
         HStack(spacing: 8) {
             if let list = extraList {
                 Button { onExtraBreak(list) } label: { Label("Pause supplémentaire…", systemImage: "cup.and.saucer") }
@@ -328,28 +378,34 @@ struct BlockingStopRequest: Identifiable {
                     Label("Pause de \(minutes) min", systemImage: "cup.and.saucer")
                 }
                 .help(controller.pauseBudget(listID: list.id) ?? FrenchCount.count(block.breaksLeft[list.id] ?? 0, "pause restante", "pauses restantes"))
+                .accessibilityLabel("Pause de \(minutes) min pour \(list.name)")
                 .accessibilityIdentifier("blocking-take-break")
             }
             if controller.canExtend(block.id) {
                 // D1b: one click, stricter (P3), so no condition.
                 Button { controller.extendSession(block.id) } label: { Label("+ 15 min", systemImage: "clock") }
-                    .help("Prolonge cette séance de 15 minutes.")
+                    .help("Prolonger ce blocage de 15 minutes.")
                     .accessibilityIdentifier("blocking-extend")
             }
             switch block.lock {
             case .free:
                 if block.origin.stopsFromPage {
-                    Button("Arrêter") { controller.stop(block.id) }
-                        .accessibilityLabel(Self.actionAccessibilityLabel("Arrêter", lists: lists, named: !breaks))
+                    Button(stop) { controller.stop(block.id) }
+                        .help(program ? "Arrêter la plage en cours et conserver les prochains horaires." : "Arrêter ce blocage")
+                        .accessibilityLabel(stopLabel)
                         .accessibilityIdentifier("blocking-stop")
                 }
             case .typing:
-                Button("Arrêter le blocage…") { onStop(block) }
-                    .accessibilityLabel(Self.actionAccessibilityLabel("Arrêter", lists: lists, named: !breaks))
+                Button("\(stop)…") { onStop(block) }
+                    .help(program ? "Recopier un texte pour arrêter cette plage. Les prochains horaires sont conservés."
+                                  : "Recopier un texte pour arrêter ce blocage.")
+                    .accessibilityLabel(stopLabel)
                     .accessibilityIdentifier("blocking-stop")
             case .password:
                 Button { onUnlock(block) } label: { Label("Débloquer…", systemImage: "key") }
-                    .accessibilityLabel(Self.actionAccessibilityLabel("Débloquer", lists: lists, named: !breaks))
+                    .help(program ? "Entrer le mot de passe pour arrêter cette plage. Les prochains horaires sont conservés."
+                                  : "Entrer le mot de passe pour arrêter ce blocage.")
+                    .accessibilityLabel(Self.actionAccessibilityLabel("Débloquer", lists: lists, named: true))
                     .accessibilityIdentifier("blocking-unlock")
             case .locked:
                 EmptyView()
@@ -403,7 +459,7 @@ struct BlockingStopRequest: Identifiable {
         triggerNames(leading) == nil && triggerNames(other) == nil && Self.folds(other, into: leading)
     }
 
-    /// A block is folded into the leading one (hidden, or one « Ensuite : … » line) only when it holds exactly the
+    /// A block is folded into the leading one (one « Ensuite : … » line) only when it holds exactly the
     /// same lists and its lock is not stricter: a stricter block keeps its own row and actions, and « Ensuite »
     /// never says that every list goes on when only some do (R-266).
     nonisolated static func folds(_ other: BlockingActiveBlock, into leading: BlockingActiveBlock) -> Bool {
@@ -424,10 +480,12 @@ struct BlockingStopRequest: Identifiable {
         "Ensuite, \(lists.joined(separator: ", ")) : " + state.prefix(1).lowercased() + state.dropFirst()
     }
 
-    private func secondary(_ block: BlockingActiveBlock, continuesLeading: Bool = false) -> some View {
+    private func secondary(_ block: BlockingActiveBlock, current: [BlockingActiveBlock], continuesLeading: Bool) -> some View {
         let lists = block.listIDs.compactMap(controller.list)
+        let until = BlockingFormat.until(block.end, now: now)
         let state = triggerNames(block).map { "\(BlockingFormat.verb(lists)) \(BlockingFormat.triggerPhrase($0))" }
-            ?? "\(block.lock == .free ? BlockingFormat.verb(lists) : block.lock.title) jusqu’à \(BlockingFormat.endTime(block.end))"
+            ?? (block.lock == .typing ? "\(BlockingFormat.verb(lists)) \(until) · \(block.lock.title)"
+                : "\(block.lock == .free ? BlockingFormat.verb(lists) : block.lock.title) \(until)")
         return HStack(spacing: 12) {
             if continuesLeading {
                 Text("Ensuite : " + state.prefix(1).lowercased() + state.dropFirst()).font(.system(size: 13, weight: .medium))
@@ -435,8 +493,10 @@ struct BlockingStopRequest: Identifiable {
             } else {
                 BlockingIconCluster(lists: lists, size: 18, limit: 5)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(lists.map(\.name).joined(separator: ", ")).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Text(lists.map(\.name).joined(separator: ", ")).font(.system(size: 13, weight: .medium))
+                        .fixedSize(horizontal: false, vertical: true)
                     Text(state).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    scopeLine(block, current: current)
                 }
             }
             Spacer(minLength: 12)

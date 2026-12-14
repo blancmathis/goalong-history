@@ -309,8 +309,8 @@ extension BlockRule {
     /// The state in words, never a colour alone.
     func stateText(now: Date) -> String {
         switch state {
-        case .running(let end): return "En cours jusqu’à \(BlockingFormat.endTime(end))"
-        case .stopped(let end): return "Arrêtée jusqu’à \(BlockingFormat.endTime(end))"
+        case .running(let end): return "En cours \(BlockingFormat.until(end, now: now))"
+        case .stopped(let end): return "Arrêtée \(BlockingFormat.until(end, now: now))"
         case .next(let start): return "Commence \(BlockingFormat.moment(start, now: now))"
         case .paused: return "Désactivée"
         case .idle: return "Inactive"

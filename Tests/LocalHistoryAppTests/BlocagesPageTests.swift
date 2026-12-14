@@ -178,7 +178,7 @@ import XCTest
 
     func testANewMemberSeesEveryPartAndHowToStart() {
         let text = page(blocking())
-        for expected in ["blocages-page", "Garde-fous", "Règles", "blocages-new-rule", "blocages-no-rule", "blocages-rule-jev",
+        for expected in ["blocages-page", "Garde-fous", "Règles", "blocages-jump", "blocages-new-rule", "blocages-quick-block", "blocages-no-rule", "blocages-rule-jev",
                          "Listes", "Séances", "Protection", "blocking-state-idle"] {
             XCTAssertTrue(text.contains(expected), "missing: \(expected)")
         }
@@ -191,7 +191,7 @@ import XCTest
 
     func testEveryModuleOffStillSaysWhatThePageHolds() {
         let text = page(nil)
-        for expected in ["blocages-page", "blocages-idle", "blocages-new-rule", "blocages-rule-jev", "module-enable-blocking",
+        for expected in ["blocages-page", "blocages-idle", "blocages-jump", "blocages-new-rule", "blocages-rule-jev", "module-enable-blocking",
                          "Règles", "Listes", "Séances", "Protection"] {
             XCTAssertTrue(text.contains(expected), "missing: \(expected)")
         }
@@ -206,6 +206,8 @@ import XCTest
         let text = page(controller)
         for (index, rule) in rules.enumerated() {
             XCTAssertTrue(text.contains("blocages-rule-\(index)"), "no row \(index)")
+            XCTAssertTrue(text.contains("blocages-rule-actions-\(index)"))
+            XCTAssertFalse(text.contains("blocages-rule-switch-\(index)"), "A window stop must not look like a recurring on/off switch")
             XCTAssertTrue(text.contains(rule.spokenLabel(now: wednesday10h)), "row \(index): \(rule.spokenLabel(now: wednesday10h))")
         }
         XCTAssertFalse(text.contains("blocages-no-rule")); XCTAssertTrue(text.contains("blocages-rule-jev"))

@@ -29,6 +29,8 @@ final class GoalongFocusCLITests: XCTestCase {
             ("session", ["start", "--intent", "a", "--minutes", "4"]), ("session", ["start", "--intent", "a", "--open", "--lock"]),
             ("session", ["start", "--intent", "a", "--minutes", "25", "--pomodoro"]),
             ("session", ["start", "--intent", "a", "--pomodoro", "1/5/15/4"]), ("session", ["stop", "--outcome", "guessed"]),
+            ("session", ["start", "--intent", "a", "--pomodoro", "25//5/15/4"]),
+            ("session", ["start", "--intent", "a", "--pomodoro", "25/5/erreur/15/4"]),
             ("sessions", ["2026-02-30"]), ("plan", ["add", "a", "--estimate", "601"]), ("plan", ["move", "bad", "--to", "today"]),
             ("review", ["set"]), ("limits", ["--unknown"]), ("friction", ["today", "yesterday"])
         ]

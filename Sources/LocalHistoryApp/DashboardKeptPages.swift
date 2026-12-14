@@ -468,7 +468,13 @@
                 host.autoresizingMask = [.width, .height]
                 hosts[key] = host
             }
+            // The layer belongs to the slot, never to a cached page. A preference change also cancels a
+            // fade already in flight, even when the current page stays the same.
+            let canFade = !environment.reduceMotion && environment.contrast != .increased
+                && slot?.content?.pagesWithoutAnimation == false
+            if !canFade { layer?.removeAnimation(forKey: Self.arrivalKey) }
             guard shownKey != key else { return false }
+            let switching = shownKey != nil
             if let oldKey = shownKey, let old = hosts[oldKey] {
                 // Out of the window with no update of its own: its gate stops its timers, and freezing it stops any
                 // update a publication would ask for. Its `onDisappear` runs, its `.task` is cancelled and its
@@ -487,7 +493,23 @@
             host.frozen = false
             host.gate.open.send(true)
             mountShown()
+            if switching && canFade { fadeIn() }
             return true
+        }
+
+        static let arrivalKey = "goalong.page.arrival"
+
+        /// Start legible and leave model opacity and hit testing alone. Rapid keyboard navigation rides
+        /// the existing fade instead of dimming the window again on every keystroke.
+        private func fadeIn() {
+            guard let layer, layer.animation(forKey: Self.arrivalKey) == nil else { return }
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.64
+            fade.toValue = 1
+            fade.duration = 0.16
+            let curve = LHTheme.easeCurve
+            fade.timingFunction = CAMediaTimingFunction(controlPoints: Float(curve.x1), Float(curve.y1), Float(curve.x2), Float(curve.y2))
+            layer.add(fade, forKey: Self.arrivalKey)
         }
 
         /// Builds one page not visited yet, then waits again: one page per quiet moment, never in a click. The page is
@@ -566,6 +588,7 @@
         }
 
         func releaseAll() {
+            layer?.removeAnimation(forKey: Self.arrivalKey)
             preheatTimer?.invalidate(); preheatTimer = nil
             for host in hosts.values { host.retire() }
             hosts.removeAll(); shownKey = nil; requested = nil; lastRequest = nil; released.removeAll(); freeLeaving()

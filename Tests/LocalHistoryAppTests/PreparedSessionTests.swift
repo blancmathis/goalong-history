@@ -58,6 +58,69 @@ import LocalHistoryCore
         XCTAssertEqual(again.document.shortcut, .controlOptionCommandS)
     }
 
+    func testTooLargeSavePreservesLastReadableDocument() {
+        let d = defaults(), store = PreparedSessionStore(defaults: d)
+        let existing = session("Matin")
+        store.save(existing)
+        XCTAssertNil(store.error)
+        var oversized = existing
+        oversized.name = String(repeating: "a", count: 512_001)
+        store.save(oversized)
+        XCTAssertNotNil(store.error)
+        XCTAssertEqual(store.document.sessions, [existing])
+        XCTAssertEqual(PreparedSessionStore(defaults: d).document.sessions, [existing])
+    }
+
+    func testPreparedModeSurvivesSavingAndRelaunchWithoutAnIntention() throws {
+        let c = blocking(), f = try focus()
+        var draft = FocusComposerDraft()
+        draft.blockListIds = [social.id]
+        let work = BlockRuleEditor(subject: .session(draft), blocking: c, braise: nil, focus: f, now: now,
+                                   sessionDraft: draft, sessionMode: .work, onClose: {}).preparedSession()
+        XCTAssertTrue(work.trimmedIntent.isEmpty)
+        let d = defaults(), store = PreparedSessionStore(defaults: d)
+        store.save(work)
+        XCTAssertNil(store.error)
+        let saved = try XCTUnwrap(PreparedSessionStore(defaults: d).document.sessions.first)
+        XCTAssertEqual(saved.mode, .work)
+        XCTAssertEqual(PreparedSessionLauncher.path(saved, hasFocus: true, hasBlocking: true, hasBraise: false,
+                                                    lists: [social.id]), .focus)
+        XCTAssertEqual(PreparedSessionLauncher.path(saved, hasFocus: false, hasBlocking: true, hasBraise: false,
+                                                    lists: [social.id]), .editor)
+        let disabled = BlockRuleEditor(subject: .prepared(saved), blocking: c, braise: nil, focus: nil, now: now, onClose: {})
+        XCTAssertTrue(disabled.primaryDisabled)
+        draft.intent = "Rédiger"
+        let block = BlockRuleEditor(subject: .session(draft), blocking: c, braise: nil, focus: f, now: now,
+                                    sessionDraft: draft, sessionMode: .block, onClose: {}).preparedSession()
+        XCTAssertTrue(block.intent.isEmpty)
+        XCTAssertEqual(PreparedSessionLauncher.path(block, hasFocus: true, hasBlocking: true, hasBraise: false,
+                                                    lists: [social.id]), .block)
+    }
+
+    func testRelaunchNeverStripsAnUnavailableListOrProfile() throws {
+        var saved = session(lock: .password)
+        saved.passwordProfileID = UUID()
+        let restored = try JSONDecoder().decode(PreparedSession.self, from: JSONEncoder().encode(saved))
+        let editor = BlockRuleEditor(subject: .prepared(restored), blocking: blocking(), braise: nil, focus: nil, now: now, onClose: {})
+        XCTAssertEqual(editor.preparedSession().passwordProfileID, saved.passwordProfileID)
+        XCTAssertEqual(editor.stopLevel, .password)
+        XCTAssertTrue(editor.primaryDisabled)
+        var missing = session()
+        missing.listIDs.append(UUID())
+        XCTAssertEqual(PreparedSessionLauncher.path(missing, hasFocus: true, hasBlocking: true, hasBraise: true,
+                                                    lists: [social.id]), .editor)
+        let review = BlockRuleEditor(subject: .prepared(missing), blocking: blocking(), braise: nil, focus: nil, now: now, onClose: {})
+        XCTAssertTrue(review.primaryDisabled)
+    }
+
+    func testLegacyIntentCannotReplaceABlockThatRequiresTyping() {
+        var old = session(lock: .typing)
+        old.intent = "Ancienne intention"
+        XCTAssertNil(old.sessionMode)
+        XCTAssertEqual(PreparedSessionLauncher.path(old, hasFocus: true, hasBlocking: true, hasBraise: true,
+                                                    lists: [social.id]), .block)
+    }
+
     func testPoint1UnreadableStoreSaysSoAndStartsEmpty() {
         let d = defaults(); d.set(Data("pas du json".utf8), forKey: PreparedSessionStore.storageKey)
         let store = PreparedSessionStore(defaults: d)

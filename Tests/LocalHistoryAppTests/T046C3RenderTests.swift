@@ -196,7 +196,133 @@ final class T046C3RenderTests: XCTestCase {
         return runtime
     }
 
+    // MARK: Réglages
+
+    @MainActor func testSettingsRowAnnouncesItsWholeStateAndKeepsItsAction() throws {
+        try requireThrowawayHome()
+        var opened = 0
+        let view = host(GoalongSettingsLink(title: "Modules", value: "Ambiance, Garde-fous et Concentration",
+                                            symbol: "square.grid.2x2", detail: "Choisir les modules actifs") {
+            opened += 1
+        }.frame(width: 290))
+        let label = "Modules, Ambiance, Garde-fous et Concentration, Choisir les modules actifs"
+        XCTAssertEqual(nodes(of: view).filter { $0.texts.contains(label) }.count, 1)
+        XCTAssertTrue(press(label, in: view))
+        XCTAssertEqual(opened, 1)
+        assertNoVisibleWindow()
+    }
+
+    @MainActor func testSettingsSearchReachesTheControlsBelowTheFold() throws {
+        try requireThrowawayHome()
+        try GalleryRenderer.withPreparedApplication {
+            let ctx = GalleryContext()
+            defer { ctx.finish() }
+            try GalleryStateReset.all(home: ctx.home, resetData: false)
+            for (query, result, destination, pane) in [
+                ("rétroéclairage", "home-keyboard", "settings-keyboard-backlight", SettingsPane.home),
+                ("animations", "home-motion", "settings-animations", .home),
+                ("suspendre", "cmd-pause", "settings-privacy-stop", .home),
+                ("journée guidée", "guide", "settings-day-guide-enabled", .modules),
+                ("désactiver Garde-fous", "guardrails", "settings-module-blocking", .modules),
+                ("appels", "rec-calls", "recording-calls", .recording),
+                ("fenêtres privées", "rec-private", "settings-private-windows", .recording)
+            ] {
+                var options = GalleryFixtures.DashboardOptions()
+                options.section = .settings
+                let model = try GalleryFixtures.dashboardModel(ctx, options)
+                // GalleryWindow rejects every first responder. This window stays off screen and
+                // never becomes key, but can still host the text editor used by the Find command.
+                let window = NSWindow(contentRect: NSRect(x: -10_000, y: -10_000, width: 720, height: 420),
+                                      styleMask: [.borderless], backing: .buffered, defer: true)
+                window.alphaValue = 0
+                window.isReleasedWhenClosed = false
+                defer { window.contentView = nil; window.close() }
+                let view = host(SettingsPage(model: model, initialSearch: query).frame(width: 720, height: 420))
+                window.contentView = view
+                window.setContentSize(NSSize(width: 720, height: 420))
+                view.layoutSubtreeIfNeeded()
+                let scroll = try XCTUnwrap(GalleryRenderer.largestScrollView(in: view))
+                XCTAssertLessThan(scroll.documentVisibleRect.minY, 50)
+                if result == "home-motion" {
+                    // Send Return to this off-screen window's field editor only.
+                    XCTAssertTrue(DashboardKeyboard.focusSearchField(in: window, navigation: model.navigationStore))
+                    let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+                    editor.insertNewline(nil)
+                } else {
+                    guard press("settings-search-\(result)", in: view) else { return XCTFail(query) }
+                }
+                spin(until: {
+                    view.layoutSubtreeIfNeeded()
+                    if result == "guardrails" { return self.strings(of: view).contains(destination) }
+                    return (GalleryRenderer.largestScrollView(in: view)?.documentVisibleRect.minY ?? 0) > 50
+                })
+                let seen = strings(of: view)
+                XCTAssertTrue(seen.contains(destination), "\(query) → \(seen.sorted())")
+                XCTAssertEqual(model.navigationStore.settingsPane, pane, query)
+                if pane == .home {
+                    let search = try XCTUnwrap(DashboardKeyboard.searchFields(in: window).first)
+                    XCTAssertTrue(search.visibleRect.height > 0, "The search remains on screen after jumping to \(query)")
+                    XCTAssertTrue(search.stringValue.isEmpty)
+                }
+                if result == "rec-calls" {
+                    XCTAssertTrue(seen.contains("Retour aux résultats"))
+                    XCTAssertTrue(press("settings-back", in: view))
+                    spin(until: {
+                        view.layoutSubtreeIfNeeded()
+                        return strings(of: view).contains("settings-search-rec-calls")
+                    })
+                    XCTAssertEqual(DashboardKeyboard.searchFields(in: window).first?.stringValue, query)
+                }
+                if result == "rec-private" {
+                    // The dashboard's Find command is also available when Settings is below its home page.
+                    XCTAssertTrue(DashboardKeyboard.searchFields(in: window).isEmpty)
+                    XCTAssertTrue(DashboardKeyboard.focusSearchField(in: window, navigation: model.navigationStore))
+                    spin(until: {
+                        view.layoutSubtreeIfNeeded()
+                        return !DashboardKeyboard.searchFields(in: window).isEmpty
+                    })
+                    let search = try XCTUnwrap(DashboardKeyboard.searchFields(in: window).first)
+                    XCTAssertEqual(model.navigationStore.settingsPane, .home)
+                    spin(until: { (window.firstResponder as? NSText)?.delegate === search })
+                }
+            }
+        }
+        assertNoVisibleWindow()
+    }
+
     // MARK: Temps d’écran Apple
+
+    @MainActor func testPhoneArchiveHasItsOwnDayControlAndRefreshesWhenTheAppleSourceIsOff() throws {
+        try requireThrowawayHome()
+        let root = AppPaths.applicationSupportDirectory
+        let device = "pixel-\(UUID().uuidString.lowercased())"
+        let folder = root.appendingPathComponent(GoalongDeviceUsageStore.directoryName).appendingPathComponent(device)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let day = Calendar.current.startOfDay(for: GoalongToday.now)
+        func save(_ seconds: Int) throws {
+            let data = try JSONSerialization.data(withJSONObject: [
+                "schema": 1, "device": ["id": device, "name": "Téléphone de test"],
+                "days": [["day": GoalongDeviceUsageFile.dayString(day), "screenOnSeconds": seconds,
+                          "hours": [["hour": 9, "seconds": seconds]]]]
+            ])
+            try GoalongDeviceUsageStore.save(GoalongDeviceUsageFile.parse(data), root: root)
+        }
+        try save(300)
+        var selected: Date?
+        let page = host(GoalongPhoneUsageSection(day: day, refreshToken: nil, selectDay: { selected = $0 }))
+        let before = "Usage par heure. 9 h, \(DashboardFormatters.duration(minutes: 5))"
+        spin(until: { strings(of: page).contains(before) })
+        XCTAssertTrue(strings(of: page).contains("Actualiser les données des téléphones"))
+        XCTAssertTrue(press("Jour précédent", in: page))
+        XCTAssertEqual(selected, Calendar.current.date(byAdding: .day, value: -1, to: day))
+        try save(600)
+        NotificationCenter.default.post(name: PhoneLinkService.usageStored, object: nil)
+        let after = "Usage par heure. 9 h, \(DashboardFormatters.duration(minutes: 10))"
+        spin(until: { strings(of: page).contains(after) })
+        XCTAssertFalse(strings(of: page).contains(before))
+        assertNoVisibleWindow()
+    }
 
     /// A day read from Apple: the details, opened, offer the export detail and, in the technical diagnostic, the macOS
     /// permissions check.

@@ -15,7 +15,7 @@
 
   var memory = {};
   var state = {
-    link: null, view: 'today', status: null, today: null, lists: null, plan: null, planMissing: false,
+    link: null, view: 'today', status: null, today: null, lists: null, plan: null, planMissing: false, planError: null,
     offline: null, loadedAt: null, refreshing: false, timeZone: null, storageOK: true
   };
   var pending = null;      // the pause being asked: {listId, kind, minutes}
@@ -139,14 +139,18 @@
     var date = new Date(iso);
     return isNaN(date.getTime()) ? '' : formatter({ hour: '2-digit', minute: '2-digit' }).format(date);
   }
+  // Compare calendar dates in the Mac's zone. A local day can last 23 or 25 hours.
+  function dayOffset(date, from) {
+    return (Date.parse(dayKey(date)) - Date.parse(dayKey(from))) / 86400000;
+  }
   // « 14:05 », « demain 06:00 », « lun. 14 à 06:00 ».
   function moment(iso) {
     var date = new Date(iso);
     if (isNaN(date.getTime())) return '';
-    var now = new Date(), time = clock(iso);
-    if (dayKey(date) === dayKey(now)) return time;
-    if (dayKey(date) === dayKey(new Date(now.getTime() + 86400000))) return 'demain ' + time;
-    if (dayKey(date) === dayKey(new Date(now.getTime() - 86400000))) return 'hier ' + time;
+    var days = dayOffset(date, new Date()), time = clock(iso);
+    if (days === 0) return time;
+    if (days === 1) return 'demain ' + time;
+    if (days === -1) return 'hier ' + time;
     return formatter({ weekday: 'short', day: 'numeric' }).format(date) + ' à ' + time;
   }
   function duration(seconds) {
@@ -394,7 +398,11 @@
     tick();
     var updated = byId('updated');
     show(updated, !!state.loadedAt && state.view !== 'link');
-    if (state.loadedAt) updated.textContent = 'Mis à jour à ' + clock(state.loadedAt.toISOString()) + '.';
+    if (state.loadedAt) {
+      updated.textContent = dayKey(state.loadedAt) === dayKey(new Date())
+        ? 'Mis à jour à ' + clock(state.loadedAt.toISOString()) + '.'
+        : 'Dernière mise à jour ' + moment(state.loadedAt.toISOString()) + '.';
+    }
   }
 
   function renderHeader() {
@@ -531,6 +539,11 @@
 
   function renderPlan() {
     var body = byId('plan-body');
+    if (state.planError) {
+      clear(body);
+      body.appendChild(add(card(), el('p', 'body', state.planError)));
+      return;
+    }
     if (!state.plan) {
       if (!state.planMissing) { loading(body); return; }
       clear(body);
@@ -1121,7 +1134,8 @@
     if (followTimer) { clearTimeout(followTimer); followTimer = null; }
     change = null; ticket = null; changeRetryAt = 0;
     state.link = null; state.status = null; state.today = null; state.lists = null; state.plan = null;
-    state.planMissing = false; state.offline = null; state.loadedAt = null; state.view = 'today';
+    state.planMissing = false; state.planError = null; state.offline = null; state.loadedAt = null; state.view = 'today';
+    state.refreshing = false; state.timeZone = null;
     closeDialog(byId('password-dialog')); closeDialog(byId('unlink-dialog'));
     render();
     var error = byId('pair-error');
@@ -1132,8 +1146,8 @@
   function refresh() {
     if (!state.link || state.refreshing) return Promise.resolve();
     state.refreshing = true;
-    var token = state.link.token;
-    var same = function () { return state.link && state.link.token === token; };
+    var link = state.link, nextToday, nextLists, nextPlan = null, planError = null;
+    var same = function () { return state.link === link; };
     return api('GET', '/v1/status').then(function (status) {
       if (!same()) return;
       state.status = status; state.timeZone = status.timeZone || null; state.offline = null;
@@ -1142,17 +1156,25 @@
         state.storageOK = storageSet(STORE_KEY, JSON.stringify(state.link));
       }
       return api('GET', '/v1/today').then(function (today) {
-        if (same()) state.today = today;
+        if (!same()) return;
+        nextToday = today;
         return api('GET', '/v1/block-lists');
       }).then(function (lists) {
-        if (same()) state.lists = lists.lists || [];
-        return api('GET', '/v1/plan').then(function (plan) {
-          if (same()) { state.plan = plan; state.planMissing = false; }
+        if (!same()) return;
+        nextLists = lists.lists || [];
+        // The Mac can cross midnight between these reads. Keep one day across all three tabs.
+        return api('GET', '/v1/plan?day=' + encodeURIComponent(nextToday.day)).then(function (plan) {
+          nextPlan = plan;
         }, function (error) {
-          if (error.code !== 'notFound') throw error;
-          if (same()) { state.plan = null; state.planMissing = true; }
+          if (error.code === 'planUnavailable') planError = error.message || 'Lecture du programme impossible. Réessayez.';
+          else if (error.code !== 'notFound') throw error;
         });
-      }).then(function () { if (same()) state.loadedAt = new Date(); });
+      }).then(function () {
+        if (!same()) return;
+        state.today = nextToday; state.lists = nextLists; state.plan = nextPlan;
+        state.planError = planError; state.planMissing = !nextPlan && !planError;
+        state.loadedAt = new Date();
+      });
     }).catch(function (error) {
       if (!same()) return;
       if (error.code === 'unauthorized') {
@@ -1164,7 +1186,11 @@
       } else {
         state.offline = error.message;
       }
-    }).then(function () { state.refreshing = false; render(); });
+    }).then(function () {
+      if (!same()) return;
+      state.refreshing = false;
+      render();
+    });
   }
 
   // MARK: pairing

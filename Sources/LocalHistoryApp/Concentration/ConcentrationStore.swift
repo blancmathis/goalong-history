@@ -193,11 +193,20 @@ struct FocusStore {
     private static func validCommitments(_ values: [FocusCommitment]) -> Bool {
         Set(values.map(\.id)).count == values.count && Set(values.map(\.period)).count == values.count && values.allSatisfy(\.valid)
     }
-    struct Transaction: Codable { var plans: [FocusPlan]; var review: FocusReview? }
+    struct Transaction: Codable {
+        var plans: [FocusPlan]
+        var review: FocusReview?
+        // Optional for pending changes from versions that only saved plans and reviews.
+        var settings: FocusSettings? = nil
+        var valid: Bool {
+            plans.allSatisfy(\.valid) && Set(plans.map(\.day)).count == plans.count
+                && (review?.valid ?? true) && (settings?.valid ?? true)
+        }
+    }
     /// Preflighted multi-day changes are replayable after interruption; app remains the only writer.
-    func savePlans(_ plans: [FocusPlan], review: FocusReview? = nil) throws {
-        guard plans.allSatisfy(\.valid), Set(plans.map(\.day)).count == plans.count, review?.valid ?? true else { throw FocusFailure.invalidArgument }
-        let transaction = Transaction(plans: plans, review: review)
+    func savePlans(_ plans: [FocusPlan], review: FocusReview? = nil, settings: FocusSettings? = nil) throws {
+        let transaction = Transaction(plans: plans, review: review, settings: settings)
+        guard transaction.valid else { throw FocusFailure.invalidArgument }
         try save(transaction, area: nil, name: "pending.json")
         try apply(transaction)
     }
@@ -228,13 +237,16 @@ struct FocusStore {
         if !changed.isEmpty { try savePlans(changed) }
         return (changed, skipped)
     }
-    func recover() throws {
-        if let value = try load(Transaction.self, area: nil, name: "pending.json") { try apply(value) }
+    @discardableResult func recover() throws -> FocusSettings? {
+        guard let value = try load(Transaction.self, area: nil, name: "pending.json") else { return nil }
+        try apply(value)
+        return value.settings
     }
     private func apply(_ value: Transaction) throws {
-        guard value.plans.allSatisfy(\.valid), value.review?.valid ?? true else { throw FocusFailure.storageFailed }
+        guard value.valid else { throw FocusFailure.storageFailed }
         for plan in value.plans { try save(plan, area: "plans", name: plan.day + ".json") }
         if let review = value.review { try save(review, area: "reviews", name: review.day + ".json") }
+        if let settings = value.settings { try saveSettings(settings) }
         guard let fd = try openDirectory(nil, create: false) else { return }; defer { close(fd) }
         guard unlinkat(fd, "pending.json", 0) == 0, fsync(fd) == 0 else { throw FocusFailure.storageFailed }
     }

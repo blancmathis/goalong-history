@@ -65,7 +65,12 @@ REQUIRED = {
     'Sources/LocalHistoryCore/JevInterventions.swift': ['effectsEnabled = false', 'intensityRange = 10...85', 'intensities.contains(stage.intensity)', 'intensities: 10...40', 'durationThresholdSeconds = 600', 'appearance > 1', 'filter { $0 != previous }'],
     'Sources/LocalHistoryCore/JevWorkContext.swift': ['public let procrastination: String', 'hasProductivityCriteria', 'maximumBytes = 800', 'schemaVersion == 3'],
     'Sources/LocalHistoryApp/JevWorkContextStore.swift': ['JevLocalFiles.read("work-context.json"', 'value.isValid', 'revision = UUID()', 'func save('],
-    'Sources/LocalHistoryApp/JevMonitoringPage.swift': ['confirming = true', 'Autoriser les envois à TypeSafe', 'monitor.setEnabled(false)', 'availability.canToggle(isEnabled: enabled)'],
+    'Sources/LocalHistoryApp/JevMonitoringPage.swift': [
+        'confirming = true', '.alert(Self.consentTitle, isPresented: $confirming)',
+        'static let consentButton = "Autoriser les envois à Jev"',
+        'Button(Self.consentButton) { monitor.setEnabled(true) }', 'Text(Self.consentMessage)',
+        'monitor.setEnabled(false)', 'availability.canToggle(isEnabled: enabled)',
+    ],
     'Sources/LocalHistoryApp/JevConnectionSheet.swift': ['Une clé est enregistrée sur ce Mac', 'SecureField(', 'monitor.saveKey(key)'],
 }
 
@@ -81,6 +86,9 @@ def audit(root=ROOT):
         for fragment in fragments:
             if fragment not in text:
                 errors.append(f'{relative}: missing {fragment!r}')
+    page = (root / 'Sources/LocalHistoryApp/JevMonitoringPage.swift').read_text()
+    if not any('static let consentMessage =' in line and 'api.typesafe.ai' in line for line in page.splitlines()):
+        errors.append('Jev consent must name api.typesafe.ai before enabling transmission')
     warning = (root / 'Sources/LocalHistoryApp/JevWarningPanel.swift').read_text()
     for forbidden in ['startBreak(', 'setEnabled(false)', 'jev-warning-disable', 'jev-warning-pause']:
         if forbidden in warning:

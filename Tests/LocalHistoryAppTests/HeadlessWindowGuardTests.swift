@@ -57,9 +57,17 @@ final class HeadlessWindowGuardTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
         alert.window.orderFront(nil)
-        window.animator().alphaValue = 1
+        let fadeFinished = expectation(description: "AppKit completed the logical window fade")
+        NSAnimationContext.runAnimationGroup { _ in
+            window.animator().alphaValue = 1
+        } completionHandler: {
+            fadeFinished.fulfill()
+        }
         NSApp.activate(ignoringOtherApps: true)
+        // Keep the watchdog's observation interval even if AppKit completes immediately. Under load a
+        // single run-loop turn can take longer than this interval and still leave an intermediate alpha.
         spin(0.5)
+        wait(for: [fadeFinished], timeout: 5)
 
         XCTAssertEqual(visibleWindowsOfThisProcess().count, 0, "\(visibleWindowsOfThisProcess())")
         XCTAssertEqual(window.alphaValue, 1, "the code under test must still read the alpha it set")

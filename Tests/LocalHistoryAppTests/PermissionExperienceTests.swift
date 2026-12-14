@@ -5,6 +5,15 @@ import XCTest
 @testable import LocalHistoryApp
 
 final class PermissionExperienceTests: XCTestCase {
+    @MainActor func testRecoveryReadsTheLatestPermissionIdentityOnly() {
+        let runtime = SupportDiagnosticsRuntime()
+        XCTAssertFalse(runtime.permissionIdentityChanged)
+        runtime.provider = { [.permissionIdentityChanged: .flag(true)] }
+        XCTAssertTrue(runtime.permissionIdentityChanged)
+        runtime.provider = { [.permissionIdentityChanged: .flag(false)] }
+        XCTAssertFalse(runtime.permissionIdentityChanged)
+    }
+
     private func isolatedDefaults() -> UserDefaults {
         let name = "goalong-permission-tests-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: name)!

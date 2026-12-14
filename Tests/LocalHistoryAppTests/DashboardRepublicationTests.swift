@@ -98,6 +98,23 @@ final class DashboardRepublicationTests: XCTestCase {
         XCTAssertFalse(model.navigationStore.isTodaySelected)
     }
 
+    func testKeptSettingsOnlyReactsToAnActualPaneChange() throws {
+        let navigation = try dashboardModel().navigationStore
+        var panes = 0, all = 0
+        let page = navigation.settingsRoute.objectWillChange.sink { panes += 1 }
+        let dashboard = navigation.objectWillChange.sink { all += 1 }
+        defer { page.cancel(); dashboard.cancel() }
+        navigation.selectedSection = .history
+        navigation.selectedSection = .settings
+        XCTAssertEqual(panes, 0)
+        let before = all
+        navigation.settingsPane = .storage
+        navigation.settingsPane = .storage
+        XCTAssertEqual(panes, 1)
+        XCTAssertEqual(all, before + 1)
+        XCTAssertEqual(navigation.settingsRoute.pane, .storage)
+    }
+
     /// Step 6: the settings live in their own object; re-reading an unchanged config.json publishes nothing.
     func testSettingsPublishOnlyAChange() throws {
         let model = try dashboardModel()

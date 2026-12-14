@@ -12,12 +12,10 @@ import SwiftUI
     @Binding var editing: UUID?
 
     var body: some View {
-        GoalongSection(title: "Listes", subtitle: controller.lists.isEmpty ? "Ce que vous voulez bloquer. Choisissez un point de départ, vous pourrez tout modifier." : nil) {
-            if !controller.lists.isEmpty {
-                Button { create(from: nil) } label: { Label("Nouvelle liste", systemImage: "plus") }
-                    .buttonStyle(LHQuietButtonStyle())
-                    .accessibilityIdentifier("blocking-new-list")
-            }
+        GoalongSection(title: "Listes", subtitle: controller.lists.isEmpty ? "Regroupez les sites et les apps à bloquer ensemble." : nil) {
+            Button { create(from: nil) } label: { Label("Nouvelle liste", systemImage: "plus") }
+                .buttonStyle(LHQuietButtonStyle()).fixedSize()
+                .accessibilityIdentifier("blocking-new-list")
         } content: {
             if controller.lists.isEmpty {
                 BlockingFlow(spacing: 8) {
@@ -25,12 +23,15 @@ import SwiftUI
                         Button { create(from: suggestion) } label: { Label(suggestion.title, systemImage: suggestion.symbol) }
                             .accessibilityIdentifier("blocking-suggestion-\(suggestion.id)")
                     }
-                    Button { create(from: nil) } label: { Label("Liste vide", systemImage: "plus") }
-                        .buttonStyle(LHQuietButtonStyle())
                 }
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 10)], alignment: .leading, spacing: 10) {
-                    ForEach(controller.lists) { list in card(list) }
+                LHCard(padding: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(controller.lists) { list in
+                            if list.id != controller.lists.first?.id { GoalongRowDivider(inset: LHTheme.cardInset) }
+                            listRow(list)
+                        }
+                    }
                 }
             }
             if let removed = controller.undoableDeletion {
@@ -50,33 +51,41 @@ import SwiftUI
         let list = BlockList(name: suggestion?.title ?? (controller.lists.isEmpty ? "Ma liste" : "Nouvelle liste"),
                              sites: suggestion?.sites.map { BlockSiteRule(pattern: $0) } ?? [],
                              apps: suggestion?.apps ?? [])
-        controller.save(list)
+        guard controller.save(list) == nil, controller.list(list.id) != nil else { return }
         editing = list.id
     }
 
-    private func card(_ list: BlockList) -> some View {
+    private func listRow(_ list: BlockList) -> some View {
         let locked = list.program.isLocked(at: now)
-            || controller.activeBlocks.contains { $0.lock == .locked && $0.listIDs.contains(list.id) }
+            || controller.activeBlocks.contains { $0.end > now && $0.lock == .locked && $0.listIDs.contains(list.id) }
         return Button { editing = list.id } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                BlockingIconCluster(lists: [list], size: 20, limit: 5)
+            HStack(spacing: 12) {
+                BlockingIconCluster(lists: [list], size: 20, limit: 3)
+                    .frame(width: 92, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(list.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        Text(list.name).font(.system(size: 13, weight: .semibold))
+                            .fixedSize(horizontal: false, vertical: true)
                         if locked {
-                            Image(systemName: "lock.fill").font(.system(size: 9, weight: .semibold))
+                            Image(systemName: "lock.fill").font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(LHTheme.secondaryText).accessibilityLabel("Verrouillée")
                         }
                     }
-                    Text(Self.contents(list)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
-                    Text(Self.behaviour(list)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
+                    Text(Self.contents(list)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(Self.behaviour(list)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 216, alignment: .trailing)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(LHTheme.tertiaryText).accessibilityHidden(true)
             }
-            .padding(14).frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
-            .background(GoalongSurface(corner: LHTheme.cardRadius, fill: LHTheme.cardBackground))
+            .padding(.horizontal, LHTheme.cardInset).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LHNavigationButtonStyle(cornerRadius: 0))
         .accessibilityIdentifier("blocking-list-\(list.name)")
         .accessibilityHint("Modifier la liste")
         // Lot 2b (A8): right-click. The card is already a button: one click, and so a double-click, opens the editor.
@@ -107,6 +116,7 @@ import SwiftUI
     static func blockedSubject(_ list: BlockList) -> String {
         if list.mode == .allowOnly { return "à tout le reste" }
         let hasSites = !list.sites.isEmpty, hasApps = !list.apps.isEmpty
+        if !hasSites, !hasApps, list.keywords?.isEmpty == false { return "selon le titre ou l’adresse de la page" }
         if hasSites && !hasApps { return "à ces sites" }
         if hasApps && !hasSites { return "à ces apps" }
         return "à ces sites et apps"
@@ -715,7 +725,7 @@ import SwiftUI
             }
             Spacer(minLength: 8)
             value()
-            Toggle(title, isOn: Binding(get: { on }, set: toggle))
+            Toggle(title, isOn: Binding(get: { on }, set: { toggle($0) }))
                 .toggleStyle(.goalongSwitchOnly).fixedSize()
                 .disabled(stricterOnly && !on)
         }
@@ -920,7 +930,11 @@ struct BlockingIconCluster: View {
 
     var body: some View {
         let items = Self.items(for: lists)
-        if items.isEmpty {
+        if items.isEmpty, lists.contains(where: { $0.keywords?.isEmpty == false }) {
+            Image(systemName: "text.magnifyingglass")
+                .font(.system(size: size * 0.75, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
+                .frame(width: size, height: size).accessibilityHidden(true)
+        } else if items.isEmpty {
             RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
                 .strokeBorder(LHTheme.controlBorder, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                 .frame(width: size, height: size)
@@ -1119,26 +1133,60 @@ struct BlockingListChip: View {
     let list: BlockList
     let selected: Bool
     var action: () -> Void
+    @Environment(\.goalongReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 BlockingIconCluster(lists: [list], size: 16, limit: 3)
-                Text(list.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                Image(systemName: selected ? "checkmark" : "plus").font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(selected ? LHTheme.accent : LHTheme.tertiaryText)
+                Text(list.mode == .allowOnly ? "Seulement \(list.name)" : list.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .multilineTextAlignment(.leading).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                // Both symbols contribute their size, so a change of state cannot reflow the next chip.
+                ZStack {
+                    Image(systemName: "plus").foregroundStyle(LHTheme.tertiaryText).opacity(selected ? 0 : 1)
+                    Image(systemName: "checkmark").foregroundStyle(LHTheme.accent)
+                        .scaleEffect(selected || reduceMotion ? 1 : 0.75).opacity(selected ? 1 : 0)
+                }
+                .font(.system(size: 10, weight: .bold))
+                .animation(reduceMotion ? nil : LHTheme.hover, value: selected)
+                .accessibilityHidden(true)
             }
-            .padding(.horizontal, 10).frame(height: 32)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous)
-                shape.fill(selected ? LHTheme.selectionBackground : LHTheme.controlBackground)
-                    .overlay(shape.strokeBorder(selected ? LHTheme.accent : LHTheme.controlBorder, lineWidth: selected ? 1.5 : 1))
-            }
-            .contentShape(Rectangle())
+            .padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 32)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ListChoiceStyle(selected: selected))
+        .help("\(list.name) · \(BlockingListsSection.contents(list)) · \(BlockingListsSection.behaviour(list))")
+        .accessibilityLabel(list.mode == .allowOnly ? "Autoriser seulement \(list.name)" : list.name)
+        .accessibilityHint(BlockingListsSection.behaviour(list))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("blocking-pick-\(list.name)")
+    }
+
+    private struct ListChoiceStyle: ButtonStyle {
+        let selected: Bool
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.goalongReduceMotion) private var reduceMotion
+        @State private var hovered = false
+
+        func makeBody(configuration: Configuration) -> some View {
+            let shape = RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous)
+            let pressed = isEnabled && configuration.isPressed
+            let fill = selected ? LHTheme.selectionBackground : hovered && isEnabled ? LHTheme.hoverBackground : LHTheme.controlBackground
+            return configuration.label
+                .background {
+                    shape.fill(pressed ? LHTheme.pressedBackground : fill)
+                        .overlay(shape.strokeBorder(selected ? LHTheme.accent : LHTheme.controlBorder, lineWidth: selected ? 1.5 : 1))
+                        .animation(reduceMotion ? nil : LHTheme.hover, value: selected)
+                }
+                .overlay { shape.strokeBorder(isFocused ? LHTheme.accent : .clear, lineWidth: 2).padding(-3) }
+                .opacity(isEnabled ? 1 : 0.6)
+                .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
+                .contentShape(shape)
+                .onHover { hovered = $0 }
+                .animation(reduceMotion ? nil : LHTheme.hover, value: hovered)
+                .animation(reduceMotion ? nil : LHTheme.press, value: pressed)
+        }
     }
 }
 
@@ -1186,11 +1234,19 @@ struct BlockingListChip: View {
 struct BlockingFlow: Layout {
     var spacing: CGFloat = 8
 
+    /// Ask long chips to wrap before deciding the row height. Use the same proposal for placement.
+    private func size(_ view: LayoutSubview, within width: CGFloat) -> CGSize {
+        let ideal = view.sizeThatFits(.unspecified)
+        guard width.isFinite, ideal.width > width else { return ideal }
+        let fitted = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: min(width, fitted.width), height: fitted.height)
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = size(view, within: width)
             if x > 0, x + size.width > width { y += line + spacing; x = 0; line = 0 }
             x += size.width + spacing; line = max(line, size.height); widest = max(widest, x - spacing)
         }
@@ -1200,9 +1256,9 @@ struct BlockingFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = size(view, within: bounds.width)
             if x > bounds.minX, x + size.width > bounds.maxX { y += line + spacing; x = bounds.minX; line = 0 }
-            view.place(at: CGPoint(x: x, y: y + (line > 0 ? 0 : 0)), proposal: ProposedViewSize(size))
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing; line = max(line, size.height)
         }
     }

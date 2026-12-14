@@ -109,7 +109,9 @@ public enum GoalongFocusCLI {
             guard modes == 1, !flags.contains("--open") || !flags.contains("--lock"), !flags.contains("--lock") || !blocks.isEmpty else { throw GoalongFocusError.invalidArgument }
             if let minutes = options["--minutes"] { guard Int(minutes).map({ (5...240).contains($0) }) == true else { throw GoalongFocusError.invalidArgument } }
             if let p = options["--pomodoro"] {
-                let n = p.split(separator: "/", omittingEmptySubsequences: false).compactMap { Int($0) }
+                let fields = p.split(separator: "/", omittingEmptySubsequences: false)
+                guard fields.count == 4 else { throw GoalongFocusError.invalidArgument }
+                let n = fields.compactMap { Int($0) }
                 guard n.count == 4, (5...120).contains(n[0]), (1...30).contains(n[1]), (5...60).contains(n[2]), (2...8).contains(n[3]) else { throw GoalongFocusError.invalidArgument }
             }
             if let cycles = options["--cycles"] { guard options["--pomodoro"] != nil, Int(cycles).map({ (1...16).contains($0) }) == true else { throw GoalongFocusError.invalidArgument } }

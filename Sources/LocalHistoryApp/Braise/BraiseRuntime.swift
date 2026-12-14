@@ -37,6 +37,8 @@ struct RedScreenState: Equatable {
 /// until red is turned on (or scheduled) once. The setting then survives a restart.
 @MainActor final class BraiseRuntime: ObservableObject, RedScreenControlling {
     static let shared = BraiseRuntime()
+    // Both the dedicated page and Garde-fous already introduce the startup failure.
+    nonisolated static let startupFailureDetail = "Aucun filtre n’a été appliqué. Réessayez pour accéder aux réglages de l’écran rouge."
     /// mode ≠ off on the last run: the controller starts with the app (red back on, or the schedule followed).
     nonisolated static let armedKey = "goalong.redScreen.armed"
     nonisolated static let intensityKey = "goalong.redScreen.intensity"
@@ -97,7 +99,7 @@ struct RedScreenState: Equatable {
             sync(); return value
         } catch {
             diagnostics.failure(error, component: .storage)
-            self.error = "L’écran rouge n’a pas pu démarrer. Aucun filtre n’a été appliqué."
+            self.error = Self.startupFailureDetail
             return nil
         }
     }

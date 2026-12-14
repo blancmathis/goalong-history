@@ -88,6 +88,31 @@ extension GalleryCatalog {
                                            sessionDraft: FocusComposerDraft(), open: [.plan, .protection, .redSafety])
             },
             // « Séance » in Continu, without an intention: a block that starts now, with the red screen and the brightness.
+            sheet("blocages/bloquer-maintenant") { ctx in
+                BlockRuleEditor(subject: .quickBlock, blocking: F.blockingIdle(), braise: try braise(ctx), focus: nil,
+                                now: F.sunday, draft: BlockRuleDraft(), maxHeight: 4_000, onClose: {})
+            },
+            sheet("blocages/bloquer-selection") { ctx in
+                var draft = BlockRuleDraft()
+                draft.listIDs = [F.socialID]
+                return BlockRuleEditor(subject: .quickBlock, blocking: F.blockingIdle(), braise: try braise(ctx), focus: nil,
+                                       now: F.sunday, draft: draft, maxHeight: 4_000, onClose: {})
+            },
+            sheet("blocages/bloquer-premiere-liste") { _ in
+                BlockRuleEditor(subject: .quickBlock, blocking: F.blockingEmpty(), braise: nil, focus: nil,
+                                now: F.blockingNow, draft: BlockRuleDraft(), maxHeight: 4_000, onClose: {})
+            },
+            sheet("blocages/liste-nom-long") { _ in
+                let day = F.sunday
+                let title = "Sites d’actualité, réseaux sociaux et plateformes de vidéos à éviter pendant les périodes de rédaction"
+                let list = BlockList(name: title, keywords: ["actualités"])
+                let c = BlockingController(document: BlockingDocument(lists: [list]), clock: { day },
+                                           continuous: { day.timeIntervalSince1970 }, runningApps: F.noApps)
+                var draft = BlockRuleDraft()
+                draft.listIDs = [list.id]
+                return BlockRuleEditor(subject: .new, blocking: c, braise: nil, focus: nil,
+                                       now: day, draft: draft, maxHeight: 4_000, sessionDraft: FocusComposerDraft(), onClose: {})
+            },
             sheet("blocages/editeur-maintenant") { ctx in
                 BlockRuleEditor(subject: .new, blocking: F.blockingIdle(), braise: try braise(ctx), focus: nil,
                                 now: F.sunday, trigger: .session, maxHeight: 4_000, sessionDraft: FocusComposerDraft(), onClose: {})

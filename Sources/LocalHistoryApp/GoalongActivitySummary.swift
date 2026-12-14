@@ -50,6 +50,12 @@ struct GoalongActivitySummary {
     let calendar: Calendar
     let now: Date
 
+    init(payload: GoalongAnalyticsPayload, calendar: Calendar = .current) {
+        // A preview always contains complete fictitious days, even when opened early in the morning.
+        let cutoff = payload.isPreview ? (payload.current.days.last?.end ?? payload.updatedAt) : payload.updatedAt
+        self.init(period: payload.current, previous: payload.previous, calendar: calendar, now: cutoff)
+    }
+
     init(period: GoalongLocalAnalytics.Period, previous: GoalongLocalAnalytics.Period,
          calendar: Calendar = .current, now: Date = GoalongToday.now) {
         self.period = period; self.previous = previous; self.calendar = calendar; self.now = now
@@ -123,6 +129,23 @@ struct GoalongActivitySummary {
         return (start, end)
     }
 
+    /// First and last activity of each day, excluding the previous night's activity when it carried over.
+    var activityBounds: [Date: (start: Date, end: Date)] {
+        var result: [Date: (start: Date, end: Date)] = [:]
+        for day in period.days {
+            if let start = firstActivity(day), let end = day.lastActiveEnd, end > start { result[day.date] = (start, end) }
+        }
+        return result
+    }
+
+    var missingObservationSeconds: TimeInterval {
+        let bounds = activityBounds
+        return period.days.reduce(0.0) { total, day in
+            guard let range = bounds[day.date] else { return total }
+            return total + GoalongActivityGaps(day: day, from: range.start, to: range.end).unobservedSeconds
+        }
+    }
+
     /// Median clock time of first and last activity across observed days, in seconds after midnight.
     var typicalBounds: (start: TimeInterval, end: TimeInterval)? {
         let complete = observedDays.filter { !calendar.isDate($0.date, inSameDayAs: now) }
@@ -187,9 +210,15 @@ struct GoalongActivitySummary {
                 let cutoff = calendar.date(bySettingHour: clock.hour ?? 0, minute: clock.minute ?? 0, second: clock.second ?? 0,
                     of: before.date, matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
                     ?? before.date.addingTimeInterval(now.timeIntervalSince(day.date))
-                let earlier = before.segments.filter(\.kind.isActive).reduce(0.0) {
-                    $0 + max(0, min($1.end, cutoff).timeIntervalSince($1.start))
+                // A first observation after the cutoff tells us nothing about the morning. Measured idle
+                // time, on the other hand, is a genuine zero for active time.
+                var earlier: TimeInterval?
+                for segment in before.segments where segment.kind != .unobserved && segment.start < cutoff {
+                    let seconds = min(segment.end, cutoff).timeIntervalSince(segment.start)
+                    guard seconds > 0 else { continue }
+                    earlier = (earlier ?? 0) + (segment.kind.isActive ? seconds : 0)
                 }
+                guard let earlier else { return nil }
                 return Comparison(current: day.activeSeconds, previous: earlier, label: "hier à la même heure")
             }
             return Comparison(current: day.activeSeconds, previous: before.activeSeconds, label: "la veille")

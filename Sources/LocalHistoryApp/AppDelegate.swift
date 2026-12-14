@@ -818,7 +818,7 @@ import AppleScreenTime
             CFRunLoopWakeUp(CFRunLoopGetMain())
         }
         nonisolated static func terminateFromRunLoop() {
-            onMainRunLoop { NSApplication.shared.terminate(nil) }
+            onMainRunLoop { MainActor.assumeIsolated { NSApplication.shared.terminate(nil) } }
         }
 
         /// True when an installer's refused SIGTERM may open the quit prompt: something the member can pass is asked

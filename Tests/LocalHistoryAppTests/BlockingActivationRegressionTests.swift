@@ -59,6 +59,63 @@ final class BlockingActivationRegressionTests: XCTestCase {
         XCTAssertTrue(try press("Arrêter : Bloque Régression", in: host.view))
         pump()
         XCTAssertTrue(controller.activeBlocks.isEmpty)
+        XCTAssertEqual(controller.list(list.id)?.program.ranges, [allDay], "Stopping this window keeps the recurrence")
+
+        // Follow the page's actual controls in the same isolated window, including the native SwiftUI sheet.
+        popover.close()
+        let prepared = PreparedSessionStore(defaults: defaults)
+        var openedModules = false
+        let page = NSHostingController(rootView: BlocagesPageContent(blocking: controller, braise: nil, focus: nil,
+                                                                    preparedStore: prepared, onOpenModules: { openedModules = true }).goalongControls())
+        window.setContentSize(NSSize(width: 720, height: 750))
+        window.contentViewController = page
+        defer { window.contentViewController = nil }
+        pump()
+        XCTAssertTrue(try press("blocages-quick-block", in: page.view))
+        pump(); pump()
+        let editor = try XCTUnwrap(window.attachedSheet?.contentView)
+        let initialSize = editor.frame.size
+        XCTAssertTrue(controller.activeBlocks.isEmpty)
+        XCTAssertTrue(try press("blocking-pick-Régression", in: editor))
+        pump()
+        XCTAssertEqual(editor.frame.size, initialSize, "Picking the first short list must not move the confirmation button")
+        XCTAssertTrue(controller.activeBlocks.isEmpty, "Selection alone never starts a block")
+        XCTAssertTrue(try press("block-rule-start-session", in: editor))
+        pump(); pump()
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertEqual(controller.activeBlocks.first?.listIDs, [list.id])
+        XCTAssertEqual(prepared.document.last?.span, .minutes(25))
+        XCTAssertEqual(prepared.document.last?.mode, .block)
+        let activeID = try XCTUnwrap(controller.activeBlocks.first?.id)
+        XCTAssertFalse(openedModules)
+        XCTAssertTrue(try press("blocages-protection-modules", in: page.view))
+        pump()
+        XCTAssertTrue(openedModules)
+        XCTAssertEqual(controller.activeBlocks.map(\.id), [activeID], "Opening Modules is navigation, never an implicit stop")
+        XCTAssertTrue(try press("blocking-stop", in: page.view))
+        pump()
+        XCTAssertTrue(controller.activeBlocks.isEmpty)
+        XCTAssertEqual(controller.list(list.id)?.program.ranges, [allDay])
+
+        // Configuring Jev from an unsaved rule must not replace the rule's sheet or write its schedule.
+        XCTAssertTrue(try press("blocages-new-rule", in: page.view))
+        pump(); pump()
+        let draft = try XCTUnwrap(window.attachedSheet)
+        let form = try XCTUnwrap(draft.contentView)
+        XCTAssertTrue(try press("blocking-pick-Régression", in: form))
+        pump()
+        XCTAssertTrue(try press("block-rule-jev-setup", in: form))
+        pump(); pump()
+        let setup = try XCTUnwrap(draft.attachedSheet?.contentView)
+        XCTAssertTrue(try press("block-rule-close", in: setup))
+        pump(); pump()
+        XCTAssertTrue(window.attachedSheet === draft)
+        XCTAssertNil(draft.attachedSheet)
+        XCTAssertTrue(try press("block-rule-cancel", in: form))
+        pump(); pump()
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertEqual(controller.list(list.id)?.program.ranges, [allDay])
+        XCTAssertTrue(controller.activeBlocks.isEmpty)
 
         // The app's composer uses this same controller entry point.
         controller.start(listIDs: [list.id], until: Date().addingTimeInterval(600), lock: .free)
@@ -80,7 +137,7 @@ final class BlockingActivationRegressionTests: XCTestCase {
         var pending: [Any] = [view], seen = Set<ObjectIdentifier>()
         while let candidate = pending.popLast(), seen.count < 10_000 {
             guard let object = candidate as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { continue }
-            if value(object, "accessibilityLabel") as? String == label {
+            if value(object, "accessibilityLabel") as? String == label || value(object, "accessibilityIdentifier") as? String == label {
                 let selector = NSSelectorFromString("accessibilityPerformPress")
                 if object.responds(to: selector), let method = object.method(for: selector) {
                     typealias Press = @convention(c) (AnyObject, Selector) -> Bool

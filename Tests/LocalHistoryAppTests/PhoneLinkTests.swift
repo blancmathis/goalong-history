@@ -132,6 +132,9 @@ import XCTest
         XCTAssertFalse(PhoneLinkAddress.isTailscale("100.128.0.1"))
         XCTAssertFalse(PhoneLinkAddress.isTailscale("100.63.255.255"))
         XCTAssertFalse(PhoneLinkAddress.isTailscale("192.168.1.20"))
+        for ip in ["100..64.1.1", "100.64.1.a.1", "100.64.1.1.", "100.64.+1.1", "100.64.01.1", "100.64.1.256"] {
+            XCTAssertFalse(PhoneLinkAddress.isTailscale(ip), ip)
+        }
         XCTAssertNil(PhoneLinkAddress.tailscaleIPv4([.init(name: "en0", ipv4: "100.100.1.1"), .init(name: "en0", ipv4: "192.168.1.2")]))
         XCTAssertEqual(PhoneLinkAddress.tailscaleIPv4([.init(name: "lo0", ipv4: "127.0.0.1"), .init(name: "utun4", ipv4: "100.111.37.125")]), "100.111.37.125")
     }
@@ -551,11 +554,17 @@ import XCTest
         let today = try object(await service.handle(request("GET", "/v1/today", token: token)))
         XCTAssertEqual((today["devices"] as? [[String: Any]])?.count, 1, "one phone, one row")
         XCTAssertEqual(today["totalActiveSeconds"] as? Int, 3600, "its screen time once")
+        let screen = GoalongPhoneUsageSnapshot(day: "2026-11-25", root: root)
+        XCTAssertEqual(screen.entries.map(\.value?.screenOnSeconds), [3600])
+        let previous = GoalongPhoneUsageSnapshot(day: "2026-11-24", root: root)
+        XCTAssertEqual(previous.entries.map(\.id), screen.entries.map(\.id))
+        XCTAssertNil(previous.entries.first?.value, "a missing upload is not a measured zero")
         // Another name is another device: it adds.
         try GoalongDeviceUsageStore.save(GoalongDeviceUsageFile.parse(JSONSerialization.data(
             withJSONObject: usageBody(device: "tab-1", name: "Tablette", seconds: 120, listID: videos.id)), importedAt: clock.now), root: root)
         blocking.refreshOtherDevices()
         XCTAssertEqual(BlockingRules.quotaSecondsUsedTotal(videos.id, usage: blocking.todayUsage()), 820)
+        XCTAssertEqual(GoalongPhoneUsageSnapshot(day: "2026-11-25", root: root).entries.count, 2)
         let command = try GoalongFocusCLI.parse(command: "blocking", arguments: ["quota-usage", "--json"])
         let quota = try XCTUnwrap(JSONSerialization.jsonObject(with: GoalongBlockingEvaluation.handle(command, controller: blocking)) as? [String: Any])
         let row = try XCTUnwrap((quota["lists"] as? [[String: Any]])?.first)
@@ -571,6 +580,27 @@ import XCTest
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("device-usage/pixel-11").path))
         let invalid = await service.handle(request("POST", "/v1/device-usage", token: token, json: ["schema": 2]))
         XCTAssertEqual(invalid.status, 400)
+    }
+
+    func testTodayReadsOffMainAndDoesNotAnswerAPhoneRemovedDuringTheRead() async throws {
+        let service = service()
+        let token = try await pair(service)
+        let began = expectation(description: "lecture du téléphone")
+        let resume = DispatchSemaphore(value: 0)
+        service.environment.readUsage = { _, _ in
+            XCTAssertFalse(Thread.isMainThread)
+            began.fulfill()
+            XCTAssertEqual(resume.wait(timeout: .now() + 5), .success)
+            return []
+        }
+        let query = request("GET", "/v1/today", token: token)
+        let pending = Task { await service.handle(query) }
+        await fulfillment(of: [began], timeout: 5)
+        XCTAssertEqual(service.removeDevice(phoneID), .removed)
+        resume.signal()
+        let reply = await pending.value
+        XCTAssertEqual(reply.status, 401)
+        XCTAssertNil(try object(reply)["devices"])
     }
 
     /// Review T-c1 D, 3 and 7: the days are written off the main thread; a storage failure never names a Mac path.
@@ -758,6 +788,11 @@ import XCTest
         service.environment.plan = { _ in nil }
         let off = await service.handle(request("GET", "/v1/plan", token: token))
         XCTAssertEqual(off.status, 404)
+        service.environment.plan = { _ in throw FocusFailure.storageFailed }
+        let failed = await service.handle(request("GET", "/v1/plan", token: token))
+        XCTAssertEqual(failed.status, 503)
+        XCTAssertEqual(try object(failed)["error"] as? String, "planUnavailable")
+        XCTAssertTrue((try object(failed)["message"] as? String)?.contains("Réessayez") == true)
     }
 
     // MARK: Page (A2)
@@ -769,6 +804,13 @@ import XCTest
         let device = PhoneLinkDevice(id: phoneID, name: "Pixel 11", platform: "android", appVersion: nil, tokenHash: "x",
                                      pairedAt: clock.now, lastSeen: nil)
         XCTAssertEqual(PhoneLinkPage.deviceDetail(device, screenSeconds: 7_800, now: clock.now), "Android · écran aujourd’hui : " + DashboardFormatters.duration(minutes: 130))
+        for seconds in [0, 5, 4050] {
+            XCTAssertEqual(PhoneLinkPage.deviceDetail(device, screenSeconds: seconds, now: clock.now),
+                           "Android · écran aujourd’hui : " + DashboardFormatters.duration(seconds: Double(seconds)))
+        }
+        XCTAssertEqual(PhoneLinkPage.deviceDetail(device, screenSeconds: nil, now: clock.now), "Android")
+        XCTAssertEqual(GoalongPhoneUsageSection.hourSummary([22: 120, 0: 0, 7: 60]),
+                       "7 h, \(DashboardFormatters.duration(minutes: 1)) · 22 h, \(DashboardFormatters.duration(minutes: 2))")
         XCTAssertNotNil(PhoneLinkQRCode.image("goalong-link://pair?v=1&host=100.111.37.125&port=47731&code=ABCDEFGH&mac=Mac"))
     }
 

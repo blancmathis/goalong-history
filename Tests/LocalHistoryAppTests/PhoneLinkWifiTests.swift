@@ -50,7 +50,8 @@ import XCTest
     func testOnlyPrivateAddressesOfAnEnInterface() {
         let A = PhoneLinkAddress.self
         for ip in ["10.0.0.1", "10.255.255.254", "172.16.0.1", "172.31.255.1", "192.168.1.20"] { XCTAssertTrue(A.isPrivateLAN(ip), ip) }
-        for ip in ["172.15.0.1", "172.32.0.1", "192.169.1.1", "100.64.0.1", "127.0.0.1", "8.8.8.8", "0.0.0.0", "192.168.1", "192.168.1.256", "10..0.1", ""] {
+        for ip in ["172.15.0.1", "172.32.0.1", "192.169.1.1", "100.64.0.1", "127.0.0.1", "8.8.8.8", "0.0.0.0",
+                   "192.168.1", "192.168.1.256", "10..0.1", "192.168.+1.2", "192.168.01.1", "10.0.0.1\0", ""] {
             XCTAssertFalse(A.isPrivateLAN(ip), ip)
         }
         typealias I = PhoneLinkAddress.Interface

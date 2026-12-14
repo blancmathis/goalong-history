@@ -170,7 +170,7 @@ import SwiftUI
                     legend(Capsule().fill(LHTheme.text.opacity(Self.freeFill)), "Libre")
                 }
                 if drawn.contains(where: { !$0.slowed && $0.lock == .typing }) {
-                    legend(Capsule().fill(LHTheme.text.opacity(Self.freeFill)), "Difficile", symbol: BlockLock.typing.symbol)
+                    legend(Capsule().fill(LHTheme.text.opacity(Self.freeFill)), BlockLock.typing.title, symbol: BlockLock.typing.symbol)
                 }
                 if drawn.contains(where: \.slowed) {
                     legend(Capsule().strokeBorder(LHTheme.text.opacity(0.7), lineWidth: 1.5), "Ralenti")

@@ -51,14 +51,18 @@ import Foundation
         }
     }
 
-    /// The definition the member saved and their verdict for each context, through the app's own stores.
-    static func classify() throws {
+    /// Also used before the first pass, when the member has a definition but no verdicts yet.
+    static func defineWork() throws {
         try JevWorkContextStore.shared.save("Atlas : préparer le lancement de l’app mobile.",
             applications: "Xcode, Terminal et GitHub pour Atlas. Notes et Mail pour le lancement.",
             content: "Documentation Swift, plan de lancement, e-mails de l’équipe.",
             procrastination: "youtube.com, Messages")
+        GoalongWorkStore.shared.reconcileDefinition()
+    }
+
+    static func classify() throws {
+        try defineWork()
         let store = GoalongWorkStore.shared
-        store.reconcileDefinition()
         let day = key(GalleryClock.today)
         for (label, verdict, task) in verdicts {
             store.correct(key: label.key, label: label, verdict: verdict, task: task, day: day)

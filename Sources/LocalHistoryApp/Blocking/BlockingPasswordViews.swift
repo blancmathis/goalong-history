@@ -8,7 +8,7 @@ extension BlockLock {
     var title: String {
         switch self {
         case .free: return "Libre"
-        case .typing: return "Difficile"
+        case .typing: return "Texte à recopier"
         case .password: return "Mot de passe"
         case .locked: return "Verrouillé"
         }
@@ -67,9 +67,12 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !controller.passwordProfiles.isEmpty {
+            if profile != nil || !controller.passwordProfiles.isEmpty {
                 Picker("Mot de passe", selection: $profile) {
                     Text("Mot de passe de blocage").tag(UUID?.none)
+                    if let profile, !controller.passwordProfiles.contains(where: { $0.id == profile }) {
+                        Text("Profil introuvable").tag(UUID?.some(profile)).disabled(true)
+                    }
                     ForEach(controller.passwordProfiles) { summary in
                         Text(summary.defined ? summary.name : "\(summary.name) (illisible)").tag(UUID?.some(summary.id))
                     }
@@ -77,8 +80,9 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                 .pickerStyle(.menu).fixedSize()
                 .accessibilityIdentifier("blocking-password-profile")
                 if profile.map({ id in !controller.passwordProfiles.contains { $0.id == id } }) == true {
-                    Text("Ce mot de passe n’existe plus : choisissez-en un autre.")
+                    Text("Ce profil n’existe plus. Choisissez un autre mot de passe.")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning)
+                        .accessibilityIdentifier("block-rule-missing-password")
                 } else if profile != nil, !controller.passwordAvailable(profile) {
                     Text("Ce mot de passe n’est pas utilisable : la plage serait verrouillée.")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning)
@@ -523,6 +527,7 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
             Spacer(minLength: 12)
             Label(session.lock.title, systemImage: session.lock.symbol)
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                .fixedSize()
             switch session.lock {
             case .free: Button("Annuler") { controller.cancelScheduled(id: session.id) }
             case .typing: Button("Annuler…") { onTyping(session) }

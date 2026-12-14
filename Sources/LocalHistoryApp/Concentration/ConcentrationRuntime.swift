@@ -15,6 +15,8 @@ import LocalHistoryQueryCLI
     @Published private(set) var measurementError: String?
     /// R-77: whether the store holds anything « Supprimer les données… » would remove. Read once per change, not per render.
     @Published private(set) var hasStoredData = false
+    // Presentation only. deleteData always checks the live controller again after confirmation.
+    @Published private(set) var hasProtectedSession = false
     lazy var statusHub = GoalongFocusStatusHub()
     var onOpen: (() -> Void)?
     /// The phase and the minutes left, for the menu bar; `nil` when no session runs.
@@ -113,6 +115,7 @@ import LocalHistoryQueryCLI
             controller.shutdown(); monitor?.concentrationSink = nil
             menuBarSubscription = nil; menuBarTimer?.invalidate(); menuBarTimer = nil; onMenuBarText?(nil)
             presenter?.close(); presenter = nil; self.controller = nil
+            if hasProtectedSession { hasProtectedSession = false }
             NotificationCenter.default.post(name: .goalongFocusSessionDidChange, object: self)
             error = nil; measurementError = nil
         } else if !enabled {
@@ -156,6 +159,8 @@ import LocalHistoryQueryCLI
     func refreshHasData() {
         let value = storeFactory().hasData
         if value != hasStoredData { hasStoredData = value }
+        let protected = controller?.surveillanceProtected == true
+        if protected != hasProtectedSession { hasProtectedSession = protected }
     }
 
     func deleteData() throws {

@@ -40,7 +40,7 @@
                             .fill(LHTheme.separator)
                             .frame(width: 1)
                         // R14a: each page visited stays alive, out of the window while hidden; coming back shows it as
-                        // it was left, at once. No crossfade: it kept two pages laid out and drawn for 0.16 s.
+                        // it was left, at once. Only the incoming page fades in, after the old one has left.
                         DashboardKeptPages(key: key(navigationStore.selectedSection),
                                            // Another device frees the pages of the former one.
                                            scope: deviceStore.knownDeviceID ?? "",
@@ -104,8 +104,11 @@
         }
 
         private func inputs(_ section: DashboardSection) -> DashboardPageInputs {
-            DashboardPageInputs(section: section, navigation: activityNavigation, day: navigationStore.selectedDay,
-                                returnTitle: navigationStore.secondaryReturnTitle)
+            // Switching periods in Activité must not discard the warm layout of the other pages.
+            DashboardPageInputs(section: section,
+                                navigation: section == .overview || section == .analytics ? activityNavigation : nil,
+                                day: navigationStore.selectedDay,
+                                returnTitle: section.isSecondary ? navigationStore.secondaryReturnTitle : "")
         }
 
         /// A kept page has its own hosting view: the styles of the window are applied again.
@@ -122,9 +125,7 @@
             case .concentration, .distractions, .blocking, .braise, .monitoring:
                 BlocagesPage(model: model)
             case .activity:
-                ActivityPage(
-                    model: model,
-                )
+                UnifiedHistoryPage(model: model)
             case .screenTime:
                 GoalongScreenTimePage(model: model)
                     .safeAreaInset(edge: .top, spacing: 0) { secondaryReturnBar }
@@ -215,7 +216,7 @@
     /// (DashboardKeptPages). A new value passed by value must be added here, or the page would keep the old one.
     struct DashboardPageInputs: Equatable {
         let section: DashboardSection
-        let navigation: GoalongActivityNavigation
+        let navigation: GoalongActivityNavigation?
         let day: Date
         let returnTitle: String
     }
@@ -239,8 +240,14 @@
         @ObservedObject private var ambianceDownload = AmbianceDownloadSignal.shared
         @State private var globalPause = GoalongGlobalPause.load()
         private var primarySections: [DashboardSection] { DashboardSection.sidebarSections(modules: modules.enabled, showing: navigationStore.selectedSection) }
-        @Namespace private var selection
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
+
+        private struct SelectedRow: PreferenceKey {
+            static var defaultValue: Anchor<CGRect>? { nil }
+            static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+                if let selected = nextValue() { value = selected }
+            }
+        }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 0) {
@@ -254,8 +261,27 @@
                         navigationButton(section)
                     }
                 }
+                // One persistent highlight follows the selected button's actual bounds. The row labels,
+                // symbols and accessibility tree stay out of the sliding animation's transaction.
+                .backgroundPreferenceValue(SelectedRow.self) { anchor in
+                    if let anchor {
+                        GeometryReader { proxy in
+                            let rect = proxy[anchor]
+                            ZStack(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous)
+                                    .fill(LHTheme.selectionBackground)
+                                RoundedRectangle(cornerRadius: 1.5).fill(LHTheme.accent)
+                                    .frame(width: 3, height: 16).padding(.leading, 5)
+                            }
+                            .frame(width: rect.width, height: rect.height)
+                            .position(x: rect.midX, y: rect.midY)
+                            .animation(reduceMotion ? nil : LHTheme.settle, value: rect.midY)
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
                 .padding(.horizontal, 10)
-                .animation(reduceMotion ? nil : LHTheme.settle, value: navigationStore.highlightedSidebarSection)
 
                 if let version = updates.availableVersion {
                     updateButton(version: version)
@@ -292,35 +318,24 @@
         }
 
         private func navigationButton(_ section: DashboardSection) -> some View {
-            Button {
+            let selected = navigationStore.highlightedSidebarSection == section
+            let pill = section.sidebarPill(ambianceDownloading: ambianceDownload.downloading && modules.enabled.contains(.ambiance))
+            return Button {
                 model.selectSection(section)
             } label: {
                 navigationLabel(
                     title: section.simpleTitle,
                     symbol: section == .overview ? "chart.bar.xaxis" : section.symbol,
-                    selected: navigationStore.highlightedSidebarSection == section,
-                    pill: section.sidebarPill(ambianceDownloading: ambianceDownload.downloading && modules.enabled.contains(.ambiance))
+                    selected: selected,
+                    pill: pill
                 )
             }
             .buttonStyle(LHNavigationButtonStyle())
-            // The selection glides between destinations, carrying a short piece of the thread.
-            .background {
-                if navigationStore.highlightedSidebarSection == section {
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous)
-                            .fill(LHTheme.selectionBackground)
-                        RoundedRectangle(cornerRadius: 1.5).fill(LHTheme.accent)
-                            .frame(width: 3, height: 16).padding(.leading, 5)
-                    }
-                    .matchedGeometryEffect(id: "sidebar-selection", in: selection)
-                    .accessibilityHidden(true)
-                }
-            }
+            .anchorPreference(key: SelectedRow.self, value: .bounds) { selected ? $0 : nil }
             .help(section.sidebarTooltip)
             .accessibilityIdentifier("sidebar-\(section.rawValue)")
-            .accessibilityLabel([section.simpleTitle, section.sidebarPill(ambianceDownloading: ambianceDownload.downloading
-                && modules.enabled.contains(.ambiance))].compactMap { $0 }.joined(separator: ", "))
-            .accessibilityAddTraits(navigationStore.highlightedSidebarSection == section ? .isSelected : [])
+            .accessibilityLabel([section.simpleTitle, pill].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityAddTraits(selected ? .isSelected : [])
         }
 
         private func navigationLabel(
@@ -530,7 +545,7 @@ struct GoalongSidebarRowLabel: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol)
+            GoalongNavigationSymbol(symbol: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(selected ? LHTheme.accent : LHTheme.secondaryText)
                 .frame(width: 20)

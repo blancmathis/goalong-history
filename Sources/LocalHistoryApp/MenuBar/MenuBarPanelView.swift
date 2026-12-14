@@ -265,19 +265,30 @@
             PanelSection(title: "Aujourd’hui") {
                 Button("Voir la journée", action: model.openDay).buttonStyle(LHQuietButtonStyle()).font(.system(size: 12, weight: .medium))
             } content: {
-                if model.dayUnavailable && !model.workKnown {
+                if model.globalPaused {
+                    Label("Lecture en pause", systemImage: "pause.circle")
+                        .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
+                } else if model.dayUnavailable {
                     DayUnavailableNote(recording: { if case .active = model.tracking { return true }; return false }(),
                                        retry: model.retryDay)
+                } else if model.workKnown || (model.unclassifiedSeconds ?? 0) > 0 {
+                    let seconds = model.workKnown ? model.workSeconds : model.unclassifiedSeconds ?? 0
+                    let category = model.workKnown ? "de travail" : "à classer"
+                    let caption = model.otherSeconds > 0
+                        ? "\(category), \(durationText(model.otherSeconds)) hors travail" : category
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        // A running session owns the large figure: the day total steps down (UI-14, écran 7).
+                        WorkFigure(seconds: seconds, compact: model.focusRun != nil)
+                        Text(caption).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Aujourd’hui, \(durationText(seconds)) \(caption)")
+                    MiniDayThread(segments: model.segments, now: model.nowFraction)
+                        .padding(.top, 4)
                 } else {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    // A running session owns the large figure: the day total steps down (UI-14, écran 7).
-                    WorkFigure(seconds: model.workSeconds, known: model.workKnown, unavailable: model.dayUnavailable, compact: model.focusRun != nil)
-                    Text(model.otherSeconds >= 60
-                        ? "de travail, \(durationText(model.otherSeconds)) hors travail" : "de travail")
-                        .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
-                }
-                MiniDayThread(segments: model.segments, now: model.nowFraction)
-                    .padding(.top, 4)
+                    Text(model.unclassifiedSeconds == nil ? "Lecture de la journée…" : "Aucune activité mesurée aujourd’hui")
+                        .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 }
             }
         }
@@ -309,8 +320,6 @@
     /// « 3 h 12 »: hours large, minutes one step down, like the app's period figure.
     private struct WorkFigure: View {
         let seconds: TimeInterval
-        let known: Bool
-        var unavailable = false
         var compact = false
         private var large: Font { .system(size: compact ? 20 : 28, weight: .bold) }
         private var small: Font { .system(size: compact ? 13 : 17, weight: .semibold) }
@@ -318,9 +327,7 @@
             // Rounded like the Activity page, so both show the same figure for the same day.
             let minutes = Int((seconds / 60).rounded())
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if !known {
-                    Text("—").font(large).tracking(-0.6)
-                } else if seconds > 0 && seconds < 60 {
+                if seconds > 0 && seconds < 60 {
                     Text("< 1").font(large).tracking(-0.6)
                     Text("min").font(small).tracking(-0.2)
                 } else if minutes >= 60 {
@@ -332,10 +339,7 @@
                 }
             }
             .goalongNumericTransition()
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(known ? "\(durationText(seconds)) de travail aujourd’hui"
-                : unavailable ? "Temps de travail aujourd’hui : journée indisponible" : "Temps de travail aujourd’hui : à classer")
-            .help(unavailable && !known ? "Journée indisponible" : "")
+            .fixedSize()
         }
     }
 
@@ -345,6 +349,7 @@
         let now: Double
         @State private var drawn: CGFloat = 0
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var localReduceMotion
 
         private func color(_ kind: MenuBarPanelModel.DaySegment.Kind) -> Color {
             switch kind {
@@ -360,12 +365,17 @@
                     let w = proxy.size.width
                     ZStack(alignment: .leading) {
                         Rectangle().fill(LHTheme.separator).frame(height: 1)
-                        ForEach(segments) { segment in
-                            RoundedRectangle(cornerRadius: LHTheme.markRadius, style: .continuous)
-                                .fill(color(segment.kind))
-                                .frame(width: max(3, (segment.end - segment.start) * w), height: 8)
-                                .offset(x: segment.start * w)
+                        // One drawing surface even when the day has thousands of segments.
+                        Canvas { context, size in
+                            for segment in segments {
+                                let width = min(size.width, max(3, (segment.end - segment.start) * size.width))
+                                let rect = CGRect(x: min(size.width - width, segment.start * size.width),
+                                                  y: 0, width: width, height: size.height)
+                                context.fill(Path(roundedRect: rect, cornerRadius: LHTheme.markRadius, style: .continuous),
+                                             with: .color(color(segment.kind)))
+                            }
                         }
+                        .frame(height: 8)
                         RoundedRectangle(cornerRadius: 1).fill(LHTheme.text)
                             .frame(width: 2, height: 14).offset(x: min(w - 2, now * w))
                     }
@@ -384,10 +394,17 @@
             }
             .onAppearWhenShown {
                 guard drawn == 0 else { return }
-                if reduceMotion { drawn = 1 } else { withAnimation(LHTheme.draw) { drawn = 1 } }
+                if reduceMotion || localReduceMotion { drawn = 1 } else { withAnimation(LHTheme.draw) { drawn = 1 } }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Fil de la journée")
+            .accessibilityLabel("Fil de la journée. \(activityRange)")
+        }
+
+        private var activityRange: String {
+            guard let first = segments.first, let last = segments.last else { return "Aucune activité mesurée" }
+            let start = GoalongUIFormat.time(minuteOfDay: Int((first.start * 1440).rounded(.down)))
+            let end = GoalongUIFormat.time(minuteOfDay: Int((last.end * 1440).rounded(.up)))
+            return "Première activité à \(start), dernière activité à \(end)"
         }
     }
 
@@ -397,7 +414,7 @@
     /// nothing runs.
     private struct NowSection: View {
         @ObservedObject var model: MenuBarPanelModel
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
 
         var body: some View {
             if model.focusRun != nil || !model.live.isEmpty {
@@ -440,7 +457,8 @@
                         Text(watch).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    Text(item.detail).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
+                    Text(item.detail).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let pauses = item.pauses {
                         Text(pauses).font(.system(size: 12).monospacedDigit()).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
                     }
@@ -462,23 +480,19 @@
                         .help("Prolonger cette séance de 15 minutes")
                         .accessibilityIdentifier("menubar-live-extend")
                 }
-                switch item.stop {
-                case .now:
-                    Button("Arrêter") { model.stopLive(item.id) }
+                if item.stop != .none {
+                    Button(item.stopTitle) { model.stopLive(item.id) }
                         .buttonStyle(LHQuietButtonStyle()).font(.system(size: 12, weight: .medium))
-                        .help("Arrêter cette règle")
-                        .accessibilityLabel("Arrêter : \(item.title)")
-                case .page:
-                    Button("Arrêter…") { model.stopLive(item.id) }
-                        .buttonStyle(LHQuietButtonStyle()).font(.system(size: 12, weight: .medium))
-                        .help("L’arrêt se demande dans Garde-fous (\(item.lock.title))")
-                        .accessibilityLabel("Demander l’arrêt : \(item.title)")
-                case .none:
-                    EmptyView()
+                        .fixedSize()
+                        .help(item.stopHelp)
+                        .accessibilityLabel("\(item.stopTitle) : \(item.title)")
+                        .accessibilityHint(item.stopHelp)
+                        .accessibilityIdentifier("menubar-live-stop")
                 }
             }
-            .frame(minHeight: 36)
-            .help(item.stop == .none ? "Verrouillé : s’arrête à la fin prévue" : "")
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .help(item.stop == .none ? item.stopHelp : "")
         }
     }
 
@@ -674,7 +688,7 @@
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
                             .accessibilityIdentifier("menubar-focus-locked")
                     } else {
-                        Button("Arrêter", action: model.stopFocus)
+                        Button("Arrêter la séance", action: model.stopFocus)
                             .buttonStyle(LHSecondaryButtonStyle()).controlSize(.small)
                     }
                 }

@@ -640,11 +640,13 @@ private struct FocusDayAgendaRow: View {
     }
 }
 
-@MainActor private struct FocusDayAgendaEditor: View {
+@MainActor struct FocusDayAgendaEditor: View {
     @ObservedObject var controller: ConcentrationController
     @State private var plan: FocusPlan
     @Environment(\.dismiss) private var dismiss
     @State private var agenda: FocusAgenda
+    @State private var guideRevision: Int
+    @State private var addedSlot: UUID?
     private let newAgenda: Bool
     @State private var repeatAnchors = false
     @State private var usePlanContext = false
@@ -658,12 +660,14 @@ private struct FocusDayAgendaRow: View {
         var localAgenda = plan.agenda ?? FocusAgenda(timeZoneID: TimeZone.current.identifier)
         localAgenda.timeZoneID = TimeZone.current.identifier
         _agenda = State(initialValue: localAgenda)
+        _guideRevision = State(initialValue: controller.settings.effectiveGuideRevision)
         _repeatAnchors = State(initialValue: controller.settings.agendaTemplate != nil)
         _usePlanContext = State(initialValue: controller.settings.usePlanContext == true)
     }
 
     var body: some View {
-        FocusDaySheet(title: "Préparer la journée", error: error, width: 720, onCancel: { dismiss() }, onSave: save) {
+        FocusDaySheet(title: "Préparer la journée", error: error, width: 720, scrollTarget: addedSlot,
+                      onCancel: { dismiss() }, onSave: save) {
             Text("Des actions pour votre attention, des repères fixes pour les repas et la fin de journée. Les processus parallèles ne prennent pas un créneau chacun.")
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             Toggle("Activer les rappels pour cet agenda", isOn: $agenda.guided)
@@ -680,16 +684,16 @@ private struct FocusDayAgendaRow: View {
                 Text("Ajoutez les actions et les repères dont vous avez besoin.")
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText).padding(.vertical, 8)
             } else {
-                ScrollView {
-                    VStack(spacing: 14) {
-                        ForEach($agenda.slots) { $slot in
-                            let slotID = slot.id
-                            FocusDaySlotEditor(slot: $slot, items: plan.items, removable: slot.state != .active) {
-                                agenda.slots.removeAll { $0.id == slotID }
-                            }
+                VStack(spacing: 14) {
+                    ForEach($agenda.slots) { $slot in
+                        let slotID = slot.id
+                        FocusDaySlotEditor(slot: $slot, items: plan.items, removable: slot.state != .active) {
+                            agenda.slots.removeAll { $0.id == slotID }
                         }
-                    }.padding(.trailing, 6)
-                }.frame(maxHeight: 310)
+                        .background(GoalongTargetHighlight(active: addedSlot == slotID).padding(-6))
+                        .id(slotID)
+                    }
+                }
             }
             HStack(spacing: 10) {
                 Menu("Ajouter une action") {
@@ -703,8 +707,12 @@ private struct FocusDayAgendaRow: View {
             GoalongDisclosureGroup("Ajustements et répétition", isExpanded: $optionsOpen) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 18) {
-                        GoalongFormField(title: "Début de la plage de travail") { FocusDayTimeField(minute: $agenda.startMinute, startsEmpty: newAgenda) }
-                        GoalongFormField(title: "Fin de la plage de travail") { FocusDayTimeField(minute: $agenda.endMinute, allowsMidnight: true, startsEmpty: newAgenda) }
+                        GoalongFormField(title: "Début de la plage de travail") {
+                            FocusDayTimeField(label: "Début de la plage de travail", minute: $agenda.startMinute, startsEmpty: newAgenda)
+                        }
+                        GoalongFormField(title: "Fin de la plage de travail") {
+                            FocusDayTimeField(label: "Fin de la plage de travail", minute: $agenda.endMinute, allowsMidnight: true, startsEmpty: newAgenda)
+                        }
                         GoalongFormField(title: "Marge entre les actions") {
                             Stepper("\(agenda.bufferMinutes) min", value: $agenda.bufferMinutes, in: 0...60, step: 5)
                         }
@@ -726,22 +734,29 @@ private struct FocusDayAgendaRow: View {
                     Toggle("Réutiliser les repères sans action liée les prochains jours", isOn: $repeatAnchors)
                     Text("Les repères fixes et la fin de journée restent en place. Un créneau qui ne tient plus sera indiqué « À replacer ».")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
-                    if controller.settings.agendaTemplate != nil {
-                        Button("Ne plus répéter les repères") {
-                            do { try controller.updateAgendaTemplate(nil); repeatAnchors = false }
-                            catch { self.error = FocusDayUI.message(error) }
-                        }.buttonStyle(LHQuietButtonStyle()).font(.system(size: 12))
+                    if !repeatAnchors && controller.settings.agendaTemplate != nil {
+                        Text("En enregistrant, vous garderez les repères de cette journée et arrêterez leur répétition.")
+                            .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }.padding(.top, 12)
             }.font(.system(size: 13))
         }
+        .taskWhenShown(id: addedSlot) {
+            guard let id = addedSlot else { return }
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            guard !Task.isCancelled, addedSlot == id else { return }
+            addedSlot = nil
+        }
     }
 
     private func append(item: FocusPlanItem?) {
-        let start = min(1380, max(agenda.startMinute, agenda.slots.map(\.endMinute).max() ?? agenda.startMinute))
-        agenda.slots.append(FocusAgendaSlot(itemID: item?.id, title: item?.title ?? "Nouveau repère",
-                                           startMinute: start, endMinute: min(1440, start + (item?.estimateMinutes ?? 30)),
-                                           fixed: item == nil))
+        let start = min(1380, max(0, agenda.startMinute, agenda.slots.map(\.endMinute).max() ?? 0))
+        let slot = FocusAgendaSlot(itemID: item?.id, title: item?.title ?? "Nouveau repère",
+                                   startMinute: start, endMinute: min(1440, start + (item?.estimateMinutes ?? 30)),
+                                   fixed: item == nil)
+        agenda.slots.append(slot)
+        addedSlot = slot.id
     }
     private func save() {
         agenda.timeZoneID = TimeZone.current.identifier
@@ -762,6 +777,7 @@ private struct FocusDayAgendaRow: View {
         var updated = plan; updated.agenda = agenda
         do {
             try controller.saveAgendaDraft(updated, expectedRevision: plan.effectiveRevision,
+                                           expectedGuideRevision: guideRevision,
                                            repeatTemplate: repeatAnchors ? template : nil, usePlanContext: usePlanContext)
             plan = controller.plan
             dismiss()
@@ -785,9 +801,9 @@ private struct FocusDaySlotEditor: View {
                 }
             }
             HStack(spacing: 12) {
-                FocusDayTimeField(minute: $slot.startMinute).frame(width: 82)
+                FocusDayTimeField(label: "Début du créneau \(slot.title)", minute: $slot.startMinute).frame(width: 82)
                 Text("à").foregroundStyle(LHTheme.secondaryText)
-                FocusDayTimeField(minute: $slot.endMinute, allowsMidnight: true).frame(width: 82)
+                FocusDayTimeField(label: "Fin du créneau \(slot.title)", minute: $slot.endMinute, allowsMidnight: true).frame(width: 82)
                 Toggle("Fixe", isOn: $slot.fixed)
                 Spacer(minLength: 6)
                 if let id = slot.itemID, let item = items.first(where: { $0.id == id }) {
@@ -834,6 +850,7 @@ private struct FocusDaySlotEditor: View {
 }
 
 private struct FocusDayTimeField: View {
+    let label: String
     @Binding var minute: Int
     var allowsMidnight = false
     var startsEmpty = false
@@ -842,6 +859,16 @@ private struct FocusDayTimeField: View {
     @State private var userEnteredTime = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            field
+            if invalid {
+                Text("Ex. 09:30").font(.system(size: 12, weight: .medium)).foregroundStyle(LHTheme.warning)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var field: some View {
         TextField("hh:mm", text: Binding(get: { text }, set: { value in
             text = value
             userEnteredTime = true
@@ -865,7 +892,9 @@ private struct FocusDayTimeField: View {
             if startsEmpty && (!userEnteredTime || text.trimmingCharacters(in: .whitespaces).isEmpty) { return }
             if !invalid && FocusDayUI.minute(text) != value { text = FocusDayUI.time(value); invalid = false }
         }
-        .accessibilityLabel("Heure, au format heures et minutes")
+        .accessibilityLabel(invalid ? "\(label), heure non valide" : label)
+        .accessibilityHint(invalid ? "Heure non valide. Saisissez les heures puis les minutes, par exemple 09:30." :
+            "Heures et minutes, par exemple 09:30.")
     }
 }
 
@@ -964,25 +993,47 @@ private struct FocusDayTimeField: View {
 }
 
 private struct FocusDaySheet<Content: View>: View {
+    @Environment(\.goalongReduceMotion) private var reduceMotion
     let title: String
     let error: String?
     var width: CGFloat = 600
+    var scrollTarget: UUID? = nil
     var saveTitle = "Enregistrer"
     let onCancel: () -> Void
     let onSave: () -> Void
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text(title).font(LHTheme.sheetTitleFont)
-            content()
-            if let error { GoalongNote(error, tone: .warning) }
-            HStack {
-                Spacer()
+        let cap = min(560, (NSScreen.main?.visibleFrame.height ?? 900) * 0.6)
+        return VStack(alignment: .leading, spacing: 0) {
+            ScrollViewReader { reader in
+                GoalongSheetScroll(cap: cap) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text(title).font(LHTheme.sheetTitleFont).accessibilityAddTraits(.isHeader)
+                        content()
+                    }
+                    .padding(28)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: scrollTarget) { id in
+                    guard let id else { return }
+                    // Only the scroll animates. Removing a slot must never keep bindings to deleted fields alive.
+                    withAnimation(reduceMotion ? nil : LHTheme.settle) {
+                        reader.scrollTo(id, anchor: .center)
+                    }
+                }
+            }
+            if let error {
+                GoalongNote(error, tone: .warning)
+                    .padding(.horizontal, 28).padding(.vertical, 10)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            GoalongSheetFooter(inset: 28) {
                 Button("Annuler", action: onCancel).buttonStyle(LHSecondaryButtonStyle()).keyboardShortcut(.cancelAction)
+                Spacer()
                 Button(saveTitle, action: onSave).buttonStyle(LHPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
-            }.padding(.top, 4)
-        }.padding(28).frame(width: width).background(LHTheme.pageBackground)
+            }
+        }.frame(width: width).background(LHTheme.pageBackground)
     }
 }
 

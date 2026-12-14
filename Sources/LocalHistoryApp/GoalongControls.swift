@@ -77,7 +77,7 @@
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.isFocused) private var isFocused
         @Environment(\.controlSize) private var controlSize
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
         @Environment(\.colorSchemeContrast) private var contrast
         @State private var isHovered = false
 
@@ -121,7 +121,7 @@
     struct LHQuietButtonStyle: ButtonStyle {
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.isFocused) private var isFocused
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
         @State private var isHovered = false
 
         func makeBody(configuration: Configuration) -> some View {
@@ -145,7 +145,7 @@
     /// The native macOS spinner ignores tint and is too faint on the light page (R-6). Static under Reduce Motion.
     struct GoalongSpinnerStyle: ProgressViewStyle {
         @Environment(\.controlSize) private var controlSize
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
         @State private var turning = false
 
         func makeBody(configuration: Configuration) -> some View {
@@ -158,13 +158,19 @@
                 .stroke(LHTheme.progressTint, style: StrokeStyle(lineWidth: max(1.5, side / 7), lineCap: .round))
                 .rotationEffect(.degrees(turning ? 360 : 0))
                 .frame(width: side, height: side)
-                .onAppearWhenShown {
-                    guard !reduceMotion else { return }
-                    withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { turning = true }
-                }
+                .onAppearWhenShown { updateRotation(still: reduceMotion) }
+                .onChange(of: reduceMotion) { updateRotation(still: $0) }
                 .accessibilityElement()
                 .accessibilityLabel("Chargement en cours")
                 .accessibilityAddTraits(.updatesFrequently)
+        }
+
+        private func updateRotation(still: Bool) {
+            if still {
+                withAnimation(nil) { turning = false }
+            } else {
+                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { turning = true }
+            }
         }
     }
 
@@ -247,7 +253,7 @@
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.controlSize) private var controlSize
         @Environment(\.colorSchemeContrast) private var contrast
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
         @State private var hovered = false
 
         func body(content: Content) -> some View {
@@ -407,7 +413,7 @@
         @Binding var isOn: Bool
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.controlSize) private var controlSize
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
 
         /// VoiceOver value of a locked switch: its state, then that it is locked.
         static func lockedAccessibilityValue(isOn: Bool) -> String {
@@ -450,7 +456,7 @@
         @Environment(\.isFocused) private var isFocused
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.colorSchemeContrast) private var contrast
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
         @State private var hovered = false
 
         private var trackFill: Color {
@@ -592,7 +598,7 @@
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.isFocused) private var isFocused
         @Environment(\.colorSchemeContrast) private var contrast
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
         @State private var hovered = false
 
         func makeBody(configuration: Configuration) -> some View {
@@ -604,11 +610,13 @@
                              : (hovered && isEnabled ? LHTheme.actionHover : LHTheme.actionBackground))
                     if !isOn {
                         box.strokeBorder(contrast == .increased || hovered ? LHTheme.strongSeparator : LHTheme.controlBorder)
-                    } else {
-                        GoalongCheckShape()
-                            .stroke(ink ? LHTheme.pageBackground : LHTheme.onAccent, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
-                            .padding(4)
                     }
+                    GoalongCheckShape()
+                        .trim(from: 0, to: isOn ? 1 : 0)
+                        .stroke(ink ? LHTheme.pageBackground : LHTheme.onAccent, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                        .padding(4)
+                        .opacity(isOn ? 1 : 0)
+                        .animation(reduceMotion ? nil : (isOn ? LHTheme.settle : LHTheme.hover), value: isOn)
                 }
                 .frame(width: 16, height: 16)
                 .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -658,7 +666,7 @@
         @Namespace private var pill
         /// While set, the raised pill stays on this value; then it slides to `selection`.
         @State private var pillHold: Value?
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
 
         var body: some View {
             HStack(spacing: 2) {
@@ -718,7 +726,7 @@
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.controlSize) private var controlSize
         @Environment(\.isFocused) private var isFocused
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
         @State private var hovered = false
 
         func makeBody(configuration: Configuration) -> some View {
@@ -1015,7 +1023,14 @@
     }
 
     private struct RowHoveredKey: EnvironmentKey { static let defaultValue = false }
+    private struct RowPressedKey: EnvironmentKey { static let defaultValue = false }
+
     extension EnvironmentValues {
+        var goalongRowPressed: Bool {
+            get { self[RowPressedKey.self] }
+            set { self[RowPressedKey.self] = newValue }
+        }
+
         /// Set by row buttons so their chevron can lean toward where the row leads.
         var goalongRowHovered: Bool {
             get { self[RowHoveredKey.self] }
@@ -1023,17 +1038,49 @@
         }
     }
 
+    /// Compress just the glyph, leaving the row, its hit area, text and focus ring in place.
+    struct GoalongNavigationSymbol: View {
+        let symbol: String
+        var direction: CGFloat = 0
+        @Environment(\.goalongRowHovered) private var hovered
+        @Environment(\.goalongRowPressed) private var pressed
+        @Environment(\.goalongReduceMotion) private var reduceMotion
+
+        var body: some View {
+            Image(systemName: symbol)
+                .scaleEffect(pressed && !reduceMotion ? 0.88 : 1)
+                .offset(x: hovered && !reduceMotion ? direction * 2 : 0)
+                .animation(reduceMotion ? nil : LHTheme.hover, value: hovered)
+                .animation(reduceMotion ? nil : LHTheme.press, value: pressed)
+        }
+    }
+
     /// Trailing chevron of a navigation row; it steps forward while the row is hovered.
     struct GoalongRowChevron: View {
         var size: CGFloat = 11
         @Environment(\.goalongRowHovered) private var hovered
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongReduceMotion) private var reduceMotion
 
         var body: some View {
             Image(systemName: "chevron.right").font(.system(size: size, weight: .semibold))
                 .foregroundStyle(hovered ? LHTheme.accent : LHTheme.secondaryText)
                 .offset(x: hovered && !reduceMotion ? 3 : 0)
                 .animation(reduceMotion ? nil : LHTheme.press, value: hovered)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Marks the destination of a jump, independently of the fields and buttons it contains.
+    struct GoalongTargetHighlight: View {
+        let active: Bool
+        @Environment(\.goalongReduceMotion) private var reduceMotion
+
+        var body: some View {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(LHTheme.accent.opacity(0.14))
+                .opacity(active ? 1 : 0)
+                .animation(reduceMotion ? nil : (active ? LHTheme.settle : LHTheme.ease(0.4)), value: active)
+                .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }

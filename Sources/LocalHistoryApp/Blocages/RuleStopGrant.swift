@@ -19,7 +19,7 @@ import LocalHistoryCore
     static func needText(_ lock: BlockLock) -> String {
         switch lock {
         case .free: return keptText
-        case .typing: return "Cette règle est protégée (« \(BlockLock.typing.title) ») : l’affaiblir demande de recopier son texte."
+        case .typing: return "Cette règle est protégée. Pour réduire sa protection, recopiez le texte demandé."
         case .password: return "Cette règle est protégée (« \(BlockLock.password.title) ») : l’affaiblir demande le mot de passe de blocage."
         case .locked: return lockedText
         }
@@ -110,7 +110,9 @@ import LocalHistoryCore
     }
 
     /// Asks the stop of `lock` in a modal alert and passes it. True = the grant covers `lock`.
-    static func confirm(_ lock: BlockLock, keys: Set<UUID?> = [nil], action: String = "Affaiblir la règle", grant: RuleStopGrant = .shared) -> Bool {
+    static func confirm(_ lock: BlockLock, keys: Set<UUID?> = [nil], action: String = "Affaiblir la règle",
+                        grant suppliedGrant: RuleStopGrant? = nil) -> Bool {
+        let grant = suppliedGrant ?? .shared
         if grant.covers(lock, keys: keys) { return true }
         // T-060 L2: one password step per profile the change needs, global first.
         if lock == .password, keys != [nil], !keys.isEmpty {
@@ -137,7 +139,7 @@ import LocalHistoryCore
             return false
         case .typing:
             text = grant.newChallenge()
-            alert.informativeText = "Cette règle est « \(BlockLock.typing.title) ». Recopiez ce texte pour l’affaiblir :\n\n\(text)"
+            alert.informativeText = "Pour réduire la protection de cette règle, recopiez le texte suivant.\n\n\(text)"
             field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         case .password:
             alert.informativeText = "Cette règle est « \(BlockLock.password.title) ». Entrez le mot de passe de blocage pour l’affaiblir."

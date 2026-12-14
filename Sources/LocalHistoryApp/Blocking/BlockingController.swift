@@ -246,7 +246,7 @@ import LocalHistoryQueryCLI
         let now = clock()
         let running = activeBlocks.contains { $0.lock != .free && $0.start <= now && $0.end > now }
             || document.sessions.contains { $0.lock != .free && $0.start <= now && $0.end > now }
-        return running ? "Le module ne peut pas être désactivé pendant un blocage « Difficile » : arrêtez-le d’abord en retapant le texte." : nil
+        return running ? "Pour désactiver Garde-fous, arrêtez d’abord le blocage en recopiant le texte demandé." : nil
     }
     /// T-059 lot 2: the strongest stop of a protected rule that switching the module off would stop: any list range
     /// (running or not) and any session not over. Nil = nothing protected.

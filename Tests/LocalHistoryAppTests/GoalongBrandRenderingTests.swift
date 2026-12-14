@@ -55,6 +55,7 @@ final class GoalongBrandRenderingTests: XCTestCase {
             let appearance: NSAppearance.Name = dark ? .darkAqua : .aqua
             app.appearance = NSAppearance(named: appearance)
             window.appearance = app.appearance
+            var activityFrames: [String: NSRect] = [:]
             for (name, section) in scenarios {
                 model.navigationStore.selectedSection = section
                 let controller = NSHostingController(rootView: LocalHistoryDashboardView(model: model))
@@ -64,6 +65,26 @@ final class GoalongBrandRenderingTests: XCTestCase {
                 window.makeKeyAndOrderFront(nil)
                 pump()
                 try snapshot(host, to: output.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
+                // Changing sections must keep the same target under the pointer, even when the source selector wraps.
+                if dark, section == .overview || section == .history {
+                    let prefix = section == .overview ? "activity" : "history"
+                    for size in [NSSize(width: 1240, height: 790), NSSize(width: 900, height: 620)] {
+                        if size.width == 900 { window.setContentSize(size); pump() }
+                        for item in ["previous-period", "date-picker", "next-period", "today"] {
+                            let key = "\(item)-\(Int(size.width))"
+                            let control = try XCTUnwrap(accessibleElement("\(prefix)-\(item)", within: window), key)
+                            let frame = window.convertFromScreen(control.accessibilityFrame())
+                            XCTAssertGreaterThanOrEqual(frame.height, 22, key)
+                            if section == .overview {
+                                activityFrames[key] = frame
+                            } else {
+                                let expected = try XCTUnwrap(activityFrames[key])
+                                XCTAssertEqual(frame.midX, expected.midX, accuracy: 1, key)
+                                XCTAssertEqual(frame.midY, expected.midY, accuracy: 2, key)
+                            }
+                        }
+                    }
+                }
             }
         }
         app.appearance = NSAppearance(named: .darkAqua)
@@ -220,6 +241,17 @@ final class GoalongBrandRenderingTests: XCTestCase {
             XCTAssertEqual(onboarding.view.bounds.width, 1080)
             XCTAssertEqual(onboarding.view.bounds.height, 680)
             try snapshot(onboarding.view, to: output.appendingPathComponent("onboarding-step-\(step)-dark-1080.png"))
+            if setupStep == .privacy {
+                let summary = try XCTUnwrap(accessibleElement("onboarding-recording-summary", within: window))
+                let confirmation = try XCTUnwrap(accessibleElement("onboarding-continue", within: window))
+                let calls = try XCTUnwrap(accessibleElement("recording-calls", within: window))
+                let visible = window.convertToScreen(window.contentLayoutRect)
+                XCTAssertTrue(visible.contains(summary.accessibilityFrame()))
+                XCTAssertTrue(visible.contains(confirmation.accessibilityFrame()))
+                XCTAssertFalse(summary.accessibilityFrame().intersects(confirmation.accessibilityFrame()))
+                XCTAssertGreaterThan(calls.accessibilityFrame().minY, summary.accessibilityFrame().maxY + 8,
+                                     "The footer must not cover the last interaction switch.")
+            }
         }
         model.alertStore.alert = nil
         model.navigationStore.showWelcome = false

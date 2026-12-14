@@ -267,7 +267,7 @@ struct GoalongActivityCoverageSection: View {
                     if !gaps.unobserved.isEmpty { reasons("Sans observation", gaps.unobserved) }
                     if !gaps.concealed.isEmpty { reasons("Masqué", gaps.concealed) }
                     ForEach(dayNotes, id: \.self) { note in GoalongNote(note) }
-                    Text("Une heure sans observation n’est ni du travail ni du repos : Goalong ne la compte nulle part. Avant la première trace et après la dernière, rien n’est compté non plus.")
+                    Text("Les périodes sans observation restent hors des totaux de travail et de repos. Le calcul des interruptions exclut le temps avant la première activité et après la dernière.")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -285,16 +285,17 @@ struct GoalongActivityCoverageSection: View {
         }
     }
 
-    private func lead(_ gaps: GoalongActivityGaps) -> String {
+    func lead(_ gaps: GoalongActivityGaps) -> String {
         let observed = GoalongAnalyticsFormatting.duration(period.observedSeconds)
         guard period.observedSeconds > 0 else { return "Aucune observation sur cette période." }
         let missing = gaps.unobservedSeconds
         let days = period.daysWithObservations
-        let total = isDay ? "\(observed) observées" : "\(observed) observées sur \(days) jour\(days > 1 ? "s" : "")"
-        let span = isDay ? "entre la première et la dernière activité" : "entre la première et la dernière activité de chaque jour"
-        return missing >= 60
-            ? "\(total), dont \(GoalongAnalyticsFormatting.duration(missing)) non observées \(span)."
-            : "\(total), sans trou \(span)."
+        let total = isDay ? "Le suivi couvre \(observed)." : "Le suivi couvre \(observed) sur \(FrenchCount.count(days, "jour", "jours"))."
+        guard !bounds.isEmpty else { return total }
+        let span = isDay ? "entre la première et la dernière activité" : "sur l’ensemble des journées"
+        guard missing >= 1 else { return "\(total) Aucune interruption \(span)." }
+        let length = missing < 60 ? "moins d’une minute" : GoalongAnalyticsFormatting.duration(missing)
+        return "\(total) Il manque \(length) \(span)."
     }
 
     private func reasons(_ title: String, _ values: [GoalongCoverageReason: TimeInterval]) -> some View {
@@ -319,16 +320,16 @@ struct GoalongActivityCoverageSection: View {
         let restored = period.days.filter { $0.observedSeconds > 0 && !$0.hasDetailedSource }.count
         if restored > 0 {
             notes.append(isDay
-                ? "Détail effacé après la durée de conservation : cette journée est relue depuis son résumé (durées, apps et sites, sans titres de fenêtre)."
-                : "\(restored) jour\(restored > 1 ? "s" : "") relu\(restored > 1 ? "s" : "") depuis leur résumé : le détail a été effacé après la durée de conservation.")
+                ? "Après la durée de conservation, seul le résumé de cette journée reste disponible. Il contient les durées, les apps et les sites, sans les titres de fenêtre."
+                : "Goalong utilise les résumés pour \(FrenchCount.count(restored, "jour", "jours")). La durée de conservation du détail a expiré.")
         }
         let purged = period.days.filter { $0.dayReason == .purgedWithoutSummary }.count
         if purged > 0 {
-            notes.append("\(purged) jour\(purged > 1 ? "s" : "") effacé\(purged > 1 ? "s" : "") après la durée de conservation, avant que Goalong garde un résumé de chaque journée.")
+            notes.append("La durée de conservation a expiré pour \(FrenchCount.count(purged, "jour", "jours")) sans résumé enregistré.")
         }
         let unrecorded = period.days.filter { $0.dayReason == .notRecorded }.count
         if !isDay, unrecorded > 0 {
-            notes.append("\(unrecorded) jour\(unrecorded > 1 ? "s" : "") sans enregistrement : ils ne comptent pas comme des journées à zéro.")
+            notes.append("Le calcul des moyennes exclut \(FrenchCount.count(unrecorded, "jour", "jours")) sans enregistrement.")
         }
         return notes
     }

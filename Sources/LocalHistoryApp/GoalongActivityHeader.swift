@@ -15,35 +15,27 @@ struct GoalongActivityHeader: View {
     var onToday: () -> Void
     var onReturn: () -> Void
     var onShare: () -> Void
-    /// T-057 M1: « Plan du jour » and « Bilan » under the period controls. Nil = not shown.
+    /// T-057 M1: « Plan du jour » and « Bilan » stay one click away. Nil = not shown.
     var onPlan: (() -> Void)? = nil
     var onRecap: (() -> Void)? = nil
     var endOfDayHint: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(isPreview ? "Aperçu de l’activité" : "Activité").goalongPageTitle()
-                    Text(rangeLabel).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
-                        .accessibilityIdentifier("activity-date-range")
-                }
-                Spacer(minLength: 8)
-                actions
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    period
-                    Spacer(minLength: 8)
-                    dateControls
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    period
-                    dateControls
-                }
-            }
             if onPlan != nil || onRecap != nil {
-                ActivityQuickAccessBar(onPlan: onPlan, onRecap: onRecap, endOfDayHint: endOfDayHint)
+                ViewThatFits(in: .horizontal) {
+                    titleRow(inline: true)
+                    VStack(alignment: .leading, spacing: 12) {
+                        titleRow(inline: false)
+                        shortcuts
+                    }
+                }
+            } else {
+                titleRow(inline: false)
+            }
+            DayNavigationRow {
+                dateControls
+                period
             }
             if let previous = selection.returnContext {
                 Button(action: onReturn) {
@@ -52,9 +44,32 @@ struct GoalongActivityHeader: View {
                     .accessibilityIdentifier("activity-return-period")
             }
         }
+        .frame(maxWidth: LHTheme.pageWidth, alignment: .leading)
         .padding(.horizontal, LHTheme.pageInset).padding(.top, 28).padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(LHTheme.pageBackground)
+        // Otherwise SwiftUI propagates this identifier over the date buttons and shortcuts.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("activity-header")
+    }
+
+    private func titleRow(inline: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(isPreview ? "Aperçu de l’activité" : "Activité").goalongPageTitle()
+                Text(rangeLabel).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
+                    .accessibilityIdentifier("activity-date-range")
+            }
+            Spacer(minLength: 8)
+            if inline { shortcuts.fixedSize() }
+            actions
+        }
+        // Reserve one line for the disabled share reason so changing period doesn't move the arrows.
+        .frame(minHeight: DayNavigationRow.headingHeight, alignment: .top)
+    }
+
+    private var shortcuts: some View {
+        ActivityQuickAccessBar(onPlan: onPlan, onRecap: onRecap, endOfDayHint: endOfDayHint)
     }
 
     private var period: some View {
@@ -64,19 +79,13 @@ struct GoalongActivityHeader: View {
     }
 
     private var dateControls: some View {
-        HStack(spacing: 8) {
-            DateSelectionControl(date: selection.day, onChange: onDay, onStep: onStep,
-                                 previousLabel: selection.period == 1 ? "Jour précédent" : "Période précédente",
-                                 nextLabel: selection.period == 1 ? "Jour suivant" : "Période suivante",
-                                 identifierPrefix: "activity", showsToday: false,
-                                 dateLabel: selection.period == 1 ? nil : periodLabel, earliest: earliestDay,
-                                 periodDays: selection.period)
-            // A period ending today already shows today: the button goes grey, as for the day itself.
-            Button("Aujourd’hui", action: onToday)
-                .modifier(GoalongHeaderButtonState(enabled: !GoalongToday.isToday(selection.day)))
-                .accessibilityIdentifier("activity-today")
-        }
-        .controlSize(.regular)
+        DashboardDateControls(picker: DateSelectionControl(
+            date: selection.day, onChange: onDay, onStep: onStep,
+            previousLabel: selection.period == 1 ? "Jour précédent" : "Période précédente",
+            nextLabel: selection.period == 1 ? "Jour suivant" : "Période suivante",
+            identifierPrefix: "activity", showsToday: false,
+            dateLabel: selection.period == 1 ? nil : periodLabel, earliest: earliestDay,
+            periodDays: selection.period, stableWidth: true), onToday: onToday)
     }
 
     private var actions: some View {
@@ -99,7 +108,7 @@ struct GoalongActivityHeader: View {
 
     /// A period is shared day by day; the page says why the button is grey.
     private var shareReason: String? {
-        selection.period == 1 ? shareBlockedReason : "Le partage se fait par journée : choisissez « Jour » pour partager un jour."
+        selection.period == 1 ? shareBlockedReason : "Pour partager, passez à « Jour »."
     }
 
     private var periodLabel: String {

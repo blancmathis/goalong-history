@@ -26,25 +26,67 @@
 
         private static let order: [GoalongLocalAnalytics.Kind] = [.work, .other, .unclassified]
 
+        /// A weave compares local clock readings on one 0–24 h axis. The single-day thread uses
+        /// elapsed time instead, so that both occurrences of a repeated hour can be inspected.
+        struct WallClockAxis: Equatable, Sendable {
+            let origin: Date
+            let transition: Date?
+            private let jump: TimeInterval
+
+            init(day: Date, calendar: Calendar) {
+                let interval = calendar.dateInterval(of: .day, for: day)
+                let start = interval?.start ?? calendar.startOfDay(for: day)
+                // In some zones the first valid clock reading of the day is later than midnight.
+                let parts = calendar.dateComponents([.hour, .minute, .second], from: start)
+                let seconds = (parts.hour ?? 0) * 3600 + (parts.minute ?? 0) * 60 + (parts.second ?? 0)
+                origin = start.addingTimeInterval(-Double(seconds))
+                let zone = calendar.timeZone
+                if let interval, interval.duration != 86400,
+                   let change = zone.nextDaylightSavingTimeTransition(after: start), change < interval.end {
+                    transition = change
+                    jump = Double(zone.secondsFromGMT(for: change) - zone.secondsFromGMT(for: start))
+                } else {
+                    transition = nil
+                    jump = 0
+                }
+            }
+
+            /// Split at the transition. A skipped hour stays empty, a repeated hour uses the same bins.
+            func project(_ segment: GoalongLocalAnalytics.Segment, into add: (Date, Date) -> Void) {
+                guard let transition else { add(segment.start, segment.end); return }
+                if segment.start < transition { add(segment.start, min(segment.end, transition)) }
+                if segment.end > transition {
+                    add(max(segment.start, transition).addingTimeInterval(jump), segment.end.addingTimeInterval(jump))
+                }
+            }
+        }
+
         /// Splits `lower...upper` into `bins` equal slots and gives each the class that fills
         /// most of it. A slot shows as active only when at least a quarter of it is, so a few
         /// seconds never paint minutes; a day with hardly any activity still shows where it was.
         static func runs(_ segments: [GoalongLocalAnalytics.Segment], from lower: Date, to upper: Date,
-                         bins: Int) -> [Run] {
+                         bins: Int, clock: WallClockAxis? = nil) -> [Run] {
             let span = upper.timeIntervalSince(lower)
             guard bins > 0, span > 0 else { return [] }
             let perBin = span / Double(bins)
             var seconds = [[Double]](repeating: [0, 0, 0], count: bins)
-            for segment in segments where segment.kind.isActive {
-                guard let slot = order.firstIndex(of: segment.kind) else { continue }
-                let start = max(0, segment.start.timeIntervalSince(lower))
-                let end = min(span, segment.end.timeIntervalSince(lower))
-                guard end > start else { continue }
+            func add(_ from: Date, _ to: Date, slot: Int) {
+                let start = max(0, from.timeIntervalSince(lower))
+                let end = min(span, to.timeIntervalSince(lower))
+                guard end > start else { return }
                 var bin = min(bins - 1, Int(start / perBin))
                 while bin < bins, Double(bin) * perBin < end {
                     let overlap = min(end, Double(bin + 1) * perBin) - max(start, Double(bin) * perBin)
                     if overlap > 0 { seconds[bin][slot] += overlap }
                     bin += 1
+                }
+            }
+            for segment in segments where segment.kind.isActive {
+                guard let slot = order.firstIndex(of: segment.kind) else { continue }
+                if let clock, clock.transition != nil {
+                    clock.project(segment) { add($0, $1, slot: slot) }
+                } else {
+                    add(segment.start, segment.end, slot: slot)
                 }
             }
             func encode(threshold: Double) -> [Run] {
@@ -86,10 +128,18 @@
         static func sharedHours(_ days: [GoalongLocalAnalytics.Day], calendar: Calendar = .current) -> ClosedRange<Int> {
             var first = 24.0, last = 0.0
             for day in days {
-                let start = calendar.startOfDay(for: day.date)
-                for segment in day.segments where segment.kind.isActive && segment.seconds > 0 {
-                    first = min(first, segment.start.timeIntervalSince(start) / 3600)
-                    last = max(last, segment.end.timeIntervalSince(start) / 3600)
+                guard let lower = day.firstActiveStart, let upper = day.lastActiveEnd else { continue }
+                let clock = WallClockAxis(day: day.date, calendar: calendar)
+                func include(_ from: Date, _ to: Date) {
+                    first = min(first, from.timeIntervalSince(clock.origin) / 3600)
+                    last = max(last, to.timeIntervalSince(clock.origin) / 3600)
+                }
+                if clock.transition == nil {
+                    include(lower, upper)
+                } else {
+                    for segment in day.segments where segment.kind.isActive && segment.seconds > 0 {
+                        clock.project(segment, into: include)
+                    }
                 }
             }
             guard last > first else { return 0...24 }
@@ -109,11 +159,12 @@
         let lower: Date
         let upper: Date
         var thickness: CGFloat = 14
+        var clock: GoalongThreadGeometry.WallClockAxis?
 
         var body: some View {
             Canvas { context, size in
                 let bins = max(1, Int(size.width / 2))
-                let runs = GoalongThreadGeometry.runs(segments, from: lower, to: upper, bins: bins)
+                let runs = GoalongThreadGeometry.runs(segments, from: lower, to: upper, bins: bins, clock: clock)
                 let width = size.width / CGFloat(bins)
                 let radius = min(LHTheme.markRadius, thickness / 2)
                 for (index, run) in runs.enumerated() {
@@ -314,8 +365,8 @@
                 let seconds = day.seconds(kind)
                 return seconds >= 60 ? "\(GoalongActivityClassStyle.label(kind)) \(GoalongAnalyticsFormatting.duration(seconds))" : nil
             }
-            guard let first = stretches.first, let last = stretches.last else { return "Aucune activité observée" }
-            return "Actif de \(GoalongSummaryFormat.time(first.start)) à \(GoalongSummaryFormat.time(last.end)). "
+            guard let first = day.firstActiveStart, let last = day.lastActiveEnd else { return "Aucune activité observée" }
+            return "Actif de \(GoalongSummaryFormat.time(first)) à \(GoalongSummaryFormat.time(last)). "
                 + parts.joined(separator: ", ")
         }
     }
@@ -390,7 +441,8 @@
         @State private var hovered = false
 
         var body: some View {
-            let start = calendar.startOfDay(for: day.date)
+            let clock = GoalongThreadGeometry.WallClockAxis(day: day.date, calendar: calendar)
+            let start = clock.origin
             let observed = day.observedSeconds > 0 && day.state == .ready
             Button(action: open) {
                 HStack(spacing: 12) {
@@ -400,7 +452,7 @@
                         Rectangle().fill(LHTheme.tertiaryText.opacity(observed ? 0.5 : 0.2)).frame(height: 1)
                         GoalongThreadBand(segments: day.segments, lower: start.addingTimeInterval(Double(hours.lowerBound) * 3600),
                                           upper: start.addingTimeInterval(Double(hours.upperBound) * 3600),
-                                          thickness: dense ? 6 : 10)
+                                          thickness: dense ? 6 : 10, clock: clock)
                             .equatable()
                     }
                     Text(day.activeSeconds >= 60 ? GoalongAnalyticsFormatting.duration(day.activeSeconds) : "—")

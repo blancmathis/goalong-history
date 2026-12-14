@@ -139,6 +139,16 @@ struct GoalongActivityNavigation: Equatable {
         payload.isPreview == preview && payload.current.days.count == period
             && payload.current.days.last.map { calendar.isDate($0.date, inSameDayAs: day) } == true
     }
+
+    /// The day selector changes before its read completes. Never offer the previous selection for sharing.
+    func shareBlockedReason(payload: GoalongAnalyticsPayload?, paused: Bool, readFailed: Bool,
+                            calendar: Calendar = .current) -> String? {
+        if paused { return "Le partage est suspendu pendant la pause" }
+        guard let payload, matches(payload, preview: false, calendar: calendar) else {
+            return readFailed ? "Impossible de lire cette journée" : "Lecture de la journée en attente"
+        }
+        return payload.current.observedSeconds > 0 ? nil : "Rien à partager ce jour-là"
+    }
 }
 
 /// R-265: the first day Activité can show, all sources together: this Mac's history (events, seals) and the

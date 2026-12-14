@@ -376,6 +376,8 @@ enum GoalongOnboardingExclusionEdit {
                 }
             HStack {
                 TextField("Site à exclure, exemple.fr", text: $website).textFieldStyle(GoalongFieldStyle())
+                    .id("onboarding-site")
+                    .accessibilityIdentifier("onboarding-site")
                     .onSubmit { add() }
                 Button("Ajouter") { add() }.disabled(website.trimmingCharacters(in: .whitespaces).isEmpty)
             }
