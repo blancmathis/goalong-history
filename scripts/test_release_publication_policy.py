@@ -40,6 +40,24 @@ class PublicationPolicyTests(unittest.TestCase):
         self.assertIn("needs.promote-prepared.result == 'success' && needs.promote-prepared.outputs.result == 'fallback'", rolling)
         self.assertIn("EXPECTED_MAIN: ${{ inputs.expected_sha }}", rolling)
 
+    def test_pr_package_is_read_only_and_cannot_supply_a_public_release(self):
+        workflow = (ROOT / ".github/workflows/prepare-candidate-release.yml").read_text()
+        self.assertIn("on:\n  pull_request:\n    branches: [main]", workflow)
+        self.assertIn("permissions:\n  contents: read", workflow)
+        self.assertIn("persist-credentials: false", workflow)
+        self.assertIn("  prepare:\n", workflow)
+        self.assertIn("LOCALHISTORY_CODESIGN_IDENTITY: '-'", workflow)
+        self.assertIn("LOCALHISTORY_ARCHS: arm64 x86_64", workflow)
+        self.assertIn("LOCALHISTORY_REQUIRE_SPARKLE_CONFIGURED: 1", workflow)
+        for forbidden in ("secrets.", "secrets[", ": write", "import_release_signing_identity",
+                          "generate_sparkle_appcast", "prepare_candidate_release.py", "gh release",
+                          "actions/upload-artifact", "actions/attest"):
+            self.assertNotIn(forbidden, workflow)
+        self.assertLess(workflow.index("scripts/build_app.sh"), workflow.index("scripts/package_release.sh"))
+        self.assertLess(workflow.index("scripts/package_release.sh"), workflow.index("scripts/verify_pr_package.sh"))
+        with self.assertRaises(ValueError):
+            validate_staging_run(dict(self.run_info(), workflowName=workflow.splitlines()[0].split(": ", 1)[1]), SHA)
+
     def test_old_scheduled_command_cannot_request_a_release(self):
         # A non-existent directory ensures this test can never reach a real repository.
         result = subprocess.run([sys.executable, str(ROOT / "scripts/local_auto_deploy.py"),

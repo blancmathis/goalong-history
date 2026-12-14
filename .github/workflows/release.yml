@@ -97,7 +97,7 @@ jobs:
           set -euo pipefail
           APP="dist/Goalong History.app"
           lipo -info "$APP/Contents/MacOS/Goalong History"
-          lipo "$APP/Contents/MacOS/Goalong History" -verify_arch arm64 x86_64
+          bash scripts/verify_universal_archs.sh "$APP"
           codesign --verify --strict --verbose=4 "$APP"
           bash scripts/verify_release_identity.sh "$APP"
           ./scripts/verify_local_bundle.sh

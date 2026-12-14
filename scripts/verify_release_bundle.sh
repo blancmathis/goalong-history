@@ -1,6 +1,6 @@
 #!/bin/bash
 # Architecture, pinned signature, identity, localized name, and privacy policy of a release app.
-# Shared by the PR preparation, the exact-main promotion, and the full fallback build.
+# Used for certificate-signed releases, including any previously staged candidate.
 set -euo pipefail
 APP="$1"
 EXPECTED_VERSION="$2"
@@ -8,7 +8,7 @@ EXPECTED_BUILD="$3"
 PRODUCT="Goalong History"
 INFO="$APP/Contents/Info.plist"
 lipo -info "$APP/Contents/MacOS/$PRODUCT"
-lipo "$APP/Contents/MacOS/$PRODUCT" -verify_arch arm64 x86_64
+bash "$(dirname "$0")/verify_universal_archs.sh" "$APP"
 codesign --verify --strict --verbose=4 "$APP"
 bash "$(dirname "$0")/verify_release_identity.sh" "$APP"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO")" = ai.goalong.localhistory

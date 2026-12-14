@@ -8,7 +8,8 @@
 ## Une seule branche durable, main
 - Partir de `origin/main`. Le code peut rester en local. Utiliser une branche temporaire pour isoler un sujet dans un worktree, garder du travail à part ou passer les contrôles GitHub. Créer une branche ne signe et ne publie rien.
 - **« Push »** synchronise le code. Respecter les contrôles de `main` via une PR d’intégration et conserver les commits lors de la fusion. Ne pas forcer le push. L’ancienne branche `perso` n’est plus une étape.
-- **« Déploie » ou « envoie aux clients »** autorise la publication. Vérifier le commit courant de `main` et ses contrôles puis suivre [docs/RELEASING.md](docs/RELEASING.md). Un push, une fusion ou un tag ne déclenche aucune publication. La préparation privée d’une PR ne livre rien.
+- Le contrôle `prepare` de la PR vérifie un paquet universel temporaire avec une signature ad hoc, sans certificat de distribution ni clé privée Sparkle. Il ne crée aucun brouillon de publication.
+- **« Déploie » ou « envoie aux clients »** autorise la publication. Vérifier le commit courant de `main` et ses contrôles puis suivre [docs/RELEASING.md](docs/RELEASING.md). La signature avec le certificat épinglé et celle des mises à jour restent obligatoires. Un push, une fusion ou un tag ne déclenche aucune publication.
 - Aucun déploiement automatique sur le Mac. Les agents ne chargent ni ne rechargent aucun `ai.goalong.local-*`.
 
 ## Goalong local (`make local`)

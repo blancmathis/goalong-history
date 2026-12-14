@@ -45,10 +45,7 @@ if [[ -n "$LOCAL_DIST" ]]; then
   test "$(/usr/libexec/PlistBuddy -c 'Print :GoalongSourceRevision' "$INFO")" = "$(git rev-parse "$REVISION^{tree}")"
   bash scripts/verify_release_identity.sh "$APP"
   LOCALHISTORY_APP_PATH="$APP" LOCALHISTORY_REQUIRE_SPARKLE_CONFIGURED=1 bash scripts/verify_local_bundle.sh
-  for executable in 'Goalong History' goalong goalong-relauncher goalong-blocking-guard; do
-    lipo "$APP/Contents/MacOS/$executable" -verify_arch arm64 x86_64
-  done
-  lipo "$APP/Contents/Helpers/Goalong Menu Bar.app/Contents/MacOS/goalong-menubar-helper" -verify_arch arm64 x86_64
+  bash scripts/verify_universal_archs.sh "$APP"
 else
 gh run view "$RUN_ID" --repo "$REPO" --json conclusion,headSha,headBranch,workflowName > "$WORK/run.json"
 python3 - "$WORK/run.json" "$REVISION" <<'PY'
@@ -83,7 +80,7 @@ assert p['GoalongSourceRevision']==sys.argv[2], 'Embedded source tree mismatch'
 assert p['CFBundleIdentifier']=='ai.goalong.localhistory'
 validate_info(p,require_configured=True)
 PY
-lipo "$APP/Contents/MacOS/Goalong History" -verify_arch arm64 x86_64
+bash scripts/verify_universal_archs.sh "$APP"
 codesign --verify --deep --strict "$APP"
 IDENTITY="$(python3 -c 'import json;print(json.load(open("Distribution/release-signing.json"))["certificateSHA1"])')"
 source "$ROOT/scripts/source_codesign_identity.sh"
