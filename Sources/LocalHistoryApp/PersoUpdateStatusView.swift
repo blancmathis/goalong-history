@@ -58,9 +58,9 @@ enum PersoUpdateStatusText {
     }
 
     static func moment(_ date: Date, now: Date, calendar: Calendar) -> String {
-        calendar.isDate(date, inSameDayAs: now)
-            ? "à \(GoalongUIFormat.time(date))"
-            : "le \(GoalongUIFormat.dayAbbreviated(date)) à \(GoalongUIFormat.time(date))"
+        let time = GoalongUIFormat.time(date, calendar: calendar)
+        if calendar.isDate(date, inSameDayAs: now) { return "à \(time)" }
+        return "le \(GoalongUIFormat.dayAbbreviated(date, calendar: calendar)) à \(time)"
     }
 }
 

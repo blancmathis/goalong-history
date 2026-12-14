@@ -37,6 +37,10 @@ final class PersoUpdateStatusTests: XCTestCase {
     }
 
     func testFailuresSayWhyAndOldDaysShowTheirDate() {
+        var east = calendar
+        east.timeZone = TimeZone(secondsFromGMT: 12 * 3600)!
+        XCTAssertEqual(PersoUpdateStatusText.moment(start, now: start.addingTimeInterval(86_400), calendar: east),
+                       "le 28 nov. 2026 à 01:05")
         XCTAssertEqual(line(entry([.received, .refused], reason: "numéro de build plus ancien")),
                        "Mise à jour locale 1a2b3c4d refusée à 14:05 : numéro de build plus ancien.")
         let restored = line(entry([.received, .verified, .closing, .relaunching, .restored], reason: "la nouvelle version n’a pas confirmé son démarrage"), after: 86_400 * 2)

@@ -122,7 +122,9 @@ import XCTest
 
         var key: SecKey?
         XCTAssertEqual(SecIdentityCopyPrivateKey(first.identity, &key), errSecSuccess)
-        XCTAssertNil(SecKeyCopyExternalRepresentation(try XCTUnwrap(key), nil), "the private key cannot be exported")
+        // Do not let XCTest print even a test key on failure.
+        let privateKey = try XCTUnwrap(key)
+        XCTAssertTrue(SecKeyCopyExternalRepresentation(privateKey, nil) == nil, "the private key cannot be exported")
 
         // Another launch: the same certificate, so the phones already linked keep their pin.
         let again = PhoneLinkTLSIdentityStore(label: store.label, keychain: keychain, commonName: { "Autre nom" })

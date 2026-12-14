@@ -26,6 +26,7 @@ import AppKit
     @State private var searchFocusToken = 0
     @State private var highlighted: String?
     @Environment(\.goalongReduceMotion) private var reduceMotion
+    @Environment(\.keptPageGate) private var pageGate
     @State private var scrollRequest: (id: String, pane: SettingsPane, serial: Int)?
     @State private var scrollSerial = 0
     @State private var showingDeveloperProjects = false
@@ -93,13 +94,11 @@ import AppKit
     private func reveal(with proxy: ScrollViewProxy, serial: Int) async {
         guard let request = scrollRequest, request.serial == serial else { return }
         scrollRequest = nil
-        // The pane is rebuilt on a change: wait one layout pass before scrolling to its item.
-        try? await Task.sleep(nanoseconds: 180_000_000)
-        guard !Task.isCancelled, scrollSerial == serial, pane == request.pane, pane != .home || query.isEmpty else { return }
+        // Let the new pane register its anchors before issuing the jump.
+        await Task.yield()
+        guard pageGate.isOpen, scrollSerial == serial, pane == request.pane, pane != .home || query.isEmpty else { return }
         withAnimation(reduceMotion ? nil : LHTheme.settle) {
-            // The lazy stack can locate its direct children before it has built the individual controls.
-            let display = request.id == "home-motion" || request.id == "home-keyboard"
-            proxy.scrollTo(display ? "home-display" : request.id, anchor: .top)
+            proxy.scrollTo(request.id, anchor: .top)
         }
         highlighted = request.id
         try? await Task.sleep(nanoseconds: 2_200_000_000)
@@ -141,13 +140,15 @@ import AppKit
         .id(pane)
         .onChange(of: query) { _ in
             // The pinned field can start a search from anywhere, including the bottom of a long results list.
-            if pane == .home { proxy.scrollTo("settings-top", anchor: .top) }
+            if pane == .home && (scrollRequest == nil || !query.isEmpty) { proxy.scrollTo("settings-top", anchor: .top) }
         }
         .onChange(of: pane) { value in
             if value != .recording && advancedPrivacyExpanded { advancedPrivacyExpanded = false }
         }
-        .taskWhenShown(id: scrollSerial) {
-            await reveal(with: proxy, serial: scrollSerial)
+        .onChange(of: scrollSerial) { serial in
+            // A search action may replace the scroll view. Its old view task is
+            // cancelled on macOS 15 before it can reveal the selected control.
+            Task { @MainActor in await reveal(with: proxy, serial: serial) }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if pane == .home {
@@ -209,7 +210,8 @@ import AppKit
     @ViewBuilder private var content: some View {
         switch pane {
         case .home:
-            LazyVStack(alignment: .leading, spacing: 24) {
+            // Keep the few home groups mounted so even a control below the fold has an anchor.
+            VStack(alignment: .leading, spacing: 24) {
                 if query.isEmpty {
                     GoalongDataStatus(model: model)
                     GoalongSettingsList(title: "Activité et appareils") {
@@ -225,8 +227,7 @@ import AppKit
                         searchTarget("home-motion") { GoalongMotionSettings() }
                         Divider()
                         searchTarget("home-keyboard") { KeyboardBacklightSettings() }
-                    }.id("home-display")
-                    // The scroll target must be a direct child, even before its rows are on screen.
+                    }
                     searchTarget("privacy-stop") { helpAndPrivacy }
                 } else {
                     settingsLinks

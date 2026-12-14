@@ -7,9 +7,10 @@
         /// R14b: counts this body's evaluations in DashboardRestTests (off in the app).
         var bodyProbe = DashboardBodyProbe("historique")
         private let model: DashboardViewModel
-        // The header, the active tab and the other sources all follow this one selection.
         @ObservedObject private var navigationStore: DashboardNavigation
-        private var day: Date { navigationStore.selectedDay }
+        // The dashboard passes the selected day by value in DashboardPageInputs.
+        // A kept page can miss the publication while it is out of the window.
+        private let day: Date
         @ObservedObject var runtimeStore: DashboardRuntimeState
         @ObservedObject var snapshotStore: DashboardSnapshotStore
         @ObservedObject private var agents: AgentActivityRuntime
@@ -21,6 +22,7 @@
             let deviceStore = model.deviceStore, navigationStore = model.navigationStore
             self.model = model
             _navigationStore = ObservedObject(wrappedValue: navigationStore)
+            day = navigationStore.selectedDay
             _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
             _snapshotStore = ObservedObject(wrappedValue: model.snapshotStore)
             _agents = ObservedObject(wrappedValue: model.agentActivityRuntime)

@@ -46,6 +46,14 @@ final class PhoneLinkTLSIdentityStore: @unchecked Sendable {
         // Tests never reach the member's keychain: they give one of their own.
         if keychain == nil, NSClassFromString("XCTestCase") != nil { throw PhoneLinkTLSError.keychain("tests") }
         let value = try load() ?? create()
+        // Check the private key resolved by the identity, including on later launches.
+        // Never rotate an existing phone pairing silently or read private key material.
+        var key: SecKey?
+        guard SecIdentityCopyPrivateKey(value.identity, &key) == errSecSuccess, let key,
+              let attributes = SecKeyCopyAttributes(key) as? [String: Any],
+              attributes[kSecAttrIsExtractable as String] as? Bool == false else {
+            throw PhoneLinkTLSError.keychain("protection de la clé privée non confirmée")
+        }
         cached = value
         return value
     }
@@ -124,11 +132,15 @@ final class PhoneLinkTLSIdentityStore: @unchecked Sendable {
         var attributes: [String: Any] = [
             kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeySizeInBits as String: 256,
-            // The file keychain (macOS 13, no entitlement) reads these at the top level, not under kSecPrivateKeyAttrs.
+            // The file keychain reads the tag and extraction policy at the top level.
             kSecAttrLabel as String: label,
             kSecAttrIsPermanent as String: true,
             kSecAttrApplicationTag as String: tag,
             kSecAttrIsExtractable as String: false,
+            kSecPrivateKeyAttrs as String: [
+                kSecAttrIsExtractable as String: false,
+                kSecAttrIsSensitive as String: true,
+            ],
         ]
         store(&attributes)
         var error: Unmanaged<CFError>?

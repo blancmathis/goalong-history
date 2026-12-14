@@ -59,7 +59,10 @@ enum GoalongUIFormat {
     nonisolated(unsafe) private static var localeObserver: NSObjectProtocol?
     /// « 14:05 » — the system short time: 24 h, or « 2:05 PM » when the user chose 12 h. Every displayed hour with minutes uses it.
     static func time(_ date: Date) -> String {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        time(date, calendar: .current)
+    }
+    static func time(_ date: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
         return time(minuteOfDay: (parts.hour ?? 0) * 60 + (parts.minute ?? 0))
     }
     /// Same style as `time(_:)` for a minute of the day (0…1439; 1440 reads « 24:00 » in 24 h).
@@ -96,7 +99,13 @@ enum GoalongUIFormat {
     static func percent(_ value: Double) -> String { percent(Int(value.rounded())) }
     /// « 26 oct. 2026 ».
     static func dayAbbreviated(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated).year().locale(locale))
+        dayAbbreviated(date, calendar: .current)
+    }
+    static func dayAbbreviated(_ date: Date, calendar: Calendar) -> String {
+        var format = Date.FormatStyle.dateTime.day().month(.abbreviated).year().locale(locale)
+        format.calendar = calendar
+        format.timeZone = calendar.timeZone
+        return date.formatted(format)
     }
 }
 
