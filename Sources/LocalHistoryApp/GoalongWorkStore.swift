@@ -312,6 +312,18 @@ extension Notification.Name {
     /// The user's own verdict for one context. `nil` removes the correction and lets the
     /// agent decide again.
     func correct(key: String, label: GoalongWorkContext.Label, verdict: GoalongWorkVerdict?, task: String?, day: String) {
+        record(key: key, label: label, verdict: verdict, task: task, day: day)
+        publish(); persist()
+    }
+
+    /// The same verdict for several contexts, written once.
+    func correct(_ contexts: [(key: String, label: GoalongWorkContext.Label)], verdict: GoalongWorkVerdict, task: String?, day: String) {
+        guard !contexts.isEmpty else { return }
+        for context in contexts { record(key: context.key, label: context.label, verdict: verdict, task: task, day: day) }
+        publish(); persist()
+    }
+
+    private func record(key: String, label: GoalongWorkContext.Label, verdict: GoalongWorkVerdict?, task: String?, day: String) {
         document.corrections.removeAll { $0.key == key }
         if let verdict {
             let assignment = GoalongWorkAssignment(verdict: verdict, task: task, byOwner: true)
@@ -325,7 +337,6 @@ extension Notification.Name {
         } else {
             document.entries.removeValue(forKey: key)
         }
-        publish(); persist()
     }
 
     /// Renames (or merges into an existing name) one task everywhere. Case variants of the old name

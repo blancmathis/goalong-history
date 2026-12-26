@@ -25,13 +25,17 @@ struct JournalDayPage: View {
     @State private var veil: Double = 1
     @State private var lastReadSeconds: TimeInterval = 0
     @State private var lastAutomaticRefresh = Date.distantPast
+    @State private var counting: JournalCount?
+    /// The row « N blocs à vérifier » went to.
+    @State private var checking: Date?
+    @FocusState private var countFocus: String?
     @FocusState private var searchFocused: Bool
     @Environment(\.goalongReduceMotion) private var reduceMotion
     private let refreshTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     #if DEBUG
     /// Test gallery only: what a click would have opened.
-    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String? }
+    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String?, counts: Int?, checks = false }
     static var gallery: Gallery?
     #endif
 
@@ -63,9 +67,13 @@ struct JournalDayPage: View {
 
     var body: some View {
         GeometryReader { area in
-            ScrollView { content(HomeLayout(width: area.size.width)) }
+            ScrollViewReader { scroll in
+                ScrollView { content(HomeLayout(width: area.size.width)) }
+                    .onChange(of: checking) { row in if let row { scroll.scrollTo(row, anchor: .center) } }
+            }
         }
         .overlayPreferenceValue(JournalDateAnchor.self) { anchor in calendar(anchor) }
+        .overlayPreferenceValue(JournalCountAnchor.self) { anchor in countMenu(anchor) }
         .background(HomeTheme.canvas)
         .onAppearWhenShown { now = GoalongToday.now; openGallery() }
         .taskWhenShown(id: request) {
@@ -96,7 +104,7 @@ struct JournalDayPage: View {
             lastAutomaticRefresh = Date()
             revision += 1
         }
-        .onDisappear { calendarOpen = false }
+        .onDisappear { calendarOpen = false; counting = nil }
     }
 
     private func refresh() { now = GoalongToday.now; revision += 1 }
@@ -106,6 +114,8 @@ struct JournalDayPage: View {
         guard let gallery = Self.gallery else { return }
         if gallery.opensLongest, let longest = shown?.blocks.blocks.max(by: { $0.visits.count < $1.visits.count }) { expanded = [longest.id] }
         if gallery.calendar { calendarOpen = true }
+        if let index = gallery.counts, let shown, let block = shown.blocks.blocks.dropFirst(index).first { count(block, nil) }
+        if gallery.checks, checking == nil { checkNext() }
         if let text = gallery.query { searching = true; query = text }
         #endif
     }
@@ -119,7 +129,7 @@ struct JournalDayPage: View {
     }
     /// The new day comes from the side it is on, once; nothing moves with Reduce Motion.
     private func changeDay(from old: Date, to new: Date) {
-        expanded = []; calendarOpen = false
+        expanded = []; calendarOpen = false; counting = nil; checking = nil
         guard !reduceMotion, old != new else { return }
         shift = new > old ? 10 : -10; veil = 0.7
         DispatchQueue.main.async { withAnimation(.timingCurve(0.22, 0.68, 0.32, 1, duration: 0.21)) { shift = 0; veil = 1 } }
@@ -139,6 +149,72 @@ struct JournalDayPage: View {
                     }
                     .offset(x: min(button.minX, max(0, area.size.width - JournalCalendar.width - 16)), y: button.maxY + 6)
                 }
+            }
+        }
+    }
+
+    // MARK: What a time counts for
+
+    private func count(_ block: GoalongDayBlocks.Block, _ visit: GoalongDayBlocks.Visit?) {
+        guard let shown else { return }
+        calendarOpen = false
+        counting = visit.map { JournalCount($0, day: shown) } ?? JournalCount(block, day: shown, verdicts: work.verdicts)
+    }
+    private func closeCount() {
+        let id = counting?.id
+        counting = nil
+        countFocus = id
+    }
+
+    @ViewBuilder private func countMenu(_ anchor: Anchor<CGRect>?) -> some View {
+        if let counting, let anchor {
+            GeometryReader { area in
+                let pill = area[anchor], below = pill.maxY + 4
+                let fits = below + JournalCountMenu.height(counting, tasks: work.knownTasks) <= area.size.height - 8
+                let above = pill.minY > area.size.height - pill.maxY
+                ZStack(alignment: .topLeading) {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { closeCount() }.accessibilityHidden(true)
+                    JournalCountMenu(count: counting, tasks: work.knownTasks, isToday: isToday, hasRule: counting.hasRule(work.verdicts.rules),
+                        onChoose: { choice, always in
+                            counting.apply(choice, always: always, day: date, titles: journal.titles)
+                            closeCount()
+                        },
+                        onAlways: { on in
+                            if !on { counting.stopAlways(day: date, titles: journal.titles) }
+                            else if let choice = counting.choice { counting.apply(choice, always: true, day: date, titles: journal.titles) }
+                        },
+                        onClose: closeCount)
+                        .id(counting.id)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: fits || !above ? .topLeading : .bottomLeading)
+                        .padding(.top, fits || !above ? max(8, below) : 0)
+                        .padding(.bottom, fits || !above ? 0 : max(8, area.size.height - pill.minY + 4))
+                        .padding(.leading, min(max(8, pill.maxX - JournalCountMenu.width), max(8, area.size.width - JournalCountMenu.width - 8)))
+                }
+            }
+        }
+    }
+
+    /// The next row of today nobody classified, in a loop: brought to the middle, its pill ready for the keyboard.
+    private func checkNext() {
+        guard let shown, let next = JournalToCheck.next(after: checking, in: JournalToCheck.rows(shown)) else { return }
+        if searching { closeSearch() }
+        if checking == next { checking = nil }
+        DispatchQueue.main.async {
+            checking = next
+            DispatchQueue.main.async {
+                if let block = shown.blocks.blocks.first(where: { $0.id == next }) { countFocus = JournalCount.id(block) }
+            }
+        }
+    }
+    @ViewBuilder private var toCheck: some View {
+        if isToday, state == .day, let shown {
+            let rows = JournalToCheck.rows(shown).count
+            if rows > 0 {
+                Button(action: checkNext) {
+                    HStack(spacing: 5) { Text(JournalToCheck.title(rows)); HomeIcon(path: HomeIcons.arrow, size: 11, stroke: 2).rotationEffect(.degrees(90)) }
+                }
+                .buttonStyle(HomeLinkButtonStyle()).padding(.trailing, 8)
+                .help("Va au prochain bloc à classer. Pas besoin de tout vérifier.").accessibilityIdentifier("journal-to-check")
             }
         }
     }
@@ -229,6 +305,7 @@ struct JournalDayPage: View {
                              onStep: step, onToday: { model.selectDay(now) })
                 .offset(x: shift)
         } trailing: {
+            toCheck
             if state != .firstTime {
                 JournalIconButton(path: HomeIcons.search, help: "Chercher dans cette journée (⌘F)", selected: searching) {
                     if searching { closeSearch() } else { openSearch() }
@@ -330,6 +407,7 @@ struct JournalDayPage: View {
                         end: isToday ? max(now, day.blocks.lastActivity ?? now) : day.blocks.lastActivity ?? day.date, isToday: isToday)
                 .padding(.bottom, 16).zIndex(1)
             if day.isIncomplete { line("Cette journée n’a pas pu être lue entièrement : il peut en manquer.") }
+            else if let error = work.lastError { line(error) }
             else if !day.hasDetail { line("Le détail des fenêtres de ce jour n’est plus gardé sur ce Mac.") }
             if filtering {
                 let found = rows.compactMap(\.block)
@@ -348,7 +426,8 @@ struct JournalDayPage: View {
     }
 
     private func table(_ rows: [GoalongDayBlocks.Row], _ ongoing: JournalOngoing?, _ layout: HomeLayout) -> some View {
-        JournalTable(rows: rows, titles: journal.titles, ongoing: ongoing, columns: JournalColumns(isNarrow: layout.isNarrow), expanded: $expanded)
+        JournalTable(rows: rows, titles: journal.titles, ongoing: ongoing, columns: JournalColumns(isNarrow: layout.isNarrow), expanded: $expanded,
+                     counting: counting?.id, pointed: checking, focus: $countFocus, onCount: count)
     }
     private func line(_ text: String) -> some View { Text(text).homeText(12, HomeTheme.muted).padding(.bottom, 14) }
 

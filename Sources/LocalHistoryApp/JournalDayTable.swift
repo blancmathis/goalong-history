@@ -174,6 +174,11 @@ struct JournalTable: View {
     let ongoing: JournalOngoing?
     let columns: JournalColumns
     @Binding var expanded: Set<Date>
+    /// The pill whose menu is open, and the row the header points at.
+    var counting: String?
+    var pointed: Date?
+    var focus: FocusState<String?>.Binding
+    let onCount: (GoalongDayBlocks.Block, GoalongDayBlocks.Visit?) -> Void
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
@@ -189,7 +194,8 @@ struct JournalTable: View {
                 HomeLine()
                 switch row {
                 case let .block(block):
-                    JournalBlockRow(block: block, titles: titles, columns: columns, isOpen: expanded.contains(block.id)) {
+                    JournalBlockRow(block: block, titles: titles, columns: columns, isOpen: expanded.contains(block.id), counting: counting,
+                                    isPointed: pointed == block.id && block.kind == .unclassified, focus: focus, onCount: { onCount(block, $0) }) {
                         if expanded.contains(block.id) { expanded.remove(block.id) } else { expanded.insert(block.id) }
                     }
                 case let .gap(gap):
@@ -253,6 +259,11 @@ private struct JournalBlockRow: View {
     let titles: [String: String]
     let columns: JournalColumns
     let isOpen: Bool
+    let counting: String?
+    let isPointed: Bool
+    var focus: FocusState<String?>.Binding
+    /// Nil: the whole row.
+    let onCount: (GoalongDayBlocks.Visit?) -> Void
     let onToggle: () -> Void
     @Environment(\.goalongReduceMotion) private var reduceMotion
     @State private var hovered = false
@@ -262,12 +273,18 @@ private struct JournalBlockRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if opens {
-                Button(action: onToggle) { row }.buttonStyle(.plain).onHover { hovered = $0 }
-                    .accessibilityHint(isOpen ? "Cacher les fenêtres" : "Voir les fenêtres")
-            } else { row }
+            Group {
+                if opens {
+                    Button(action: onToggle) { row }.buttonStyle(.plain).onHover { hovered = $0 }
+                        .accessibilityHint(isOpen ? "Cacher les fenêtres" : "Voir les fenêtres")
+                } else { row }
+            }
+            .overlay(alignment: .topTrailing) {
+                pill(JournalCount.id(block), block.kind, block.task, block.visits) { onCount(nil) }.padding(.top, 13)
+            }
             if isOpen, opens { detail }
         }
+        .background { if isPointed { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.well).padding(.horizontal, -10) } }
         .accessibilityIdentifier("journal-row")
     }
 
@@ -287,10 +304,18 @@ private struct JournalBlockRow: View {
             activity.frame(maxWidth: .infinity, alignment: .leading)
             Text(DashboardFormatters.duration(seconds: block.seconds)).homeText(12, HomeTheme.ink)
                 .frame(width: columns.duration, height: 20, alignment: .trailing)
-            JournalKindLabel(kind: block.kind).frame(width: columns.counts, height: 20, alignment: .trailing).padding(.trailing, columns.edge)
+            Color.clear.frame(width: columns.counts + columns.edge, height: 20)
         }
         .monospacedDigit().padding(.vertical, 17).contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    /// What cannot be changed (an old day without its windows) is only said.
+    @ViewBuilder private func pill(_ id: String, _ kind: GoalongLocalAnalytics.Kind, _ task: String?, _ visits: [GoalongDayBlocks.Visit],
+                                   onOpen: @escaping () -> Void) -> some View {
+        if JournalCount.canChange(visits) {
+            JournalCountPill(id: id, kind: kind, task: task, isOpen: counting == id, focus: focus, onOpen: onOpen)
+        } else { JournalKindLabel(kind: kind).frame(height: 28).padding(.trailing, columns.edge) }
     }
 
     private var activity: some View {
@@ -365,9 +390,10 @@ private struct JournalBlockRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(DashboardFormatters.duration(seconds: visit.seconds)).homeText(12, HomeTheme.ink)
                         .frame(width: columns.duration, alignment: .trailing)
-                    JournalKindLabel(kind: visit.kind).frame(width: columns.counts, alignment: .trailing).padding(.trailing, columns.edge)
+                    Color.clear.frame(width: columns.counts + columns.edge, height: 1)
                 }
                 .monospacedDigit().frame(height: 34).accessibilityElement(children: .combine)
+                .overlay(alignment: .trailing) { pill(JournalCount.id(visit), visit.kind, visit.task, [visit]) { onCount(visit) } }
             }
             if block.visits.count > Self.detailLimit {
                 Text("et \(GoalongUIFormat.count(block.visits.count - Self.detailLimit, "autre fenêtre", plural: "autres fenêtres"))")
