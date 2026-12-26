@@ -1,0 +1,17 @@
+#if os(macOS)
+import Foundation
+
+/// T-portage: the links between the new pages, in one place. A page of a later lot adds its line here.
+extension PracticesLinks {
+    /// « L’essayer deux semaines » is a habit of the page « Habitudes ».
+    static func pages(_ select: @escaping (DashboardSection) -> Void) -> PracticesLinks {
+        var links = PracticesLinks()
+        links.createHabit = { HabitsLinks.createSimple(nom: $0, moment: $1) }
+        links.hasHabit = { HabitsLinks.exists(nom: $0) }
+        links.removeHabit = { HabitsLinks.remove(nom: $0) }
+        links.showHabit = { _ in select(.habits) }
+        links.openHabits = { select(.habits) }
+        return links
+    }
+}
+#endif

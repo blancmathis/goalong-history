@@ -177,6 +177,8 @@
                     .safeAreaInset(edge: .top, spacing: 0) { secondaryReturnBar }
             case .ambiance:
                 if GoalongNewInterface.current { SoundsPage(model: model) } else { AmbiancePage(model: model) }
+            case .practices:
+                PracticesPage(select: { [weak model] in model?.selectSection($0) }, links: .pages { [weak model] in model?.selectSection($0) })
             case .settings, .work:
                 SettingsPage(model: model)
             }
@@ -517,6 +519,7 @@
             case .sources: return "Sources"
             case .work: return "Définition du travail"
             case .overview, .analytics, .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
+            case .practices: return "Bonnes pratiques"
             case .monitoring: return "Jev"
             case .concentration: return "Concentration"
             case .distractions: return "Distractions"
@@ -538,6 +541,7 @@
             case .habits: return .habits
             case .calendar: return .calendar
             case .sources: return .sources
+            case .practices: return .practices
             case .overview, .analytics, .chatGPTRecap, .share:
                 return .overview
             case .braise where GoalongNewInterface.current: return .braise

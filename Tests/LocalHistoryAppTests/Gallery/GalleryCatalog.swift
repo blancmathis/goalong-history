@@ -15,6 +15,7 @@ import SwiftUI
         entries += habitsEntries
         entries += calendarEntries
         entries += sourcesPageEntries
+        entries += practicesEntries
         return entries + newLookEntries(of: entries)
     }
 

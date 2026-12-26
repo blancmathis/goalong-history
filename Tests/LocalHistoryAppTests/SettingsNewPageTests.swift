@@ -38,6 +38,7 @@ import XCTest
         ("Comprendre mon travail", ["comprendre mon travail"], .definition, "SettingsNewSheets", "profileStudio.show"),
         ("Modules", ["modules"], .modules, "SettingsNewSheets", "GoalongModulesSettings("),
         ("Sons", ["sons", "musique"], .sounds, "SettingsNewRows", "modules.setEnabled(module, value)"),
+        ("Bonnes pratiques", ["bonnes pratiques", "conseils"], .practices, "ExtraPages", "goalong.page.practices"),
         ("Consignes du bilan", ["consignes"], .guidance, "SettingsNewSheets", "SettingsGuidanceSheet("),
         ("Animations", ["animations"], .motion, "SettingsNewRows", "settings-animations"),
         ("Nouvelle interface", ["nouvelle interface", "ancienne interface"], .newInterface, "SettingsNewRows", "GoalongNewInterface.follow"),
@@ -104,10 +105,11 @@ import XCTest
         XCTAssertEqual(Set(ExtraPage.all.map(\.section)).count, ExtraPage.all.count)
         for page in ExtraPage.all { XCTAssertFalse(page.title.isEmpty || page.text.isEmpty || page.words.isEmpty, page.id) }
         let all = ExtraPage.all.map(\.section)
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance]).last, all)
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance], choices: ["goalong.page.screen": false]).last, [.ambiance])
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false]), [[.home, .blocking, .history]], "no empty group")
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false], showing: .braise).last, [.braise], "the open page stays")
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance])[1], all)
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance], choices: ["goalong.page.screen": false])[1], [.ambiance, .practices])
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false, "goalong.page.practices": false]),
+                       [[.home, .calendar, .habits, .blocking, .history], [.sources]], "no empty group")
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false], showing: .braise)[1], [.braise, .practices], "the open page stays")
     }
 
     func testTakingEcranOutOfTheMenuWritesItsChoiceAlone() throws {

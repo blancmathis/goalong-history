@@ -225,6 +225,7 @@ extension DashboardSection {
         case .blocking: return HomeIcons.blocking
         case .ambiance: return HomeIcons.sounds
         case .braise: return HomeIcons.screen
+        case .practices: return HomeIcons.practices
         case .settings: return HomeIcons.settings
         default: return HomeIcons.activity
         }

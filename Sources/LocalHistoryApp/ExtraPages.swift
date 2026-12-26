@@ -26,6 +26,8 @@ struct ExtraPage: Identifiable {
         .init(row: .screen, section: .braise, text: "Lumière rouge, luminosité et rétroéclairage, à la main ou par une règle.",
               words: "module lumière rouge luminosité rétroéclairage clavier lumière du clavier touches maximum heures nuit plages horaires filtre braise page menu",
               choice: .key("goalong.page.screen", start: true)),
+        .init(row: .practices, section: .practices, text: "Ce qui marche pour dormir, travailler et bouger, avec l’étude derrière chaque conseil.",
+              words: "conseils études preuves sommeil santé pratiques page menu", choice: .key("goalong.page.practices", start: true)),
     ]
 
     static func of(_ row: SettingsRow) -> ExtraPage? { all.first { $0.row == row } }
