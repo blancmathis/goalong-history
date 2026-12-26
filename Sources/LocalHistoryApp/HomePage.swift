@@ -135,7 +135,7 @@ struct HomePage: View {
 
     @ViewBuilder private func timeRow(_ layout: HomeLayout) -> some View {
         let time = HomeTimeCard(summary: home.summary, period: period, series: home.series, paused: home.paused, error: home.readError,
-                                chartHeight: layout.isWide ? 238 : 136) { date in
+                                chartHeight: layout.isWide ? 150 : 136) { date in
             model.selectDay(date)
             model.selectSection(.history)
         }
