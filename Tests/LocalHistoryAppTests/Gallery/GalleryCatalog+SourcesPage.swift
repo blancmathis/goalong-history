@@ -1,0 +1,81 @@
+#if os(macOS)
+import AgentActivity
+import Foundation
+import SwiftUI
+@testable import LocalHistoryApp
+@testable import LocalHistoryCore
+
+/// T-portage C4: « Sources » of the new interface. What the readers would say is given: no agenda, no phone, no folder is read.
+extension GalleryCatalog {
+    static var sourcesPageEntries: [GalleryEntry] {
+        let all: Set<SourceKind> = [.calendar, .conversations, .screenTime]
+        let full = SourceFacts(enabled: all, access: [.conversations: .ready, .screenTime: .ready], lastHealthDay: "2026-10-22")
+        let week = SourceWeek(meetings: 14, slots: 6, sleep: [7.2 * 3_600], conversations: [.claudeCode: 8, .codex: 3])
+        func phones(_ ctx: GalleryContext, linked: Bool, code: Bool = false) {
+            let now = GoalongToday.now
+            var environment = PhoneLinkService.Environment()
+            environment.wallClock = { now }; environment.macName = { "Mac" }; environment.usageRoot = ctx.home
+            let service = PhoneLinkService(environment: environment, store: nil)
+            service.showForGallery(code: code ? "K7QH3MZP" : "", expires: now.addingTimeInterval(code ? 600 : -1), devices: linked ? [
+                PhoneLinkDevice(id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", name: "Pixel 11", platform: "android", appVersion: "0.1.0", tokenHash: "",
+                                pairedAt: now.addingTimeInterval(-86_400), lastSeen: now.addingTimeInterval(-300)),
+            ] : [])
+            PhoneLinkRuntime.shared.showForGallery(address: "100.111.37.125", service: service)
+            ctx.cleanups.append { PhoneLinkRuntime.shared.resetAfterGallery() }
+        }
+        func page(_ id: String, _ facts: SourceFacts, week: SourceWeek = SourceWeek(), linked: Bool = true, idea: Bool = false, sizes: [GallerySize] = [.full(1_240)],
+                  themes: [GalleryTheme] = GalleryTheme.standard, note: String? = nil) -> GalleryEntry {
+            dashboard("sources/" + id, section: .sources, sizes: sizes, themes: themes, fixture: .recordingOn, note: note, reached: { SourcesModel.inFlight == 0 }, prepare: { ctx in
+                ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                GoalongNewInterface.currentOverride = true
+                SourcesModel.gallery = .init(facts: facts, week: week, suggestsProjects: idea)
+                if linked { phones(ctx, linked: true) }
+                ctx.cleanups.append { SourcesModel.gallery = nil; GoalongNewInterface.currentOverride = nil }
+            })
+        }
+        func sheet(_ id: String, width: CGFloat = 480, _ view: @escaping @MainActor (GalleryContext) throws -> AnyView) -> GalleryEntry {
+            panel("sources/feuille-" + id, width: width, clock: .injected) { ctx in
+                GoalongNewInterface.currentOverride = true
+                ctx.cleanups.append { SourcesModel.gallery = nil; GoalongNewInterface.currentOverride = nil }
+                return try view(ctx)
+            }
+        }
+        func source(_ kind: SourceKind, _ facts: SourceFacts) -> (GalleryContext) -> AnyView {
+            { _ in
+                SourcesModel.gallery = .init(facts: facts, week: week)
+                let model = SourcesModel()
+                Task { await model.load() }
+                return AnyView(SourceSheet(kind: kind, sources: model, isLocked: false, onConnect: {}, onRepair: { _ in }, onOpen: {}, onClose: {}))
+            }
+        }
+        var stopped = full
+        stopped.calendar = .permissionDenied
+        let first = SourceFacts()
+        return [
+            page("page", full, week: week, idea: true, sizes: [.window, .full(1_240)]),
+            page("page-900", full, week: week, idea: true, sizes: [.full(900)]), page("page-1720", full, week: week, idea: true, sizes: [.full(1_720)]),
+            page("premier-jour", first, linked: false, sizes: [.full(1_240), .full(900)]),
+            page("arretee", stopped, week: week, note: "macOS refuse l’agenda : la ligne et le compte le disent"),
+            sheet("calendrier", source(.calendar, full)), sheet("calendrier-arretee", source(.calendar, stopped)), sheet("calendrier-connecter", source(.calendar, first)),
+            sheet("sante", source(.health, full)), sheet("conversations", source(.conversations, full)), sheet("projets-connecter", source(.projects, full)),
+            sheet("mac") { ctx in
+                let model = try GalleryFixtures.dashboardModel(ctx, .init(section: .sources))
+                return AnyView(SourceMacSheet(settingsStore: model.settingsStore, state: SourceMacState(), onChoose: {}, onPause: {}, onResume: {}, onClose: {}))
+            },
+            sheet("telephone") { ctx in
+                phones(ctx, linked: true)
+                return AnyView(SourceDeviceSheet(phones: .shared, id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", onMore: {}, onClose: {}))
+            },
+            sheet("lier-iphone", width: 440) { ctx in
+                phones(ctx, linked: false, code: true)
+                return AnyView(SourcePairSheet(phones: .shared, onMore: {}, onClose: {}))
+            },
+            sheet("lier-android", width: 440) { ctx in
+                phones(ctx, linked: false, code: true)
+                return AnyView(SourcePairSheet(phones: .shared, device: .android, onMore: {}, onClose: {}))
+            },
+            sheet("lier-eteint", width: 440) { _ in AnyView(SourcePairSheet(phones: .shared, onMore: {}, onClose: {})) },
+        ]
+    }
+}
+#endif

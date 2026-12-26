@@ -90,6 +90,7 @@
             // Accueil belongs to the new interface: switched off while it is shown, the page is Activité.
             .onChange(of: newInterface) { on in
                 if !on, navigationStore.selectedSection == .home { model.selectSection(.overview) }
+                if !on, navigationStore.selectedSection.isNewInterfaceOnly { model.selectSection(.overview) }
             }
             .background(GoalongProfileShareHost(host: model.profileStudio))
             .background(LHTheme.pageBackground)
@@ -130,6 +131,10 @@
             switch section {
             case .home:
                 HomePage(model: model)
+            case .calendar:
+                CalendarPage(model: model)
+            case .sources:
+                SourcesPage(model: model)
             case .overview, .analytics:
                 GoalongAnalyticsPage(model: model, navigation: $activityNavigation, analytics: activity)
             case .history where GoalongNewInterface.current:
@@ -504,6 +509,8 @@
         var simpleTitle: String {
             switch self {
             case .home: return "Accueil"
+            case .calendar: return "Calendrier"
+            case .sources: return "Sources"
             case .work: return "Définition du travail"
             case .overview, .analytics, .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
             case .monitoring: return "Jev"
@@ -524,6 +531,8 @@
         var sidebarParent: DashboardSection {
             switch self {
             case .home: return .home
+            case .calendar: return .calendar
+            case .sources: return .sources
             case .overview, .analytics, .chatGPTRecap, .share:
                 return .overview
             case .braise where GoalongNewInterface.current: return .braise

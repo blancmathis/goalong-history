@@ -6,6 +6,8 @@ enum HomeIcons {
     static let home = HomePathData.path("M3 10.5L12 3l9 7.5M5 9.5V20h14V9.5")
     /// Activité has no drawing in the mock-up (its page is not redone yet): bars, in the same hand.
     static let activity = HomePathData.path("M4 20V11M9.3 20V5M14.7 20v-7M20 20V8")
+    static let calendar = HomePathData.path("M4 10h16M8.5 3v4M15.5 3v4", rect: CGRect(x: 4, y: 5, width: 16, height: 16))
+    static let sources = HomePathData.path("M12 2.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0 -5zM5 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0 -5zM19 15.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0 -5zM10.8 7.2L6.2 15.8M13.2 7.2L17.8 15.8")
     static let blocking = HomePathData.path("M12 3l7.5 2.8v5.7c0 4.6-3.1 8-7.5 9.5-4.4-1.5-7.5-4.9-7.5-9.5V5.8z")
     static let history = HomePathData.path("M8 3v18M11.5 8h5M11.5 12h4", rect: CGRect(x: 4, y: 3, width: 16, height: 18))
     static let sounds = HomePathData.path("M4 10v4M8 6.5v11M12 3.5v17M16 7.5v9M20 10v4")

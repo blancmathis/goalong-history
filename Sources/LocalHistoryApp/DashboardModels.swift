@@ -5,6 +5,10 @@
     enum DashboardSection: String, CaseIterable, Identifiable, Hashable {
         /// T-portage: « Accueil », only in the new interface (GoalongNewInterface).
         case home
+        /// T-portage C4: « Calendrier », only in the new interface.
+        case calendar
+        /// T-portage C4: « Sources », only in the new interface.
+        case sources
         case overview
         case work
         case history
@@ -49,6 +53,7 @@
             switch self {
             case .home, .overview, .analytics, .work, .history, .concentration, .distractions, .blocking, .braise, .settings, .monitoring,
                  .ambiance, .screenTime: return true
+            case .calendar, .sources: return true
             default: return false
             }
         }
@@ -59,6 +64,8 @@
         var title: String {
             switch self {
             case .home: return "Accueil"
+            case .calendar: return "Calendrier"
+            case .sources: return "Sources"
             case .work: return "Définition du travail"
             case .overview, .analytics, .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
             case .monitoring: return "Jev"
@@ -79,6 +86,8 @@
         var symbol: String {
             switch self {
             case .home: return "house"
+            case .calendar: return "calendar"
+            case .sources: return "point.3.connected.trianglepath.dotted"
             case .overview: return "sun.max"
             case .analytics: return "chart.xyaxis.line"
             case .work: return "briefcase"
@@ -111,6 +120,7 @@
         /// Pages opened from another page, with a back bar rather than a sidebar entry.
         var isSecondary: Bool {
             switch self {
+            case .calendar, .sources: return false
             case .screenTime, .agentActivity, .chatGPTRecap, .share, .privacy, .cli, .phone: return true
             case .home, .overview, .work, .history, .monitoring, .blocking, .concentration, .distractions, .ambiance, .braise, .analytics, .activity, .settings: return false
             }
