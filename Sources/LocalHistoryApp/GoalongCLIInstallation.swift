@@ -70,7 +70,7 @@
                     state: .development,
                     linkPath: linkPath,
                     resolvedTargetPath: target,
-                    detail: "Dans Goalong Dev, la commande goalong et les instructions copiées servent Goalong installé et ses vraies données. Pour les données de Goalong Dev, utilisez son propre exécutable. Ne réinstallez pas le lien depuis Goalong Dev.",
+                    detail: tu("Dans Goalong Dev, la commande goalong et les instructions copiées servent Goalong installé et ses vraies données. Pour les données de Goalong Dev, utilisez son propre exécutable. Ne réinstallez pas le lien depuis Goalong Dev."),
                     developmentCLIPath: devCLI
                 )
             }
@@ -90,7 +90,7 @@
                     state: .missing,
                     linkPath: linkPath,
                     resolvedTargetPath: nil,
-                    detail: "L’installation de l’app et ses mises à jour ne créent pas la commande goalong. Cliquez sur « Installer la commande », ou collez cette ligne dans le Terminal :",
+                    detail: tu("L’installation de l’app et ses mises à jour ne créent pas la commande goalong. Cliquez sur « Installer la commande », ou collez cette ligne dans le Terminal :"),
                     linkCommand: expectedExecutableURL.map { linkCommand(executableURL: $0, linkURL: linkURL) },
                     canInstall: expectedExecutableURL != nil
                 )
@@ -129,7 +129,7 @@
                     state: .conflict,
                     linkPath: linkPath,
                     resolvedTargetPath: resolvedTarget.path,
-                    detail: "Le lien de la commande pointe vers un autre exécutable. Réinstallez Goalong plutôt que d’utiliser cette commande."
+                    detail: tu("Le lien de la commande pointe vers un autre exécutable. Réinstallez Goalong plutôt que d’utiliser cette commande.")
                 )
             }
             guard fileManager.isExecutableFile(atPath: resolvedTarget.path) else {
@@ -171,7 +171,7 @@
             // The system's reason is English (« Permission denied »): it goes to the support log, not to the message (T-045 H2).
             func fail(_ message: String, cause: Error? = nil) -> GoalongCLIInstallOutcome {
                 if let cause { SupportDiagnostics.shared.failure(cause, component: .app) }
-                return GoalongCLIInstallOutcome(succeeded: false, message: message + (cause == nil ? "" : " Vérifiez que vous pouvez écrire à cet emplacement.")
+                return GoalongCLIInstallOutcome(succeeded: false, message: message + (cause == nil ? "" : tu(" Vérifiez que vous pouvez écrire à cet emplacement."))
                     + " La commande n’a pas été installée.")
             }
             // Goalong Dev never points the real command at itself (see `inspect`), even if called directly.
@@ -232,14 +232,14 @@
         private static func finish(_ message: String, link: URL, executable: URL, fileManager: FileManager,
                                    directoryOnPath: (URL) -> Bool) -> GoalongCLIInstallOutcome {
             guard inspect(linkURL: link, expectedExecutableURL: executable, fileManager: fileManager, isDevelopment: false).state == .ready else {
-                return GoalongCLIInstallOutcome(succeeded: false, message: "Le lien \(abbreviated(link.path)) a été écrit mais ne mène pas à cette app. Utilisez la commande à copier.")
+                return GoalongCLIInstallOutcome(succeeded: false, message: tu("Le lien \(abbreviated(link.path)) a été écrit mais ne mène pas à cette app. Utilisez la commande à copier."))
             }
             let directory = link.deletingLastPathComponent()
             guard directoryOnPath(directory) else {
-                return GoalongCLIInstallOutcome(succeeded: true, message: message + " Attention : \(abbreviated(directory.path)) n’est pas dans le PATH de votre shell. "
-                    + "Tapez le chemin complet \(abbreviated(link.path)), ou ajoutez cette ligne à ~/.zshrc puis ouvrez un nouveau Terminal : export PATH=\"$HOME/.local/bin:$PATH\"")
+                return GoalongCLIInstallOutcome(succeeded: true, message: message + tu(" Attention : \(abbreviated(directory.path)) n’est pas dans le PATH de votre shell. ")
+                    + tu("Tapez le chemin complet \(abbreviated(link.path)), ou ajoutez cette ligne à ~/.zshrc puis ouvrez un nouveau Terminal : export PATH=\"$HOME/.local/bin:$PATH\""))
             }
-            return GoalongCLIInstallOutcome(succeeded: true, message: message + " Ouvrez un nouveau Terminal et tapez : goalong status")
+            return GoalongCLIInstallOutcome(succeeded: true, message: message + tu(" Ouvrez un nouveau Terminal et tapez : goalong status"))
         }
 
         /// The app's own PATH is launchd's, not the shell's: the shell startup files are read for the folder.

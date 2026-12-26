@@ -20,7 +20,7 @@ struct GoalongDeveloperSettings: View {
                 .toggleStyle(.goalongSwitch)
                 .accessibilityIdentifier("settings-developer-mode")
             // UI-53: one sentence; the switch already shows its state.
-            Text("Ajoute dans \(GoalongPageName.trends) un aperçu avec des données fictives, sans toucher à votre historique ni rien envoyer.")
+            Text(tu("Ajoute dans \(GoalongPageName.trends) un aperçu avec des données fictives, sans toucher à votre historique ni rien envoyer."))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             // UI-15A (58): while it is on, one line confirms it and says where to look.

@@ -83,7 +83,7 @@
                         kind: .information,
                         title: "Ce site est exclu par une règle plus large",
                         message:
-                            "La règle « \(parent) » couvre aussi \(normalized). Modifiez-la dans Réglages pour réautoriser ce site."
+                            tu("La règle « \(parent) » couvre aussi \(normalized). Modifiez-la dans Réglages pour réautoriser ce site.")
                     )
                     return
                 }
@@ -175,7 +175,7 @@
             guard !settingsStore.settingsHaveChanges else {
                 alertStore.alert = DashboardAlert(
                     kind: .information,
-                    title: "Enregistrez ou abandonnez d’abord vos modifications",
+                    title: tu("Enregistrez ou abandonnez d’abord vos modifications"),
                     message:
                         "Une règle ne peut pas être modifiée tant que les Réglages contiennent d’autres modifications non enregistrées."
                 )

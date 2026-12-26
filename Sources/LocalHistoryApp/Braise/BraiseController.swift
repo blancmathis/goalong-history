@@ -210,7 +210,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     func passwordKeys(of ids: Set<UUID>) -> Set<UUID?> {
         Set(brought(clock()).windows.filter { ids.contains($0.rangeID) && $0.lock == .password }.map(\.passwordProfileID))
     }
-    static let severalPasswordsText = "Plusieurs mots de passe protègent ces plages : arrêtez-les une par une."
+    nonisolated static var severalPasswordsText: String { tu("Plusieurs mots de passe protègent ces plages : arrêtez-les une par une.") }
     func refreshLoginStatus() {
         let status = SMAppService.mainApp.status
         loginEnabled = status == .enabled
@@ -499,13 +499,13 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             }
             if value.effectiveLock != .free {
                 guard let end = value.end, end > now.addingTimeInterval(59) else {
-                    throw RedScreenRefusal(message: "Choisissez une fin de protection à venir.", isLock: false)
+                    throw RedScreenRefusal(message: tu("Choisissez une fin de protection à venir."), isLock: false)
                 }
                 guard end <= now.addingTimeInterval(BrightnessLockRules.maximumProtection) else {
                     throw RedScreenRefusal(message: "24 h de protection au maximum.", isLock: false)
                 }
                 if value.effectiveLock == .password, !passwordAvailable(nil), ranges.brightnessLock?.effectiveLock != .password {
-                    throw RedScreenRefusal(message: "Créez d’abord un mot de passe de blocage (\(GoalongPageName.blocking) › Protection).", isLock: false)
+                    throw RedScreenRefusal(message: tu("Créez d’abord un mot de passe de blocage (\(GoalongPageName.blocking) › Protection)."), isLock: false)
                 }
             }
             next = value
@@ -609,7 +609,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         if let message = refusal(for: next) { throw RedScreenRefusal(message: message, isLock: true) }
     }
 
-    private static let stopped = RedScreenRefusal(message: "L’écran rouge est arrêté. Relancez Goalong pour modifier ses plages.", isLock: false)
+    private static var stopped: RedScreenRefusal { .init(message: tu("L’écran rouge est arrêté. Relancez Goalong pour modifier ses plages."), isLock: false) }
 
     /// The ranges after `writes` and `removed`, from the live state: holds, skips and the other ranges stay as they are.
     private func staged(_ writes: [RangeWrite], deleting removed: Set<UUID>) throws -> RedScreenProgram {
@@ -621,11 +621,11 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         }
         for write in writes {
             let range = write.range
-            guard RedScreenProgram.isUsable(range) else { throw RedScreenRefusal(message: "Choisissez au moins un jour et deux heures différentes.", isLock: false) }
+            guard RedScreenProgram.isUsable(range) else { throw RedScreenRefusal(message: tu("Choisissez au moins un jour et deux heures différentes."), isLock: false) }
             let old = ranges.program.ranges.first(where: { $0.id == range.id })
             if range.effectiveLock == .password, !passwordAvailable(range.passwordProfileID),
                old?.effectiveLock != .password || old?.passwordProfileID != range.passwordProfileID {
-                throw RedScreenRefusal(message: range.passwordProfileID == nil ? "Créez d’abord un mot de passe de blocage (\(GoalongPageName.blocking) › Protection)."
+                throw RedScreenRefusal(message: range.passwordProfileID == nil ? tu("Créez d’abord un mot de passe de blocage (\(GoalongPageName.blocking) › Protection).")
                                        : "Ce mot de passe n’existe plus ou n’est pas défini.", isLock: false)
             }
             if let i = next.program.ranges.firstIndex(where: { $0.id == range.id }) { next.program.ranges[i] = range }
@@ -684,15 +684,15 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         let now = clock()
         let length = end.timeIntervalSince(now)
         guard brightness != nil || (intensity.isFinite && intensity >= Self.minimumHoldIntensity) else {
-            return RedScreenRefusal(message: "Choisissez un rouge ou une luminosité.", isLock: false)
+            return RedScreenRefusal(message: tu("Choisissez un rouge ou une luminosité."), isLock: false)
         }
-        guard length >= 60 else { return RedScreenRefusal(message: "Choisissez une fin dans au moins une minute.", isLock: false) }
+        guard length >= 60 else { return RedScreenRefusal(message: tu("Choisissez une fin dans au moins une minute."), isLock: false) }
         guard length <= Self.maximumHoldSeconds else { return RedScreenRefusal(message: "Une fenêtre ponctuelle dure 24 h au plus.", isLock: false) }
         if lock == .password, let key = passwordProfileID, !passwordAvailable(key) {
             return RedScreenRefusal(message: "Ce mot de passe n’existe plus ou n’est pas défini.", isLock: false)
         }
         if lock == .password, passwordProfileID == nil, !passwordAvailable(nil) {
-            return RedScreenRefusal(message: "Créez d’abord un mot de passe de blocage (\(GoalongPageName.blocking) › Protection).", isLock: false)
+            return RedScreenRefusal(message: tu("Créez d’abord un mot de passe de blocage (\(GoalongPageName.blocking) › Protection)."), isLock: false)
         }
         if brightness != nil, !canControlBrightness {
             return RedScreenRefusal(message: "Goalong ne peut régler la luminosité d’aucun écran de ce Mac.", isLock: false)
@@ -1015,13 +1015,13 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     }
     func saveNow() {
         saveTask?.cancel(); saveTask = nil
-        do { try store.save(preferences) } catch { errorMessage = "Réglages non enregistrés. Vérifiez l’espace et l’accès au dossier Braise." }
+        do { try store.save(preferences) } catch { errorMessage = tu("Réglages non enregistrés. Vérifiez l’espace et l’accès au dossier Braise.") }
         saveRangesNow()
     }
     private func saveRangesNow() {
         do { if try !store.saveRanges(ranges) { errorMessage = ProtectedFloor.staleText } }
         catch is ProtectedFloorUnavailable { errorMessage = ProtectedFloor.unsavedText }
-        catch { errorMessage = "Plages non enregistrées. Vérifiez l’espace et l’accès au dossier Braise." }
+        catch { errorMessage = tu("Plages non enregistrées. Vérifiez l’espace et l’accès au dossier Braise.") }
     }
     func persistCommand() throws {
         saveNow(); if errorMessage != nil { throw GoalongFocusError.storageFailed }

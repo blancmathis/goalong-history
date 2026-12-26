@@ -36,7 +36,7 @@ import SwiftUI
                     // UI-13C (48): no project yet is an empty state with its one next step, in lime.
                     if developer.selectedProjects.isEmpty {
                         GoalongEmptyState(title: "Aucun projet suivi", kind: .empty,
-                                          message: "Ajoutez le dossier d’un projet Git pour voir ses commits et ses fichiers modifiés.") {
+                                          message: tu("Ajoutez le dossier d’un projet Git pour voir ses commits et ses fichiers modifiés.")) {
                             Button("Ajouter un dossier…", action: choose).buttonStyle(LHPrimaryButtonStyle())
                         }
                     } else {
@@ -48,7 +48,7 @@ import SwiftUI
                         }
                     }
                     if !developer.suggestions.isEmpty {
-                        GoalongSettingsGroup(title: "Projets vus par vos agents") {
+                        GoalongSettingsGroup(title: tu("Projets vus par vos agents")) {
                             ForEach(Array(developer.suggestions.enumerated()), id: \.element.id) { index, project in
                                 if index > 0 { Divider() }
                                 row(project, action: "Suivre") { add(project) }
@@ -89,7 +89,7 @@ import SwiftUI
     private func choose() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true
-        panel.prompt = "Suivre"; panel.message = "Choisissez le dossier d’un dépôt Git."
+        panel.prompt = "Suivre"; panel.message = tu("Choisissez le dossier d’un dépôt Git.")
         guard panel.runModal() == .OK else { return }
         let developer = developer
         problem = Self.outcome(panel.urls.map { url in { try developer.addProject(url) } }); revision += 1

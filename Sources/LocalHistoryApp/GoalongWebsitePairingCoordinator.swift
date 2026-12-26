@@ -62,12 +62,12 @@ final class GoalongWebsitePairingCoordinator {
         let keepable = keepsSchedule(savedOrigin: savedOrigin, savedAccountID: savedAccountID, newOrigin: newOrigin, newAccountID: savedAccountID)
             && planOrigin == newOrigin
         return keepable
-            ? " Avec le même compte, l’envoi quotidien reste programmé, suspendu jusqu’à votre relecture. Avec un autre compte, il sera supprimé."
+            ? tu(" Avec le même compte, l’envoi quotidien reste programmé, suspendu jusqu’à votre relecture. Avec un autre compte, il sera supprimé.")
             : " L’envoi quotidien programmé sera supprimé."
     }
     /// Body of the « Relier ce Mac » confirmation.
     nonisolated static func confirmationText(origin: String, notice: String) -> String {
-        "Site : \(origin)\n\nL’accès sera enregistré automatiquement sur ce Mac. Il permet uniquement l’envoi des journées que vous choisirez. Cette connexion ne transmet aucune activité et ne change pas vos permissions.\n\nSi un compte est déjà configuré, cette connexion le remplacera dans l’app." + notice
+        tu("Site : \(origin)\n\nL’accès sera enregistré automatiquement sur ce Mac. Il permet uniquement l’envoi des journées que vous choisirez. Cette connexion ne transmet aucune activité et ne change pas vos permissions.\n\nSi un compte est déjà configuré, cette connexion le remplacera dans l’app.") + notice
     }
     private var pendingPrompt: (alert: NSAlert, parent: NSWindow)?
 
@@ -105,7 +105,7 @@ final class GoalongWebsitePairingCoordinator {
                 guard requested.origin == savedOrigin, requested.accountID == savedAccount,
                       let token = try? GoalongSiteSubmission.readToken(file: URL(fileURLWithPath: tokenPath)),
                       SHA256Digest.hashHex(Data(token.utf8)) == fingerprint else {
-                    throw GoalongSiteExportError.invalid("Le compte actuellement ouvert sur le site n’est pas confirmé comme celui relié à ce Mac. Reliez ce compte depuis les réglages du site ; aucun accès ni choix n’a été modifié.")
+                    throw GoalongSiteExportError.invalid(tu("Le compte actuellement ouvert sur le site n’est pas confirmé comme celui relié à ce Mac. Reliez ce compte depuis les réglages du site ; aucun accès ni choix n’a été modifié."))
                 }
                 // This merely reveals the picker. It neither modifies nor starts a send.
                 return true
@@ -113,7 +113,7 @@ final class GoalongWebsitePairingCoordinator {
             let pairing = try GoalongSitePairing(url: url)
             NSApp.activate(ignoringOtherApps: true)
             let confirmation = NSAlert()
-            confirmation.messageText = "Relier ce Mac à votre compte Goalong ?"
+            confirmation.messageText = tu("Relier ce Mac à votre compte Goalong ?")
             let notice = Self.scheduleNotice(planOrigin: GoalongWebsiteAutoSender.shared.savedConfiguration?.origin,
                 savedOrigin: GoalongDefaults.standard.string(forKey: "goalong.website.origin") ?? "",
                 savedAccountID: GoalongDefaults.standard.string(forKey: "goalong.website.accountID") ?? "",

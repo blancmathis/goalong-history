@@ -61,7 +61,7 @@ struct JevActivationAvailability: Equatable {
 
     private var content: some View {
             VStack(alignment: .leading, spacing: 24) {
-                Text("Des rappels pour rester sur vos projets de travail. Choisissez quand dans une règle ou une séance, avec « Surveillance ».")
+                Text(tu("Des rappels pour rester sur vos projets de travail. Choisissez quand dans une règle ou une séance, avec « Surveillance »."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 monitoringCard
                 GoalongWorkDefinitionSummary(onOpen: onOpenWork)
@@ -107,7 +107,7 @@ struct JevActivationAvailability: Equatable {
             planActionNotice
             if !availability.localHistoryEnabled {
                 HStack(alignment: .top, spacing: 12) {
-                    Text("L’enregistrement doit aussi être activé. Aucun accès n’est modifié à votre place.")
+                    Text(tu("L’enregistrement doit aussi être activé. Aucun accès n’est modifié à votre place."))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -139,7 +139,7 @@ struct JevActivationAvailability: Equatable {
                 HStack(alignment: .top, spacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Jev").font(LHTheme.cardTitleFont).accessibilityAddTraits(.isHeader)
-                        Text("Facultatif. Jev, service payant de la société TypeSafe, vous rappelle votre projet quand il repère une distraction.")
+                        Text(tu("Facultatif. Jev, service payant de la société TypeSafe, vous rappelle votre projet quand il repère une distraction."))
                             .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -150,7 +150,7 @@ struct JevActivationAvailability: Equatable {
                             set: { if $0 { confirming = true } else if JevStopGate.confirm(action: "Désactiver Jev", step: JevStopGate.protectedStep()) { monitor.setEnabled(false) } }))
                             .toggleStyle(.goalongSwitchOnly).fixedSize()
                             .disabled(!availability.canToggle(isEnabled: enabled))
-                            .accessibilityHint(availability.canToggle(isEnabled: enabled) || availability.hasKey ? "" : "Connectez d’abord Jev, plus bas.")
+                            .accessibilityHint(availability.canToggle(isEnabled: enabled) || availability.hasKey ? "" : tu("Connectez d’abord Jev, plus bas."))
                             .accessibilityIdentifier("jev-enabled")
                         // UI-56: a switch that cannot be turned on says so, instead of looking merely off.
                         if let reason = toggleBlockedReason {
@@ -173,7 +173,7 @@ struct JevActivationAvailability: Equatable {
                 planActionNotice
                 if !availability.localHistoryEnabled {
                     HStack(alignment: .top, spacing: 12) {
-                        Text("L’enregistrement doit aussi être activé. Aucun accès n’est modifié à votre place.")
+                        Text(tu("L’enregistrement doit aussi être activé. Aucun accès n’est modifié à votre place."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -208,7 +208,7 @@ struct JevActivationAvailability: Equatable {
     private var toggleBlockedReason: String? {
         guard !availability.canToggle(isEnabled: enabled) else { return nil }
         // Without a key, the « Jev n’est pas connecté » row below says it once, with its action (UI-15B, 5).
-        return availability.hasKey ? "Activez d’abord l’historique" : nil
+        return availability.hasKey ? tu("Activez d’abord l’historique") : nil
     }
 
     private var connectionRow: some View {
@@ -217,7 +217,7 @@ struct JevActivationAvailability: Equatable {
                 // UI-9 (5): plain words, no « API ». UI-11A (5): Jev is explained once, in the card's header.
                 Text(monitor.hasKey ? "Jev est connecté" : "Jev n’est pas connecté")
                     .font(.system(size: 13, weight: .medium))
-                Text(monitor.hasKey ? "L’usage est facturé par TypeSafe." : "Votre clé d’accès reste sur ce Mac.")
+                Text(monitor.hasKey ? "L’usage est facturé par TypeSafe." : tu("Votre clé d’accès reste sur ce Mac."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
             Spacer(minLength: 8)

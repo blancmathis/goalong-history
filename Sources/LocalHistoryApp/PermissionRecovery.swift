@@ -142,7 +142,7 @@ import AppleScreenTime
                   helper.resolvingSymlinksInPath() == helper.standardizedFileURL,
                   FileManager.default.isExecutableFile(atPath: helper.path),
                   let launched = NSRunningApplication.current.launchDate else {
-                completion("Le composant de relance est indisponible. Goalong est resté ouvert ; installez la dernière mise à jour puis réessayez.")
+                completion(tu("Le composant de relance est indisponible. Goalong est resté ouvert ; installez la dernière mise à jour puis réessayez."))
                 return
             }
             // The relauncher reopens Goalong: the guard waits for it while it lives (spec K §8).
@@ -166,12 +166,12 @@ import AppleScreenTime
                     if self.received == Data("READY\n".utf8) {
                         self.finish(error: nil, completion: completion)
                     } else if bytes.isEmpty || self.received.count > 32 {
-                        self.finish(error: "La relance n’a pas pu être préparée. Goalong est resté ouvert. Réessayez.", completion: completion)
+                        self.finish(error: tu("La relance n’a pas pu être préparée. Goalong est resté ouvert. Réessayez."), completion: completion)
                     }
                 }
             }
             let deadline = DispatchWorkItem { [weak self] in
-                self?.finish(error: "Le composant de relance n’a pas répondu. Goalong est resté ouvert. Réessayez.", completion: completion)
+                self?.finish(error: tu("Le composant de relance n’a pas répondu. Goalong est resté ouvert. Réessayez."), completion: completion)
             }
             timeout = deadline
             DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: deadline)
@@ -179,7 +179,7 @@ import AppleScreenTime
             catch {
                 // The cause goes to the support log; the alert stays French and free of file names.
                 SupportDiagnostics.shared.failure(error, component: .permissions)
-                finish(error: "La relance n’a pas pu être préparée. Goalong est resté ouvert. Réessayez.", completion: completion)
+                finish(error: tu("La relance n’a pas pu être préparée. Goalong est resté ouvert. Réessayez."), completion: completion)
             }
         }
 

@@ -78,7 +78,7 @@ struct SlowDownCountdown: View {
         let left = seconds(at: date)
         return VStack(alignment: .leading, spacing: 6) {
             thread(at: date)
-            Text(left == 0 ? "Vous pouvez continuer." : "Attente : encore \(FrenchCount.count(left, "seconde", "secondes")).")
+            Text(left == 0 ? tu("Vous pouvez continuer.") : "Attente : encore \(FrenchCount.count(left, "seconde", "secondes")).")
                 .font(.system(size: 12).monospacedDigit()).foregroundStyle(LHTheme.secondaryText)
         }
     }
@@ -222,10 +222,10 @@ struct SlowDownAppCard: View {
 /// « Ralenti »/« Bloqué » (type of protection), and « Renoncer » stays (decisions 3 and 7).
 enum SlowDownText {
     /// Same width of line in both states, so the veil does not jump when the wait ends.
-    static func siteStatus(ready: Bool) -> String { ready ? "À vous de choisir" : "Prenez un instant" }
+    static func siteStatus(ready: Bool) -> String { ready ? tu("À vous de choisir") : tu("Prenez un instant") }
     /// The two lines under the site card: the wait hint (gone once ready), then the attempt count with one final full stop.
     static func siteNote(ready: Bool, occurrence: Int) -> String {
-        (ready ? "Ce site est ralenti." : "Ce site est ralenti : attendez la fin de la barre, ou renoncez.") + "\n" + attempt(occurrence) + "."
+        (ready ? "Ce site est ralenti." : tu("Ce site est ralenti : attendez la fin de la barre, ou renoncez.")) + "\n" + attempt(occurrence) + "."
     }
     /// One sentence for the app card and the block feedback: a count of attempts, not of openings.
     static func attempt(_ n: Int) -> String { "\(FocusUIFormat.ordinal(n)) tentative d’ouverture aujourd’hui" }

@@ -71,13 +71,13 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     static let surveillanceToggle = "Prévenir quand je décroche"
     static let surveillanceHelp = "Un rappel quand une distraction dure, puis un voile sur l’écran si elle continue."
     static let surveillanceSetupReason = "La surveillance demande d’abord la clé de Jev et l’historique local."
-    static let alwaysSentence = "Actif tout le temps, jusqu’à ce que vous l’arrêtiez."
+    nonisolated static var alwaysSentence: String { tu("Actif tout le temps, jusqu’à ce que vous l’arrêtiez.") }
     /// Product question raised in T-050: a locked rule without an end would never stop.
     static let alwaysLockedReason = "Une règle « Toujours » verrouillée ne s’arrêterait jamais."
     /// A range typed by hand in « Horaires » with the form of « Toujours » (every day, 00:00 → 24:00) and « Verrouillé ».
-    static let hoursAlwaysLockedReason = "Tous les jours, de 00:00 à 24:00, c’est une règle « Toujours » : verrouillée, elle ne s’arrêterait jamais. Changez les heures ou le niveau d’arrêt."
-    static let focusLockReason = "Une séance de travail s’arrête librement ou se verrouille, sans autre niveau. Pour le mot de passe, choisissez « Blocage ponctuel »."
-    static let focusScreenReason = "Une séance de travail ne porte pas l’écran rouge ni la luminosité. Pour eux, choisissez « Blocage ponctuel »."
+    nonisolated static var hoursAlwaysLockedReason: String { tu("Tous les jours, de 00:00 à 24:00, c’est une règle « Toujours » : verrouillée, elle ne s’arrêterait jamais. Changez les heures ou le niveau d’arrêt.") }
+    nonisolated static var focusLockReason: String { tu("Une séance de travail s’arrête librement ou se verrouille, sans autre niveau. Pour le mot de passe, choisissez « Blocage ponctuel ».") }
+    nonisolated static var focusScreenReason: String { tu("Une séance de travail ne porte pas l’écran rouge ni la luminosité. Pour eux, choisissez « Blocage ponctuel ».") }
     static let freezeScreenReason = "Tout le Mac couvre déjà l’écran."
     static let freezeLockReason = "Tout le Mac est toujours verrouillé."
     static let wholeMacReason = "Tout le Mac ne se bloque que dans un « Blocage ponctuel »."
@@ -358,7 +358,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                 if lock == .typing || lock == .password { return Self.focusLockReason }
                 if lock == .locked {
                     if !sessionDraft.canLock { return "Une séance sans fin ne peut pas être verrouillée." }
-                    if chosenIDs.isEmpty { return "Le verrou porte sur les listes bloquées : choisissez-en une." }
+                    if chosenIDs.isEmpty { return tu("Le verrou porte sur les listes bloquées : choisissez-en une.") }
                 }
             }
         case .schedule: break
@@ -639,7 +639,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     private var hoursHint: String {
         if hoursAlwaysLocked { return Self.hoursAlwaysLockedReason }
         if draft.weekdays.isEmpty || draft.startMinute == draft.endMinute {
-            return "Choisissez au moins un jour et deux heures différentes."
+            return tu("Choisissez au moins un jour et deux heures différentes.")
         }
         return draft.endMinute <= draft.startMinute ? "La plage finit le lendemain à \(BlockingFormat.rangeEnd(draft.endMinute))."
                                                     : "La plage commence et se termine le même jour."
@@ -690,7 +690,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     @ViewBuilder private func sessionRows(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if usesFocus, focus?.currentSession != nil {
-                GoalongNote("Une séance est déjà en cours. Terminez-la pour en lancer une autre.")
+                GoalongNote(tu("Une séance est déjà en cours. Terminez-la pour en lancer une autre."))
                     .accessibilityIdentifier("block-rule-session-running")
             }
             if focus != nil {
@@ -945,7 +945,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                     }
                     if trigger != .session { greyed(wholeMacUnavailable, id: "whole-mac") }
                     if draft.listIDs.isEmpty, !draft.hasRedPart, draft.surveillance == nil, trigger != .session {
-                        help("Choisissez au moins une liste, la surveillance, l’écran rouge ou la luminosité.")
+                        help(tu("Choisissez au moins une liste, la surveillance, l’écran rouge ou la luminosité."))
                     }
                 }
             }
@@ -1312,7 +1312,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             return plan.startsLater ? BlockingFormat.period(from: plan.start, to: plan.end, now: now).capitalizedFirst
                                     : BlockingFormat.until(plan.end, now: now).capitalizedFirst
         }
-        guard let blocking else { return "Activez \(GoalongPageName.blocking), ou donnez une intention." }
+        guard let blocking else { return tu("Activez \(GoalongPageName.blocking), ou donnez une intention.") }
         let hint = BlockingProtectionDetails.startHint(wholeMac: freezing, frozen: blocking.freeze != nil,
                                                        hasLists: !blocking.lists.isEmpty || sessionHoldsScreen,
                                                        anySelected: !chosenIDs.isEmpty || sessionHoldsScreen,

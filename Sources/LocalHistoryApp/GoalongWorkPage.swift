@@ -15,8 +15,8 @@ import SwiftUI
     /// The copy in Activité's sheet counts under its own name: it is not the pane.
     var bodyProbe: DashboardBodyProbe
     /// R-45 (R4d-25): two sentences, the cause then what it changes.
-    static let withheldTitlesNotice = "Vos choix « Données pour ChatGPT » excluent les titres de fenêtre. Le classement ne distingue alors deux usages d’une même app que par le site."
-    static let subtitle = "Vous décidez de ce qui compte comme travail. Goalong ne juge jamais une app ou un site : le classement automatique (ChatGPT) applique votre définition, et vous répondez quand il ne sait pas."
+    nonisolated static var withheldTitlesNotice: String { tu("Vos choix « Données pour ChatGPT » excluent les titres de fenêtre. Le classement ne distingue alors deux usages d’une même app que par le site.") }
+    nonisolated static var subtitle: String { tu("Vous décidez de ce qui compte comme travail. Goalong ne juge jamais une app ou un site : le classement automatique (ChatGPT) applique votre définition, et vous répondez quand il ne sait pas.") }
     /// The sheet of Activité that shows this page now, if any. Weak: a sheet that goes away without
     /// `onDisappear` still frees it.
     static weak var openSheet: GoalongWorkSheetToken?
@@ -95,7 +95,7 @@ import SwiftUI
         .onChange(of: agent.isRunning) { running in
             if !running, let day = review.loadedDay { review.load(day: day) }
         }
-        .alert("Autoriser ChatGPT à classer votre temps ?", isPresented: $confirmingConsent) {
+        .alert(tu("Autoriser ChatGPT à classer votre temps ?"), isPresented: $confirmingConsent) {
             Button("Annuler", role: .cancel) {}
             Button("Autoriser") {
                 // The background pass has its own consent, off by default: this one allows the manual pass.
@@ -108,7 +108,7 @@ import SwiftUI
         } message: {
             Text(GoalongWorkPage.manualConsentText)
         }
-        .confirmationDialog("Tout reclasser avec votre définition actuelle ?", isPresented: $confirmingForget) {
+        .confirmationDialog(tu("Tout reclasser avec votre définition actuelle ?"), isPresented: $confirmingForget) {
             Button("Tout reclasser") { agent.startManualPass(now: GoalongToday.now, prepare: { work.forgetAgentVerdicts() }) }
         } message: {
             Text([GoalongWorkPage.reclassifyText,
@@ -157,11 +157,11 @@ import SwiftUI
     }
 
     /// The background consent: rhythm, cap and data sent. The old « automatic » switch never counts.
-    static let backgroundConsentText = "Au plus \(GoalongWorkSchedule.backgroundCallsPerDay) envois par jour, vers 12 h 30 et 18 h 30 ou dès \(GoalongWorkSchedule.backlogTrigger) groupes de contextes en attente, sur les \(GoalongWorkSchedule.passDays) derniers jours, dans la limite de \(GoalongWorkSchedule.dailyTokenCap.formatted(.number.locale(Locale(identifier: "fr_FR")))) jetons par jour, passage manuel compris. Un envoi qui échoue compte aussi. \(sentDataText) Vos exclusions s’appliquent ; rien ne part en pause, ni près de la limite du compte."
-    static let manualConsentText = "À chaque passage, Goalong envoie à votre compte ChatGPT les contextes nouveaux. \(sentDataText) Vos exclusions et vos choix « Données pour ChatGPT » s’appliquent. Rien ne part tant que vous ne lancez pas un passage ou n’autorisez pas le classement en arrière-plan. Cela active aussi l’autorisation générale Analyse ChatGPT, réglable dans Réglages."
+    nonisolated static var backgroundConsentText: String { tu("Au plus \(GoalongWorkSchedule.backgroundCallsPerDay) envois par jour, vers 12 h 30 et 18 h 30 ou dès \(GoalongWorkSchedule.backlogTrigger) groupes de contextes en attente, sur les \(GoalongWorkSchedule.passDays) derniers jours, dans la limite de \(GoalongWorkSchedule.dailyTokenCap.formatted(.number.locale(Locale(identifier: "fr_FR")))) jetons par jour, passage manuel compris. Un envoi qui échoue compte aussi. \(sentDataText) Vos exclusions s’appliquent ; rien ne part en pause, ni près de la limite du compte.") }
+    nonisolated static var manualConsentText: String { tu("À chaque passage, Goalong envoie à votre compte ChatGPT les contextes nouveaux. \(sentDataText) Vos exclusions et vos choix « Données pour ChatGPT » s’appliquent. Rien ne part tant que vous ne lancez pas un passage ou n’autorisez pas le classement en arrière-plan. Cela active aussi l’autorisation générale Analyse ChatGPT, réglable dans Réglages.") }
     /// Everything a call carries, named the same way in both consents (review of PR #320, finding 4).
-    static let sentDataText = "Pour chaque groupe : nom de l’app, site, titre de la fenêtre et durée, avec, pour les deux moments voisins, leur classement, leur tâche et leur durée (pas de titre). Avec : votre définition du travail, quelques-unes de vos réponses (app, site, titre et tâche), jusqu’à \(GoalongWorkClassification.maximumKnownTasks) noms de vos tâches et la note de la journée. Pour un contexte à redemander, un extrait du texte visible de \(GoalongWorkReassessment.maximumExcerptCharacters) caractères au plus, si « Données pour ChatGPT » le permet. Jamais vos frappes au clavier, ni de capture d’écran."
-    static let reclassifyText = "Les verdicts du classement automatique sont effacés. Les contextes seront renvoyés au prochain passage automatique (ou avec « Lancer un passage maintenant »). Vos corrections sont conservées, ainsi que les contextes d’une tâche suivie par un engagement Concentration en cours."
+    nonisolated static var sentDataText: String { tu("Pour chaque groupe : nom de l’app, site, titre de la fenêtre et durée, avec, pour les deux moments voisins, leur classement, leur tâche et leur durée (pas de titre). Avec : votre définition du travail, quelques-unes de vos réponses (app, site, titre et tâche), jusqu’à \(GoalongWorkClassification.maximumKnownTasks) noms de vos tâches et la note de la journée. Pour un contexte à redemander, un extrait du texte visible de \(GoalongWorkReassessment.maximumExcerptCharacters) caractères au plus, si « Données pour ChatGPT » le permet. Jamais vos frappes au clavier, ni de capture d’écran.") }
+    nonisolated static var reclassifyText: String { tu("Les verdicts du classement automatique sont effacés. Les contextes seront renvoyés au prochain passage automatique (ou avec « Lancer un passage maintenant »). Vos corrections sont conservées, ainsi que les contextes d’une tâche suivie par un engagement Concentration en cours.") }
 
     /// Without consent nothing is classified: the switch reads off, whatever choice it will restore.
     /// Consent is read directly: `readiness` reports an empty definition or history off first.
@@ -198,7 +198,7 @@ import SwiftUI
     private var statusTitle: String {
         if agent.isRunning { return "Classement en cours" }
         switch agent.readiness {
-        case .ready: return "Prêt, votre compte ChatGPT"
+        case .ready: return tu("Prêt, votre compte ChatGPT")
         case .noConsent: return "Classement non autorisé"
         case .notConnected:
             if case .checking = runtime.connectionState { return "Vérification de ChatGPT…" }
@@ -212,7 +212,7 @@ import SwiftUI
         if agent.isRunning { return [agent.busyNotice, agent.progress].compactMap { $0 }.joined(separator: "\n") }
         if let error = agent.lastError { return error }
         if agent.readiness != .ready { return agent.readiness.message }
-        return agent.lastOutcome ?? "Les contextes nouveaux sont classés automatiquement, deux fois par jour au plus, si vous l’avez autorisé ci-dessus."
+        return agent.lastOutcome ?? tu("Les contextes nouveaux sont classés automatiquement, deux fois par jour au plus, si vous l’avez autorisé ci-dessus.")
     }
     @ViewBuilder private var statusAction: some View {
         if agent.isRunning {
@@ -257,10 +257,10 @@ import SwiftUI
 
     private var explanation: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("1. Goalong découpe votre journée en contextes : une app, un site et un titre de fenêtre. La même app donne donc plusieurs contextes — un document de travail et une vidéo ne se confondent pas.")
-            Text("2. Le classement automatique (ChatGPT, avec votre compte, sans aucun outil ni accès à vos fichiers) lit votre définition et chaque contexte nouveau, avec l’ordre de la journée pour les cas ambigus. Il répond Travail avec le nom de la tâche, Pas du travail, ou « à préciser » s’il ne peut pas trancher : c’est alors à vous de répondre dans Activité.")
-            Text("3. Les verdicts sont gardés sur ce Mac et appliqués à tout l’historique, sans modifier les journaux. Un contexte déjà classé n’est jamais renvoyé ; changer la définition relance le classement. Vos réponses priment toujours et servent d’exemples au classement automatique ; la plus précise gagne (contexte, puis site, puis app).")
-            Text("4. Une tâche reste la même d’une app à l’autre : passer de l’éditeur au navigateur pour le même projet garde votre session de travail. Un détour de moins d’une minute entre deux moments de la même tâche lui est rattaché.")
+            Text(tu("1. Goalong découpe votre journée en contextes : une app, un site et un titre de fenêtre. La même app donne donc plusieurs contextes — un document de travail et une vidéo ne se confondent pas."))
+            Text(tu("2. Le classement automatique (ChatGPT, avec votre compte, sans aucun outil ni accès à vos fichiers) lit votre définition et chaque contexte nouveau, avec l’ordre de la journée pour les cas ambigus. Il répond Travail avec le nom de la tâche, Pas du travail, ou « à préciser » s’il ne peut pas trancher : c’est alors à vous de répondre dans Activité."))
+            Text(tu("3. Les verdicts sont gardés sur ce Mac et appliqués à tout l’historique, sans modifier les journaux. Un contexte déjà classé n’est jamais renvoyé ; changer la définition relance le classement. Vos réponses priment toujours et servent d’exemples au classement automatique ; la plus précise gagne (contexte, puis site, puis app)."))
+            Text(tu("4. Une tâche reste la même d’une app à l’autre : passer de l’éditeur au navigateur pour le même projet garde votre session de travail. Un détour de moins d’une minute entre deux moments de la même tâche lui est rattaché."))
             Text("Rien n’est envoyé pour les apps et sites exclus, ni pour les apps retirées de « Données pour ChatGPT ». Les contextes très courts (moins de 15 s) ne sont pas envoyés.")
                 .foregroundStyle(LHTheme.secondaryText)
         }.font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
@@ -299,7 +299,7 @@ import SwiftUI
             guard operation == id else { return }
             loading = false; loadedDay = start
             guard let observation else {
-                rows = []; error = "Cette journée n’a pas pu être lue entièrement. Réessayez."
+                rows = []; error = tu("Cette journée n’a pas pu être lue entièrement. Réessayez.")
                 return
             }
             var seconds: [String: TimeInterval] = [:]
@@ -402,7 +402,7 @@ import SwiftUI
                 Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(LHTheme.warning)
             } else if review.loadedDay != nil && review.rows.isEmpty && !review.loading {
                 GoalongEmptyState(title: "Rien à classer ce jour-là", kind: .empty,
-                                  message: "Aucune activité attribuable n’a été observée. Choisissez un autre jour avec le sélecteur ci-dessus.")
+                                  message: tu("Aucune activité attribuable n’a été observée. Choisissez un autre jour avec le sélecteur ci-dessus."))
             }
             ForEach(groups) { group in groupView(group) }
             if let notice = work.storageNotice {
@@ -434,7 +434,7 @@ import SwiftUI
                 if let old = renaming { renameRefusal = work.renameTask(old, to: name) }
                 renaming = nil
             }
-        } message: { Text("Les mêmes noms écrits avec d’autres majuscules (« Goalong », « goalong ») sont renommés aussi. Donnez le nom d’une tâche existante pour fusionner les deux.") }
+        } message: { Text(tu("Les mêmes noms écrits avec d’autres majuscules (« Goalong », « goalong ») sont renommés aussi. Donnez le nom d’une tâche existante pour fusionner les deux.")) }
         .alert("Renommage impossible", isPresented: Binding(get: { renameRefusal != nil }, set: { if !$0 { renameRefusal = nil } })) {
             Button("OK", role: .cancel) { renameRefusal = nil }
         } message: { Text(renameRefusal ?? "") }
@@ -502,7 +502,7 @@ import SwiftUI
             Spacer(minLength: 8)
             if assignment?.byOwner == true {
                 StatusPill(title: "Corrigé", kind: .ready, symbol: "checkmark", tint: LHTheme.success)
-                    .accessibilityLabel("Corrigé par vous")
+                    .accessibilityLabel(tu("Corrigé par vous"))
             }
             Text(GoalongAnalyticsFormatting.duration(row.seconds)).font(.system(size: 12)).monospacedDigit().foregroundStyle(LHTheme.secondaryText)
             Menu {
@@ -627,7 +627,7 @@ private struct GoalongWorkSheetWindow: NSViewRepresentable {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Corriger le classement").font(LHTheme.sheetTitleFont)
-                    Text("Chaque contexte de la journée, rangé par tâche. Vos corrections priment sur le classement automatique.")
+                    Text(tu("Chaque contexte de la journée, rangé par tâche. Vos corrections priment sur le classement automatique."))
                         .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 }
                 Spacer()
@@ -659,7 +659,7 @@ private struct GoalongWorkSheetWindow: NSViewRepresentable {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
                     if store.context.isEmpty {
-                        Text("Pas encore défini. Décrivez votre travail pour que Jev sache quoi surveiller.")
+                        Text(tu("Pas encore défini. Décrivez votre travail pour que Jev sache quoi surveiller."))
                             .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                     } else {
                         ForEach([store.context.summary, store.context.applications, store.context.content].filter { !$0.isEmpty }, id: \.self) {

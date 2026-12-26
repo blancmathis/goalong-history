@@ -51,6 +51,12 @@
         /// Edge of fields, checkboxes and raised buttons: ≥ 3:1 on the field and every surface, pressed included (déc. 3, T-043 R-4).
         static let controlBorder = adaptive(light: 0x777E6B, dark: 0x76887B, highLight: 0x666E5C, highDark: 0x8AA08E,
                                     new: HomeTone(0x838383, 0x7C7C7C, high: (0x4A4A4A, 0xBDBDBD)))
+        /// The edge drawn around a button, a field and a set of segments. New interface: the soft line of the mock-up, their
+        /// ground and their words tell them apart; with Increase Contrast, the same strong edge as before.
+        static let controlEdge = adaptive(light: 0x777E6B, dark: 0x76887B, highLight: 0x666E5C, highDark: 0x8AA08E,
+                                    new: HomeTone(0xDEDEDE, 0x383838, high: (0x4A4A4A, 0xBDBDBD)))
+        static let controlEdgeHover = adaptive(light: 0x777E6B, dark: 0x718A75, highLight: 0x5E6655, highDark: 0x8FA592,
+                                    new: HomeTone(0xBDBDBD, 0x585858, high: (0x4A4A4A, 0xBDBDBD)))
         static let fieldBackground = adaptive(light: 0xFFFFFF, dark: 0x0C120E, new: HomeTheme.Tone.well)
         static let insetBackground = adaptive(light: 0xEFEEE4, dark: 0x18211B, new: HomeTone(0xF4F4F4, 0x232323))
         static let segmentSelected = adaptive(light: 0xFFFFFF, dark: 0x2A3A2E, new: HomeTheme.Tone.thumb)
@@ -127,7 +133,7 @@
         /// New interface: the title of Accueil. A page title goes through `goalongPageTitle()`, which follows the switch.
         static var pageTitleFont: Font { isNew ? .system(size: 26, weight: .medium) : .system(size: 28, weight: .bold) }
         static let pageTitleTracking: CGFloat = -0.6
-        static let sheetTitleFont = Font.system(size: 22, weight: .bold)
+        static var sheetTitleFont: Font { isNew ? .system(size: 16, weight: .semibold) : .system(size: 22, weight: .bold) }
         static func figureFont(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
         /// A title set directly on the page, above content that has no frame.
         static let sectionTitleFont = Font.system(size: 17, weight: .semibold)

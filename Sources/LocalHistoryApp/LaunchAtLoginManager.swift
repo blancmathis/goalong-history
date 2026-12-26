@@ -67,9 +67,9 @@ import AppleScreenTime
             case .enabled:
                 return "\(ProductIdentity.displayName) sera prêt après chaque ouverture de session."
             case .requiresApproval:
-                return "Autorisez \(PermissionSetupCopy.macOSListName()) dans \(LoginItemsPanel.path)."
+                return tu("Autorisez \(PermissionSetupCopy.macOSListName()) dans \(LoginItemsPanel.path).")
             case .disabled:
-                return "Vous pouvez toujours ouvrir \(ProductIdentity.displayName) vous-même à tout moment."
+                return tu("Vous pouvez toujours ouvrir \(ProductIdentity.displayName) vous-même à tout moment.")
             case .unavailable:
                 return "macOS n’a pas pu lire l’état de l’ouverture de session."
             }
@@ -178,7 +178,7 @@ import AppleScreenTime
         @discardableResult
         func setUserPreference(_ enabled: Bool, surface: GoalongConsentSurface) -> Bool {
             guard GoalongCapabilityConsentStore.shared.set(.launchAtLogin, enabled: enabled, surface: surface) else {
-                message = "Votre préférence de démarrage n’a pas pu être enregistrée. Réessayez."
+                message = tu("Votre préférence de démarrage n’a pas pu être enregistrée. Réessayez.")
                 return false
             }
             // Save explicit opt-outs even when the previous consent was already off.

@@ -133,9 +133,9 @@ struct ProtectedFloor {
         memo.lock.lock(); memo.known[key] = .some(data); memo.lock.unlock()
     }
 
-    static let restoredText = "Des règles protégées avaient été retirées ou affaiblies hors de Goalong : elles sont rétablies. Pour les affaiblir, passez par leur arrêt dans Goalong."
+    nonisolated static var restoredText: String { tu("Des règles protégées avaient été retirées ou affaiblies hors de Goalong : elles sont rétablies. Pour les affaiblir, passez par leur arrêt dans Goalong.") }
     static let unavailableText = "La copie protégée des règles (trousseau) est indisponible : Goalong n’a pas pu vérifier que les règles protégées sont intactes."
-    static let unsavedText = "Le trousseau est indisponible : ce changement n’est pas enregistré, sinon la règle protégée reviendrait au prochain lancement. Réessayez une fois la session déverrouillée."
+    nonisolated static var unsavedText: String { tu("Le trousseau est indisponible : ce changement n’est pas enregistré, sinon la règle protégée reviendrait au prochain lancement. Réessayez une fois la session déverrouillée.") }
     static let staleText = "La copie protégée des règles (trousseau) n’a pas pu être mise à jour : un changement fait maintenant pourrait être annulé au prochain lancement."
 }
 

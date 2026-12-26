@@ -83,9 +83,9 @@
                         kind: .empty,
                         message: snapshotStore.snapshot.trackedUsage.isEmpty
                             ? (recordingEnabled
-                                ? "Laissez Goalong actif : les apps et sites apparaîtront au fil de votre activité."
-                                : "Activez l’enregistrement pour régler ici ce que chaque partage montre.")
-                            : "Essayez une autre app, un autre site ou une autre catégorie."
+                                ? tu("Laissez Goalong actif : les apps et sites apparaîtront au fil de votre activité.")
+                                : tu("Activez l’enregistrement pour régler ici ce que chaque partage montre."))
+                            : tu("Essayez une autre app, un autre site ou une autre catégorie.")
                     ) { EmptyView() }
                     .padding(.top, 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -422,8 +422,8 @@
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Mémoriser les détails futurs du site")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text(parent.map { "Exclu par la règle « \($0) » : modifiez-la dans Réglages." }
-                                ?? "Désactivez pour ne garder désormais qu’une période privée pour ce domaine.")
+                            Text(parent.map { tu("Exclu par la règle « \($0) » : modifiez-la dans Réglages.") }
+                                ?? tu("Désactivez pour ne garder désormais qu’une période privée pour ce domaine."))
                                 .font(.system(size: 12))
                                 .foregroundStyle(LHTheme.secondaryText)
                         }

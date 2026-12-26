@@ -23,7 +23,7 @@ extension Notification.Name {
             // Never fall back to an older enabled configuration if the current configuration is unreadable.
             guard let data = defaults.data(forKey: Self.storageKey), data.count <= 4096,
                   let value = try? JSONDecoder().decode(JevInterventionSettings.self, from: data), value.isValid else {
-                error = "Paliers illisibles : effets désactivés. Enregistrez à nouveau vos choix."
+                error = tu("Paliers illisibles : effets désactivés. Enregistrez à nouveau vos choix.")
                 return
             }
             settings = value
@@ -32,7 +32,7 @@ extension Notification.Name {
                   let legacy = try? JSONDecoder().decode(JevInterventionSettings.self, from: data),
                   legacy.schemaVersion == (oldKey == Self.previousStorageKey ? 2 : 1),
                   let value = legacy.migratingLegacy(), let upgraded = try? JSONEncoder().encode(value) else {
-                error = "Paliers illisibles : effets désactivés. Enregistrez à nouveau vos choix."
+                error = tu("Paliers illisibles : effets désactivés. Enregistrez à nouveau vos choix.")
                 return
             }
             settings = value
@@ -44,7 +44,7 @@ extension Notification.Name {
     func update(_ edit: (inout JevInterventionSettings) -> Void) {
         var next = settings; edit(&next)
         guard next.isValid, let data = try? JSONEncoder().encode(next) else {
-            error = "Choisissez deux paliers croissants entre 1 et 60 minutes, une intensité de 10 à 85\u{00A0}% et un dernier palier assombrissement + rouge."
+            error = tu("Choisissez deux paliers croissants entre 1 et 60 minutes, une intensité de 10 à 85\u{00A0}% et un dernier palier assombrissement + rouge.")
             return
         }
         defaults.set(data, forKey: Self.storageKey)

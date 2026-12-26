@@ -37,14 +37,14 @@ struct CoveredAppShield: View {
     var startsWithCode = false
     @State private var codeOpen = false
 
-    static let keptLine = "L’app reste ouverte : rien n’est fermé, votre travail est gardé."
-    static let switchLine = "Passez à une autre app avec ⌘⇥."
+    nonisolated static var keptLine: String { tu("L’app reste ouverte : rien n’est fermé, votre travail est gardé.") }
+    nonisolated static var switchLine: String { tu("Passez à une autre app avec ⌘⇥.") }
     static func hideLabel(_ value: CoveredAppPresentation) -> String { "Masquer \(value.appName)" }
     static func quitLabel(_ value: CoveredAppPresentation) -> String { "Quitter \(value.appName)" }
 
     static func title(_ value: CoveredAppPresentation) -> String { "\(value.appName) est recouverte" }
     static func untilLine(_ value: CoveredAppPresentation) -> String {
-        let until = BlockingFormat.isOpenEnded(value.end) ? "pendant votre travail" : "jusqu’à \(BlockingFormat.endTime(value.end))"
+        let until = BlockingFormat.isOpenEnded(value.end) ? tu("pendant votre travail") : "jusqu’à \(BlockingFormat.endTime(value.end))"
         return "\(value.listName), \(until)"
     }
 
@@ -144,7 +144,7 @@ struct BlockingOpenActionsRow: View {
         switch result {
         case .ok: return nil
         case .wrong(let remaining): return BlockingPasswordSheet.wrongMessage(remaining: remaining, purpose: .create)
-        case .wait(let until): return "Trop d’essais. Réessayez \(BlockingFormat.moment(until))."
+        case .wait(let until): return tu("Trop d’essais. Réessayez \(BlockingFormat.moment(until)).")
         case .refused(let reason): return reason
         }
     }

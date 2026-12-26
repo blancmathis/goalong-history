@@ -151,9 +151,9 @@ enum FocusCommitmentFormat {
     static func error(_ error: Error) -> String {
         switch error as? FocusFailure {
         case .locked?: return "L’engagement peut seulement devenir plus exigeant."
-        case .invalidArgument?: return "Vérifiez l’objectif : sa période, sa valeur et le nom de la tâche."
+        case .invalidArgument?: return tu("Vérifiez l’objectif : sa période, sa valeur et le nom de la tâche.")
         case .notFound?: return "Une liste de l’enjeu n’existe plus."
-        case .moduleDisabled?: return "Activez \(GoalongPageName.blocking) dans Réglages › Modules pour ajouter un enjeu."
+        case .moduleDisabled?: return tu("Activez \(GoalongPageName.blocking) dans Réglages › Modules pour ajouter un enjeu.")
         default: return FocusUIError.message(error)
         }
     }
@@ -352,7 +352,7 @@ struct FocusCommitmentEditRequest: Identifiable {
             .help(card.progress.usesActiveTime ? "Sans définition du travail, Goalong compte le temps actif." : "")
         }
         if let limit = card.limitHours {
-            Text("Au-dessus de votre limite de \(limit) h par \(value.period.kind == .day ? "jour" : "semaine").")
+            Text(tu("Au-dessus de votre limite de \(limit) h par \(value.period.kind == .day ? "jour" : "semaine")."))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
         }
         if let stake = value.stake {
@@ -464,7 +464,7 @@ struct FocusCommitmentEditRequest: Identifiable {
         HStack(spacing: 8) {
             if card.canDeclare {
                 Button("J’ai tenu, hors mesure", action: onDeclare)
-                    .help("Lève l’enjeu sans joker. Seulement si vous avez vraiment tenu.")
+                    .help(tu("Lève l’enjeu sans joker. Seulement si vous avez vraiment tenu."))
                     .accessibilityIdentifier("concentration-commitment-declare")
             }
             if card.canUseJoker {
@@ -691,7 +691,7 @@ struct FocusCommitmentDraft: Equatable {
     private var limitLine: String? {
         let limit = draft.period.kind == .day ? limits.dailyHours : limits.weeklyHours
         guard let limit, draft.kind == .work || draft.kind == .task, draft.target > limit * 60 else { return nil }
-        return "Au-dessus de votre limite de \(limit) h par \(draft.period.kind == .day ? "jour" : "semaine")."
+        return tu("Au-dessus de votre limite de \(limit) h par \(draft.period.kind == .day ? "jour" : "semaine").")
     }
 
     private var stakeRow: some View {

@@ -291,7 +291,7 @@
                         .buttonStyle(LHSecondaryButtonStyle())
                         .help(
                             recapRuntime.recap?.verifiesLocalAttestation == true
-                                ? "Partagez le fichier JSON pour conserver sa signature. Le destinataire peut le vérifier hors ligne avec : goalong verify-recap CHEMIN"
+                                ? tu("Partagez le fichier JSON pour conserver sa signature. Le destinataire peut le vérifier hors ligne avec : goalong verify-recap CHEMIN")
                                 : "Ouvrir les fichiers de rapport. Les anciens rapports n’ont pas de signature locale."
                         )
                         // Lime only when it can run. Blocked, the primary moves to what unblocks it: « Choisir les données »
@@ -349,14 +349,14 @@
                         // from the user's own definition (PRODUCT.md). Same value and attestation as before;
                         // shown at a secondary size so the report stays the focus (UI-9 C).
                         VStack(alignment: .leading, spacing: 9) {
-                            Text("Part de la journée sur votre travail")
+                            Text(tu("Part de la journée sur votre travail"))
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(LHTheme.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(GoalongUIFormat.percent(score))
                                 .font(.system(size: 26, weight: .bold))
                                 .foregroundStyle(LHTheme.text)
-                            Text("Estimé par ChatGPT d’après votre définition du travail.")
+                            Text(tu("Estimé par ChatGPT d’après votre définition du travail."))
                                 .font(.system(size: 12))
                                 .foregroundStyle(LHTheme.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -394,7 +394,7 @@
                                         symbol: "clock.arrow.circlepath",
                                         tint: LHTheme.warning
                                     )
-                                    .help("Ce rapport est antérieur aux analyses signées. Régénérez-le pour détecter toute modification.")
+                                    .help(tu("Ce rapport est antérieur aux analyses signées. Régénérez-le pour détecter toute modification."))
                                 }
                                 Text("\(GoalongUIFormat.dayAbbreviated(recap.generatedAt)) à \(GoalongUIFormat.time(recap.generatedAt))")
                                     .font(.system(size: 12))
@@ -421,7 +421,7 @@
                         Text("Ancien bilan quotidien")
                             .font(.system(size: 13, weight: .semibold))
                         Text(
-                            "Ce rapport est antérieur au format en cinq lignes. Régénérez-le pour obtenir la part de la journée sur votre travail, un niveau de confiance et un résumé structuré."
+                            tu("Ce rapport est antérieur au format en cinq lignes. Régénérez-le pour obtenir la part de la journée sur votre travail, un niveau de confiance et un résumé structuré.")
                         )
                         .font(.system(size: 12))
                         .foregroundStyle(LHTheme.secondaryText)
@@ -466,7 +466,7 @@
                         metric(
                             title: "Classé comme travail",
                             value: duration(overview.workSeconds),
-                            detail: "D’après votre définition du travail"
+                            detail: tu("D’après votre définition du travail")
                         )
                         bandDivider
                         metric(title: "Temps d’écran", value: screen.value, detail: screen.detail)
@@ -698,8 +698,8 @@
 
         /// The button is enabled only when this is nil, so it never contradicts the reason shown below it.
         static func generationBlockedReason(analysesEnabled: Bool, connected: Bool, needsUpdate: Bool, hasMeaningfulData: Bool?) -> String? {
-            if !analysesEnabled { return "Activez d’abord l’analyse avec ChatGPT." }
-            if !connected { return needsUpdate ? "Mettez d’abord Goalong à jour." : "Connectez d’abord ChatGPT." }
+            if !analysesEnabled { return tu("Activez d’abord l’analyse avec ChatGPT.") }
+            if !connected { return needsUpdate ? tu("Mettez d’abord Goalong à jour.") : tu("Connectez d’abord ChatGPT.") }
             if hasMeaningfulData == false { return "Aucune activité à analyser ce jour." }
             return nil
         }
@@ -714,12 +714,12 @@
 
         static func emptyReportMessage(analysesEnabled: Bool, connected: Bool, needsUpdate: Bool) -> String {
             if !analysesEnabled {
-                return "Les analyses sont désactivées. Choisissez les données ci-dessous pour générer le bilan en cinq lignes."
+                return tu("Les analyses sont désactivées. Choisissez les données ci-dessous pour générer le bilan en cinq lignes.")
             }
-            if connected { return "Générez-le maintenant, ou laissez l’analyse automatique des journées terminées." }
+            if connected { return tu("Générez-le maintenant, ou laissez l’analyse automatique des journées terminées.") }
             return needsUpdate
-                ? "Mettez Goalong à jour pour générer le bilan en cinq lignes."
-                : "Connectez ChatGPT ci-dessous pour générer le bilan en cinq lignes."
+                ? tu("Mettez Goalong à jour pour générer le bilan en cinq lignes.")
+                : tu("Connectez ChatGPT ci-dessous pour générer le bilan en cinq lignes.")
         }
 
         private var generationButtonTitle: String {

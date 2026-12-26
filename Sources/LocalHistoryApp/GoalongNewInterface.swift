@@ -41,6 +41,7 @@ enum GoalongNewInterface {
         followed = on
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
+                AppAppearance.apply()
                 for window in NSApplication.shared.windows where window.titlebarAppearsTransparent {
                     let ground = window.backgroundColor
                     window.backgroundColor = nil

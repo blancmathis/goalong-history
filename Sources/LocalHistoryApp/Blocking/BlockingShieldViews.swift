@@ -126,7 +126,7 @@ struct BlockedSiteVeil: View {
         // A used quota is the state; its end shows on the thread under it.
         if case .quotaUsed = presentation.reason { return "Quota du jour atteint" }
         // A timed block shows its end on the thread under the line, never twice (R-85).
-        if BlockingFormat.isOpenEnded(presentation.end) { return "Bloqué pendant que vous travaillez" }
+        if BlockingFormat.isOpenEnded(presentation.end) { return tu("Bloqué pendant que vous travaillez") }
         return presentation.lock == .locked ? "Verrouillé" : "Bloqué"
     }
 
@@ -151,7 +151,7 @@ struct BlockedSiteVeil: View {
     var detail: String {
         switch presentation.reason {
         case .site: return "Bloqué par la liste « \(presentation.listName) »."
-        case .quotaUsed(_, let minutes): return "Vous avez utilisé votre temps du jour : \(BlockingFormat.duration(minutes: minutes)) (liste « \(presentation.listName) »)."
+        case .quotaUsed(_, let minutes): return tu("Vous avez utilisé votre temps du jour : \(BlockingFormat.duration(minutes: minutes)) (liste « \(presentation.listName) »).")
         case .unsupportedBrowser(let name): return "\(name) n’est pas pris en charge : Goalong ne lit pas l’adresse dans ce navigateur. Pendant un blocage de sites, ses fenêtres restent masquées. Safari, Chrome, Edge, Brave, Arc et Aside sont pris en charge."
         }
     }
@@ -167,13 +167,13 @@ struct BlockedAppNotice: View {
     /// The app did not quit (it may ask to save): it is hidden, never force-quit.
     var held = false
 
-    static let heldLine = "Masquée, pas fermée : votre travail non enregistré est gardé."
+    nonisolated static var heldLine: String { tu("Masquée, pas fermée : votre travail non enregistré est gardé.") }
     static func height(_ feedback: BlockingListFeedback?, held: Bool = false) -> CGFloat {
         68 + (feedback?.reasonLine == nil ? 0 : 18) + (held ? 18 : 0)
     }
 
     private var untilText: String {
-        BlockingFormat.isOpenEnded(end) ? "Pendant votre travail" : "Jusqu’à \(BlockingFormat.endTime(end))"
+        BlockingFormat.isOpenEnded(end) ? tu("Pendant votre travail") : "Jusqu’à \(BlockingFormat.endTime(end))"
     }
 
     private func detail(_ parts: [String?]) -> some View {

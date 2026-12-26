@@ -50,7 +50,8 @@ struct GoalongTopBanners: View {
     }
 
     private var active: [GoalongBannerKind] {
-        GoalongBannerStack.active(pause: pause.blocksActivity,
+        // Réglages of the new interface says it in its own card, with the way out.
+        GoalongBannerStack.active(pause: pause.blocksActivity && !(GoalongNewInterface.current && navigationStore.selectedSection == .settings),
             notice: GoalongAttentionBanner.notice(runtime: runtimeStore, localEnabled: consents.isEnabled(.localComputerHistory),
                 globallyPaused: pause.blocksActivity, section: navigationStore.selectedSection,
                 updatedFrom: updates.updatedFromVersion, currentVersion: updates.currentVersion),

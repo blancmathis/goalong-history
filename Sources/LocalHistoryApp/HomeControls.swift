@@ -14,10 +14,11 @@ private func homeShape(_ radius: CGFloat) -> RoundedRectangle { RoundedRectangle
 
 /// Black, one per block.
 struct HomeMainButtonStyle: ButtonStyle {
+    var small = false
     func makeBody(configuration: Configuration) -> some View {
         HomeHover { hovered in
-            configuration.label.homeText(13, .medium, HomeTheme.onInk).lineLimit(1).fixedSize()
-                .padding(.horizontal, 14).frame(height: 34)
+            configuration.label.homeText(small ? 12 : 13, .medium, HomeTheme.onInk).lineLimit(1).fixedSize()
+                .padding(.horizontal, small ? 11 : 14).frame(height: small ? 29 : 34)
                 .background(homeShape(6).fill(configuration.isPressed ? HomeTheme.inkPress : hovered ? HomeTheme.inkHover : HomeTheme.ink))
                 .contentShape(homeShape(6)).offset(y: configuration.isPressed ? 1 : 0)
         }

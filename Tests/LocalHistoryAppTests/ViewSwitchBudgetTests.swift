@@ -169,6 +169,43 @@ final class ViewSwitchBudgetTests: XCTestCase {
         for failure in over { XCTFail(failure) }
     }
 
+    /// T-portage, lot C1: Réglages of the new interface. Its closed parts are not built: a click on it must cost less than
+    /// the 30 ms seen on the former page, on the same busy member and with the same ruler.
+    @MainActor func testSettingsOfTheNewInterfaceStaysWithinItsBudget() throws {
+        try GalleryRenderer.withPreparedApplication {
+            let ctx = GalleryContext()
+            try GalleryStateReset.all(home: ctx.home)
+            defer { ctx.finish() }
+            ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+            GoalongNewInterface.currentOverride = true
+            defer { GoalongNewInterface.currentOverride = nil }
+            let (model, window, host, _, _) = try ViewSwitchTimingTests.memberDashboard(ctx, days: 35)
+            defer { window.contentView = nil; window.close() }
+            ViewSwitchTimingTests.draw(host)
+            _ = ViewSwitchTimingTests.settle(host, model: model, timeout: 60)
+            if let pages = ViewSwitchTimingTests.keptPages(in: host) {
+                let preheat = ProcessInfo.processInfo.systemUptime
+                while pages.preheatPending > 0, ProcessInfo.processInfo.systemUptime - preheat < 60 {
+                    _ = ViewSwitchTimingTests.settle(host, model: model, timeout: 0.05)
+                }
+            }
+            var clicks: [Double] = [], references = [Self.referenceMs()]
+            for pass in 0..<6 {
+                for section in [DashboardSection.settings, .home] {
+                    let button = try XCTUnwrap(ViewSwitchTimingTests.node("home-menu-\(section.rawValue)", in: host), section.rawValue)
+                    let sample = ViewSwitchTimingTests.measure(section.rawValue, pass: pass, press: button, host: host, model: model)
+                    if section == .settings, let blocked = sample.firstLayoutMs { clicks.append(blocked) }
+                }
+                references.append(Self.referenceMs())
+            }
+            XCTAssertEqual(clicks.count, 6)
+            let reference = ViewSwitchTimingTests.median(references), warm = ViewSwitchTimingTests.median(Array(clicks.dropFirst()))
+            let budget = try XCTUnwrap(Self.switchBudgetRatios["settings"]).warm * reference
+            Self.budgetLog(String(format: "new interface, settings warm %.1f ms, first %.1f ms, budget %.1f ms (%.2f × ref)", warm, clicks.first ?? -1, budget, warm / reference))
+            XCTAssertLessThan(warm, budget)
+        }
+    }
+
     /// One run: a new member dashboard, 5 passes over the views, the reference timed after each pass (same load as the
     /// clicks around it; its median is used). Returns the views over budget.
     @MainActor private static func measureSwitchBudgets(attempt: Int) throws -> (over: [String], moved: Bool) {

@@ -246,7 +246,7 @@ import LocalHistoryQueryCLI
         let now = clock()
         let running = activeBlocks.contains { $0.lock != .free && $0.start <= now && $0.end > now }
             || document.sessions.contains { $0.lock != .free && $0.start <= now && $0.end > now }
-        return running ? "Le module ne peut pas être désactivé pendant un blocage « Difficile » : arrêtez-le d’abord en retapant le texte." : nil
+        return running ? tu("Le module ne peut pas être désactivé pendant un blocage « Difficile » : arrêtez-le d’abord en retapant le texte.") : nil
     }
     /// T-059 lot 2: the strongest stop of a protected rule that switching the module off would stop: any list range
     /// (running or not) and any session not over. Nil = nothing protected.
@@ -266,7 +266,7 @@ import LocalHistoryQueryCLI
     var moduleOffRuleRefusal: String? {
         guard let lock = moduleOffRuleStop else { return nil }
         if lock == .locked { return RuleStopGrant.lockedText }
-        return stopGrant.covers(lock, keys: moduleOffRuleKeys) ? nil : "Une règle protégée (« \(lock.title) ») tourne dans \(GoalongPageName.blocking) : passez son arrêt pour le désactiver."
+        return stopGrant.covers(lock, keys: moduleOffRuleKeys) ? nil : tu("Une règle protégée (« \(lock.title) ») tourne dans \(GoalongPageName.blocking) : passez son arrêt pour le désactiver.")
     }
     /// End of the latest commitment. A store error is not a lock: it refuses edits, never quitting.
     var lockedUntil: Date? {
@@ -401,13 +401,13 @@ import LocalHistoryQueryCLI
         for range in next.program.ranges {
             if let key = range.passwordProfileID, document.passwordProfiles?.contains(where: { $0.id == key }) != true,
                existing?.program.ranges.first(where: { $0.id == range.id })?.passwordProfileID != key {
-                return "Ce mot de passe n’existe plus : choisissez-en un autre pour la plage."
+                return tu("Ce mot de passe n’existe plus : choisissez-en un autre pour la plage.")
             }
             guard range.effectiveLock == .password, !passwordAvailable(range.passwordProfileID) else { continue }
             if let old = existing?.program.ranges.first(where: { $0.id == range.id }), old.effectiveLock == .password,
                old.passwordProfileID == range.passwordProfileID { continue }
-            return range.passwordProfileID == nil ? "Définissez d’abord le mot de passe de blocage."
-                : "Ce mot de passe est illisible : choisissez-en un autre pour la plage."
+            return range.passwordProfileID == nil ? tu("Définissez d’abord le mot de passe de blocage.")
+                : tu("Ce mot de passe est illisible : choisissez-en un autre pour la plage.")
         }
         return nil
     }
@@ -419,12 +419,12 @@ import LocalHistoryQueryCLI
     // MARK: Lists
 
     func editCheck(_ next: BlockList) -> BlockingEditCheck {
-        if storeFailed { return .refused("Le fichier de blocage est illisible. Relancez Goalong avant toute modification.") }
+        if storeFailed { return .refused(tu("Le fichier de blocage est illisible. Relancez Goalong avant toute modification.")) }
         if let reason = next.reason, !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            BlockingRules.normalizeReason(reason) == nil { return .refused("La raison doit contenir de 1 à 140 caractères.") }
         if next.triggers?.focus == true { return .refused("Les filtres Focus ne sont pas disponibles dans cette version.") }
         if let triggers = next.triggers, !BlockingRules.validTriggers(triggers, list: next) {
-            return .refused("Choisissez des apps déclencheuses autorisées, sans doublon et que cette liste ne bloque pas.")
+            return .refused(tu("Choisissez des apps déclencheuses autorisées, sans doublon et que cette liste ne bloque pas."))
         }
         if let earn = next.earn, !earn.valid || next.quotaMinutesPerDay == nil {
             return .refused("Le temps gagné exige un quota et des durées dans les limites indiquées.")
@@ -436,7 +436,7 @@ import LocalHistoryQueryCLI
         if next.program.ranges.contains(where: { $0.effectiveLock == .password }), !hasPassword,
            next.program.ranges.contains(where: { $0.effectiveLock == .password && $0.passwordProfileID == nil }),
            next.program.ranges != existing?.program.ranges {
-            return .refused("Définissez d’abord le mot de passe de blocage.")
+            return .refused(tu("Définissez d’abord le mot de passe de blocage."))
         }
         if let refusal = passwordReferenceRefusal(next, existing: existing) { return .refused(refusal) }
         guard let current = existing else { return .allowed }
@@ -613,7 +613,7 @@ import LocalHistoryQueryCLI
         }
         var candidate = document
         candidate.lists.removeAll { $0.id == next.id }; candidate.lists.append(next)
-        guard BlockingRules.validate(candidate) else { error = "Vérifiez la liste, les horaires, le quota et les pauses."; return error }
+        guard BlockingRules.validate(candidate) else { error = tu("Vérifiez la liste, les horaires, le quota et les pauses."); return error }
         apply(next)
         commit()
         return storeFailed ? (error ?? "Le fichier de blocage est indisponible.") : nil
@@ -668,7 +668,7 @@ import LocalHistoryQueryCLI
         if case .refused(let reason) = editCheck(next) { return refuse(reason) }
         guard !next.program.ranges.contains(where: { $0.effectiveLock == .password && $0.passwordProfileID == nil }) || hasPassword
             || document.lists.first(where: { $0.id == next.id })?.program.ranges == next.program.ranges else {
-            return refuse("Définissez d’abord le mot de passe de blocage.")
+            return refuse(tu("Définissez d’abord le mot de passe de blocage."))
         }
         if let refusal = passwordReferenceRefusal(next, existing: document.lists.first { $0.id == next.id }) { return refuse(refusal) }
         guard next.sites.allSatisfy({ BlockingRules.normalize($0.pattern) != nil }) else { return refuse("Adresse de site invalide.") }
@@ -720,7 +720,7 @@ import LocalHistoryQueryCLI
                 candidate.lists.removeAll { $0.id == next.id }; candidate.lists.append(next)
             }
         }
-        guard BlockingRules.validate(candidate) else { error = "Vérifiez les listes, les horaires, le quota et les pauses."; return error }
+        guard BlockingRules.validate(candidate) else { error = tu("Vérifiez les listes, les horaires, le quota et les pauses."); return error }
         for next in prepared { apply(next) }
         commit()
         return storeFailed ? (error ?? "Le fichier de blocage est indisponible.") : nil
@@ -842,9 +842,9 @@ import LocalHistoryQueryCLI
     func delete(_ id: UUID) {
         guard admitEdit() else { return }
         if isStricterOnly(id) { error = "Une liste verrouillée ne peut pas être supprimée."; return }
-        if focusSessionUsesList(id) { error = "La séance de concentration en cours bloque cette liste. Arrêtez la séance pour la supprimer."; return }
+        if focusSessionUsesList(id) { error = tu("La séance de concentration en cours bloque cette liste. Arrêtez la séance pour la supprimer."); return }
         if document.sessions.contains(where: { $0.start > clock() && $0.lock != .free && $0.listIDs.contains(id) }) {
-            error = "Annulez d’abord le blocage programmé avec son défi ou son mot de passe."; return
+            error = tu("Annulez d’abord le blocage programmé avec son défi ou son mot de passe."); return
         }
         // P3 (T-059): deleting a protected list goes through the strongest stop of its ranges.
         if let need = deletionStop(id) {
@@ -947,11 +947,11 @@ import LocalHistoryQueryCLI
         let start = start.map(trusted) ?? now
         guard !listIDs.isEmpty, Set(listIDs).count == listIDs.count, listIDs.count <= 200,
               Set(listIDs).isSubset(of: Set(lists.map(\.id))), start >= now, end > start else {
-            error = "Choisissez une liste, un début présent ou futur et une fin après le début."; return nil
+            error = tu("Choisissez une liste, un début présent ou futur et une fin après le début."); return nil
         }
         let profile = lock == .password ? profile : nil
         guard lock != .password || passwordAvailable(profile) else {
-            error = profile == nil ? "Définissez d’abord le mot de passe de blocage." : "Ce mot de passe n’existe plus ou n’est pas défini."
+            error = profile == nil ? tu("Définissez d’abord le mot de passe de blocage.") : "Ce mot de passe n’existe plus ou n’est pas défini."
             return nil
         }
         var session = BlockSession(listIDs: listIDs, start: start, end: end, lock: lock, pause: pause)
@@ -1007,15 +1007,15 @@ import LocalHistoryQueryCLI
 
     @discardableResult
     func cancelScheduled(id: UUID, typed: String? = nil, password: String? = nil) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         guard document.sessions.contains(where: { $0.id == id && $0.start > clock() }) else {
-            return refusePassword("Ce blocage n’est plus programmé : actualisez la page.")
+            return refusePassword(tu("Ce blocage n’est plus programmé : actualisez la page."))
         }
         return endBlock(id, typed: typed, password: password)
     }
 
     private func endBlock(_ id: UUID, typed: String?, password: String?) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         let block = activeBlocks.first { $0.id == id }
         let session = document.sessions.first { $0.id == id }
         guard let lock = block?.lock ?? session.map({ effectiveLock($0) }) else {
@@ -1023,7 +1023,7 @@ import LocalHistoryQueryCLI
         }
         let key = block?.passwordProfileID ?? session?.passwordProfileID
         if let session, case .commitment = session.origin {
-            return refusePassword("L’enjeu est verrouillé : utilisez un joker ou une déclaration dans Concentration.")
+            return refusePassword(tu("L’enjeu est verrouillé : utilisez un joker ou une déclaration dans Concentration."))
         }
         switch lock {
         case .locked: return refusePassword("Ce blocage est verrouillé jusqu’à la fin.")
@@ -1066,28 +1066,28 @@ import LocalHistoryQueryCLI
     func setPassword(_ password: String) -> Bool {
         guard admitEdit() else { return false }
         guard document.passwordLock == nil, !hasPasswordBlocks else {
-            error = document.passwordLock != nil ? "Un mot de passe existe déjà." : "Terminez d’abord le blocage par mot de passe en cours."; return false
+            error = document.passwordLock != nil ? "Un mot de passe existe déjà." : tu("Terminez d’abord le blocage par mot de passe en cours."); return false
         }
         guard let credential = newCredential(password) else {
-            error = "Choisissez un mot de passe non vide (environ 1 000 caractères maximum)."; return false
+            error = tu("Choisissez un mot de passe non vide (environ 1 000 caractères maximum)."); return false
         }
         document.passwordLock = credential; commit(); return !storeFailed
     }
 
     @discardableResult
     func changePassword(old: String, new: String) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         guard !hasPasswordBlocks else { return refusePassword("Le mot de passe ne change pas tant qu’un blocage par mot de passe est actif ou à venir.") }
         let result = verifyPassword(old)
         guard result == .ok else { return result }
-        guard let credential = newCredential(new) else { return refusePassword("Choisissez un mot de passe non vide (environ 1 000 caractères maximum).") }
+        guard let credential = newCredential(new) else { return refusePassword(tu("Choisissez un mot de passe non vide (environ 1 000 caractères maximum).")) }
         document.passwordLock = credential; commit()
         return storeFailed ? refusePassword("Le mot de passe n’a pas pu être enregistré.") : .ok
     }
 
     @discardableResult
     func removePassword(old: String) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         guard !hasPasswordBlocks else { return refusePassword("Le mot de passe reste nécessaire pour un blocage actif ou à venir.") }
         let result = verifyPassword(old)
         guard result == .ok else { return result }
@@ -1108,7 +1108,7 @@ import LocalHistoryQueryCLI
             error = "Un mot de passe porte déjà ce nom."; return nil
         }
         guard let credential = newCredential(password) else {
-            error = "Choisissez un mot de passe non vide (environ 1 000 caractères maximum)."; return nil
+            error = tu("Choisissez un mot de passe non vide (environ 1 000 caractères maximum)."); return nil
         }
         let profile = BlockPasswordProfile(name: name, lock: credential)
         document.passwordProfiles = profiles + [profile]; commit()
@@ -1131,12 +1131,12 @@ import LocalHistoryQueryCLI
     /// Same rule as the global password: no change while a block or range needs it.
     @discardableResult
     func changePasswordProfile(_ id: UUID, old: String, new: String) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         guard document.passwordProfiles?.contains(where: { $0.id == id }) == true else { return refusePassword("Ce mot de passe n’existe plus.") }
         guard !hasPasswordBlocks(key: id) else { return refusePassword("Le mot de passe ne change pas tant qu’un blocage par mot de passe est actif ou à venir.") }
         let result = verifyPassword(old, profile: id)
         guard result == .ok else { return result }
-        guard let credential = newCredential(new) else { return refusePassword("Choisissez un mot de passe non vide (environ 1 000 caractères maximum).") }
+        guard let credential = newCredential(new) else { return refusePassword(tu("Choisissez un mot de passe non vide (environ 1 000 caractères maximum).")) }
         setCredential(id, credential); commit()
         return storeFailed ? refusePassword("Le mot de passe n’a pas pu être enregistré.") : .ok
     }
@@ -1144,12 +1144,12 @@ import LocalHistoryQueryCLI
     /// Deletes a profile no rule names any more; its password is asked first.
     @discardableResult
     func deletePasswordProfile(_ id: UUID, password: String) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         guard document.passwordProfiles?.contains(where: { $0.id == id }) == true else { return refusePassword("Ce mot de passe n’existe plus.") }
         let named = document.lists.contains { $0.program.ranges.contains { $0.passwordProfileID == id } }
             || (document.sessions + (document.heldPrograms ?? [])).contains { $0.passwordProfileID == id && $0.end > clock() }
             || Self.redScreenProfileUses(id, clock()).named
-        guard !named else { return refusePassword("Une règle utilise encore ce mot de passe : changez-la d’abord.") }
+        guard !named else { return refusePassword(tu("Une règle utilise encore ce mot de passe : changez-la d’abord.")) }
         let result = verifyPassword(password, profile: id)
         guard result == .ok else { return result }
         document.passwordProfiles?.removeAll { $0.id == id }
@@ -1185,7 +1185,7 @@ import LocalHistoryQueryCLI
 
     @discardableResult
     func unlockWithPassword(_ password: String, blockID: UUID) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         let lock = activeBlocks.first(where: { $0.id == blockID })?.lock
             ?? document.sessions.first(where: { $0.id == blockID }).map { effectiveLock($0) }
         guard lock == .password else { return refusePassword("Ce blocage ne peut pas être arrêté par mot de passe.") }
@@ -1215,7 +1215,7 @@ import LocalHistoryQueryCLI
     /// `.minutes` opens a pass over them until `min(block end, now + minutes)`.
     @discardableResult
     func releaseWithPassword(_ password: String, listID: UUID, _ release: CodeRelease) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         guard let blocks = codeBlocks(listID: listID) else { return refusePassword("Ce blocage ne peut pas être levé par mot de passe.") }
         if case .minutes(let minutes) = release, !Self.codeReleaseMinutes.contains(minutes) { return refusePassword("Durée inconnue.") }
         let result = verifyPassword(password, profile: blocks[0].passwordProfileID)
@@ -1299,7 +1299,7 @@ import LocalHistoryQueryCLI
 
     func revokeQuitAuthorization() { quitAuthorization = nil }
 
-    nonisolated static let emptyPasswordText = "Entrez le mot de passe de blocage."
+    nonisolated static var emptyPasswordText: String { tu("Entrez le mot de passe de blocage.") }
 
     // MARK: Key derivation off the main actor (T-057, bugs-concurrence-06)
     // PBKDF2 (200 000 rounds) takes ~41 ms on an M4 Pro, over the 16 ms budget. The sheet derives it in the
@@ -1358,7 +1358,7 @@ import LocalHistoryQueryCLI
 
     /// One password's check (nil key = the global password): its own attempts and waits (T-060 L2).
     private func verifyPassword(_ password: String, profile key: UUID? = nil) -> BlockingPasswordResult {
-        guard !storeFailed else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong avant un essai.") }
+        guard !storeFailed else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong avant un essai.")) }
         guard var credential = credential(key), credential.isValid else {
             return refusePassword("Le mot de passe est illisible : les blocages restent verrouillés jusqu’à leur fin.")
         }
@@ -1378,7 +1378,7 @@ import LocalHistoryQueryCLI
         setCredential(key, credential); commit()
         guard !storeFailed else { return refusePassword("L’essai de mot de passe n’a pas pu être enregistré.") }
         if matches { return .ok }
-        if let until = credential.retryAfter { error = "Trop d’essais. Réessayez dans \(max(1, Int((until.timeIntervalSince(clock()) / 60).rounded(.up)))) min."; return .wait(until: until) }
+        if let until = credential.retryAfter { error = tu("Trop d’essais. Réessayez dans \(max(1, Int((until.timeIntervalSince(clock()) / 60).rounded(.up)))) min."); return .wait(until: until) }
         error = "Le mot de passe ne correspond pas."
         return .wrong(remaining: max(0, 5 - credential.failedAttempts))
     }
@@ -1405,12 +1405,12 @@ import LocalHistoryQueryCLI
     }
     /// The red screen's « Mot de passe » ranges use the blocking password, its attempts and its waits.
     func verifyRedScreenPassword(_ password: String) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         return verifyPassword(password)
     }
     /// A password profile's check, for a rule's stop (T-060 L2). `profile` nil = the global password.
     func verifyProfilePassword(_ password: String, profile key: UUID?) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         return verifyPassword(password, profile: key)
     }
     /// T-060 CLI `--password-stdin`: ends a running window with its password, the same check as « Arrêter avec le
@@ -1573,7 +1573,7 @@ import LocalHistoryQueryCLI
         guard over.contains(where: { ($0.breakEnds[listID] ?? .distantPast) > now }),
               let holder = over.filter({ ($0.breakEnds[listID] ?? .distantPast) <= now })
                 .max(by: { ($0.lock.strength, $0.end) < ($1.lock.strength, $1.end) }) else { return nil }
-        return "Votre pause est en cours, mais \(holderName(holder, listID: listID)) bloque encore."
+        return tu("Votre pause est en cours, mais \(holderName(holder, listID: listID)) bloque encore.")
     }
 
     private func holderName(_ block: BlockingActiveBlock, listID: UUID) -> String {
@@ -1639,7 +1639,7 @@ import LocalHistoryQueryCLI
     }
 
     @discardableResult func takeBreak(listID: UUID, password: String? = nil, typed: String? = nil) -> BlockingPasswordResult {
-        guard admitEdit() else { return refusePassword("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         guard freeze == nil else { return refusePassword("Aucune pause pendant le blocage de tout le Mac.") }
         guard activeBlocks.contains(where: { $0.listIDs.contains(listID) }), let (policy, lock) = pausePool(for: listID) else {
             return refusePassword("Cette liste n’a pas de pause disponible.")
@@ -1751,7 +1751,7 @@ import LocalHistoryQueryCLI
     func startFreeze(until end: Date, mode: BlockFreeze.Mode, allowedApps: [BlockAppRule]) {
         guard admitEdit() else { return }
         guard freeze == nil else { error = "Le blocage de tout le Mac en cours ne peut pas être remplacé."; return }
-        if mode == .lockScreen, backend?.canLockScreen == false { error = "Le verrouillage de session nécessite l’accessibilité. Choisissez l’Écran Goalong."; return }
+        if mode == .lockScreen, backend?.canLockScreen == false { error = tu("Le verrouillage de session nécessite l’accessibilité. Choisissez l’Écran Goalong."); return }
         let now = clock()
         let bounded = BlockingWallClock.freezeEnd(trusted(end), now: now)
         document.freeze = BlockFreeze(start: now, end: bounded, mode: mode, allowedApps: allowedApps)
@@ -1871,7 +1871,7 @@ import LocalHistoryQueryCLI
             if !storeFailed {
                 let message: String?
                 switch protection.component {
-                case .awaitingApproval: message = "Autorisez \(PermissionSetupCopy.macOSListName()) dans \(LoginItemsPanel.path) pour reprendre les verrous à l’ouverture de session."
+                case .awaitingApproval: message = tu("Autorisez \(PermissionSetupCopy.macOSListName()) dans \(LoginItemsPanel.path) pour reprendre les verrous à l’ouverture de session.")
                 case .failed(let reason): message = reason
                 default: message = nil
                 }
@@ -1936,7 +1936,7 @@ import LocalHistoryQueryCLI
     }
     private func failStore() {
         storeFailed = true
-        error = "Goalong ne peut pas enregistrer le blocage : les modifications sont refusées. Relancez Goalong pour réessayer."
+        error = tu("Goalong ne peut pas enregistrer le blocage : les modifications sont refusées. Relancez Goalong pour réessayer.")
     }
     /// A file changed under a running Goalong: the running state is the reference and is written back.
     private func restoreStore(_ store: BlockingStore) {

@@ -38,13 +38,13 @@ struct GoalongWebsiteShareDraft: Equatable, Codable {
               includeDeviceNames: includeDeviceNames, strictSelection: true)
     }
     var validationMessage: String? {
-        if deviceIDs.isEmpty { return "Sélectionnez au moins un appareil." }
-        if deviceIDs.count > 12 { return "Sélectionnez au maximum douze appareils." }
+        if deviceIDs.isEmpty { return tu("Sélectionnez au moins un appareil.") }
+        if deviceIDs.count > 12 { return tu("Sélectionnez au maximum douze appareils.") }
         // An empty optional group must not block a different, explicitly selected group.
         // Empty allow-lists remain empty in the payload; they never mean “allow all”.
         let selectedApps = includeApplications && !applicationIDs.isEmpty
         let selectedSites = includeWebsites && !websiteDomains.isEmpty
-        if !selectedApps && !selectedSites { return "Sélectionnez au moins une application ou un site." }
+        if !selectedApps && !selectedSites { return tu("Sélectionnez au moins une application ou un site.") }
         return nil
     }
 }
@@ -84,7 +84,7 @@ struct GoalongWebsiteShareDraft: Equatable, Codable {
             invalidate()
             // Browsing another sample day only changes the preview; it does not change what the plan sends.
             var samePlanOldValue = oldValue; samePlanOldValue.date = draft.date
-            if !configuringPresentation && oldValue.delivery == .daily && autoSender.enabled && samePlanOldValue != draft { autoSender.stop(); status = "Synchronisation suspendue pendant la modification. Relisez puis confirmez vos nouveaux choix." }
+            if !configuringPresentation && oldValue.delivery == .daily && autoSender.enabled && samePlanOldValue != draft { autoSender.stop(); status = tu("Synchronisation suspendue pendant la modification. Relisez puis confirmez vos nouveaux choix.") }
         }
     }
     @Published private(set) var catalog: GoalongSiteSelectionCatalog?
@@ -177,16 +177,16 @@ struct GoalongWebsiteShareDraft: Equatable, Codable {
     static func readableError(_ error: Error) -> String {
         let message = String(describing: error)
         if message.contains("Apple Screen Time is off") { return Self.screenTimeOffMessage }
-        if message.contains("No saved Screen Time") { return "Aucune donnée Apple enregistrée pour cette journée. Choisissez une autre date ou actualisez l’historique." }
-        if message.contains("Computer History is off") { return "Activez l’enregistrement pour inclure les sites, ou désactivez Sites web." }
+        if message.contains("No saved Screen Time") { return tu("Aucune donnée Apple enregistrée pour cette journée. Choisissez une autre date ou actualisez l’historique.") }
+        if message.contains("Computer History is off") { return tu("Activez l’enregistrement pour inclure les sites, ou désactivez Sites web.") }
         if message.contains("Website details are unavailable") { return "Les sites ne sont pas disponibles pour cette date. Les applications restent utilisables sans les sites." }
         return "Lecture locale indisponible : " + goalongUserMessage(error)
     }
     /// The one cause a retry cannot fix: the sheet offers « Ouvrir Enregistrement… » instead of « Réessayer ».
-    static let screenTimeOffMessage = "Activez Temps d’écran Apple dans Enregistrement pour lire les données à envoyer."
+    nonisolated static var screenTimeOffMessage: String { tu("Activez Temps d’écran Apple dans Enregistrement pour lire les données à envoyer.") }
     var selectionHint: String? {
         if loading { return "Lecture de la journée…" }
-        if catalog == nil { return "Aucune journée disponible. Réessayez ou choisissez une autre date." }
+        if catalog == nil { return tu("Aucune journée disponible. Réessayez ou choisissez une autre date.") }
         return draft.validationMessage
     }
     func invalidate() { preview = nil; reviewed = false; error = nil; status = nil }
@@ -270,12 +270,12 @@ struct GoalongWebsiteShareDraft: Equatable, Codable {
         invalidate()
         if let message = draft.validationMessage { error = message; return }
         guard let catalog, draft.deviceIDs.isSubset(of: Set(catalog.devices.map(\.id))) else {
-            error = "Un appareil choisi n’est pas disponible pour cette journée. Actualisez ou ajustez la sélection."; return
+            error = tu("Un appareil choisi n’est pas disponible pour cette journée. Actualisez ou ajustez la sélection."); return
         }
         let snapshot = draft, target = origin.trimmingCharacters(in: .whitespacesAndNewlines)
         let ticket = UUID(); generation = ticket
         guard sharingRulesReadable() else {
-            error = "Les règles de partage sont illisibles. Vérifiez-les dans les réglages avant de préparer l’aperçu."; return
+            error = tu("Les règles de partage sont illisibles. Vérifiez-les dans les réglages avant de préparer l’aperçu."); return
         }
         let hiddenApp = hiddenApplications()
         let catalogNames = Dictionary(catalog.devices.flatMap { $0.applications }.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -285,10 +285,10 @@ struct GoalongWebsiteShareDraft: Equatable, Codable {
         options.selectedApplicationIDs = options.selectedApplicationIDs?.filter { !hiddenApp($0, catalogNames[$0] ?? $0) }
         if GoalongWebsiteAutoSender.selectsNothing(options) { error = GoalongWebsiteAutoSender.nothingSelectedMessage; return }
         if snapshot.delivery == .daily && catalog.timezone != snapshot.timezone {
-            error = "Le fuseau du planning ne correspond pas à cette journée. Choisissez une journée enregistrée dans le fuseau courant avant d’activer la synchronisation."
+            error = tu("Le fuseau du planning ne correspond pas à cette journée. Choisissez une journée enregistrée dans le fuseau courant avant d’activer la synchronisation.")
             return
         }
-        guard sourceConsent(options) else { error = "Une source choisie est désactivée. Vérifiez les réglages avant de préparer l’aperçu."; return }
+        guard sourceConsent(options) else { error = tu("Une source choisie est désactivée. Vérifiez les réglages avant de préparer l’aperçu."); return }
         busy = true
         defer { busy = false }
         let root = root, exporter = exporter
@@ -309,7 +309,7 @@ struct GoalongWebsiteShareDraft: Equatable, Codable {
             guard generation == ticket, draft == snapshot, sourceConsent(options),
                   GoalongPrivacyPolicy.load(in: root).revision == privacyRevision,
                   hiddenSelectionNow(snapshot.options, names: catalogNames) == hiddenBefore else {
-                error = "Les choix ou les autorisations ont changé. Préparez un nouvel aperçu."; return
+                error = tu("Les choix ou les autorisations ont changé. Préparez un nouvel aperçu."); return
             }
             preview = Preview(payload: bytes, draft: snapshot, origin: target, tokenPath: tokenPath,
                               credentialFingerprint: fingerprint, createdAt: Date(), privacyRevision: privacyRevision, pauseRevision: pause.revision,
@@ -328,7 +328,7 @@ struct GoalongWebsiteShareDraft: Equatable, Codable {
     func confirm(origin: String, tokenPath: String) async {
         guard !busy, reviewed, let approved = preview else { return }
         guard !approved.origin.isEmpty, !approved.tokenPath.isEmpty, !approved.credentialFingerprint.isEmpty else {
-            error = "Reliez votre compte Goalong, puis vérifiez à nouveau l’aperçu avant d’envoyer."; return
+            error = tu("Reliez votre compte Goalong, puis vérifiez à nouveau l’aperçu avant d’envoyer."); return
         }
         guard approved.draft == draft, approved.origin == origin.trimmingCharacters(in: .whitespacesAndNewlines),
               approved.tokenPath == tokenPath, Date().timeIntervalSince(approved.createdAt) >= 0, Date().timeIntervalSince(approved.createdAt) <= 900,
@@ -336,7 +336,7 @@ struct GoalongWebsiteShareDraft: Equatable, Codable {
               GoalongPrivacyPolicy.load(in: root).revision == approved.privacyRevision,
               approved.hiddenSelection == nil || approved.hiddenSelection == hiddenSelectionNow(
                   approved.draft.options, names: catalogNamesNow()) else {
-            invalidate(); error = "L’aperçu ou les autorisations ont changé. Préparez un nouvel aperçu avant l’envoi."; return
+            invalidate(); error = tu("L’aperçu ou les autorisations ont changé. Préparez un nouvel aperçu avant l’envoi."); return
         }
         busy = true; error = nil
         defer { busy = false }
@@ -344,7 +344,7 @@ struct GoalongWebsiteShareDraft: Equatable, Codable {
             try GoalongGlobalPause.revalidate(approved.pauseRevision, in: root)
             let token = try GoalongSiteSubmission.readToken(file: URL(fileURLWithPath: tokenPath))
             guard SHA256Digest.hashHex(Data(token.utf8)) == approved.credentialFingerprint else {
-                throw GoalongSiteExportError.invalid("L’accès au compte a changé depuis l’aperçu. Reliez le compte et relisez la sélection.")
+                throw GoalongSiteExportError.invalid(tu("L’accès au compte a changé depuis l’aperçu. Reliez le compte et relisez la sélection."))
             }
             if draft.delivery == .daily {
                 try autoSender.enable(origin: approved.origin, tokenPath: approved.tokenPath, options: approved.draft.options,

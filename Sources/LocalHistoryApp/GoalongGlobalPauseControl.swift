@@ -55,7 +55,7 @@ struct GoalongGlobalPauseControl: View {
             Button("Annuler", role: .cancel) {}
             Button("Tout suspendre", role: .destructive) { changePause(true) }
         } message: {
-            Text("L’historique, les analyses et les envois seront suspendus jusqu’à votre reprise. Pour arrêter seulement les rappels sans trou dans l’historique, décochez « Surveillance » dans la règle ou la séance.")
+            Text(tu("L’historique, les analyses et les envois seront suspendus jusqu’à votre reprise. Pour arrêter seulement les rappels sans trou dans l’historique, décochez « Surveillance » dans la règle ou la séance."))
         }
         .alert(GoalongGlobalPauseText.repairTitle, isPresented: $confirmingRepair) {
             Button("Annuler", role: .cancel) {}
@@ -92,7 +92,7 @@ struct GoalongGlobalPauseBanner: View {
                     Image(systemName: "pause.circle.fill").foregroundStyle(LHTheme.secondaryText)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Tout l’enregistrement suspendu").font(.system(size: 13, weight: .semibold))
-                        Text(pause.invalid ? GoalongGlobalPauseText.damagedNotice : "Tout l’enregistrement est arrêté : rien n’est enregistré et Jev ne repère rien. Reprenez l’enregistrement pour enregistrer à nouveau.")
+                        Text(pause.invalid ? GoalongGlobalPauseText.damagedNotice : tu("Tout l’enregistrement est arrêté : rien n’est enregistré et Jev ne repère rien. Reprenez l’enregistrement pour enregistrer à nouveau."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }

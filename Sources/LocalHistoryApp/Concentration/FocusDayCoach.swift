@@ -79,19 +79,19 @@ enum FocusDayCoachFailure: LocalizedError {
     case busy, cancelled, dailyLimit, accountLimit, invalidResponse, storage, tooLarge
     var errorDescription: String? {
         switch self {
-        case .disabled: return "Activez le conseil à la demande dans les réglages du guide."
-        case .externalAgent: return "Votre agent externe utilise le CLI Goalong. Aucun appel de modèle n’est lancé ici."
-        case .configureModel: return "Choisissez un modèle et un effort dans le catalogue du compte connecté."
-        case .noConsent: return "Autorisez d’abord les analyses dans Réglages › Analyse ChatGPT, puis vérifiez les données du coach."
-        case .selectionChanged: return "Les autorisations ou les masquages ont changé. Préparez un nouvel aperçu."
-        case .stalePreview: return "Le plan, la note ou les réglages ont changé. Vérifiez un nouvel aperçu avant d’envoyer."
+        case .disabled: return tu("Activez le conseil à la demande dans les réglages du guide.")
+        case .externalAgent: return tu("Votre agent externe utilise le CLI Goalong. Aucun appel de modèle n’est lancé ici.")
+        case .configureModel: return tu("Choisissez un modèle et un effort dans le catalogue du compte connecté.")
+        case .noConsent: return tu("Autorisez d’abord les analyses dans Réglages › Analyse ChatGPT, puis vérifiez les données du coach.")
+        case .selectionChanged: return tu("Les autorisations ou les masquages ont changé. Préparez un nouvel aperçu.")
+        case .stalePreview: return tu("Le plan, la note ou les réglages ont changé. Vérifiez un nouvel aperçu avant d’envoyer.")
         case .busy: return "Une opération du coach est déjà en cours."
         case .cancelled: return "Demande arrêtée. Une demande déjà envoyée reste comptée dans la limite du jour."
         case .dailyLimit: return "La limite de demandes du coach est atteinte pour aujourd’hui."
         case .accountLimit: return "La limite du compte ChatGPT est proche. Le coach n’a pas envoyé de demande."
         case .invalidResponse: return "La réponse n’a pas respecté le format court attendu. Aucun changement n’a été appliqué."
         case .storage: return "Le compteur du coach ne peut pas être lu ou enregistré. Aucun nouvel envoi n’est autorisé."
-        case .tooLarge: return "Le contexte dépasse la limite du coach. Réduisez la note ou les données choisies."
+        case .tooLarge: return tu("Le contexte dépasse la limite du coach. Réduisez la note ou les données choisies.")
         }
     }
 }

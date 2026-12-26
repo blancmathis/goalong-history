@@ -34,7 +34,7 @@ extension Notification.Name {
         pauseObserver = NotificationCenter.default.addObserver(forName: .goalongGlobalPauseDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.nativeSource, self.busy || self.request != nil, GoalongGlobalPause.isPaused(in: AppPaths.applicationSupportDirectory) else { return }
-                self.dropNativeSelection("Pause globale active : la sélection a été retirée. Rechargez-la après la reprise.")
+                self.dropNativeSelection(tu("Pause globale active : la sélection a été retirée. Rechargez-la après la reprise."))
             }
         }
     }
@@ -46,7 +46,7 @@ extension Notification.Name {
     nonisolated static func revalidate(native: Bool, revisions: (privacy: String, pause: String)?, root: URL) throws {
         guard native else { return }
         guard let revisions, GoalongPrivacyPolicy.load(in: root).revision == revisions.privacy else {
-            throw GoalongProfileAnalysis.invalid("Les exclusions ont changé. Rechargez la sélection avant de continuer.")
+            throw GoalongProfileAnalysis.invalid(tu("Les exclusions ont changé. Rechargez la sélection avant de continuer."))
         }
         try GoalongGlobalPause.revalidate(revisions.pause, in: root)
     }
@@ -60,7 +60,7 @@ extension Notification.Name {
     private var sourcesEnabled: Bool { (!nativeSource || (GoalongCapabilityConsentStore.shared.isEnabled(.localComputerHistory) && (!richSource || ActivityAnalysisPreferences.richContextEnabled))) && (!conversationSource || GoalongCapabilityConsentStore.shared.isEnabled(.aiConversations)) }
     func load(start: Date, end: Date, rich: Bool, computer: Bool = true, conversations: Bool = false, conversationsFrom: Date? = nil) {
         invalidate(); evidence = []; selectedEvidence = []; nativeSource = computer; richSource = computer && rich; conversationSource = conversations
-        guard computer || conversations, sourcesEnabled else { error = "Choisissez une source et activez-la dans les réglages."; return }
+        guard computer || conversations, sourcesEnabled else { error = tu("Choisissez une source et activez-la dans les réglages."); return }
         let root = AppPaths.applicationSupportDirectory
         if computer {
             do { guardRevisions = (GoalongPrivacyPolicy.load(in: root).revision, try GoalongGlobalPause.admit(in: root)) }
@@ -82,7 +82,7 @@ extension Notification.Name {
                 guard operation == id else { return }
                 guard sourcesEnabled else { throw GoalongProfileAnalysis.invalid("Une source a été désactivée pendant la lecture.") }
                 try Self.revalidate(native: computer, revisions: guardRevisions, root: root)
-                evidence = rows; selectedEvidence = Set(rows.map(\.id)); busy = false; status = "\(GoalongUIFormat.count(rows.count, "événement")) chargé\(rows.count > 1 ? "s" : "") sur ce Mac. Préparez ensuite l’analyse pour appliquer vos règles. \(selection.1)"
+                evidence = rows; selectedEvidence = Set(rows.map(\.id)); busy = false; status = tu("\(GoalongUIFormat.count(rows.count, "événement")) chargé\(rows.count > 1 ? "s" : "") sur ce Mac. Préparez ensuite l’analyse pour appliquer vos règles. \(selection.1)")
             } catch { guard operation == id else { return }; self.error = goalongUserMessage(error); busy = false }
         }
     }
@@ -98,7 +98,7 @@ extension Notification.Name {
         } catch { self.error = goalongUserMessage(error) }
     }
     func analyze() {
-        guard !busy, consent, let selected = request, sourcesEnabled, GoalongCapabilityConsentStore.shared.isEnabled(.chatGPTAnalysis) else { error = "Relisez la sélection et autorisez son envoi à l’agent."; return }
+        guard !busy, consent, let selected = request, sourcesEnabled, GoalongCapabilityConsentStore.shared.isEnabled(.chatGPTAnalysis) else { error = tu("Relisez la sélection et autorisez son envoi à l’agent."); return }
         do { try revalidateNative() } catch { return }
         busy = true; result = nil; selectedItems = []; reviewed = false; error = nil; status = "Analyse des seules rubriques choisies…"; let id = UUID(); operation = id
         let native = nativeSource, revisions = guardRevisions, root = AppPaths.applicationSupportDirectory
@@ -119,12 +119,12 @@ extension Notification.Name {
                 guard sourcesEnabled, GoalongCapabilityConsentStore.shared.isEnabled(.chatGPTAnalysis) else { throw GoalongProfileAnalysis.invalid("Autorisation retirée pendant l’analyse.") }
                 try Self.revalidate(native: native, revisions: revisions, root: root)
                 result = try GoalongProfileAnalysis.apply(output, to: selected); busy = false; consent = false
-                status = "Analyse terminée. Elle reste locale. Relisez, corrigez et choisissez éventuellement les résultats à transmettre."
+                status = tu("Analyse terminée. Elle reste locale. Relisez, corrigez et choisissez éventuellement les résultats à transmettre.")
             } catch { guard operation == id else { return }; self.error = goalongUserMessage(error); busy = false; consent = false }
         }
     }
     func importResult(_ url: URL) {
-        do { guard let request, sourcesEnabled else { throw GoalongProfileAnalysis.invalid("Préparez ou rouvrez d’abord la sélection locale.") }
+        do { guard let request, sourcesEnabled else { throw GoalongProfileAnalysis.invalid(tu("Préparez ou rouvrez d’abord la sélection locale.")) }
             result = try GoalongProfileAnalysis.apply(GoalongProfileAnalysis.parseResult(GoalongSiteAnalysisRequest.readSelectedBytes(url)), to: request)
             error = nil; selectedItems = []; reviewed = false; status = "Réponse contrôlée. Aucun résultat n’a été envoyé."
         } catch { self.error = goalongUserMessage(error) }
@@ -150,7 +150,7 @@ extension Notification.Name {
             if let saved = try? GoalongProfileAnalysis.parseArchive(bytes) {
                 let checked = try GoalongProfileAnalysis.apply(saved.result, to: saved.request); request = saved.request; result = checked
             } else { let saved = try GoalongProfileAnalysis.parseRequest(bytes); _ = try saved.context(); request = saved }
-            nativeSource = false; richSource = false; conversationSource = false; guardRevisions = nil; evidence = []; selectedEvidence = []; status = "Dossier local rouvert. Relisez-le avant tout envoi."
+            nativeSource = false; richSource = false; conversationSource = false; guardRevisions = nil; evidence = []; selectedEvidence = []; status = tu("Dossier local rouvert. Relisez-le avant tout envoi.")
         } catch { self.error = goalongUserMessage(error) }
     }
     func correct(_ id: String, field: String, text: String) {
@@ -159,7 +159,7 @@ extension Notification.Name {
         result?.items[index].status = result?.items[index].evidence_refs.isEmpty == true ? "unknown" : "declared"; reviewed = false
     }
     func projection() throws -> Data {
-        guard reviewed, let archive else { throw GoalongProfileAnalysis.invalid("Relisez les cartes et confirmez la sélection d’envoi.") }
+        guard reviewed, let archive else { throw GoalongProfileAnalysis.invalid(tu("Relisez les cartes et confirmez la sélection d’envoi.")) }
         return try GoalongProfileAnalysis.siteImport(archive, selectedIDs: selectedItems)
     }
 }
@@ -193,11 +193,11 @@ extension Notification.Name {
                 studioWindow.contentViewController = content(localOnly: localOnly, initialDay: initialDay, earliestDay: earliestDay, onSend: onSend)
                 studioWindow.setFrame(frame, display: true)
             case .keepWork:
-                model?.status = "Une analyse est déjà ouverte pour une autre journée. Fermez-la pour analyser la journée choisie."
+                model?.status = tu("Une analyse est déjà ouverte pour une autre journée. Fermez-la pour analyser la journée choisie.")
             case .modeMismatch:
                 model?.status = studioLocalOnly
-                    ? "Cette analyse est ouverte en mode local. Fermez-la pour préparer un envoi à votre compte Goalong."
-                    : "Cette analyse est ouverte pour un envoi. Fermez-la pour une analyse locale seule."
+                    ? tu("Cette analyse est ouverte en mode local. Fermez-la pour préparer un envoi à votre compte Goalong.")
+                    : tu("Cette analyse est ouverte pour un envoi. Fermez-la pour une analyse locale seule.")
             }
             studioWindow.makeKeyAndOrderFront(nil); return
         }
@@ -305,7 +305,7 @@ struct GoalongProfileStudio: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("Analysez votre activité pour vous-même. Vous pourrez conserver le résultat ici, puis choisir séparément ce qui part dans votre compte Goalong.").foregroundStyle(LHTheme.secondaryText)
+                    Text(tu("Analysez votre activité pour vous-même. Vous pourrez conserver le résultat ici, puis choisir séparément ce qui part dans votre compte Goalong.")).foregroundStyle(LHTheme.secondaryText)
                     HStack { Button("Ouvrir une analyse ou une sélection enregistrée…") { openSaved() }; Spacer() }
                     GoalongProfileSection("Choisir les données") {
                         VStack(alignment: .leading, spacing: 10) {
@@ -338,7 +338,7 @@ struct GoalongProfileStudio: View {
                                     // R-265: ChatGPT conversations may be older than this Mac's history: no lower bound here.
                                     DateSelectionControl(date: conversationsFrom, onChange: { conversationsFrom = Calendar.current.startOfDay(for: $0) }, showsToday: false)
                                 }
-                                Text("Le jour à analyser et jusqu’à 31 jours avant. Seules les sources déjà autorisées sont lues. Les échanges éclairent vos projets et décisions, même si « Usage de l’IA » est décochée. Certains messages plus anciens peuvent venir sans heure précise.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                                Text(tu("Le jour à analyser et jusqu’à 31 jours avant. Seules les sources déjà autorisées sont lues. Les échanges éclairent vos projets et décisions, même si « Usage de l’IA » est décochée. Certains messages plus anciens peuvent venir sans heure précise.")).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             }
                             Text("Goalong lit les applications, fenêtres, sites et interactions, avec leurs heures. Les champs protégés et les éléments supprimés sont exclus. Les textes longs sont coupés, et un moment sans données reste inconnu.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             Button("Ajouter un fichier de données…") { importEvidence() }.disabled(model.busy)
@@ -355,7 +355,7 @@ struct GoalongProfileStudio: View {
                             }
                             // Ten ticked boxes: ink, so the lime stays rare (UI-14, écran 11).
                             .toggleStyle(.goalongCheckboxInk)
-                            Text("Décochez une rubrique pour que l’agent ne l’analyse pas. La rubrique « Usage de l’IA » ne dépend pas du choix des conversations IA plus haut.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                            Text(tu("Décochez une rubrique pour que l’agent ne l’analyse pas. La rubrique « Usage de l’IA » ne dépend pas du choix des conversations IA plus haut.")).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             Text("Exclure des applications, projets ou termes — un par ligne").font(.system(size: 13, weight: .medium))
                             GoalongTextArea(text: $exclusions, minHeight: 60).accessibilityLabel("Termes à exclure")
                             Text("Les événements contenant ces termes sont retirés avant analyse. Toute réapparition littérale dans un résultat est masquée.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
@@ -364,7 +364,7 @@ struct GoalongProfileStudio: View {
                             Text("Exemple : Projet Atlas → Projet secret. Les remplacements s’appliquent avant analyse et avant export.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             Text("Ce que l’agent ne doit pas aborder — complément personnel").font(.system(size: 13, weight: .medium))
                             GoalongTextArea(text: $instructions, minHeight: 80).accessibilityLabel("Consignes personnelles de confidentialité")
-                            Text("Pour masquer un nom précis, ajoutez-le aussi aux règles ci-dessus. Les consignes libres guident l’agent ; elles ne garantissent pas à elles seules qu’un sujet ne sera jamais évoqué. Relisez les résultats.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                            Text(tu("Pour masquer un nom précis, ajoutez-le aussi aux règles ci-dessus. Les consignes libres guident l’agent ; elles ne garantissent pas à elles seules qu’un sujet ne sera jamais évoqué. Relisez les résultats.")).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         }.padding(8)
                     }
                     if let request = model.request {
@@ -375,14 +375,14 @@ struct GoalongProfileStudio: View {
                                 HStack { Text(connection.accountLabel).font(.system(size: 12)); Spacer(); Button(connection.connected ? "Déconnecter ChatGPT" : "Connecter ChatGPT") { if connection.connected { connection.disconnect() } else { connection.connect() } }.disabled(model.busy || connection.busy) }
                                 Toggle("J’autorise l’envoi de ce contexte à l’agent connecté", isOn: $model.consent)
                                 HStack { Button("Exporter la consigne pour mon agent…") { exportPrompt(request) }; Button("Importer sa réponse…") { importResult() }; Button("Enregistrer ici") { model.save() } }.disabled(model.busy)
-                                Text("L’export contient seulement les données préparées, sans les noms d’origine de vos remplacements. Votre agent suit ses propres conditions. Aucun de ces boutons n’envoie au site.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                                Text(tu("L’export contient seulement les données préparées, sans les noms d’origine de vos remplacements. Votre agent suit ses propres conditions. Aucun de ces boutons n’envoie au site.")).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             }.padding(8)
                         }
                     }
                     if let result = model.result {
                         GoalongProfileSection(localOnly ? "Relire et conserver" : "Relire et choisir les résultats à transmettre") {
                             VStack(alignment: .leading, spacing: 14) {
-                                Text(localOnly ? "Relisez les cartes avant de les conserver. Elles apparaîtront dans Analyses, sans envoi au site." : "Aucun résultat n’est sélectionné par défaut. Les éléments sources, leurs heures et vos règles privées restent sur ce Mac.").font(.system(size: 12))
+                                Text(localOnly ? tu("Relisez les cartes avant de les conserver. Elles apparaîtront dans Analyses, sans envoi au site.") : tu("Aucun résultat n’est sélectionné par défaut. Les éléments sources, leurs heures et vos règles privées restent sur ce Mac.")).font(.system(size: 12))
                                 ForEach(result.items, id: \.id) { item in
                                     VStack(alignment: .leading, spacing: 8) {
                                         if !localOnly { Toggle("Transmettre : \(GoalongProfileAnalysis.labels[item.module] ?? item.module)", isOn: Binding(get: { model.selectedItems.contains(item.id) }, set: { yes in if yes { model.selectedItems.insert(item.id) } else { model.selectedItems.remove(item.id) }; model.reviewed = false })) }
@@ -496,7 +496,7 @@ struct GoalongProfileStudio: View {
                 let input = try JSONDecoder().decode(Input.self, from: bytes)
                 model.invalidate()
                 for var e in input.evidence { e.id = "e\(model.evidence.count + 1)"; model.evidence.append(e); model.selectedEvidence.insert(e.id) }
-                model.status = "Données ajoutées sur ce Mac. Vérifiez les dates, puis préparez l’analyse pour appliquer vos règles."
+                model.status = tu("Données ajoutées sur ce Mac. Vérifiez les dates, puis préparez l’analyse pour appliquer vos règles.")
             } catch { model.error = goalongUserMessage(error) }
         }
     }

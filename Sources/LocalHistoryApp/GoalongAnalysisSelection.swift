@@ -36,22 +36,22 @@ struct GoalongAnalysisSelection: Codable, Equatable {
     func validate() throws {
         guard [1, 2].contains(version) else { throw PrivacyScopeInput.invalid("Format de sélection inconnu.") }
         if systemSources?.hasSources == true, version != 2 || scope == nil {
-            throw PrivacyScopeInput.invalid("Confirmez la sélection détaillée pour les nouvelles sources.")
+            throw PrivacyScopeInput.invalid(tu("Confirmez la sélection détaillée pour les nouvelles sources."))
         }
         if version == 2 {
-            guard let scope else { throw PrivacyScopeInput.invalid("Choisissez les données avant d’autoriser l’analyse.") }
+            guard let scope else { throw PrivacyScopeInput.invalid(tu("Choisissez les données avant d’autoriser l’analyse.")) }
             if computer || screenTime || systemSources?.calls == true {
                 guard scope.applicationIDs != nil, scope.detailApplicationIDs != nil else {
                     throw PrivacyScopeInput.invalid("La liste des applications doit être confirmée.")
                 }
             }
-            if screenTime || systemSources?.otherDevices == true, scope.deviceIDs == nil { throw PrivacyScopeInput.invalid("Confirmez les appareils autorisés.") }
-            if conversations, scope.conversationFolderIDs == nil { throw PrivacyScopeInput.invalid("Confirmez les dossiers autorisés.") }
+            if screenTime || systemSources?.otherDevices == true, scope.deviceIDs == nil { throw PrivacyScopeInput.invalid(tu("Confirmez les appareils autorisés.")) }
+            if conversations, scope.conversationFolderIDs == nil { throw PrivacyScopeInput.invalid(tu("Confirmez les dossiers autorisés.")) }
         }
         try scope?.validate()
         guard (outputGuidance?.count ?? 0) <= 4000 else { throw NSError(domain: "GoalongAnalysis", code: 1, userInfo: [NSLocalizedDescriptionKey: "Limite : 4 000 caractères de consignes."]) }
         guard !(replacements ?? []).contains(where: { $0.search.isEmpty && !$0.replacement.isEmpty }) else {
-            throw PrivacyScopeInput.invalid("Un remplacement est incomplet : indiquez le texte à rechercher.")
+            throw PrivacyScopeInput.invalid(tu("Un remplacement est incomplet : indiquez le texte à rechercher."))
         }
         _ = try GoalongTextTransformer(replacements ?? [])
     }

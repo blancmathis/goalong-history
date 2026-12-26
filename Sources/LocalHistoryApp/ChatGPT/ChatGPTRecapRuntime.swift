@@ -935,7 +935,7 @@ import AppleScreenTime
                         self.alert = ChatGPTRecapAlert(
                             title: "ChatGPT connecté",
                             message:
-                                "La connexion est prête. Choisissez les données avant de lancer une analyse. Aucune activité n’a été transmise par cette connexion."
+                                tu("La connexion est prête. Choisissez les données avant de lancer une analyse. Aucune activité n’a été transmise par cette connexion.")
                         )
                     }
                 } catch {
@@ -1010,7 +1010,7 @@ import AppleScreenTime
                         self.alert = ChatGPTRecapAlert(
                             title: "ChatGPT déconnecté",
                             message:
-                                "Codex a retiré les identifiants ChatGPT du dossier isolé de Goalong. Votre connexion habituelle à Codex n’a pas changé."
+                                tu("Codex a retiré les identifiants ChatGPT du dossier isolé de Goalong. Votre connexion habituelle à Codex n’a pas changé.")
                         )
                     }
                 } catch {
@@ -1060,7 +1060,7 @@ import AppleScreenTime
             guard let proof = recap?.proof else {
                 alert = ChatGPTRecapAlert(
                     title: "Aucune preuve autonome",
-                    message: "Régénérez d’abord cette journée avec la version actuelle de Goalong."
+                    message: tu("Régénérez d’abord cette journée avec la version actuelle de Goalong.")
                 )
                 return
             }
@@ -1094,14 +1094,14 @@ import AppleScreenTime
 
         private func generateRecap(for day: Date, automatic: Bool) {
             guard !GoalongGlobalPause.isPaused() else {
-                if !automatic { alert = ChatGPTRecapAlert(title: "Pause globale", message: "Reprenez Goalong avant de lancer une analyse.") }
+                if !automatic { alert = ChatGPTRecapAlert(title: "Pause globale", message: tu("Reprenez Goalong avant de lancer une analyse.")) }
                 return
             }
             guard analysisConsentProvider() else {
                 if !automatic {
                     alert = ChatGPTRecapAlert(
                         title: "L’analyse IA est désactivée",
-                        message: "Activez l’analyse ChatGPT dans les réglages avant de lancer une analyse."
+                        message: tu("Activez l’analyse ChatGPT dans les réglages avant de lancer une analyse.")
                     )
                 }
                 return
@@ -1110,8 +1110,8 @@ import AppleScreenTime
             let privacy = GoalongPrivacyPolicy.load(in: AppPaths.applicationSupportDirectory)
             guard selection.isValid(for: privacy) else {
                 if !automatic {
-                    alert = ChatGPTRecapAlert(title: "Choisissez les données pour ChatGPT",
-                        message: "Ouvrez Réglages → Analyse ChatGPT pour confirmer les sources de l’analyse.")
+                    alert = ChatGPTRecapAlert(title: tu("Choisissez les données pour ChatGPT"),
+                        message: tu("Ouvrez Réglages → Analyse ChatGPT pour confirmer les sources de l’analyse."))
                 }
                 return
             }

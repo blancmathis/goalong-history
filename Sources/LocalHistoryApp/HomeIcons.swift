@@ -25,6 +25,7 @@ enum HomeIcons {
     static let back = HomePathData.path("M9 7l-5 5 5 5M4 12h11a5 5 0 0 1 0 10h-2")
     static let play = HomePathData.path("M6 3l13.5 9L6 21z")
     static let stop = HomePathData.path("M6 6h12v12H6z")
+    static let pause = HomePathData.path("M9 5v14M15 5v14")
     /// « Rien n’est mesuré ».
     static let eyeOff = HomePathData.path("M3 4l18 16M10 6.2A9.5 9.5 0 0 1 21 12a15 15 0 0 1-2.6 3.3M6.5 7.8A14 14 0 0 0 3 12c1.7 3.3 5 6 9 6a9 9 0 0 0 3.6-.75")
     static let check = HomePathData.path("M5 12.5l4.5 4.5L19 7.5")

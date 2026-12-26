@@ -74,10 +74,10 @@ struct BlockRuleDraft: Equatable {
 
     /// Why the rule cannot be saved as it is. Nil = it can be handed to the engines.
     var problem: String? {
-        if weekdays.isEmpty || startMinute == endMinute { return "Choisissez au moins un jour et deux heures différentes." }
-        if listIDs.isEmpty && !hasRedPart && surveillance == nil { return "Choisissez ce que la règle fait." }
+        if weekdays.isEmpty || startMinute == endMinute { return tu("Choisissez au moins un jour et deux heures différentes.") }
+        if listIDs.isEmpty && !hasRedPart && surveillance == nil { return tu("Choisissez ce que la règle fait.") }
         if surveillance != nil, profile != nil {
-            return "La surveillance s’arrête avec le mot de passe de blocage : choisissez-le pour cette règle."
+            return tu("La surveillance s’arrête avec le mot de passe de blocage : choisissez-le pour cette règle.")
         }
         return nil
     }
@@ -186,7 +186,7 @@ enum BlockRulePlan {
         let confirmStop = confirmStop ?? { RuleStopGrant.confirm($0, grant: grant) }
         let confirmProfileStop = confirmProfileStop ?? { RuleStopGrant.confirm($0, keys: $1, grant: grant) }
         if !writes.jev.isEmpty, surveillance == nil { return "La surveillance n’a pas pu être enregistrée." }
-        if !writes.lists.isEmpty, blocking == nil { return "Le blocage est désactivé. Activez-le dans Réglages › Modules." }
+        if !writes.lists.isEmpty, blocking == nil { return tu("Le blocage est désactivé. Activez-le dans Réglages › Modules.") }
         if writes.touchesRed, braise == nil { return "L’écran rouge n’est pas disponible sur ce Mac pour l’instant." }
         var asked = false
         defer { if asked { grant.revoke() } }

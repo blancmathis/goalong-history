@@ -67,7 +67,7 @@ extension HistoryRetentionPolicy {
     var hasChanges: Bool { draft != savedPolicy || automaticCleanup != savedAutomaticCleanup }
     @discardableResult func apply(proofDeletionConfirmed: Bool) -> Bool {
         guard !automaticCleanup || !draft.includesProofExpiry || proofDeletionConfirmed else {
-            error = "Confirmez séparément la suppression des preuves, ou conservez indéfiniment preuves et reçus."
+            error = tu("Confirmez séparément la suppression des preuves, ou conservez indéfiniment preuves et reçus.")
             return false
         }
         do {
@@ -80,7 +80,7 @@ extension HistoryRetentionPolicy {
             NotificationCenter.default.post(name: .goalongRetentionPolicyDidChange, object: nil)
             return true
         } catch {
-            self.error = "La modification de conservation n’a pas été confirmée. \(GoalongUserFacingError.message(error)) Rouvrez ce panneau pour vérifier la règle enregistrée avant de réessayer."
+            self.error = tu("La modification de conservation n’a pas été confirmée. \(GoalongUserFacingError.message(error)) Rouvrez ce panneau pour vérifier la règle enregistrée avant de réessayer.")
             return false
         }
     }
@@ -103,7 +103,7 @@ extension HistoryRetentionPolicy {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Durée de conservation locale").font(LHTheme.sheetTitleFont)
-                    Text("Choisissez combien de temps chaque type de donnée reste sur ce Mac.").font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
+                    Text(tu("Choisissez combien de temps chaque type de donnée reste sur ce Mac.")).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 }
                 Spacer()
             }.padding(24)
@@ -115,7 +115,7 @@ extension HistoryRetentionPolicy {
                         .accessibilityIdentifier("retention-automatic")
                     Text(model.automaticCleanup
                          ? "Après confirmation, les données expirées peuvent être supprimées tout de suite puis lors du nettoyage quotidien. Réduire une durée s’applique aussi aux données existantes."
-                         : "Le nettoyage automatique est désactivé : les données restent jusqu’à ce que vous les supprimiez. Activez le nettoyage pour choisir les durées.")
+                         : tu("Le nettoyage automatique est désactivé : les données restent jusqu’à ce que vous les supprimiez. Activez le nettoyage pour choisir les durées."))
                         .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                     LHCard(padding: 0) {
                         VStack(spacing: 0) {
@@ -154,7 +154,7 @@ extension HistoryRetentionPolicy {
                             .font(.system(size: 13)).foregroundStyle(LHTheme.warning)
                             .accessibilityIdentifier("retention-confirm-proofs")
                     }
-                    Text("Ces règles ne touchent ni les originaux d’Apple et des agents IA, ni les exports, sauvegardes et données envoyées, ni les bilans ChatGPT, qu’on efface avec « Effacer de l’historique… ».")
+                    Text(tu("Ces règles ne touchent ni les originaux d’Apple et des agents IA, ni les exports, sauvegardes et données envoyées, ni les bilans ChatGPT, qu’on efface avec « Effacer de l’historique… »."))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     if let error = model.error {
                         Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 13)).foregroundStyle(LHTheme.warning)
@@ -169,7 +169,7 @@ extension HistoryRetentionPolicy {
             }
             Divider()
             HStack {
-                Text("Rien n’est appliqué avant votre confirmation.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                Text(tu("Rien n’est appliqué avant votre confirmation.")).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 Spacer()
                 // Cancel and the main action sit together in the footer (UI-44).
                 Button("Annuler", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)

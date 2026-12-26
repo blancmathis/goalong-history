@@ -63,7 +63,7 @@ struct GoalongHealthImportSheet: View {
     }
 
     /// R11-O8: the note on values sits in the header, so the four states (empty, reading, done, error) all carry it.
-    static let subtitle = "Sommeil, récupération et activité. Les valeurs sont reprises d’Apple Santé telles quelles. Rien n’est envoyé sans votre accord."
+    nonisolated static var subtitle: String { tu("Sommeil, récupération et activité. Les valeurs sont reprises d’Apple Santé telles quelles. Rien n’est envoyé sans votre accord.") }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -134,10 +134,10 @@ struct GoalongHealthImportSheet: View {
 
     private var inputSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Importer depuis votre iPhone").font(.headline)
+            Text(tu("Importer depuis votre iPhone")).font(.headline)
             // UI-14: one sentence on the sheet, the rest in « En savoir plus » (DESIGN §12).
-            GoalongHelpText(lead: "Dans Santé : Résumé → votre profil → Exporter toutes les données de santé.",
-                            more: "Envoyez le fichier au Mac par AirDrop, décompressez-le puis sélectionnez export.xml.",
+            GoalongHelpText(lead: tu("Dans Santé : Résumé → votre profil → Exporter toutes les données de santé."),
+                            more: tu("Envoyez le fichier au Mac par AirDrop, décompressez-le puis sélectionnez export.xml."),
                             font: .system(size: 13))
             HStack {
                 // Lime marks the current step only: choose, then prepare, then send (UI-59).
@@ -189,7 +189,7 @@ struct GoalongHealthImportSheet: View {
     private var previewSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Divider()
-            HStack { Text("Votre sélection").font(.headline); Spacer(); Text(FrenchCount.count(days.count, "journée", "journées")).font(.subheadline).foregroundStyle(LHTheme.secondaryText) }
+            HStack { Text(tu("Votre sélection")).font(.headline); Spacer(); Text(FrenchCount.count(days.count, "journée", "journées")).font(.subheadline).foregroundStyle(LHTheme.secondaryText) }
             if let result {
                 ForEach(result.warnings, id: \.self) { Text($0).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText) }
             }
@@ -255,8 +255,8 @@ struct GoalongHealthImportSheet: View {
                             Button("Déconnecter") { GoalongWebsitePairingCoordinator.forgetStoredToken(path: tokenFilePath); tokenFilePath = "" }
                         } message: { Text(GoalongWebsiteConnectionCard.disconnectMessage(tokenPath: tokenFilePath)) } }
                 }
-                GoalongHelpText(lead: "Créez cet accès depuis Sources et connexions sur le site.",
-                                more: "Seules les mesures de cet aperçu seront transmises ; vos autorisations Santé explicites sur le site détermineront leur visibilité.")
+                GoalongHelpText(lead: tu("Créez cet accès depuis Sources et connexions sur le site."),
+                                more: tu("Seules les mesures de cet aperçu seront transmises ; vos autorisations Santé explicites sur le site détermineront leur visibilité."))
                 Toggle("J’autorise l’envoi de ces données Santé au site indiqué.", isOn: $consent)
                 // One caller of the send action (scripts/audit_site_submission.py): the style varies, not the button.
                 Button("Envoyer les données relues", action: sendReviewedHealth)
@@ -303,8 +303,8 @@ struct GoalongHealthImportSheet: View {
                     throw error
                 }
                 let after = GoalongPrivacyPolicy.load(in: privacyRoot)
-                guard !before.blocked else { throw GoalongSiteExportError.invalid("Les exclusions sont illisibles. Vérifiez-les dans les réglages, puis préparez un nouvel aperçu.") }
-                guard after.revision == before.revision else { throw GoalongSiteExportError.invalid("Les exclusions ont changé pendant la préparation. Préparez un nouvel aperçu.") }
+                guard !before.blocked else { throw GoalongSiteExportError.invalid(tu("Les exclusions sont illisibles. Vérifiez-les dans les réglages, puis préparez un nouvel aperçu.")) }
+                guard after.revision == before.revision else { throw GoalongSiteExportError.invalid(tu("Les exclusions ont changé pendant la préparation. Préparez un nouvel aperçu.")) }
                 result = value; sourceChoices = value.sources; try setPayload(value.payload)
                 previewPrivacyRevision = before.revision
             } catch { self.error = goalongUserMessage(error) }
@@ -323,7 +323,7 @@ struct GoalongHealthImportSheet: View {
         invalidate(); file = nil
         let policy = GoalongPrivacyPolicy.load(in: AppPaths.applicationSupportDirectory)
         do {
-            guard !policy.blocked else { throw GoalongSiteExportError.invalid("Les exclusions sont illisibles. Vérifiez-les dans les réglages, puis préparez un nouvel aperçu.") }
+            guard !policy.blocked else { throw GoalongSiteExportError.invalid(tu("Les exclusions sont illisibles. Vérifiez-les dans les réglages, puis préparez un nouvel aperçu.")) }
             try setPayload(GoalongHealthArchive.read(day: savedDate, root: AppPaths.applicationSupportDirectory))
             previewPrivacyRevision = policy.revision
         } catch { self.error = goalongUserMessage(error) }
@@ -335,7 +335,7 @@ struct GoalongHealthImportSheet: View {
         catch { self.error = goalongUserMessage(error); return }
         let confirmation = NSAlert()
         confirmation.messageText = Self.trashTitle(day: date)
-        confirmation.informativeText = "Le fichier compact de cette journée sera déplacé dans la corbeille. L’export Apple original, le temps d’écran et les données déjà envoyées au site seront conservés. Vous gérez les données du site séparément dans votre compte."
+        confirmation.informativeText = tu("Le fichier compact de cette journée sera déplacé dans la corbeille. L’export Apple original, le temps d’écran et les données déjà envoyées au site seront conservés. Vous gérez les données du site séparément dans votre compte.")
         confirmation.addButton(withTitle: "Mettre à la corbeille"); confirmation.addButton(withTitle: "Annuler")
         confirmation.beginSheetModal(for: window) { choice in
             guard choice == .alertFirstButtonReturn else { return }
@@ -359,7 +359,7 @@ struct GoalongHealthImportSheet: View {
         let panel = NSSavePanel(); panel.allowedContentTypes = [.json]; panel.nameFieldStringValue = "goalong-sante.json"
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }
-            do { try GoalongSiteAnalysisExportWriter.write(payload, to: url); message = "Sélection exportée. Le fichier complet Apple Santé reste sur votre Mac." }
+            do { try GoalongSiteAnalysisExportWriter.write(payload, to: url); message = tu("Sélection exportée. Le fichier complet Apple Santé reste sur votre Mac.") }
             catch { self.error = "Le fichier sélectionné n’a pas pu être enregistré." }
         }
     }
@@ -373,7 +373,7 @@ struct GoalongHealthImportSheet: View {
                 let review = try GoalongSiteSubmission.reviewTokenFile(file: url)
                 if review.requiresProtection {
                     let alert = NSAlert(); alert.messageText = "Protéger ce fichier d’accès ?"
-                    alert.informativeText = "Seul votre compte macOS pourra lire ce fichier."
+                    alert.informativeText = tu("Seul votre compte macOS pourra lire ce fichier.")
                     alert.addButton(withTitle: "Protéger ce fichier"); alert.addButton(withTitle: "Annuler")
                     alert.beginSheetModal(for: window) { choice in
                         guard choice == .alertFirstButtonReturn else { return }
@@ -403,7 +403,7 @@ struct GoalongHealthImportSheet: View {
             defer { busy = false }
             do {
                 _ = try await Task.detached { try GoalongSiteSubmission.send(payload: payload, origin: target, tokenFile: token, privacyRoot: privacyRoot, expectedPrivacyRevision: privacyRevision) }.value
-                message = "Données reçues par Goalong. Vous pouvez maintenant les consulter et choisir leurs partages sur le site."
+                message = tu("Données reçues par Goalong. Vous pouvez maintenant les consulter et choisir leurs partages sur le site.")
             } catch { self.error = goalongUserMessage(error) }
         }
     }

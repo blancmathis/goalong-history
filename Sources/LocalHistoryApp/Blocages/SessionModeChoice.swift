@@ -11,7 +11,7 @@ enum SessionMode: String, Hashable, CaseIterable, Identifiable {
     var symbol: String { self == .work ? "timer" : "nosign" }
     /// What you get, in one line, and what you do not.
     var promise: String {
-        self == .work ? "Minuteur, repos et bilan. Vous nommez ce que vous faites."
+        self == .work ? tu("Minuteur, repos et bilan. Vous nommez ce que vous faites.")
                       : "Bloque les listes choisies maintenant, pour une durée. Sans minuteur ni bilan."
     }
     private static let key = "goalong.blocking.sessionMode.v1"

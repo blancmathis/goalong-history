@@ -99,10 +99,10 @@ enum PermissionRepair {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             if !stableLocation {
-                Text("Cette copie n’est pas installée dans un emplacement stable. Placez Goalong History dans Applications, ouvrez cette copie puis réaccordez l’accès. Ne réinitialisez pas les accès depuis l’image disque.")
+                Text(tu("Cette copie n’est pas installée dans un emplacement stable. Placez Goalong History dans Applications, ouvrez cette copie puis réaccordez l’accès. Ne réinitialisez pas les accès depuis l’image disque."))
                     .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
             }
-            Text("Toujours bloqué après relancement ? Une ancienne entrée macOS peut correspondre à une autre copie. Réinitialisez uniquement cet accès, puis autorisez à nouveau cette application.")
+            Text(tu("Toujours bloqué après relancement ? Une ancienne entrée macOS peut correspondre à une autre copie. Réinitialisez uniquement cet accès, puis autorisez à nouveau cette application."))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             Button(resetting ? "Réinitialisation…" : "Réinitialiser cet accès…") { confirming = true }
                 .buttonStyle(LHSecondaryButtonStyle()).disabled(resetting || !stableLocation || PermissionRepair.service(for: status) == nil)
@@ -123,13 +123,13 @@ enum PermissionRepair {
                     resetting = false
                     resetSucceeded = success
                     result = success
-                        ? "Ancienne autorisation supprimée. Activez Goalong History dans les réglages ; si l’entrée a disparu, ajoutez cette copie avec le bouton +. Relancez ensuite Goalong. Votre historique et vos choix sont conservés."
-                        : "macOS n’a pas confirmé la réinitialisation. Supprimez l’ancienne entrée avec le bouton − dans les réglages, puis ajoutez la copie affichée dans le Finder. Exportez le diagnostic si le problème persiste."
+                        ? tu("Ancienne autorisation supprimée. Activez Goalong History dans les réglages ; si l’entrée a disparu, ajoutez cette copie avec le bouton +. Relancez ensuite Goalong. Votre historique et vos choix sont conservés.")
+                        : tu("macOS n’a pas confirmé la réinitialisation. Supprimez l’ancienne entrée avec le bouton − dans les réglages, puis ajoutez la copie affichée dans le Finder. Exportez le diagnostic si le problème persiste.")
                     if success { SourceAccessService.openAccess(status) }
                 }
             }
         } message: {
-            Text("Cela retire uniquement cet accès pour Goalong History. Vous devrez l’autoriser à nouveau. Les autres applications, les autres autorisations, l’historique et les préférences ne sont pas modifiés.")
+            Text(tu("Cela retire uniquement cet accès pour Goalong History. Vous devrez l’autoriser à nouveau. Les autres applications, les autres autorisations, l’historique et les préférences ne sont pas modifiés."))
         }
     }
 }

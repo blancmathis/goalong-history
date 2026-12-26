@@ -80,7 +80,7 @@ import SwiftUI
         case .agenda:
             FocusPanelSurface {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(controller.plan.agenda?.slots.first(where: { $0.id == content.slotID })?.title ?? "Votre programme")
+                    Text(controller.plan.agenda?.slots.first(where: { $0.id == content.slotID })?.title ?? tu("Votre programme"))
                         .font(.system(size: 14, weight: .semibold)).lineLimit(2)
                     Text(content.text).foregroundStyle(LHTheme.secondaryText).lineLimit(5)
                     HStack {
@@ -229,7 +229,7 @@ struct FocusReviewPanelView: View {
             GoalongFormField(title: "Note") {
                 TextField("", text: $note)
                     .textFieldStyle(GoalongFieldStyle())
-                    .goalongPlaceholder("Si vous voulez", isEmpty: note.isEmpty)
+                    .goalongPlaceholder(tu("Si vous voulez"), isEmpty: note.isEmpty)
                     .accessibilityLabel("Note")
                     .onChange(of: note) { value in if value.count > 140 { note = String(value.prefix(140)) } }
                     .accessibilityIdentifier("concentration-review-note")
@@ -317,7 +317,7 @@ struct FocusPromptPanelView: View {
                         .foregroundStyle(LHTheme.secondaryText).frame(width: 26).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(morning ? "Plan du matin" : "Bilan du soir").font(.system(size: 14, weight: .semibold))
-                        Text(morning ? "Choisissez vos tâches du jour." : "Ce qui est fait, et ce qui passe à demain.")
+                        Text(morning ? tu("Choisissez vos tâches du jour.") : "Ce qui est fait, et ce qui passe à demain.")
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     }
                 }
@@ -463,7 +463,7 @@ struct FocusLimitPanelView: View {
                     .accessibilityIdentifier("concentration-tomorrow-first")
             }
             GoalongFormField(title: "Note", detail: ConcentrationReviewSheet.noteHelp) {
-                GoalongTextArea(text: $note, placeholder: "Ce que vous voulez garder de la journée", minHeight: 64)
+                GoalongTextArea(text: $note, placeholder: tu("Ce que vous voulez garder de la journée"), minHeight: 64)
             }
             if let error {
                 Text(error).font(.system(size: 12)).foregroundStyle(LHTheme.warning)
@@ -474,7 +474,7 @@ struct FocusLimitPanelView: View {
                 Button("Enregistrer le bilan", action: save).buttonStyle(LHPrimaryButtonStyle())
                     .disabled(!Self.hasAnswer(choices: choices, tomorrowFirst: tomorrowFirst, note: note, commit: commitTomorrow, existing: hasSavedReview))
                     .help(Self.hasAnswer(choices: choices, tomorrowFirst: tomorrowFirst, note: note, commit: commitTomorrow, existing: hasSavedReview)
-                          ? "" : "Répondez pour au moins une tâche, ou écrivez une note.")
+                          ? "" : tu("Répondez pour au moins une tâche, ou écrivez une note."))
                     .accessibilityIdentifier("concentration-save-review")
             }
         }
@@ -518,7 +518,7 @@ struct FocusLimitPanelView: View {
         guard let review = try? Self.review(of: plan, choices: choices, tomorrowFirst: tomorrowFirst, note: note, controller: controller)
         else { self.error = FocusUIError.message(FocusFailure.invalidArgument); return }
         if commitTomorrow, !controller.commitmentCards.contains(where: { $0.commitment.period == tomorrowDraft.period }) {
-            guard tomorrowDraft.complete else { self.error = "Donnez le nom de la tâche de demain."; return }
+            guard tomorrowDraft.complete else { self.error = tu("Donnez le nom de la tâche de demain."); return }
             do {
                 try controller.setCommitment(period: tomorrowDraft.period, kind: tomorrowDraft.kind, target: tomorrowDraft.target,
                                              task: tomorrowDraft.trimmedTask, stake: tomorrowDraft.stake)

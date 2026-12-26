@@ -732,7 +732,7 @@ import AppleScreenTime
                 alert = DashboardAlert(
                     kind: .error,
                     title: "Export interrompu",
-                    message: "La fenêtre a été fermée avant la fin de l’export. Relancez-le."
+                    message: tu("La fenêtre a été fermée avant la fin de l’export. Relancez-le.")
                 )
             }
             dashboardDidBecomeHidden()
@@ -871,7 +871,7 @@ import AppleScreenTime
                             kind: .information,
                             title: "Fichier signé exporté",
                             message:
-                                "Goalong a vérifié chaque signature de l’appareil et la chaîne d’intégrité avant l’export. Le fichier suit vos règles d’apps et de sites ; les champs masqués restent sur ce Mac."
+                                tu("Goalong a vérifié chaque signature de l’appareil et la chaîne d’intégrité avant l’export. Le fichier suit vos règles d’apps et de sites ; les champs masqués restent sur ce Mac.")
                         )
                         self.revealExportedFile(destination)
                     }
@@ -927,7 +927,7 @@ import AppleScreenTime
                     alert = DashboardAlert(
                         kind: .error,
                         title: "Serveur de vérification invalide",
-                        message: "Utilisez une adresse HTTPS. HTTP n’est accepté qu’en développement local."
+                        message: tu("Utilisez une adresse HTTPS. HTTP n’est accepté qu’en développement local.")
                     )
                     return
                 }
@@ -1005,7 +1005,7 @@ import AppleScreenTime
                 guard (flushPreferences?() ?? defaults.synchronize()),
                       defaults.bool(forKey: ActivityAnalysisPreferences.richContextEnabledKey) == proposal.visibleText,
                       defaults.bool(forKey: GoalongRecordingSetup.reviewedKey) else {
-                    throw PrivacyScopeInput.invalid("Les préférences n’ont pas été enregistrées. Réessayez.")
+                    throw PrivacyScopeInput.invalid(tu("Les préférences n’ont pas été enregistrées. Réessayez."))
                 }
                 settingsDraft = saved; savedSettingsDraft = saved
                 if notifyRuntime { ActivityAnalysisRuntime.shared.richContextPreferenceDidChange() }
@@ -1027,7 +1027,7 @@ import AppleScreenTime
                 }
                 settingsDraft = savedSettingsDraft
                 alert = DashboardAlert(kind: .error, title: "Enregistrement non confirmé",
-                    message: GoalongUserFacingError.message(error) + (rollbackError.map { " Vérifiez le profil actuel : " + $0 } ?? " Vos choix précédents sont conservés."))
+                    message: GoalongUserFacingError.message(error) + (rollbackError.map { tu(" Vérifiez le profil actuel : ") + $0 } ?? tu(" Vos choix précédents sont conservés.")))
                 return false
             }
         }

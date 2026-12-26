@@ -3,6 +3,12 @@ import SwiftUI
 import LocalHistoryCore
 
 @MainActor struct GoalongDeletionSheet: View {
+    static let what = "Supprime l’activité de la période et ses résumés locaux. Les appels et l’activité de développement des jours concernés sont effacés pour la journée entière. La note du jour n’est effacée qu’avec tout l’historique. Les données déjà envoyées restent conservées."
+    static func warning(everything: Bool) -> String {
+        (everything ? "Cette action est irréversible. Les verdicts et corrections du classement du travail sont aussi effacés. " : "Cette action est irréversible. ")
+            + "Les bilans ChatGPT des jours concernés sont aussi effacés, avec leur preuve locale. Les sceaux et reçus, les originaux Apple et IA, les exports et les copies distantes ne sont pas supprimés."
+    }
+
     let model: DashboardViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var seconds = 600
@@ -15,7 +21,7 @@ import LocalHistoryCore
                 Text("La dernière heure").tag(3600)
                 Text("Tout l’historique local").tag(0)
             }.pickerStyle(.radioGroup)
-            Text("Supprime l’activité de la période et ses résumés locaux. Les appels et l’activité de développement des jours concernés sont effacés pour la journée entière. La note du jour n’est effacée qu’avec tout l’historique. Les données déjà envoyées restent conservées.")
+            Text(Self.what)
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             Divider()
             HStack {
@@ -31,7 +37,7 @@ import LocalHistoryCore
                 model.deleteDetails(since: seconds == 0 ? nil : Date().addingTimeInterval(-Double(seconds)))
                 dismiss()
             }
-        } message: { Text((seconds == 0 ? "Cette action est irréversible. Les verdicts et corrections du classement du travail sont aussi effacés. " : "Cette action est irréversible. ") + "Les bilans ChatGPT des jours concernés sont aussi effacés, avec leur preuve locale. Les sceaux et reçus, les originaux Apple et IA, les exports et les copies distantes ne sont pas supprimés.") }
+        } message: { Text(Self.warning(everything: seconds == 0)) }
     }
 }
 #endif

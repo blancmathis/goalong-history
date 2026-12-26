@@ -338,7 +338,7 @@ private struct AmbiancePlayer: View {
                     .id(source.id)
                 HStack(alignment: .center, spacing: 20) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(source.title).font(LHTheme.sheetTitleFont).tracking(-0.4).lineLimit(1)
+                        Text(source.title).font(.system(size: 22, weight: .bold)).tracking(-0.4).lineLimit(1)
                         Text(playing ? "En cours, \(AmbiancePageContent.kindLabel(source.kind))"
                                      : AmbiancePageContent.kindLabel(source.kind))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
@@ -395,7 +395,7 @@ private struct AmbianceOrchestraSetup: View {
                         // « Téléchargement… » only while bytes come down; before that, the orchestra waits to be installed.
                         // UI-15C (30): says what the user gets (sounds), not the pack's internal name.
                         Text(downloading ? "Téléchargement des sons…" : "Sons à télécharger")
-                            .font(LHTheme.sheetTitleFont).tracking(-0.4)
+                            .font(.system(size: 22, weight: .bold)).tracking(-0.4)
                         Group {
                             if case .downloading(let fraction) = pack.status {
                                 Text("\(GoalongUIFormat.percent(fraction * 100)) de \(size)")

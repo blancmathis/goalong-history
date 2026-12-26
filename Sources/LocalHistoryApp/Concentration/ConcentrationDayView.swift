@@ -37,7 +37,7 @@ import SwiftUI
             if controller.settings.dayGuideSettings.enabled,
                controller.settings.dayGuideSettings.introVersion < FocusDayGuideIntro.version {
                 HStack(alignment: .center, spacing: 14) {
-                    Text("Votre programme est prêt. Découvrez comment le suivre et l’ajuster.")
+                    Text(tu("Votre programme est prêt. Découvrez comment le suivre et l’ajuster."))
                         .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
@@ -80,11 +80,11 @@ import SwiftUI
     private var dayHeader: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
-                Text("Votre journée").font(.system(size: 22, weight: .semibold))
+                Text(tu("Votre journée")).font(.system(size: 22, weight: .semibold))
                 if let intention = FocusDayUI.clean(plan.intention) {
                     Text(intention).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 } else {
-                    Text(processes.isEmpty ? "L’action à suivre, puis la suite." : "Votre attention ici. Les processus avancent en parallèle.")
+                    Text(processes.isEmpty ? "L’action à suivre, puis la suite." : tu("Votre attention ici. Les processus avancent en parallèle."))
                         .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 }
             }
@@ -122,9 +122,9 @@ import SwiftUI
             standaloneTaskCard(item)
         } else if controller.currentSession == nil {
             VStack(alignment: .leading, spacing: 12) {
-                Text(plan.items.isEmpty ? "Que voulez-vous faire avancer ?" : "Les actions prévues sont terminées.")
+                Text(plan.items.isEmpty ? tu("Que voulez-vous faire avancer ?") : "Les actions prévues sont terminées.")
                     .font(.system(size: 17, weight: .semibold))
-                Text("Notez un résultat utile et la première action concrète. Le reste peut se préciser ensuite.")
+                Text(tu("Notez un résultat utile et la première action concrète. Le reste peut se préciser ensuite."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 Button("Ajouter une action") { addTask() }.buttonStyle(LHPrimaryButtonStyle())
                     .disabled(plan.items.count >= FocusPlan.maximumItems)
@@ -179,12 +179,12 @@ import SwiftUI
 
     private func agendaReminderSummary(_ agenda: FocusAgenda) -> String {
         guard controller.settings.dayGuideSettings.enabled else {
-            return "Programme consultable. Activez la journée guidée dans Réglages › Modules pour ses rappels et ajustements."
+            return tu("Programme consultable. Activez la journée guidée dans Réglages › Modules pour ses rappels et ajustements.")
         }
         guard controller.settings.dayGuideSettings.remindersEnabled else {
-            return "Rappels en pause. Votre programme reste visible."
+            return tu("Rappels en pause. Votre programme reste visible.")
         }
-        if agenda.guided { return "Les rappels suivent vos choix. Fermer un rappel ne termine pas l’action." }
+        if agenda.guided { return tu("Les rappels suivent vos choix. Fermer un rappel ne termine pas l’action.") }
         let exceptions = agenda.slots.filter { $0.reminder == .notify }.count
         if exceptions > 0 {
             return exceptions == 1 ? "Un seul créneau demande explicitement un rappel."
@@ -210,7 +210,7 @@ import SwiftUI
     }
 
     private var taskList: some View {
-        GoalongSection(title: processes.isEmpty ? "Actions du jour" : "Votre attention", subtitle: nil) {
+        GoalongSection(title: processes.isEmpty ? "Actions du jour" : tu("Votre attention"), subtitle: nil) {
             Button { addTask() } label: { Label("Ajouter", systemImage: "plus") }
                 .buttonStyle(LHQuietButtonStyle()).disabled(plan.items.count >= FocusPlan.maximumItems)
                 .accessibilityIdentifier("concentration-add-day-task")
@@ -304,7 +304,7 @@ import SwiftUI
     }
 
     private var parallelSection: some View {
-        GoalongSection(title: "En parallèle", subtitle: "Plusieurs processus peuvent avancer pendant votre action.") {
+        GoalongSection(title: "En parallèle", subtitle: tu("Plusieurs processus peuvent avancer pendant votre action.")) {
             Button { addProcess() } label: { Label("Ajouter", systemImage: "plus") }
                 .buttonStyle(LHQuietButtonStyle()).disabled(processes.count >= FocusPlan.maximumProcesses)
         } content: {
@@ -350,7 +350,7 @@ import SwiftUI
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(process.title).font(.system(size: 13, weight: .medium))
-                Text(FocusDayUI.clean(process.question) ?? "Ouvrez le contexte pour voir la question.")
+                Text(FocusDayUI.clean(process.question) ?? tu("Ouvrez le contexte pour voir la question."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText).lineLimit(4)
             }
             Spacer(minLength: 8)
@@ -405,7 +405,7 @@ import SwiftUI
     private func openContext(_ value: String?) {
         guard let value, let url = URL(string: value) else { return }
         if !GoalongWorkspaceOpenPolicy.open(url, purpose: .plannedContext) {
-            error = "Ce lien n’est pas pris en charge. Utilisez une adresse HTTPS ou l’adresse locale de Context Room."
+            error = tu("Ce lien n’est pas pris en charge. Utilisez une adresse HTTPS ou l’adresse locale de Context Room.")
         }
     }
 }
@@ -582,13 +582,13 @@ private struct FocusDayAgendaRow: View {
         FocusDaySheet(title: blocked ? "Le prochain geste" : isNew ? "Ajouter une action" : "Modifier l’action",
                       error: error, onCancel: { dismiss() }, onSave: save) {
             if blocked {
-                Text("La tâche peut rester difficile. Précisez un geste utile que vous pouvez commencer maintenant, puis ajustez la suite si nécessaire.")
+                Text(tu("La tâche peut rester difficile. Précisez un geste utile que vous pouvez commencer maintenant, puis ajustez la suite si nécessaire."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             }
             GoalongFormField(title: "Résultat à faire avancer") {
                 TextField("Ex. Publier la vidéo de présentation", text: $item.title).textFieldStyle(GoalongFieldStyle())
             }
-            GoalongFormField(title: "Prochaine action", detail: "Le geste concret à suivre quand vous commencez.") {
+            GoalongFormField(title: "Prochaine action", detail: tu("Le geste concret à suivre quand vous commencez.")) {
                 TextField("Ex. Enregistrer une première prise de l’introduction", text: optional(\.nextAction))
                     .textFieldStyle(GoalongFieldStyle())
             }
@@ -629,7 +629,7 @@ private struct FocusDayAgendaRow: View {
         item.title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         item.nextAction = FocusDayUI.clean(item.nextAction); item.doneWhen = FocusDayUI.clean(item.doneWhen)
         item.project = FocusDayUI.clean(item.project); item.contextURL = FocusDayUI.clean(item.contextURL)
-        guard item.valid else { error = "Vérifiez le titre, les textes et le lien de contexte."; return }
+        guard item.valid else { error = tu("Vérifiez le titre, les textes et le lien de contexte."); return }
         var updated = plan
         if isNew { updated.items.append(item) }
         else if let index = updated.items.firstIndex(where: { $0.id == item.id }) { updated.items[index] = item }
@@ -664,11 +664,11 @@ private struct FocusDayAgendaRow: View {
 
     var body: some View {
         FocusDaySheet(title: "Préparer la journée", error: error, width: 720, onCancel: { dismiss() }, onSave: save) {
-            Text("Des actions pour votre attention, des repères fixes pour les repas et la fin de journée. Les processus parallèles ne prennent pas un créneau chacun.")
+            Text(tu("Des actions pour votre attention, des repères fixes pour les repas et la fin de journée. Les processus parallèles ne prennent pas un créneau chacun."))
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             Toggle("Activer les rappels pour cet agenda", isOn: $agenda.guided)
             if !controller.settings.dayGuideSettings.enabled {
-                Text("La journée guidée est désactivée dans Réglages › Modules : rappels et ajustements automatiques sont suspendus. Vous pouvez préparer le programme ici.")
+                Text(tu("La journée guidée est désactivée dans Réglages › Modules : rappels et ajustements automatiques sont suspendus. Vous pouvez préparer le programme ici."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             } else if !controller.settings.dayGuideSettings.remindersEnabled {
@@ -677,7 +677,7 @@ private struct FocusDayAgendaRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if agenda.slots.isEmpty {
-                Text("Ajoutez les actions et les repères dont vous avez besoin.")
+                Text(tu("Ajoutez les actions et les repères dont vous avez besoin."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText).padding(.vertical, 8)
             } else {
                 ScrollView {
@@ -710,7 +710,7 @@ private struct FocusDayAgendaRow: View {
                         }
                     }
                     if newAgenda {
-                        Text("Ces heures sont facultatives. Choisissez-les pour limiter le placement des actions souples à votre propre plage de travail.")
+                        Text(tu("Ces heures sont facultatives. Choisissez-les pour limiter le placement des actions souples à votre propre plage de travail."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -718,9 +718,9 @@ private struct FocusDayAgendaRow: View {
                     Stepper("Rappels maximum par jour : \(agenda.reminderLimit)", value: $agenda.reminderLimit, in: 1...32)
                     VStack(alignment: .leading, spacing: 5) {
                         Toggle("Donner à Jev l’action en cours", isOn: $usePlanContext)
-                        Text("Si vous avez déjà consenti au service Jev, seuls le titre et la première action de la séance choisie lui seront transmis. Les questions des agents et la documentation restent exclues.")
+                        Text(tu("Si vous avez déjà consenti au service Jev, seuls le titre et la première action de la séance choisie lui seront transmis. Les questions des agents et la documentation restent exclues."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
-                        Text("Si l’action ne tient pas entière dans l’envoi, elle sera omise et Goalong vous l’indiquera.")
+                        Text(tu("Si l’action ne tient pas entière dans l’envoi, elle sera omise et Goalong vous l’indiquera."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     }
                     Toggle("Réutiliser les repères sans action liée les prochains jours", isOn: $repeatAnchors)
@@ -750,13 +750,13 @@ private struct FocusDayAgendaRow: View {
             agenda.slots[index].contextURL = FocusDayUI.instructions(agenda.slots[index].contextURL)
         }
         guard agenda.valid(forDay: plan.day, items: plan.items) else {
-            error = "Vérifiez les titres, les horaires, les liens et les consignes (1 200 caractères maximum). La fin doit suivre le début."
+            error = tu("Vérifiez les titres, les horaires, les liens et les consignes (1 200 caractères maximum). La fin doit suivre le début.")
             return
         }
         let template = agenda.repeatableTemplate
         // Check the repeated template before the first write, so a refusal never leaves a half-saved day.
         guard !repeatAnchors || template.validTemplate else {
-            error = "Les repères à répéter ne sont pas valides. Vérifiez leurs horaires et leurs consignes."
+            error = tu("Les repères à répéter ne sont pas valides. Vérifiez leurs horaires et leurs consignes.")
             return
         }
         var updated = plan; updated.agenda = agenda
@@ -805,7 +805,7 @@ private struct FocusDaySlotEditor: View {
                             .overlay(RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous).strokeBorder(LHTheme.controlBorder))
                             .accessibilityLabel("Consignes du créneau")
                         if (slot.instructions?.count ?? 0) > 1200 {
-                            Text("Raccourcissez les consignes à 1 200 caractères.").font(.system(size: 12)).foregroundStyle(LHTheme.warning)
+                            Text(tu("Raccourcissez les consignes à 1 200 caractères.")).font(.system(size: 12)).foregroundStyle(LHTheme.warning)
                         }
                     }
                     GoalongFormField(title: "Lien de contexte") {
@@ -883,7 +883,7 @@ private struct FocusDayTimeField: View {
     }
     var body: some View {
         FocusDaySheet(title: isNew ? "Suivre un processus" : "Modifier le suivi", error: error, onCancel: { dismiss() }, onSave: save) {
-            Text("Le suivi décrit un travail lancé dans son outil. Il ne lance pas un agent à votre place.")
+            Text(tu("Le suivi décrit un travail lancé dans son outil. Il ne lance pas un agent à votre place."))
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             GoalongFormField(title: "Travail attendu") {
                 TextField("Ex. Implémenter l’export vidéo", text: $process.title).textFieldStyle(GoalongFieldStyle())
@@ -915,7 +915,7 @@ private struct FocusDayTimeField: View {
         process.project = FocusDayUI.clean(process.project); process.agent = FocusDayUI.clean(process.agent)
         process.question = FocusDayUI.clean(process.question); process.contextURL = FocusDayUI.clean(process.contextURL)
         process.updatedAt = GoalongToday.now
-        guard process.valid else { error = "Vérifiez le titre, la question et le lien de contexte."; return }
+        guard process.valid else { error = tu("Vérifiez le titre, la question et le lien de contexte."); return }
         var updated = plan
         var processes = updated.processes ?? []
         if isNew { processes.append(process) }
@@ -941,21 +941,21 @@ private struct FocusDayTimeField: View {
     var body: some View {
         FocusDaySheet(title: process.title, error: error, saveTitle: "Enregistrer la réponse", onCancel: { dismiss() }, onSave: save) {
             Text(process.question ?? "Quelle décision faut-il transmettre ?").font(.system(size: 15))
-            GoalongTextArea(text: $answer, placeholder: "Votre réponse ou la décision à suivre", minHeight: 100)
+            GoalongTextArea(text: $answer, placeholder: tu("Votre réponse ou la décision à suivre"), minHeight: 100)
             Text("La réponse sera disponible dans Goalong. Le processus restera en attente jusqu’à ce que l’agent confirme sa reprise.")
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             if let context = process.contextURL, let url = URL(string: context) {
                 Button("Ouvrir le contexte") {
-                    if !GoalongWorkspaceOpenPolicy.open(url, purpose: .plannedContext) { error = "Ce lien n’est pas pris en charge. Utilisez une adresse HTTPS ou l’adresse locale de Context Room." }
+                    if !GoalongWorkspaceOpenPolicy.open(url, purpose: .plannedContext) { error = tu("Ce lien n’est pas pris en charge. Utilisez une adresse HTTPS ou l’adresse locale de Context Room.") }
                 }.buttonStyle(LHQuietButtonStyle())
             }
         }
     }
     private func save() {
-        guard let clean = FocusDayUI.clean(answer) else { error = "Écrivez une réponse avant de l’enregistrer."; return }
+        guard let clean = FocusDayUI.clean(answer) else { error = tu("Écrivez une réponse avant de l’enregistrer."); return }
         guard let latest = controller.plan.processes?.first(where: { $0.id == process.id }),
               latest.status == .waitingForYou, latest.question == process.question, latest.answer == process.answer else {
-            error = "Cette question a changé. Fermez cette fenêtre et rouvrez-la avant de répondre."
+            error = tu("Cette question a changé. Fermez cette fenêtre et rouvrez-la avant de répondre.")
             return
         }
         do { try controller.answerProcess(process.id, answer: clean); dismiss() }
@@ -1014,7 +1014,7 @@ enum FocusDayUI {
     }
     static func message(_ error: Error) -> String {
         if let failure = error as? FocusFailure, failure == .conflict || failure == .requestConflict {
-            return "Le plan a changé depuis l’ouverture. Fermez cet éditeur puis rouvrez-le pour retrouver la dernière version."
+            return tu("Le plan a changé depuis l’ouverture. Fermez cet éditeur puis rouvrez-le pour retrouver la dernière version.")
         }
         return FocusUIError.message(error)
     }

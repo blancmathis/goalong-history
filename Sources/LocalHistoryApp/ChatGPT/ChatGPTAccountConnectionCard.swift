@@ -43,10 +43,10 @@ struct ChatGPTAccountConnectionCard: View {
         switch runtime.connectionState {
         case .connected(let email, _): return email ?? "Compte connecté"
         case .checking: return "Vérification de la connexion…"
-        case .codexUnavailable: return "Cette version de Goalong ne peut pas se connecter à ChatGPT. Mettez Goalong à jour."
+        case .codexUnavailable: return tu("Cette version de Goalong ne peut pas se connecter à ChatGPT. Mettez Goalong à jour.")
         case .signedOut: return "Non connecté"
-        case .unsupportedCredentialMode: return "Utilisez une connexion ChatGPT, pas une clé API"
-        case .failed: return "Connexion non vérifiée, réessayez"
+        case .unsupportedCredentialMode: return tu("Utilisez une connexion ChatGPT, pas une clé API")
+        case .failed: return tu("Connexion non vérifiée, réessayez")
         }
     }
     @ViewBuilder private var actions: some View {

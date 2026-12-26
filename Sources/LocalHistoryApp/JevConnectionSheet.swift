@@ -14,15 +14,15 @@ import SwiftUI
             Text("Connexion à Jev").font(LHTheme.sheetTitleFont)
                 .accessibilityAddTraits(.isHeader)
             // UI-15B (5): the opening sentence says what Jev does before asking for its key.
-            Text(monitor.hasKey ? "Jev vous rappelle votre projet quand il repère une distraction. Une clé est enregistrée sur ce Mac : vous pouvez la remplacer ou la supprimer."
-                                : "Jev vous rappelle votre projet quand il repère une distraction. Ajoutez votre clé d’accès pour le connecter.")
+            Text(monitor.hasKey ? tu("Jev vous rappelle votre projet quand il repère une distraction. Une clé est enregistrée sur ce Mac : vous pouvez la remplacer ou la supprimer.")
+                                : tu("Jev vous rappelle votre projet quand il repère une distraction. Ajoutez votre clé d’accès pour le connecter."))
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Clé d’accès Jev").font(.callout.weight(.medium))
             SecureField("", text: $key)
                 .labelsHidden()
                 .textFieldStyle(GoalongFieldStyle())
-                .goalongPlaceholder("Collez votre clé", isEmpty: key.isEmpty)
+                .goalongPlaceholder(tu("Collez votre clé"), isEmpty: key.isEmpty)
                 .accessibilityLabel("Clé d’accès Jev")
                 .accessibilityIdentifier("jev-api-key")
             Text("L’usage est facturé par TypeSafe, le fournisseur de Jev ; enregistrer une clé n’autorise aucun envoi.")
@@ -70,7 +70,7 @@ import SwiftUI
                 monitor.removeKey(); keyError = monitor.error
             }
         } message: {
-            Text("Jev ne pourra plus rien analyser sans une nouvelle clé. Votre historique et vos autres réglages restent inchangés.")
+            Text(tu("Jev ne pourra plus rien analyser sans une nouvelle clé. Votre historique et vos autres réglages restent inchangés."))
         }
     }
 }

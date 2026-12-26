@@ -16,7 +16,7 @@ import LocalHistoryCore
         if let controller = runtime.controller {
             BlockingPageContent(controller: controller, onOpenLists: onOpenLists)
         } else {
-            GoalongModuleOffNote(module: .blocking, text: "Le programme bloque vos listes à heures fixes.")
+            GoalongModuleOffNote(module: .blocking, text: tu("Le programme bloque vos listes à heures fixes."))
         }
     }
 }
@@ -47,7 +47,7 @@ import LocalHistoryCore
                 VStack(alignment: .leading, spacing: LHTheme.sectionSpacing) {
                     VStack(alignment: .leading, spacing: 22) {
                         HStack(alignment: .center) {
-                            Text("Bloquez vos listes maintenant ou à heures fixes, verrous compris.")
+                            Text(tu("Bloquez vos listes maintenant ou à heures fixes, verrous compris."))
                                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                             Spacer(minLength: 12)
                             BlockingProtectionPill(controller: controller)
@@ -73,7 +73,7 @@ import LocalHistoryCore
                     if controller.lists.isEmpty {
                         // The empty state carries its own way out: a list made here opens in its editor.
                         HStack(spacing: 12) {
-                            GoalongNote("Aucune liste pour l’instant. Créez-en une ici ou dans Distractions.", symbol: "list.bullet")
+                            GoalongNote(tu("Aucune liste pour l’instant. Créez-en une ici ou dans Distractions."), symbol: "list.bullet")
                             Button {
                                 let list = BlockList(name: "Ma liste", sites: [], apps: [])
                                 controller.save(list)
@@ -95,7 +95,7 @@ import LocalHistoryCore
                     }
                     if !controller.lists.isEmpty {
                         GoalongSection(title: "Semaine",
-                                       subtitle: "Glissez sur un jour, ou utilisez son bouton +, pour programmer un blocage. Cliquez une plage pour la changer.") {
+                                       subtitle: tu("Glissez sur un jour, ou utilisez son bouton +, pour programmer un blocage. Cliquez une plage pour la changer.")) {
                             BlockingWeekEditor(controller: controller, now: now)
                         }
                     }
@@ -292,7 +292,7 @@ struct BlockingStopRequest: Identifiable {
         switch block.lock {
         case .locked: words = "Verrouillé jusqu’à \(BlockingFormat.endTime(block.end))"
         case .password: words = "Protégé par mot de passe jusqu’à \(BlockingFormat.endTime(block.end))"
-        case .typing: words = "Difficile à arrêter jusqu’à \(BlockingFormat.endTime(block.end))"
+        case .typing: words = tu("Difficile à arrêter jusqu’à \(BlockingFormat.endTime(block.end))")
         case .free: words = "Bloqué jusqu’à \(BlockingFormat.endTime(block.end))"
         }
         let lists = block.listIDs.compactMap(controller.list)
@@ -619,10 +619,10 @@ struct BlockingMeter: View {
     /// Why a click came too late, in the words of the chosen span: a duration has no end time to change.
     nonisolated static func refusal(_ span: Span, freeze: Bool) -> String {
         switch (span, freeze) {
-        case (.minutes, false): return "Ce blocage serait déjà fini. Relancez-le."
-        case (.until, false): return "L’heure de fin est passée. Choisissez une autre heure."
-        case (.minutes, true): return "Le blocage de tout le Mac durerait moins de 5 min. Relancez-le."
-        case (.until, true): return "Le blocage de tout le Mac durerait moins de 5 min. Choisissez une autre heure."
+        case (.minutes, false): return tu("Ce blocage serait déjà fini. Relancez-le.")
+        case (.until, false): return tu("L’heure de fin est passée. Choisissez une autre heure.")
+        case (.minutes, true): return tu("Le blocage de tout le Mac durerait moins de 5 min. Relancez-le.")
+        case (.until, true): return tu("Le blocage de tout le Mac durerait moins de 5 min. Choisissez une autre heure.")
         }
     }
 
@@ -1009,10 +1009,10 @@ struct BlockingLockExplainer: View {
     private var level: Int { lock.strength + 1 }
     private var defaultText: String {
         switch lock {
-        case .free: return "Vous pouvez arrêter à tout moment."
-        case .typing: return "Pour arrêter, recopiez un texte de 120 caractères."
+        case .free: return tu("Vous pouvez arrêter à tout moment.")
+        case .typing: return tu("Pour arrêter, recopiez un texte de 120 caractères.")
         case .password:
-            return "Pour arrêter, il faut \(passwordName.map { "le mot de passe « \($0) »" } ?? "le mot de passe de blocage"). Confiez-le à un proche."
+            return tu("Pour arrêter, il faut \(passwordName.map { "le mot de passe « \($0) »" } ?? "le mot de passe de blocage"). Confiez-le à un proche.")
         case .locked: return "Goalong ne propose aucun moyen d’arrêter avant la fin."
         }
     }
@@ -1171,7 +1171,7 @@ struct BlockingLockExplainer: View {
         guard protection.level != .strict else { return nil }
         switch protection.guardian {
         case .failed(let reason): return reason
-        case .awaitingApproval: return "Autorisez \(PermissionSetupCopy.macOSListName()) dans \(LoginItemsPanel.path)."
+        case .awaitingApproval: return tu("Autorisez \(PermissionSetupCopy.macOSListName()) dans \(LoginItemsPanel.path).")
         case .running, .notInstalled: return nil
         }
     }
@@ -1194,9 +1194,9 @@ struct BlockingLockExplainer: View {
     /// Why the start button is off, or nil when it is on.
     static func startHint(wholeMac: Bool, frozen: Bool, hasLists: Bool, anySelected: Bool, needsPassword: Bool) -> String? {
         if wholeMac { return frozen ? "Tout le Mac est déjà bloqué." : nil }
-        if !hasLists { return "Créez une liste, ou choisissez « Tout le Mac »." }
-        if !anySelected { return "Choisissez au moins une liste." }
-        if needsPassword { return "Choisissez d’abord un mot de passe de blocage." }
+        if !hasLists { return tu("Créez une liste, ou choisissez « Tout le Mac ».") }
+        if !anySelected { return tu("Choisissez au moins une liste.") }
+        if needsPassword { return tu("Choisissez d’abord un mot de passe de blocage.") }
         return nil
     }
 
@@ -1238,7 +1238,7 @@ struct BlockingLockExplainer: View {
     private var loginItemsButton: AnyView {
         AnyView(Button("Ouvrir Réglages Système…") { SMAppService.openSystemSettingsLoginItems() }
             .buttonStyle(LHSecondaryButtonStyle()).controlSize(.small)
-            .help("Autorisez \(PermissionSetupCopy.macOSListName()) dans \(LoginItemsPanel.path).")
+            .help(tu("Autorisez \(PermissionSetupCopy.macOSListName()) dans \(LoginItemsPanel.path)."))
             .accessibilityIdentifier("blocking-open-login-items"))
     }
 
@@ -1324,7 +1324,7 @@ struct BlockingTypingChallengeSheet: View {
                         .textFieldStyle(GoalongFieldStyle(textFont: .monospaced14))
                         // The hint is not text to copy: system font, not the monospaced font of the field.
                         .overlay(alignment: .leading) { placeholder }
-                        .accessibilityLabel("Recopiez ici")
+                        .accessibilityLabel(tu("Recopiez ici"))
                         .accessibilityIdentifier("blocking-typing-field")
                     HStack(spacing: 10) {
                         BlockingMeter(fraction: Double(matched) / Double(max(1, text.count))).frame(width: 160)
@@ -1348,7 +1348,7 @@ struct BlockingTypingChallengeSheet: View {
 
     @ViewBuilder private var placeholder: some View {
         if typed.isEmpty {
-            Text("Recopiez ici").font(.system(size: 14)).foregroundStyle(LHTheme.tertiaryText)
+            Text(tu("Recopiez ici")).font(.system(size: 14)).foregroundStyle(LHTheme.tertiaryText)
                 .padding(.leading, 11).allowsHitTesting(false).accessibilityHidden(true)
         }
     }

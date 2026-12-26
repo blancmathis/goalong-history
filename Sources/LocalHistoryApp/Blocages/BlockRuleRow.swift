@@ -93,7 +93,7 @@ enum BlockRuleSwitchAction {
             return nil
         }
         let ids = blockIDs(rule, blocking: blocking)
-        guard let blocking, let first = ids.first else { return "Le blocage n’a pas encore commencé. Réessayez dans un instant." }
+        guard let blocking, let first = ids.first else { return tu("Le blocage n’a pas encore commencé. Réessayez dans un instant.") }
         switch (stop, proof) {
         case (.free, _): ids.forEach { blocking.stop($0) }
         case (.typing, .typed(let typed, _)):
@@ -204,9 +204,9 @@ enum BlockRuleSentence {
         case .password: stop = "Pour l’arrêter, il faudra \(passwordName.map { "le mot de passe « \($0) »" } ?? "le mot de passe")."
         case .locked:
             if trigger == .session, let end = session?.end {
-                stop = "Vous ne pourrez pas l’arrêter avant \(BlockingFormat.deadline(end, now: now))."
+                stop = tu("Vous ne pourrez pas l’arrêter avant \(BlockingFormat.deadline(end, now: now)).")
             } else {
-                stop = "Vous ne pourrez pas l’arrêter pendant ses horaires."
+                stop = tu("Vous ne pourrez pas l’arrêter pendant ses horaires.")
             }
         }
         let pauses = lock == .locked && draft.pause != nil ? " Les pauses du budget restent permises, sans pause en plus." : ""

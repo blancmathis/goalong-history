@@ -67,7 +67,7 @@ final class GoalongSiteAnalysisModel: ObservableObject {
                 self.busy = false
                 switch result {
                 case .success(let selected): self.request = selected
-                case .failure: self.error = "Cette demande est invalide ou ne peut pas être lue en sécurité. Choisissez le fichier JSON téléchargé depuis le site, de 256 Kio maximum."
+                case .failure: self.error = tu("Cette demande est invalide ou ne peut pas être lue en sécurité. Choisissez le fichier JSON téléchargé depuis le site, de 256 Kio maximum.")
                 }
             }
         }
@@ -75,7 +75,7 @@ final class GoalongSiteAnalysisModel: ObservableObject {
 
     func connect() {
         guard !busy, consent() else {
-            error = "Activez d’abord « Autoriser les analyses » dans Réglages › Analyse ChatGPT."
+            error = tu("Activez d’abord « Autoriser les analyses » dans Réglages › Analyse ChatGPT.")
             return
         }
         let id = begin()
@@ -103,7 +103,7 @@ final class GoalongSiteAnalysisModel: ObservableObject {
                     self.connected = true
                     self.accountLabel = "ChatGPT connecté" + (account.displayPlan.map { ", \($0)" } ?? "")
                 }
-            } catch { self.fail(id, "La connexion ChatGPT n’a pas abouti. Vérifiez que Codex est installé et à jour, puis réessayez.") }
+            } catch { self.fail(id, tu("La connexion ChatGPT n’a pas abouti. Vérifiez que Codex est installé et à jour, puis réessayez.")) }
         }
     }
 
@@ -123,13 +123,13 @@ final class GoalongSiteAnalysisModel: ObservableObject {
                     self.reviewed = false
                     self.accountLabel = "ChatGPT déconnecté de cette fonction"
                 }
-            } catch { self.fail(id, "La déconnexion n’a pas abouti. Réessayez avant de fermer cette fenêtre.") }
+            } catch { self.fail(id, tu("La déconnexion n’a pas abouti. Réessayez avant de fermer cette fenêtre.")) }
         }
     }
 
     func analyze() {
         guard !busy, let selected = request, reviewed, connected, consent() else {
-            error = "Vérifiez la demande, la connexion ChatGPT et votre autorisation avant de lancer l’analyse."
+            error = tu("Vérifiez la demande, la connexion ChatGPT et votre autorisation avant de lancer l’analyse.")
             return
         }
         let id = begin()
@@ -156,9 +156,9 @@ final class GoalongSiteAnalysisModel: ObservableObject {
                     self.summary = draft.summary
                     self.outcomes = draft.outcomes.joined(separator: "\n")
                     self.hasDraft = true
-                    self.status = "Brouillon prêt. Relisez-le avant de l’exporter ; rien n’a été envoyé au site."
+                    self.status = tu("Brouillon prêt. Relisez-le avant de l’exporter ; rien n’a été envoyé au site.")
                 }
-            } catch { self.fail(id, "L’analyse n’a pas abouti. Vérifiez la connexion, les limites du compte et la disponibilité de GPT-5.6 Luna High dans Codex. Aucun brouillon n’a été enregistré ni envoyé.") }
+            } catch { self.fail(id, tu("L’analyse n’a pas abouti. Vérifiez la connexion, les limites du compte et la disponibilité de GPT-5.6 Luna High dans Codex. Aucun brouillon n’a été enregistré ni envoyé.")) }
         }
     }
 
@@ -313,16 +313,16 @@ struct GoalongSiteAnalysisSheet: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Goalong utilise votre abonnement ChatGPT sur ce Mac pour expliquer une demande du site. Vos identifiants ne sont pas transmis au site Goalong.")
+            Text(tu("Goalong utilise votre abonnement ChatGPT sur ce Mac pour expliquer une demande du site. Vos identifiants ne sont pas transmis au site Goalong."))
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             // UI-15B (29): the prerequisites are three numbered steps, each with its own action.
             GoalongSettingsList(title: "") {
                 stepRow(1, title: "Autoriser", done: allowed,
-                        detail: allowed ? "Les analyses sont autorisées dans Réglages › Analyse ChatGPT."
-                                        : "Activez « Autoriser les analyses » une fois, dans Réglages.") {
+                        detail: allowed ? tu("Les analyses sont autorisées dans Réglages › Analyse ChatGPT.")
+                                        : tu("Activez « Autoriser les analyses » une fois, dans Réglages.")) {
                     if !allowed {
-                        Button("Ouvrir Réglages › Analyse ChatGPT") { model.cancel(); onOpenSettings?() }
+                        Button(GoalongNewInterface.current ? "Ouvrir Réglages" : "Ouvrir Réglages › Analyse ChatGPT") { model.cancel(); onOpenSettings?() }
                             .modifier(GoalongMainActionStyle(primary: nextStep == .allow))
                     }
                 }
@@ -351,7 +351,7 @@ struct GoalongSiteAnalysisSheet: View {
                 }
             }
             if let selected = model.request {
-                Text("Vérifiez les données qui seront envoyées").font(.headline)
+                Text(tu("Vérifiez les données qui seront envoyées")).font(.headline)
                 Text("Ce fichier est la seule source de cette analyse. Les archives locales, conversations, notes et données Strava ne sont pas ajoutées.")
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -363,7 +363,7 @@ struct GoalongSiteAnalysisSheet: View {
                 .background(LHTheme.pageBackground, in: RoundedRectangle(cornerRadius: 8))
                 Toggle("J’autorise l’envoi des seules données affichées à ChatGPT pour cette analyse", isOn: $model.reviewed)
                     .disabled(model.busy)
-                Text("GPT-5.6 Luna, High, utilisation décomptée selon votre compte ChatGPT. La disponibilité et les limites dépendent de votre abonnement.")
+                Text(tu("GPT-5.6 Luna, High, utilisation décomptée selon votre compte ChatGPT. La disponibilité et les limites dépendent de votre abonnement."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Analyser avec ChatGPT", action: model.analyze)
@@ -372,14 +372,14 @@ struct GoalongSiteAnalysisSheet: View {
             }
             if model.hasDraft {
                 Divider()
-                Text("Relisez votre brouillon").font(.headline)
+                Text(tu("Relisez votre brouillon")).font(.headline)
                 TextField("Titre", text: $model.title).textFieldStyle(GoalongFieldStyle())
                 GoalongTextArea(text: $model.summary, minHeight: 150)
                     .accessibilityLabel("Résumé du brouillon")
                 Text("Résultats à retenir, un par ligne").font(.system(size: 12))
                 GoalongTextArea(text: $model.outcomes, minHeight: 80)
                     .accessibilityLabel("Résultats du brouillon")
-                Text("Le fichier exporté contiendra uniquement votre récap. Aucune mesure ni vérification n’est créée. Importez-le ensuite sur le site ; vos règles de partage s’y appliqueront.")
+                Text(tu("Le fichier exporté contiendra uniquement votre récap. Aucune mesure ni vérification n’est créée. Importez-le ensuite sur le site ; vos règles de partage s’y appliqueront."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Exporter le brouillon…", action: exportDraft).buttonStyle(LHPrimaryButtonStyle())
@@ -396,10 +396,10 @@ struct GoalongSiteAnalysisSheet: View {
     }
 
     private var connectDetail: String {
-        if model.connected { return "Votre compte ChatGPT sert seulement à cette analyse." }
+        if model.connected { return tu("Votre compte ChatGPT sert seulement à cette analyse.") }
         if !allowed { return "Possible après l’autorisation." }
-        if !codexInstalled { return "Installez d’abord Codex, en bas de cette fenêtre." }
-        return "La page de connexion officielle s’ouvre dans votre navigateur."
+        if !codexInstalled { return tu("Installez d’abord Codex, en bas de cette fenêtre.") }
+        return tu("La page de connexion officielle s’ouvre dans votre navigateur.")
     }
 
     private var chooseDetail: String {
@@ -457,10 +457,10 @@ struct GoalongSiteAnalysisSheet: View {
                 guard response == .OK, let file = panel.url else { return }
                 do {
                     try GoalongSiteAnalysisExportWriter.write(data, to: file)
-                    model.status = "Brouillon exporté. Vous pouvez maintenant l’importer sur le site."
+                    model.status = tu("Brouillon exporté. Vous pouvez maintenant l’importer sur le site.")
                 } catch { model.error = "Le brouillon n’a pas pu être enregistré dans le fichier choisi." }
             }
-        } catch { model.error = "Vérifiez les limites : titre 160 caractères, résumé 3 000 caractères, et 12 résultats de 300 caractères maximum." }
+        } catch { model.error = tu("Vérifiez les limites : titre 160 caractères, résumé 3 000 caractères, et 12 résultats de 300 caractères maximum.") }
     }
 }
 

@@ -55,10 +55,10 @@ import LocalHistoryCore
         func message(appName: String) -> String {
             switch self {
             case .ready: return "L’accès nécessaire est disponible."
-            case .accessibility: return "Autorisez \(appName) dans Confidentialité et sécurité → Accessibilité, puis revenez dans Goalong pour terminer. Vos réglages de partage sont inchangés."
-            case .inputMonitoring: return "Autorisez \(appName) dans Réglages Système → Surveillance de l’entrée, puis revenez ici pour vérifier l’accès."
-            case .fullDiskAccess: return "Autorisez \(appName) dans Confidentialité et sécurité → Accès complet au disque. Si macOS le propose, choisissez Quitter et rouvrir : Goalong reviendra à cette étape. Vous pouvez continuer sans cette source."
-            case .screenTimeSetup: return "Aucune donnée Temps d’écran n’est encore disponible. Activez « Activité des apps et des sites web » dans Temps d’écran de macOS, puis vérifiez à nouveau."
+            case .accessibility: return tu("Autorisez \(appName) dans Confidentialité et sécurité → Accessibilité, puis revenez dans Goalong pour terminer. Vos réglages de partage sont inchangés.")
+            case .inputMonitoring: return tu("Autorisez \(appName) dans Réglages Système → Surveillance de l’entrée, puis revenez ici pour vérifier l’accès.")
+            case .fullDiskAccess: return tu("Autorisez \(appName) dans Confidentialité et sécurité → Accès complet au disque. Si macOS le propose, choisissez Quitter et rouvrir : Goalong reviendra à cette étape. Vous pouvez continuer sans cette source.")
+            case .screenTimeSetup: return tu("Aucune donnée Temps d’écran n’est encore disponible. Activez « Activité des apps et des sites web » dans Temps d’écran de macOS, puis vérifiez à nouveau.")
             case .unavailable(let message): return message
             }
         }
@@ -68,11 +68,11 @@ import LocalHistoryCore
         var accessExplanation: String {
             switch self {
             case .localComputerHistory:
-                return "Pour construire votre historique, Goalong a besoin de l’accès Accessibilité afin de reconnaître l’app et la fenêtre utilisées. L’accès aux entrées lui permet de compter les interactions sans enregistrer ce que vous tapez. Tout reste sur ce Mac ; l’analyse et l’envoi au site se règlent séparément."
+                return tu("Pour construire votre historique, Goalong a besoin de l’accès Accessibilité afin de reconnaître l’app et la fenêtre utilisées. L’accès aux entrées lui permet de compter les interactions sans enregistrer ce que vous tapez. Tout reste sur ce Mac ; l’analyse et l’envoi au site se règlent séparément.")
             case .appleScreenTime:
-                return "Pour afficher le temps passé dans vos apps, Goalong lit les fichiers Temps d’écran d’Apple. macOS les protège par l’accès complet au disque, une autorisation large que vous contrôlez dans Réglages Système."
+                return tu("Pour afficher le temps passé dans vos apps, Goalong lit les fichiers Temps d’écran d’Apple. macOS les protège par l’accès complet au disque, une autorisation large que vous contrôlez dans Réglages Système.")
             case .aiConversations:
-                return "Goalong doit lire les dossiers de conversations choisis pour afficher votre historique IA local. Le contenu des conversations reste dans ses fichiers d’origine."
+                return tu("Goalong doit lire les dossiers de conversations choisis pour afficher votre historique IA local. Le contenu des conversations reste dans ses fichiers d’origine.")
             default: return "Goalong a besoin d’accéder à cette source pour afficher son activité."
             }
         }
@@ -97,7 +97,7 @@ import LocalHistoryCore
                         .elapsedMS: .number((ProcessInfo.processInfo.systemUptime - started) * 1000)
                     ])
                     guard !invalidated else {
-                        completion(.unavailable("Les autorisations ont changé pendant la vérification. Réessayez ; aucun nouvel accès n’a été confirmé."))
+                        completion(.unavailable(tu("Les autorisations ont changé pendant la vérification. Réessayez ; aucun nouvel accès n’a été confirmé.")))
                         return
                     }
                     if result == .ready {
@@ -112,9 +112,9 @@ import LocalHistoryCore
 
         private static func probe(_ capability: GoalongCapability) -> SourceAccessStatus {
             guard !PermissionManager.shared.isRepairInProgress else {
-                return .unavailable("Une réparation d’autorisation est en cours. Patientez, puis choisissez « Vérifier l’accès ».")
+                return .unavailable(tu("Une réparation d’autorisation est en cours. Patientez, puis choisissez « Vérifier l’accès »."))
             }
-            guard !GoalongGlobalPause.isPaused() else { return .unavailable("Pause globale : reprenez Goalong pour vérifier cet accès.") }
+            guard !GoalongGlobalPause.isPaused() else { return .unavailable(tu("Pause globale : reprenez Goalong pour vérifier cet accès.")) }
             switch capability {
             case .localComputerHistory:
                 return computerHistoryAccess(PermissionManager.activationStatus(), inputTapCreationFailed: PermissionManager.shared.inputTapCreationFailed)
@@ -123,18 +123,18 @@ import LocalHistoryCore
                 case .available: return .ready
                 case .permissionRequired: return .fullDiskAccess
                 case .noData: return .screenTimeSetup
-                case .unavailable: return .unavailable("La source Apple n’a pas pu être ouverte. Vérifiez Temps d’écran dans Réglages Système, puis réessayez.")
+                case .unavailable: return .unavailable(tu("La source Apple n’a pas pu être ouverte. Vérifiez Temps d’écran dans Réglages Système, puis réessayez."))
                 }
             case .aiConversations:
                 // Only validate folders the person has already selected; do not discover or scan transcripts.
                 guard let store = try? AgentActivityStore(rootDirectory: AppPaths.agentActivityDirectory) else {
-                    return .unavailable("Les réglages des conversations n’ont pas pu être ouverts. Réessayez avant d’activer cette source.")
+                    return .unavailable(tu("Les réglages des conversations n’ont pas pu être ouverts. Réessayez avant d’activer cette source."))
                 }
                 for folder in store.loadConfiguration().watchedFolders where folder.isEnabled {
                     let descriptor = folder.path.withCString { Darwin.open($0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
                     if descriptor >= 0 { Darwin.close(descriptor) }
                     else if errno == EPERM || errno == EACCES { return .fullDiskAccess }
-                    else { return .unavailable("Un dossier de conversations choisi est introuvable. Vérifiez son emplacement dans Réglages → Enregistrement → Choisir les dossiers de conversations…, puis réessayez.") }
+                    else { return .unavailable(tu("Un dossier de conversations choisi est introuvable. Vérifiez son emplacement dans Réglages → Enregistrement → Choisir les dossiers de conversations…, puis réessayez.")) }
                 }
                 return .ready
             default: return .ready
@@ -146,7 +146,7 @@ import LocalHistoryCore
         static func computerHistoryAccess(_ status: PermissionStatus, inputTapCreationFailed: Bool = false) -> SourceAccessStatus {
             // A generic/self-window read is not authorization. The manager accepts
             // only TCC preflight or a protected read proven to target another process.
-            guard !status.observationPending else { return .unavailable("La vérification est encore en cours. Aucun nouvel accès n’a été confirmé ; réessayez.") }
+            guard !status.observationPending else { return .unavailable(tu("La vérification est encore en cours. Aucun nouvel accès n’a été confirmé ; réessayez.")) }
             guard !status.accessibilityProbeDenied,
                   status.accessibilityPreflight || status.accessibilityCrossProcessProbe else { return .accessibility }
             // Accessibility can permit a listen-only tap, but a failed input path
@@ -214,7 +214,7 @@ import LocalHistoryCore
                 self.generation += 1
                 self.checking = false
                 self.completedCheckCount += 1
-                let message = "La vérification d’accès n’a pas abouti. Rien n’a été activé. Relancez Goalong puis réessayez."
+                let message = tu("La vérification d’accès n’a pas abouti. Rien n’a été activé. Relancez Goalong puis réessayez.")
                 self.feedback = message
                 if self.result == nil { self.result = .unavailable(message) }
             }
@@ -241,7 +241,7 @@ import LocalHistoryCore
                     return
                 }
                 guard self.store.set(capability, enabled: true, surface: surface) else {
-                    self.result = .unavailable("Votre choix n’a pas pu être enregistré. Rien n’a été activé. Réessayez.")
+                    self.result = .unavailable(tu("Votre choix n’a pas pu être enregistré. Rien n’a été activé. Réessayez."))
                     return
                 }
                 self.completed = true
@@ -365,7 +365,7 @@ import LocalHistoryCore
             )) { Button("OK", role: .cancel) {} } message: { Text(accessIssue ?? "") }
             .alert("Modification non enregistrée", isPresented: $saveFailed) {
                 Button("OK", role: .cancel) {}
-            } message: { Text("La source est toujours activée. Essayez de la désactiver à nouveau.") }
+            } message: { Text(tu("La source est toujours activée. Essayez de la désactiver à nouveau.")) }
         }
         private var sourceSwitch: some View {
             Toggle(isOn: Binding(
@@ -388,7 +388,7 @@ import LocalHistoryCore
             // A valid macOS permission must not bypass the initial recording choice.
             if capability == .localComputerHistory && !GoalongRecordingSetup.hasReviewedChoices() {
                 guard recordingModel != nil else {
-                    accessIssue = "Ouvrez Enregistrement pour confirmer les détails à conserver avant d’activer le suivi."
+                    accessIssue = tu("Ouvrez Enregistrement pour confirmer les détails à conserver avant d’activer le suivi.")
                     return
                 }
                 continueAfterRecordingReview = false
@@ -408,7 +408,7 @@ import LocalHistoryCore
                     do { try prepare() }
                     catch { accessIssue = "Les réglages n’ont pas pu être enregistrés : \(GoalongUserFacingError.message(error))"; return }
                     if !consents.set(capability, enabled: true, surface: surface) {
-                        accessIssue = "Ce réglage n’a pas pu être enregistré. Réessayez."
+                        accessIssue = tu("Ce réglage n’a pas pu être enregistré. Réessayez.")
                     }
                 } else {
                     activationStatus = status
@@ -427,7 +427,7 @@ import LocalHistoryCore
                 // A ready check must reach the memory too, or a second identical loss stays filtered.
                 guard SourceAccessAlertMemory.shared.shouldAlert(capability, status) else { return }
                 activationStatus = status
-                accessIssue = status.message + " Votre choix de source est inchangé. Aucune nouvelle donnée tant que l’accès ne fonctionne pas."
+                accessIssue = status.message + tu(" Votre choix de source est inchangé. Aucune nouvelle donnée tant que l’accès ne fonctionne pas.")
             }
         }
     }
@@ -486,8 +486,8 @@ import LocalHistoryCore
                         if ready {
                             // The header already says « Accès disponible »: one title per sheet (UI-60).
                             Text(GoalongCapabilityConsentStore.shared.isEnabled(capability)
-                                 ? "Votre choix de source est inchangé. Vous pouvez revenir à votre historique."
-                                 : "Activez cette source pour terminer. Vos préférences d’enregistrement, exclusions et choix de partage restent inchangés.")
+                                 ? tu("Votre choix de source est inchangé. Vous pouvez revenir à votre historique.")
+                                 : tu("Activez cette source pour terminer. Vos préférences d’enregistrement, exclusions et choix de partage restent inchangés."))
                                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -513,7 +513,7 @@ import LocalHistoryCore
                                     .background(LHTheme.warning.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                                     .accessibilityIdentifier("source-access-unavailable")
                             } else if openedSettings && !flow.checking {
-                                Label(needsRestart ? "Relancez Goalong pour appliquer l’accès, puis terminez ici." : "En attente de macOS. Nouvelle vérification à votre retour.",
+                                Label(needsRestart ? tu("Relancez Goalong pour appliquer l’accès, puis terminez ici.") : tu("En attente de macOS. Nouvelle vérification à votre retour."),
                                       systemImage: needsRestart ? "arrow.clockwise.circle" : "clock")
                                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                                     .accessibilityIdentifier("source-access-check-result")
@@ -599,9 +599,9 @@ import LocalHistoryCore
         private func recordingChoicesReady() -> Bool {
             guard capability == .localComputerHistory,
                   !GoalongCapabilityConsentStore.shared.isEnabled(capability),
-                  !GoalongRecordingSetup.hasReviewedChoices() else { return true }
+                  !GoalongRecordingSetup.hasReviewedChoices(defaults: defaults) else { return true }
             guard recordingModel != nil else {
-                restartError = "Confirmez les détails d’enregistrement depuis les réglages avant d’activer ce suivi."
+                restartError = tu("Confirmez les détails d’enregistrement depuis les réglages avant d’activer ce suivi.")
                 return false
             }
             showingRecordingReview = true
@@ -695,7 +695,7 @@ import LocalHistoryCore
                             Text(capability.accessExplanation).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                             Text(status.message).font(.system(size: 13))
                             if status.isMacPermission { PermissionRecoveryView(status: status, capability: capability) }
-                            Text("Votre choix de source est inchangé. Un accès manquant ne signifie pas une absence d’activité.")
+                            Text(tu("Votre choix de source est inchangé. Un accès manquant ne signifie pas une absence d’activité."))
                                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             HStack(spacing: 12) {
                                 if status.hasSettingsAction {
@@ -727,7 +727,7 @@ import LocalHistoryCore
             // The explanation is the switch's own label: no second, floating title.
             SourceActivationToggle(capability: .localComputerHistory, activateButtonTitle: "Activer…") {
                 GoalongEmptyState(title: "L’enregistrement est désactivé", kind: .needsPermission,
-                    message: "Activez l’enregistrement local pour afficher cette chronologie. Goalong vous explique et vérifie d’abord les accès macOS nécessaires.")
+                    message: tu("Activez l’enregistrement local pour afficher cette chronologie. Goalong vous explique et vérifie d’abord les accès macOS nécessaires."))
                     // « Activer… » follows the sentence at 24 pt, as on the « Temps d’écran Apple » page (UI-13B).
                     .padding(.bottom, -24)
             }

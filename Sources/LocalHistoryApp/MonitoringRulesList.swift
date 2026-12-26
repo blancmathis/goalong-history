@@ -52,8 +52,8 @@
                             symbol: "switch.2",
                             title: snapshotStore.snapshot.trackedUsage.isEmpty ? "Aucune app ni aucun site pour l’instant" : "Aucun résultat",
                             message: snapshotStore.snapshot.trackedUsage.isEmpty
-                                ? "Laissez Goalong actif : chaque app et site observé apparaîtra ici avec son propre réglage."
-                                : "Essayez une autre recherche ou un autre filtre."
+                                ? tu("Laissez Goalong actif : chaque app et site observé apparaîtra ici avec son propre réglage.")
+                                : tu("Essayez une autre recherche ou un autre filtre.")
                         )
                         .frame(minHeight: 320)
                     }
@@ -238,7 +238,7 @@
                     return MonitoringState(
                         enabled: false,
                         editable: false,
-                        help: "Exclu par la règle « \(parent) » : modifiez-la dans Réglages."
+                        help: tu("Exclu par la règle « \(parent) » : modifiez-la dans Réglages.")
                     )
                 }
                 return MonitoringState(

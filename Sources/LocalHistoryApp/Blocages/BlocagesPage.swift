@@ -316,9 +316,9 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     static let protectionSubtitle = "Ce qui empêche de contourner un blocage."
     static let redSafetyTitle = "Secours de l’écran rouge"
     /// The empty list of rules: the rule of Jev stays under it, so it says « autre » (T-050 point 15).
-    static let noRuleText = "Aucune autre règle. Partez d’un modèle, ou de « Nouvelle règle » : toujours, à des horaires, ou le temps d’une séance."
+    nonisolated static var noRuleText: String { tu("Aucune autre règle. Partez d’un modèle, ou de « Nouvelle règle » : toujours, à des horaires, ou le temps d’une séance.") }
 
-    static var continuityOffText: String { "Goalong se relance s’il est forcé à quitter. Pour retirer ce service, activez \(GoalongPageName.blocking)." }
+    nonisolated static var continuityOffText: String { tu("Goalong se relance s’il est forcé à quitter. Pour retirer ce service, activez \(GoalongPageName.blocking).") }
     /// The member said « OK » to the reopening (installed Goalong only, never the gallery or a test).
     static var continuityRunsWithModuleOff: Bool {
         GoalongGuardGate.continuityAllowed && GuardContinuityConsent.isGiven(GuardConsent.standardDefaults)
@@ -863,7 +863,7 @@ private struct BlocagesRuleRow: View {
     var body: some View {
         GoalongSection(title: "Séances") {
             if modules.isEnabled(.concentration), runtime.error != nil {
-                GoalongNote("Concentration n’a pas pu démarrer. Vos données restent intactes.", tone: .warning)
+                GoalongNote(tu("Concentration n’a pas pu démarrer. Vos données restent intactes."), tone: .warning)
                     .accessibilityIdentifier("blocages-sessions-failed")
             } else {
                 VStack(alignment: .leading, spacing: 12) {

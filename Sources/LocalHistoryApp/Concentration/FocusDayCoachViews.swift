@@ -19,7 +19,7 @@ import SwiftUI
             if settings.provider == .chatGPT {
                 chatGPTChoices
             } else {
-                Text("Utilisez votre agent dans Claude Code ou T3 pour lire et mettre à jour Goalong par son CLI. Goalong ne récupère aucun identifiant Claude et ne lance aucun appel en arrière-plan.")
+                Text(tu("Utilisez votre agent dans Claude Code ou T3 pour lire et mettre à jour Goalong par son CLI. Goalong ne récupère aucun identifiant Claude et ne lance aucun appel en arrière-plan."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
             Toggle("Afficher le conseil à la demande", isOn: binding(\.enabled))
@@ -35,7 +35,7 @@ import SwiftUI
     private var chatGPTChoices: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !consents.isEnabled(.chatGPTAnalysis) {
-                Text("Pour l’utiliser, connectez votre compte et autorisez les analyses dans Réglages › Analyse ChatGPT.")
+                Text(tu("Pour l’utiliser, connectez votre compte et autorisez les analyses dans Réglages › Analyse ChatGPT."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
             HStack(spacing: 12) {
@@ -66,7 +66,7 @@ import SwiftUI
             } else if let effort = settings.reasoningEffort {
                 Text("Effort choisi : \(effortName(effort))").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
-            Text("Commencez par un effort faible pour un bilan simple. Un effort plus élevé peut consommer davantage ; aucun modèle de remplacement n’est choisi automatiquement.")
+            Text(tu("Commencez par un effort faible pour un bilan simple. Un effort plus élevé peut consommer davantage ; aucun modèle de remplacement n’est choisi automatiquement."))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             Stepper("Au maximum \(settings.dailyCallLimit) demande\(settings.dailyCallLimit > 1 ? "s" : "") par jour",
                     value: binding(\.dailyCallLimit), in: 1...6)
@@ -78,7 +78,7 @@ import SwiftUI
             Toggle("Horaires et état des plages", isOn: binding(\.includeAgenda)).toggleStyle(.goalongSwitch)
             Toggle("Titres et état des processus parallèles", isOn: binding(\.includeProcesses)).toggleStyle(.goalongSwitch)
             Toggle("Note du bilan du jour", isOn: binding(\.includeReview)).toggleStyle(.goalongSwitch)
-            Text("Les masquages d’Analyse ChatGPT s’appliquent. L’historique du Mac, les documents et les conversations des agents ne sont pas inclus. Vous vérifiez l’aperçu avant chaque demande.")
+            Text(tu("Les masquages d’Analyse ChatGPT s’appliquent. L’historique du Mac, les documents et les conversations des agents ne sont pas inclus. Vous vérifiez l’aperçu avant chaque demande."))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -134,14 +134,14 @@ import SwiftUI
                         }
                     }
                     if settings.provider == .externalAgent {
-                        Text("Votre agent peut préparer la suite, coordonner plusieurs processus et tenir l’agenda à jour.")
+                        Text(tu("Votre agent peut préparer la suite, coordonner plusieurs processus et tenir l’agenda à jour."))
                             .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                         Button(copied ? "Consigne copiée" : "Copier la consigne pour mon agent") {
                             copied = GoalongClipboardWriter.copy(Self.externalInstructions)
                             copyFailed = !copied
                         }.buttonStyle(LHSecondaryButtonStyle()).accessibilityIdentifier("focus-coach-external-copy")
                         if copyFailed {
-                            Text("La consigne n’a pas pu être copiée. Réessayez.")
+                            Text(tu("La consigne n’a pas pu être copiée. Réessayez."))
                                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         }
                     } else {
@@ -161,7 +161,7 @@ import SwiftUI
                             }
                         }
                         if runtime.usage?.remaining == 0 {
-                            Text("Le quota de conseils est atteint. Votre agenda et ses rappels restent disponibles.")
+                            Text(tu("Le quota de conseils est atteint. Votre agenda et ses rappels restent disponibles."))
                                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         }
                         if let error = runtime.error { GoalongNote(error, tone: .warning, onDismiss: runtime.clearError) }
@@ -192,7 +192,7 @@ import SwiftUI
             Text("\(value.model) · \(value.reasoningEffort)" + (value.tokens.map { " · \($0) tokens rapportés" } ?? " · usage non communiqué"))
                 .font(.system(size: 10)).foregroundStyle(LHTheme.secondaryText)
             if value.planRevision != controller.plan.effectiveRevision {
-                Text("Le plan a évolué depuis cette demande. Vérifiez que le conseil convient encore.")
+                Text(tu("Le plan a évolué depuis cette demande. Vérifiez que le conseil convient encore."))
                     .font(.system(size: 11)).foregroundStyle(LHTheme.secondaryText)
             }
             Text("Proposition à examiner ; l’agenda n’a pas été modifié.")
@@ -215,7 +215,7 @@ import SwiftUI
     let onSend: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Vérifiez ce qui sera envoyé").font(LHTheme.sheetTitleFont)
+            Text(tu("Vérifiez ce qui sera envoyé")).font(LHTheme.sheetTitleFont)
             if let value = runtime.preview {
                 Text("\(value.settings.model ?? "") · \(value.settings.reasoningEffort ?? "") · \(value.characterCount) caractères")
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
@@ -227,7 +227,7 @@ import SwiftUI
                 Text("Une seule demande. Le compteur conserve les demandes envoyées, même si elles échouent ou sont arrêtées. Les limites de réponse ne constituent pas un plafond exact de tokens de raisonnement.")
                     .font(.system(size: 11)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Le contexte a changé. Fermez cette fenêtre et préparez un nouvel aperçu.")
+                Text(tu("Le contexte a changé. Fermez cette fenêtre et préparez un nouvel aperçu."))
             }
             HStack {
                 Button("Annuler", action: onClose).buttonStyle(LHSecondaryButtonStyle()).keyboardShortcut(.cancelAction)

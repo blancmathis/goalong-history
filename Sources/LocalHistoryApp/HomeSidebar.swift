@@ -140,7 +140,7 @@ struct HomeSidebar: View {
                 }
             }
             .buttonStyle(HomeMenuButtonStyle(selected: false, compact: compact, height: 28))
-            .help("Revenir à l’ancienne interface (Réglages › Affichage)")
+            .help("Revenir à l’ancienne interface (Réglages › Agent et confort)")
             .accessibilityLabel("Revenir à l’ancienne interface")
             .accessibilityIdentifier("home-menu-old-interface")
         }
@@ -151,9 +151,9 @@ struct HomeSidebar: View {
         if !consents.isEnabled(.localComputerHistory) { return ("Ouvrir les réglages d’enregistrement", { model.openRecordingSettings() }) }
         let runtime = runtimeStore.runtime
         if runtime.state == .permissionsMissing || runtime.state == .inputTapUnavailable {
-            return ("Ouvrir Réglages › Permissions", { model.openSettingsPane(.permissions) })
+            return ("Ouvrir Réglages › Ce Mac", { model.openSettingsPane(.permissions) })
         }
-        if runtime.storageFailure != nil { return ("Ouvrir Réglages › Stockage", { model.openSettingsPane(.storage) }) }
+        if runtime.storageFailure != nil { return ("Ouvrir Réglages › Ce Mac", { model.openSettingsPane(.storage) }) }
         return ("Ouvrir \(GoalongPageName.trends)", { model.selectSection(.overview) })
     }
 

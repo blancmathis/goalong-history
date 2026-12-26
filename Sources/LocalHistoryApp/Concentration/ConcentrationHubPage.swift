@@ -91,7 +91,7 @@ struct ConcentrationHubHeader: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: LHTheme.sectionSpacing) {
-                Text("Ce qui vous distrait. Une séance, un engagement ou le programme bloque ces listes.")
+                Text(tu("Ce qui vous distrait. Une séance, un engagement ou le programme bloque ces listes."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 if let controller = runtime.controller {
                     BlockingListsSection(controller: controller, now: now ?? GoalongToday.now, editing: $editingList)
@@ -159,7 +159,7 @@ struct ConcentrationHubHeader: View {
                     // The action sits under its text, in the same style as « Nouvelle liste » (R-99).
                     VStack(alignment: .leading, spacing: 10) {
                         Text(store.context.procrastination.isEmpty
-                             ? "Aucun exemple pour l’instant. Essayez : « faire défiler le fil de X », « regarder des vidéos de divertissement »."
+                             ? tu("Aucun exemple pour l’instant. Essayez : « faire défiler le fil de X », « regarder des vidéos de divertissement ».")
                              : store.context.procrastination)
                             .foregroundStyle(store.context.procrastination.isEmpty ? LHTheme.secondaryText : LHTheme.text)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
@@ -250,14 +250,14 @@ struct ConcentrationHubHeader: View {
         Group {
             if let current = latest() {
                 GoalongSection(title: "Après « \(current.session.intent) »",
-                               subtitle: "Jev a vu ces distractions pendant la séance. Rien n’est ajouté sans votre clic.") {
+                               subtitle: tu("Jev a vu ces distractions pendant la séance. Rien n’est ajouté sans votre clic.")) {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(current.items.enumerated()), id: \.element.id) { index, item in
                             if index > 0 { Rectangle().fill(LHTheme.separator).frame(height: 1) }
                             row(item, session: current.session.id)
                         }
                         if blocking.controller == nil {
-                            Text("Activez \(GoalongPageName.blocking) pour les ajouter à une liste.")
+                            Text(tu("Activez \(GoalongPageName.blocking) pour les ajouter à une liste."))
                                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).padding(.top, 8)
                         }
                         if let error { GoalongNote(error, tone: .warning).padding(.top, 8) }

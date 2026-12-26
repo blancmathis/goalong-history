@@ -273,7 +273,7 @@ import AppleScreenTime
 
             guard Self.hasValidSparkleConfiguration(in: .main) else {
                 requiresSignedBuild = true
-                statusMessage = "Cette version ne peut pas se mettre à jour toute seule. Installez la version Community une fois : les mises à jour suivantes seront automatiques."
+                statusMessage = tu("Cette version ne peut pas se mettre à jour toute seule. Installez la version Community une fois : les mises à jour suivantes seront automatiques.")
                 return
             }
 
@@ -291,7 +291,7 @@ import AppleScreenTime
             } catch {
                 SupportDiagnostics.shared.failure(error, component: .updates)
                 updaterController = nil
-                statusMessage = "Le module de mise à jour n’a pas pu démarrer (\(Self.errorSummary(error))). Téléchargez la dernière version depuis la page des versions."
+                statusMessage = tu("Le module de mise à jour n’a pas pu démarrer (\(Self.errorSummary(error))). Téléchargez la dernière version depuis la page des versions.")
                 return
             }
 
@@ -574,10 +574,10 @@ import AppleScreenTime
 
         /// Plain-language cause for the most common update failures; codes stay in the journal.
         /// The numeric code stays in the support log (`recordCheckResult`), never in the sentence.
-        static let unknownErrorSummary = "erreur inconnue ; réessayez plus tard"
+        nonisolated static var unknownErrorSummary: String { tu("erreur inconnue ; réessayez plus tard") }
 
-        static let diskFullSummary = "le disque est plein ; libérez de l’espace puis réessayez"
-        static let cannotWriteSummary = "la mise à jour n’a pas pu être écrite sur le disque ; vérifiez l’espace libre puis réessayez"
+        nonisolated static var diskFullSummary: String { tu("le disque est plein ; libérez de l’espace puis réessayez") }
+        nonisolated static var cannotWriteSummary: String { tu("la mise à jour n’a pas pu être écrite sur le disque ; vérifiez l’espace libre puis réessayez") }
 
         /// Below this much free space an install or unpack failure is reported as a full disk: Sparkle's
         /// installer runs in another process and often reports a bare installation error without ENOSPC.
@@ -595,7 +595,7 @@ import AppleScreenTime
                 case NSURLErrorTimedOut: return "le serveur n’a pas répondu à temps"
                 case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorCannotConnectToHost:
                     return "le serveur des mises à jour est injoignable"
-                default: return "problème de réseau ; réessayez plus tard"
+                default: return tu("problème de réseau ; réessayez plus tard")
                 }
             }
             if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError, underlying.domain == NSURLErrorDomain {
@@ -616,7 +616,7 @@ import AppleScreenTime
                 case SUError.installationCanceledError.rawValue:
                     return "l’installation n’a pas abouti ; la version actuelle est conservée"
                 case SUError.runningFromDiskImageError.rawValue:
-                    return "Goalong est ouvert depuis l’image disque ; glissez-le d’abord dans Applications"
+                    return tu("Goalong est ouvert depuis l’image disque ; glissez-le d’abord dans Applications")
                 case SUError.installationWriteNoPermissionError.rawValue:
                     return "macOS n’autorise pas Goalong à remplacer l’app dans Applications"
                 default: return Self.unknownErrorSummary
@@ -773,7 +773,7 @@ import AppleScreenTime
             if let error, !Self.isNoUpdateResult(error) {
                 let hadPendingRequest = presentationState.hasPendingRequest
                 presentationState.cancelPendingRequest()
-                statusMessage = "La vérification n’a pas abouti : \(Self.errorSummary(error)). Votre version actuelle continue de fonctionner."
+                statusMessage = tu("La vérification n’a pas abouti : \(Self.errorSummary(error)). Votre version actuelle continue de fonctionner.")
                 recordCheckResult(.failed, error: error)
                 if hadPendingRequest && updateCheck != .updates {
                     // A click that was queued behind a background check must still get a visible

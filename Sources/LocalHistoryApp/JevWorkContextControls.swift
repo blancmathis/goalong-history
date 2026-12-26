@@ -52,7 +52,7 @@ import LocalHistoryCore
                 // Only meaningful once there are examples to weigh against missing criteria.
                 if !store.context.hasProductivityCriteria,
                    !(editing || store.context.isEmpty ? procrastination : store.context.procrastination).isEmpty {
-                    GoalongNote("Sans critères de travail, vos exemples hors travail n’autorisent pas automatiquement les autres usages. Le lien avec votre travail peut rester indéterminé.")
+                    GoalongNote(tu("Sans critères de travail, vos exemples hors travail n’autorisent pas automatiquement les autres usages. Le lien avec votre travail peut rester indéterminé."))
                 }
                 if let message = error ?? store.error { GoalongNote(message, tone: .warning) }
             }
@@ -95,7 +95,7 @@ import LocalHistoryCore
             VStack(alignment: .leading, spacing: 4) {
                 Text("Ma définition du travail").font(LHTheme.cardTitleFont).accessibilityAddTraits(.isHeader)
                 Text(store.context.isEmpty || editing
-                     ? "Avec vos mots. Chaque rubrique est facultative : une phrase précise suffit pour commencer."
+                     ? tu("Avec vos mots. Chaque rubrique est facultative : une phrase précise suffit pour commencer.")
                      : GoalongPageName.choose("Appliquée à Activité et à Jev.", "Appliquée au Journal et à Jev."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
@@ -111,7 +111,7 @@ import LocalHistoryCore
         VStack(alignment: .leading, spacing: 20) {
             header
             if prefilledFromLegacy {
-                GoalongNote("Pré-rempli avec vos anciens choix Travail / Hors travail par app. Précisez à quoi sert chaque app, puis enregistrez.",
+                GoalongNote(tu("Pré-rempli avec vos anciens choix Travail / Hors travail par app. Précisez à quoi sert chaque app, puis enregistrez."),
                             symbol: "wand.and.stars", tone: .privacy)
             }
             sectionLabel("Travail", mark: LHTheme.workData)
@@ -120,7 +120,7 @@ import LocalHistoryCore
             field("Applications et sites utiles", hint: "Ex. Xcode et GitHub pour Goalong. YouTube seulement pour le cours Swift choisi.",
                   text: $applications, identifier: "monitoring-work-apps")
             field("Contenus et usages qui comptent comme travail",
-                  detail: "Précisez l’usage plutôt que l’app : c’est ce que vous y faites qui compte.",
+                  detail: tu("Précisez l’usage plutôt que l’app : c’est ce que vous y faites qui compte."),
                   hint: "Ex. Documentation Swift, recherches liées à mes projets, e-mails clients, rédaction de posts Goalong.",
                   text: $content, identifier: "monitoring-work-content")
             sectionLabel("Hors travail", mark: LHTheme.otherData).padding(.top, 8)
@@ -128,7 +128,7 @@ import LocalHistoryCore
                   detail: "Des exemples clairs, pas une liste complète.", help: procrastinationText,
                   hint: "Ex. Faire défiler le fil « Pour vous » de X, regarder des vidéos de divertissement, comparer des achats sans lien avec mes projets.",
                   text: $procrastination, identifier: "monitoring-procrastination")
-            GoalongNote("Ces critères restent sur ce Mac. Si le classement est activé, Enregistrer autorise leur envoi au classement automatique (ChatGPT). Si Jev est activé, Enregistrer envoie aussi vos critères et exemples hors travail à TypeSafe, son fournisseur. N’y mettez aucune information sensible.",
+            GoalongNote(tu("Ces critères restent sur ce Mac. Si le classement est activé, Enregistrer autorise leur envoi au classement automatique (ChatGPT). Si Jev est activé, Enregistrer envoie aussi vos critères et exemples hors travail à TypeSafe, son fournisseur. N’y mettez aucune information sensible."),
                         tone: .privacy)
             HStack(spacing: 10) {
                 if draftBytes > 0 { budget }
@@ -150,7 +150,7 @@ import LocalHistoryCore
                 .accessibilityIdentifier("monitoring-save-goals")
             }
             if draftBytes > JevWorkContext.maximumBytes {
-                GoalongNote("Description trop longue : les quatre rubriques partagent le même budget. Raccourcissez les exemples pour garder des analyses compactes.",
+                GoalongNote(tu("Description trop longue : les quatre rubriques partagent le même budget. Raccourcissez les exemples pour garder des analyses compactes."),
                             tone: .warning)
             }
         }
@@ -179,7 +179,7 @@ import LocalHistoryCore
                 summaryRow("Hors travail") {
                     if store.context.procrastination.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Aucun exemple ajouté. Sans exemple, le classement automatique s’appuie sur votre définition du travail ; Jev repère toujours les autres distractions.")
+                            Text(tu("Aucun exemple ajouté. Sans exemple, le classement automatique s’appuie sur votre définition du travail ; Jev repère toujours les autres distractions."))
                                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
                             Button("Ajouter mes exemples") { loadDraft(); editing = true }
                                 .controlSize(.small).accessibilityIdentifier("monitoring-add-procrastination")
@@ -204,7 +204,7 @@ import LocalHistoryCore
         .accessibilityAddTraits(.isHeader)
     }
     private var procrastinationText: String {
-        "Des exemples clairs, pas une liste complète. Jev continue de repérer les autres distractions. Un usage qui correspond clairement à un exemple prime sur une autorisation générale ; précisez l’usage plutôt que seulement le site."
+        tu("Des exemples clairs, pas une liste complète. Jev continue de repérer les autres distractions. Un usage qui correspond clairement à un exemple prime sur une autorisation générale ; précisez l’usage plutôt que seulement le site.")
     }
     private func saveDraft() {
         do {

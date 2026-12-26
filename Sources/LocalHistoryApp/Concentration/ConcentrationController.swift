@@ -759,7 +759,7 @@ struct FocusPanel: Equatable {
         catch { return }
         for mark in marks { onLimitMark?(mark) }
         let mark = marks.last!
-        showPanel(.init(kind: .limit, text: mark.kind == "endOfDay" ? "Fin de journée — votre limite." : "\(mark.kind == "weekly" ? settings.limits.weeklyHours ?? 0 : settings.limits.dailyHours ?? 0) h \(mark.usesActiveTime ? "d’activité (sans définition du travail)" : "de travail") — votre limite."))
+        showPanel(.init(kind: .limit, text: mark.kind == "endOfDay" ? tu("Fin de journée — votre limite.") : tu("\(mark.kind == "weekly" ? settings.limits.weeklyHours ?? 0 : settings.limits.dailyHours ?? 0) h \(mark.usesActiveTime ? "d’activité (sans définition du travail)" : "de travail") — votre limite.")))
     }
     func refresh() {
         acceptBootClockCorrection()

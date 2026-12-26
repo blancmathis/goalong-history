@@ -17,7 +17,7 @@
             let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
             shape.fill(fill)
                 .overlay(shape.strokeBorder(increased ? LHTheme.strongSeparator
-                                            : highlighted ? LHTheme.controlBorder : LHTheme.separator, lineWidth: 1))
+                                            : highlighted ? LHTheme.controlEdge : LHTheme.separator, lineWidth: 1))
         }
     }
 
@@ -269,7 +269,7 @@
                 }
                 .overlay {
                     shape.strokeBorder(focused ? LHTheme.accent
-                                       : contrast == .increased || hovered ? LHTheme.strongSeparator : LHTheme.controlBorder,
+                                       : contrast == .increased || hovered ? LHTheme.controlEdgeHover : LHTheme.controlEdge,
                                        lineWidth: focused ? 1.5 : 1)
                         .allowsHitTesting(false)
                 }
@@ -451,6 +451,7 @@
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.colorSchemeContrast) private var contrast
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.goalongNewLook) private var newLook
         @State private var hovered = false
 
         private var trackFill: Color {
@@ -467,14 +468,42 @@
             isOn ? LHTheme.pageBackground : LHTheme.switchKnob
         }
 
-        func makeBody(configuration: Configuration) -> some View {
+        @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+            if newLook { pill(configuration) } else { squared(configuration) }
+        }
+
+        /// The switch of the mock-up: a capsule and a round knob, no line around it but with Increase Contrast.
+        private func pill(_ configuration: Configuration) -> some View {
+            let width: CGFloat = small ? 30 : 34, height: CGFloat = small ? 18 : 20, knob = height - 4
+            let stretch: CGFloat = configuration.isPressed && !reduceMotion ? 3 : 0
+            return ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule(style: .continuous).fill(trackFill)
+                if contrast == .increased { Capsule(style: .continuous).strokeBorder(LHTheme.strongSeparator, lineWidth: 1) }
+                Capsule(style: .continuous).fill(knobFill).shadow(color: HomeTheme.shadow, radius: 1, y: 1)
+                    .overlay {
+                        if !isEnabled {
+                            Image(systemName: "lock.fill").font(.system(size: small ? 7 : 8, weight: .bold))
+                                .foregroundStyle(isOn ? LHTheme.secondaryText : LHTheme.switchLock).accessibilityHidden(true)
+                        }
+                    }
+                    .frame(width: knob + stretch, height: knob).padding(.horizontal, 2)
+            }
+            .frame(width: width, height: height)
+            .overlay { Capsule(style: .continuous).strokeBorder(isFocused ? LHTheme.accent : .clear, lineWidth: 2).padding(-3) }
+            .contentShape(Capsule())
+            .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : LHTheme.press, value: configuration.isPressed)
+            .animation(reduceMotion ? nil : LHTheme.hover, value: hovered)
+        }
+
+        private func squared(_ configuration: Configuration) -> some View {
             let width: CGFloat = small ? 30 : 36, height: CGFloat = small ? 18 : 22
             let knob = height - 6
             let radius = height * 0.32
             let track = RoundedRectangle(cornerRadius: radius, style: .continuous)
             // The knob stretches toward its destination while pressed, like a finger pushing it.
             let stretch: CGFloat = configuration.isPressed && !reduceMotion ? 4 : 0
-            ZStack(alignment: isOn ? .trailing : .leading) {
+            return ZStack(alignment: isOn ? .trailing : .leading) {
                 track.fill(trackFill)
                 if !isOn || contrast == .increased {
                     // The off track keeps a solid ≥ 3:1 edge (WCAG 1.4.11), locked or not: never dashed (T-043 R-9).
@@ -686,7 +715,7 @@
             }
             .padding(2)
             .background(LHTheme.insetBackground, in: RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous).strokeBorder(LHTheme.controlBorder))
+            .overlay(RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous).strokeBorder(LHTheme.controlEdge))
             .fixedSize(horizontal: !fills, vertical: true)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(label)
@@ -902,7 +931,7 @@
             content
                 .background(LHTheme.controlBackground, in: RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous)
-                    .strokeBorder(contrast == .increased ? LHTheme.strongSeparator : LHTheme.controlBorder))
+                    .strokeBorder(contrast == .increased ? LHTheme.controlEdgeHover : LHTheme.controlEdge))
         }
     }
 
@@ -923,8 +952,8 @@
                     .padding(.horizontal, 6).padding(.vertical, 3)
                     .frame(minHeight: 28)
                     .background(LHTheme.fieldBackground, in: shape)
-                    .overlay(shape.strokeBorder(contrast == .increased || hovered ? LHTheme.strongSeparator
-                                                : LHTheme.controlBorder).allowsHitTesting(false))
+                    .overlay(shape.strokeBorder(contrast == .increased || hovered ? LHTheme.controlEdgeHover
+                                                : LHTheme.controlEdge).allowsHitTesting(false))
                     .opacity(isEnabled ? 1 : 0.55)
                     .onHover { hovered = $0 }
             }

@@ -87,7 +87,7 @@ struct GoalongDetailHeader: View {
                 .help(backHelp)
                 .accessibilityIdentifier("activity-detail-back")
             if let title {
-                Text(title).font(LHTheme.sheetTitleFont).tracking(-0.4)
+                Text(title).font(.system(size: 22, weight: .bold)).tracking(-0.4)
                     .accessibilityAddTraits(.isHeader).accessibilityIdentifier(titleIdentifier)
             }
         }

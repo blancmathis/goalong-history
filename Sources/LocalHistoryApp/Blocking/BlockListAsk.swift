@@ -33,7 +33,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         var text: String {
             (["\(requester) demande de modifier la liste « \(listName) ».", lines.map { "• " + $0 }.joined(separator: "\n"),
               "Plus faible : " + weaker,
-              "Entrez \(passwordWords) pour accepter. « Refuser » ne change rien."]).joined(separator: "\n\n")
+              tu("Entrez \(passwordWords) pour accepter. « Refuser » ne change rien.")]).joined(separator: "\n\n")
         }
     }
     private enum Outcome { case applied(Data), failed(GoalongFocusError) }
@@ -180,7 +180,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         expire()
         guard let ask = pending, ask.id == id, ask.outcome == nil else { return nil }
         guard let controller = ask.controller else { finish(ask, .failed(.storageFailed), pause: false); return nil }
-        guard !password.isEmpty else { return show(ask, "Entrez le mot de passe.") }
+        guard !password.isEmpty else { return show(ask, tu("Entrez le mot de passe.")) }
         var request = ask.request
         request.flags.insert("--password-stdin"); request.secret = Data(password.utf8)
         defer { request.wipeSecret() }
@@ -192,7 +192,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
             return show(ask, BlockingPasswordHelp.wrongMessage(remaining: controller.lastWrongPasswordRemaining ?? 0,
                                                                lead: "Mot de passe incorrect : rien n’a changé"))
         } catch GoalongFocusError.passwordWait {
-            return show(ask, "Trop d’essais : rien n’a changé. Réessayez après l’attente, ou refusez.")
+            return show(ask, tu("Trop d’essais : rien n’a changé. Réessayez après l’attente, ou refusez."))
         } catch {
             finish(ask, .failed(error as? GoalongFocusError ?? .storageFailed), pause: false)
             return nil

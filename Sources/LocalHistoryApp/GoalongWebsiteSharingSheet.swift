@@ -98,7 +98,7 @@ import LocalHistoryQueryCLI
         GoalongSettingsGroup(title: "Destination") {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(connected ? "Votre compte Goalong" : "Compte non relié").font(.system(size: 14, weight: .medium))
+                    Text(connected ? tu("Votre compte Goalong") : "Compte non relié").font(.system(size: 14, weight: .medium))
                     Text(connected ? (URL(string: origin)?.host ?? "Connexion enregistrée") : "La connexion du compte ne transmet aucune activité.")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 }
@@ -109,7 +109,7 @@ import LocalHistoryQueryCLI
                     .modifier(GoalongMainActionStyle(primary: !connected && model.preview == nil))
             }
             if connected {
-                Text("Visibilité : vos règles du site s’appliquent après l’envoi.")
+                Text(tu("Visibilité : vos règles du site s’appliquent après l’envoi."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
         }
@@ -192,7 +192,7 @@ import LocalHistoryQueryCLI
             } else {
                 // UI-11A (4): one note says why nothing can be chosen; the footer stays silent.
                 // UI-15B (4): the glyph carries the warning colour, the sentence stays in ink (GoalongNote, UI-16A).
-                GoalongNote(model.error ?? "Aucune donnée disponible pour cette journée. Choisissez une autre date.",
+                GoalongNote(model.error ?? tu("Aucune donnée disponible pour cette journée. Choisissez une autre date."),
                             tone: model.error != nil ? .warning : .neutral)
                     .accessibilityIdentifier("sharing-error")
                 if model.error == GoalongWebsiteSharingModel.screenTimeOffMessage {
@@ -219,7 +219,7 @@ import LocalHistoryQueryCLI
     private var applicationChoices: some View {
         VStack(alignment: .leading, spacing: 10) {
             if availableApps.count > 5 { GoalongSearchField("Rechercher une application…", text: $appSearch) }
-            if availableApps.isEmpty { Text("Choisissez un appareil disposant de données.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText) }
+            if availableApps.isEmpty { Text(tu("Choisissez un appareil disposant de données.")).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText) }
             HStack {
                 Button("Sélectionner les résultats") {
                     model.draft.applicationIDs.formUnion(availableApps.filter { appSearch.isEmpty || $0.name.localizedStandardContains(appSearch) }.map(\.id))
@@ -373,7 +373,7 @@ struct GoalongSharingSelector: View {
             if !absent.isEmpty {
                 GoalongDisclosureGroup("\(absent.count) choix enregistrés absents de cette journée") {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Ils restent autorisés pour les prochains envois s’ils réapparaissent. Retirez ceux que vous ne souhaitez plus autoriser.")
+                        Text(tu("Ils restent autorisés pour les prochains envois s’ils réapparaissent. Retirez ceux que vous ne souhaitez plus autoriser."))
                             .font(.caption).foregroundStyle(LHTheme.secondaryText)
                         ForEach(absent, id: \.self) { id in
                             HStack {
@@ -387,7 +387,7 @@ struct GoalongSharingSelector: View {
                 }.font(.caption)
             }
             if visible.isEmpty {
-                Text(items.isEmpty ? "Aucun élément enregistré pour cette sélection." : "Aucun résultat. Essayez un autre nom.")
+                Text(items.isEmpty ? "Aucun élément enregistré pour cette sélection." : tu("Aucun résultat. Essayez un autre nom."))
                     .font(.callout).foregroundStyle(LHTheme.secondaryText).padding(.vertical, 8)
             } else {
                 ScrollView {

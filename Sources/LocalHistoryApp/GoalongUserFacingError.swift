@@ -10,24 +10,24 @@ protocol GoalongFrenchDescribable {
 enum GoalongUserFacingError {
     static let genericMessage = "Une erreur inattendue s’est produite."
 
-    static let unreadableFileMessage = "Un fichier de Goalong est illisible. Réessayez ; si cela continue, ouvrez l’aide."
+    nonisolated static var unreadableFileMessage: String { tu("Un fichier de Goalong est illisible. Réessayez ; si cela continue, ouvrez l’aide.") }
 
     /// History storage errors (events, semantic context, derived files): no English, no private path (T-045 H2-01).
     static let unsafeHistoryPathMessage =
-        "Goalong a refusé de modifier un dossier ou un fichier de l’historique qui n’est pas sûr (lien ou élément remplacé). Si cela continue, ouvrez l’aide."
-    static let historyChangedMessage = "L’historique a changé pendant l’opération. Réessayez."
-    static let historyIOMessage = "Goalong n’a pas pu lire ou écrire son historique. Vérifiez l’espace disque, puis réessayez."
-    static let historyDiskFullMessage = "Le disque est plein : Goalong n’a pas pu modifier son historique. Libérez de l’espace, puis réessayez."
+        tu("Goalong a refusé de modifier un dossier ou un fichier de l’historique qui n’est pas sûr (lien ou élément remplacé). Si cela continue, ouvrez l’aide.")
+    nonisolated static var historyChangedMessage: String { tu("L’historique a changé pendant l’opération. Réessayez.") }
+    nonisolated static var historyIOMessage: String { tu("Goalong n’a pas pu lire ou écrire son historique. Vérifiez l’espace disque, puis réessayez.") }
+    nonisolated static var historyDiskFullMessage: String { tu("Le disque est plein : Goalong n’a pas pu modifier son historique. Libérez de l’espace, puis réessayez.") }
     static let historyAccessDeniedMessage =
-        "macOS a refusé l’accès à un fichier de l’historique de Goalong. Réessayez ; si cela continue, ouvrez l’aide."
+        tu("macOS a refusé l’accès à un fichier de l’historique de Goalong. Réessayez ; si cela continue, ouvrez l’aide.")
     static let invalidPeriodMessage = "La période choisie est invalide."
-    static let tooManySelectedMessage = "Trop d’éléments choisis en une fois. Choisissez une période plus courte."
+    nonisolated static var tooManySelectedMessage: String { tu("Trop d’éléments choisis en une fois. Choisissez une période plus courte.") }
     static let inexactDeletionMessage =
         "Une ligne illisible empêche une suppression exacte. Aucune suppression n’a été faite pour cette sélection."
 
     /// Computer History day files (D-150b): no English, no private path.
     static let computerHistoryIncompleteMessage =
-        "Goalong a gardé la dernière mémoire valide de l’ordinateur : les données de cette journée étaient incomplètes. Réessayez plus tard."
+        tu("Goalong a gardé la dernière mémoire valide de l’ordinateur : les données de cette journée étaient incomplètes. Réessayez plus tard.")
     static let computerHistoryTooLargeMessage =
         "La mémoire de cette journée dépasse la taille prévue. Les dernières vues valides sont conservées."
 

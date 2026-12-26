@@ -6,9 +6,9 @@
     struct BackgroundContinuitySettings: View {
         static let loginTitle = "Ouvrir Goalong à l’ouverture de session"
         static let unknownStateTitle = "État inconnu"
-        static let needsAttentionText = "Le démarrage automatique demande votre attention. Goalong ne modifie jamais un choix fait dans Réglages Système."
+        nonisolated static var needsAttentionText: String { tu("Le démarrage automatique demande votre attention. Goalong ne modifie jamais un choix fait dans Réglages Système.") }
         /// UI-15A (59): the row already says « État inconnu »; the note says what to check, not the same fact again.
-        static var unknownStateText: String { "Vérifiez Goalong dans \(LoginItemsPanel.path)." }
+        nonisolated static var unknownStateText: String { tu("Vérifiez Goalong dans \(LoginItemsPanel.path).") }
 
         /// The one orange line under the login row (UI-43): a failed change first, then an unread state,
         /// then a consent macOS does not honour yet. Never two warnings together.
@@ -47,7 +47,7 @@
                             .toggleStyle(.goalongSwitch)
                         // UI-12B (43): one sentence, without « Recommandé ».
                         GoalongHelpText(lead: "Fermer la fenêtre n’arrête pas l’enregistrement, et Quitter demande confirmation.",
-                                        more: "Aucun service supplémentaire n’est installé. Votre Mac peut toujours se mettre en veille.")
+                                        more: tu("Aucun service supplémentaire n’est installé. Votre Mac peut toujours se mettre en veille."))
                         Divider()
                         if login.switchValue != nil {
                             Toggle(Self.loginTitle, isOn: Binding(

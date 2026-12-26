@@ -248,7 +248,7 @@ enum SupportFindings {
         if statuses.contains(402) {
             findings.append(SupportFinding(severity: .warning, code: .monitoringPaymentRequired,
                 title: "Jev : crédit épuisé",
-                detail: "Le service d’analyse a répondu 402 (paiement requis) : Jev s’est suspendu. Rechargez le compte TypeSafe puis cliquez sur Réessayer."))
+                detail: tu("Le service d’analyse a répondu 402 (paiement requis) : Jev s’est suspendu. Rechargez le compte TypeSafe puis cliquez sur Réessayer.")))
         } else if statuses.contains(where: { $0 == 401 || $0 == 403 }) {
             findings.append(SupportFinding(severity: .warning, code: .monitoringAuthentication,
                 title: "Jev : clé refusée", detail: "Le service d’analyse refuse la clé configurée."))
@@ -284,7 +284,7 @@ enum SupportFindings {
         if !diagnosticsEnabled {
             findings.append(SupportFinding(severity: .info, code: .diagnosticsDisabled,
                 title: "Journal technique désactivé",
-                detail: "Le journal technique note les événements internes de Goalong (démarrages, erreurs, interruptions), sans votre activité. "
+                detail: tu("Le journal technique note les événements internes de Goalong (démarrages, erreurs, interruptions), sans votre activité. ")
                     + (timeline.isEmpty
                     ? "Le rapport ne contient que l’état actuel."
                     : "Aucun nouvel événement n’est enregistré ; les journaux déjà conservés (7 jours au plus) restent inclus.")))
@@ -292,7 +292,7 @@ enum SupportFindings {
         if findings.isEmpty {
             findings.append(SupportFinding(severity: .info, code: .noProblemDetected,
                 title: "Aucun problème détecté automatiquement",
-                detail: "Décrivez ce que vous avez fait et ce que vous attendiez dans votre message."))
+                detail: tu("Décrivez ce que vous avez fait et ce que vous attendiez dans votre message.")))
         }
         return findings
     }
@@ -331,7 +331,7 @@ struct SupportReport: Codable {
         summary: SupportFindings.detect(live: current, timeline: snapshot.records, storage: storage,
                                         crashes: crashes, diagnosticsEnabled: snapshot.enabled),
         privacy: [
-            "Rapport technique local. Aucun envoi automatique : vous choisissez à qui l’envoyer.",
+            tu("Rapport technique local. Aucun envoi automatique : vous choisissez à qui l’envoyer."),
             "Exclus : historique d’activité, noms d’apps tierces, URLs, titres, texte visible ou saisi, conversations, captures d’écran, audio, presse-papiers.",
             "Exclus : noms d’utilisateur, chemins personnels, e-mails, clés, jetons, cookies, identifiants de compte ou d’appareil, configuration brute.",
             "Les anciens diagnostics.log, bases de données, journaux système et rapports de crash bruts ne sont jamais joints.",

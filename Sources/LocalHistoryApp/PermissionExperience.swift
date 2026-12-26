@@ -34,14 +34,14 @@ struct PermissionSetupCopy {
     }
     var purpose: String {
         switch capability {
-        case .appleScreenTime: return "Retrouver le temps passé dans vos applications Apple."
+        case .appleScreenTime: return tu("Retrouver le temps passé dans vos applications Apple.")
         case .aiConversations: return "Retrouver les conversations des dossiers choisis."
         default: return "Reconnaître les applications et fenêtres utilisées."
         }
     }
     var permissionDetail: String {
-        if isMissingConversationsFolder { return "Retrouvez ou choisissez à nouveau le dossier dans Réglages." }
-        if capability == .aiConversations, status == .fullDiskAccess { return "Nécessaire pour lire les dossiers de conversations que vous avez choisis." }
+        if isMissingConversationsFolder { return tu("Retrouvez ou choisissez à nouveau le dossier dans Réglages.") }
+        if capability == .aiConversations, status == .fullDiskAccess { return tu("Nécessaire pour lire les dossiers de conversations que vous avez choisis.") }
         switch status {
         case .inputMonitoring: return "Compter les interactions, sans les caractères tapés."
         case .screenTimeSetup: return "Apple doit d’abord disposer de données d’usage."
@@ -143,9 +143,9 @@ struct PermissionSetupSteps: View {
         VStack(alignment: .leading, spacing: 18) {
             step(1, title: "Ouvrir Réglages Système", detail: copy.settingsPath, done: openedSettings || ready, active: !openedSettings && !ready)
             step(2, title: copy.status == .screenTimeSetup ? "Activer Temps d’écran" : "Autoriser Goalong",
-                 detail: copy.status == .screenTimeSetup ? "Apple commencera à mesurer votre usage." : "Dans la liste de macOS, l’app s’appelle « \(PermissionSetupCopy.macOSListName()) ». Activez-la.",
+                 detail: copy.status == .screenTimeSetup ? tu("Apple commencera à mesurer votre usage.") : tu("Dans la liste de macOS, l’app s’appelle « \(PermissionSetupCopy.macOSListName()) ». Activez-la."),
                  done: ready, active: openedSettings && !ready)
-            step(3, title: "Revenir dans Goalong", detail: "Vérification automatique au retour. Relancez Goalong si macOS affiche une demande de relance.", done: ready, active: false)
+            step(3, title: "Revenir dans Goalong", detail: tu("Vérification automatique au retour. Relancez Goalong si macOS affiche une demande de relance."), done: ready, active: false)
         }
         .padding(.horizontal, 4).padding(.vertical, 2)
     }
@@ -237,7 +237,7 @@ extension Notification.Name {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(ProductIdentity.bundleURL.path).font(.system(size: 12, design: .monospaced))
                         .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    Text("Une autorisation macOS et votre choix d’enregistrer sont deux contrôles distincts. Le rétablissement ne change ni l’historique, ni les sources, ni les envois.")
+                    Text(tu("Une autorisation macOS et votre choix d’enregistrer sont deux contrôles distincts. Le rétablissement ne change ni l’historique, ni les sources, ni les envois."))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }.padding(.top, 8)
@@ -277,15 +277,15 @@ extension Notification.Name {
     private var detail: String {
         switch advice {
         case .checking: return "La vérification n’est pas encore terminée. Aucun accès n’est déduit d’un ancien résultat."
-        case .available: return "La dernière vérification a reconnu l’accès. Le suivi des interactions est vérifié séparément ; vos choix d’enregistrement restent inchangés."
-        case .installStableCopy: return "Placez Goalong History dans Applications, puis ouvrez cette copie avant de lui accorder l’accès. Ne réinitialisez pas les permissions d’une copie temporaire."
-        case .replaceInvalidBuild: return "Réinstallez la version officielle avant de modifier les autorisations. Une réinitialisation ne répare pas une application dont la signature n’est pas valide."
-        case .closeOtherCopy: return "Quittez les autres copies de Goalong et gardez uniquement celle que vous souhaitez autoriser. Rien ne sera fermé automatiquement."
-        case .grant: return "Ouvrez la rubrique correspondant à cet accès et ajoutez la copie de Goalong affichée dans le Finder. Une case déjà cochée peut appartenir à une ancienne copie."
-        case .relaunch: return "Après avoir activé l’accès dans macOS, relancez une fois Goalong. Si le refus persiste, le dépannage proposera l’étape suivante plutôt que de répéter les mêmes relancements."
-        case .repair: return "L’accès reste indisponible après un relancement ou un changement d’identité de l’app. Une ancienne autorisation est une cause possible, pas une certitude. La réparation ciblée ci-dessous nécessite votre confirmation."
-        case .reauthorize: return "macOS a confirmé la suppression de l’ancienne autorisation, pas l’octroi d’un nouvel accès. Autorisez la copie actuelle avec le bouton + si nécessaire, puis relancez Goalong."
-        case .manualRepair: return "Ne répétez pas les réinitialisations. Dans les réglages, supprimez uniquement l’entrée Goalong avec −, ajoutez la copie exacte avec + puis autorisez-la. Si les commandes sont verrouillées, vérifiez avec l’administrateur du Mac. Si le refus continue, exportez le diagnostic ; l’app ne peut pas déterminer à elle seule la cause interne du refus macOS."
+        case .available: return tu("La dernière vérification a reconnu l’accès. Le suivi des interactions est vérifié séparément ; vos choix d’enregistrement restent inchangés.")
+        case .installStableCopy: return tu("Placez Goalong History dans Applications, puis ouvrez cette copie avant de lui accorder l’accès. Ne réinitialisez pas les permissions d’une copie temporaire.")
+        case .replaceInvalidBuild: return tu("Réinstallez la version officielle avant de modifier les autorisations. Une réinitialisation ne répare pas une application dont la signature n’est pas valide.")
+        case .closeOtherCopy: return tu("Quittez les autres copies de Goalong et gardez uniquement celle que vous souhaitez autoriser. Rien ne sera fermé automatiquement.")
+        case .grant: return tu("Ouvrez la rubrique correspondant à cet accès et ajoutez la copie de Goalong affichée dans le Finder. Une case déjà cochée peut appartenir à une ancienne copie.")
+        case .relaunch: return tu("Après avoir activé l’accès dans macOS, relancez une fois Goalong. Si le refus persiste, le dépannage proposera l’étape suivante plutôt que de répéter les mêmes relancements.")
+        case .repair: return tu("L’accès reste indisponible après un relancement ou un changement d’identité de l’app. Une ancienne autorisation est une cause possible, pas une certitude. La réparation ciblée ci-dessous nécessite votre confirmation.")
+        case .reauthorize: return tu("macOS a confirmé la suppression de l’ancienne autorisation, pas l’octroi d’un nouvel accès. Autorisez la copie actuelle avec le bouton + si nécessaire, puis relancez Goalong.")
+        case .manualRepair: return tu("Ne répétez pas les réinitialisations. Dans les réglages, supprimez uniquement l’entrée Goalong avec −, ajoutez la copie exacte avec + puis autorisez-la. Si les commandes sont verrouillées, vérifiez avec l’administrateur du Mac. Si le refus continue, exportez le diagnostic ; l’app ne peut pas déterminer à elle seule la cause interne du refus macOS.")
         }
     }
     private func refreshAdvice() {

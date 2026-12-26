@@ -23,7 +23,7 @@ struct FocusAgentProcess: Codable, Equatable, Identifiable {
             switch self {
             case .queued: return "À lancer"
             case .running: return "En cours"
-            case .waitingForYou: return "Attend votre réponse"
+            case .waitingForYou: return tu("Attend votre réponse")
             case .readyForReview: return "À relire"
             case .done: return "Terminé"
             case .failed: return "À débloquer"

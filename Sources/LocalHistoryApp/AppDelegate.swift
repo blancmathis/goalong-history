@@ -196,6 +196,7 @@ import AppleScreenTime
                 return
             }
 
+            AppAppearance.apply()
             // T-050 lot C2: an old state with only one part of « Garde-fous » on gets the missing part, once. Never an off.
             GoalongModuleStore.shared.alignGuardrailParts()
 

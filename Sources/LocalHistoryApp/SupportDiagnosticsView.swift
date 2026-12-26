@@ -24,8 +24,8 @@ import SwiftUI
     var body: some View {
         GoalongSettingsGroup(title: "Aide et diagnostic") {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Un problème ? Préparez un rapport.").font(.system(size: 13, weight: .semibold))
-                Text("Goalong résume ce qu’il a détecté et prépare un fichier technique que vous relisez avant de l’envoyer. Il ne contient ni votre historique, ni les sites visités, ni aucun texte.")
+                Text(tu("Un problème ? Préparez un rapport.")).font(.system(size: 13, weight: .semibold))
+                Text(tu("Goalong résume ce qu’il a détecté et prépare un fichier technique que vous relisez avant de l’envoyer. Il ne contient ni votre historique, ni les sites visités, ni aucun texte."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -45,7 +45,7 @@ import SwiftUI
             HStack {
                 Button("Noter l’heure du problème") {
                     SupportDiagnostics.shared.record(.userMarkedIssue, component: .support)
-                    feedback = "Heure notée. Reproduisez le problème puis signalez-le."
+                    feedback = tu("Heure notée. Reproduisez le problème puis signalez-le.")
                 }.disabled(!enabled)
                     .help("Marque l’instant où le problème se produit pour le retrouver dans le rapport.")
                 Button("Effacer les journaux…") { confirmClear = true }
@@ -56,7 +56,7 @@ import SwiftUI
             Button("Effacer les journaux", role: .destructive) {
                 Task {
                     let success = await Task.detached(priority: .utility) { (try? SupportDiagnostics.shared.clear()) != nil }.value
-                    feedback = success ? "Journaux effacés. Votre historique et vos réglages sont inchangés." : "Certains journaux n’ont pas pu être effacés."
+                    feedback = success ? tu("Journaux effacés. Votre historique et vos réglages sont inchangés.") : "Certains journaux n’ont pas pu être effacés."
                 }
             }
         } message: { Text("Les rapports déjà envoyés ne sont pas concernés. L’historique d’activité n’est pas modifié.") }

@@ -55,7 +55,7 @@ struct RecordingChoicesView: View {
     /// Why the switches are locked. « Appels » is named only when it stays on (UI-12C, screens 24/44).
     static func lockedReason(localRecordingOn: Bool, callsOn: Bool) -> String {
         guard !localRecordingOn else { return "Ces choix restent verrouillés tant que le fichier de réglages est illisible." }
-        let reason = "Activez l’enregistrement de ce Mac pour modifier ces choix."
+        let reason = tu("Activez l’enregistrement de ce Mac pour modifier ces choix.")
         return callsOn ? reason + " « Appels » est une source à part : il reste allumé." : reason
     }
     var body: some View {
@@ -79,7 +79,7 @@ struct RecordingChoicesView: View {
             Rectangle().fill(LHTheme.separator).frame(height: 1)
             signalGroup("Titres et adresses", choices: choices([.windowTitles, .interfaceLabels, .browserURLs]))
             if (!draft.excludedDomainsText.isEmpty || !draft.includedDomainsText.isEmpty) && !draft.captureURLs {
-                Label("Les filtres web peuvent bloquer le navigateur. Vérifiez Apps et sites.", systemImage: "info.circle")
+                Label(tu("Les filtres web peuvent bloquer le navigateur. Vérifiez Apps et sites."), systemImage: "info.circle")
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
         }
@@ -143,7 +143,7 @@ enum PrivacyScopeInput {
                   host.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({
                       !$0.isEmpty && $0.count <= 63 && !$0.hasPrefix("-") && !$0.hasSuffix("-")
                       && $0.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
-                  }) else { throw invalid("Indiquez un domaine ou une adresse de site par ligne, par exemple exemple.fr. Entrée invalide : \(line.prefix(100))") }
+                  }) else { throw invalid(tu("Indiquez un domaine ou une adresse de site par ligne, par exemple exemple.fr. Entrée invalide : \(line.prefix(100))")) }
             if !output.contains(host) { output.append(host) }
         }
         return output
@@ -160,7 +160,7 @@ extension DashboardSettingsDraft {
         for text in [excludedApplicationsText, includedApplicationsText] {
             let lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             guard lines.count <= 512, lines.allSatisfy({ $0.utf8.count <= 256 && !$0.contains(where: { $0.isWhitespace }) }) else {
-                throw PrivacyScopeInput.invalid("Indiquez un identifiant d’application par ligne, sans espace ; 512 au maximum.")
+                throw PrivacyScopeInput.invalid(tu("Indiquez un identifiant d’application par ligne, sans espace ; 512 au maximum."))
             }
         }
     }
@@ -177,7 +177,7 @@ struct ApplicationScopePickerButton: View {
     var body: some View {
         Button("Choisir des applications…", action: chooseApplications)
             .buttonStyle(LHSecondaryButtonStyle())
-            .help("Choisissez des applications sans les ouvrir. Leurs identifiants sont ajoutés à cette liste, qui reste à enregistrer.")
+            .help(tu("Choisissez des applications sans les ouvrir. Leurs identifiants sont ajoutés à cette liste, qui reste à enregistrer."))
             .alert("L’application n’a pas pu être ajoutée", isPresented: Binding(
                 get: { error != nil }, set: { if !$0 { error = nil } })) {
                 Button("OK", role: .cancel) { error = nil }

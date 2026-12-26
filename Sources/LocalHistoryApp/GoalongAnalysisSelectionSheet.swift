@@ -65,8 +65,8 @@ import AgentActivity
         VStack(spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Votre analyse ChatGPT").font(LHTheme.sheetTitleFont)
-                    Text("Choisissez ce qui sort du Mac, puis la façon de rédiger le bilan.").font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
+                    Text(tu("Votre analyse ChatGPT")).font(LHTheme.sheetTitleFont)
+                    Text(tu("Choisissez ce qui sort du Mac, puis la façon de rédiger le bilan.")).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 }
                 Spacer()
             }.padding(24)
@@ -119,8 +119,8 @@ import AgentActivity
     }
     private var footerNote: String {
         if catalogLoading || installedApps.loading { return "Lecture des applications et des appareils…" }
-        if needsSourceSetup { return "Configurez une source pour pouvoir enregistrer." }
-        if !selection.hasSources { return "Activez au moins une source pour enregistrer." }
+        if needsSourceSetup { return tu("Configurez une source pour pouvoir enregistrer.") }
+        if !selection.hasSources { return tu("Activez au moins une source pour enregistrer.") }
         return "Aucun envoi en configurant ces choix."
     }
     /// No source can be chosen until one is set up in Réglages › Enregistrement.
@@ -145,7 +145,7 @@ import AgentActivity
             if unconfiguredSources > 0 {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Label {
-                        Text("\(FrenchCount.count(unconfiguredSources, "source", "sources")) à configurer. Activez une source verrouillée dans Réglages › Enregistrement pour pouvoir la choisir ici.")
+                        Text(tu("\(FrenchCount.count(unconfiguredSources, "source", "sources")) à configurer. Activez une source verrouillée dans Réglages › Enregistrement pour pouvoir la choisir ici."))
                             .fixedSize(horizontal: false, vertical: true)
                     } icon: { Image(systemName: "lock") }
                         .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
@@ -177,7 +177,7 @@ import AgentActivity
                 source("Note du jour", capability: nil, value: daySource(\.dayNote))
                 Text(selection.systemSources?.dayNote == true && exclusions.policy.hasExclusions
                      ? "La note est omise tant qu’une exclusion de confidentialité existe : un texte libre ne peut pas être filtré."
-                     : "Quand la note est incluse, elle sert aussi au classement automatique de votre travail. Aucune de ces sources ne s’ajoute au temps actif.")
+                     : tu("Quand la note est incluse, elle sert aussi au classement automatique de votre travail. Aucune de ces sources ne s’ajoute au temps actif."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
             if selection.computer {
@@ -213,7 +213,7 @@ import AgentActivity
             if needsDevices, let catalog = localCatalog {
                 GoalongSettingsGroup(title: "Appareils Apple") {
                     if catalog.devices.isEmpty {
-                        Text("Aucun appareil Apple pour cette date. Désactivez « Autres appareils Apple » ou « Temps d’écran Apple ».")
+                        Text(tu("Aucun appareil Apple pour cette date. Désactivez « Autres appareils Apple » ou « Temps d’écran Apple »."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     }
                     ForEach(catalog.devices) { device in
@@ -266,7 +266,7 @@ import AgentActivity
                     if enabled { ids.insert(folder.id) } else { ids.remove(folder.id) }; value.conversationFolderIDs = ids.sorted(); scope.wrappedValue = value
                 })).toggleStyle(.goalongCheckbox).font(.system(size: 13))
             }
-            if folders.isEmpty { Text("Aucun dossier activé. Ajoutez une source dans Enregistrement.").font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText) }
+            if folders.isEmpty { Text(tu("Aucun dossier activé. Ajoutez une source dans Enregistrement.")).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText) }
             Divider()
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 14) {
                 GridRow {
@@ -274,7 +274,7 @@ import AgentActivity
                     Toggle("Titres des conversations", isOn: scope.conversationTitles).toggleStyle(.goalongCheckbox)
                 }
                 GridRow {
-                    Toggle("Vos messages", isOn: scope.conversationUserMessages).toggleStyle(.goalongCheckbox)
+                    Toggle(tu("Vos messages"), isOn: scope.conversationUserMessages).toggleStyle(.goalongCheckbox)
                     Toggle("Réponses finales des assistants", isOn: scope.conversationAssistantMessages).toggleStyle(.goalongCheckbox)
                 }
             }.font(.system(size: 13))
@@ -297,7 +297,7 @@ import AgentActivity
             if rules.wrappedValue.isEmpty {
                 Text("Exemple : Bonjour Charlie → Projet A").font(.system(size: 14)).foregroundStyle(LHTheme.secondaryText).padding(.vertical, 16)
             }
-            GoalongSettingsGroup(title: "Tester vos remplacements") {
+            GoalongSettingsGroup(title: tu("Tester vos remplacements")) {
                 TextField("Texte d’exemple", text: $sampleText, axis: .vertical).textFieldStyle(GoalongFieldStyle()).lineLimit(2...4)
                 if rules.wrappedValue.allSatisfy({ $0.search.isEmpty }) {
                     // No usable rule yet, empty rule or none: the same empty-state line in both themes (R4 and UI-17C, screen 8).
@@ -308,7 +308,7 @@ import AgentActivity
                     Text(transformedExample).font(.system(size: 13)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            Text("Les remplacements portent sur le texte transmis et vos consignes, jamais sur les fichiers d’origine. Ils ne garantissent pas une anonymisation complète.")
+            Text(tu("Les remplacements portent sur le texte transmis et vos consignes, jamais sur les fichiers d’origine. Ils ne garantissent pas une anonymisation complète."))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
         }
     }
@@ -317,8 +317,8 @@ import AgentActivity
     }
     /// A rule with an empty search is ignored by the transformer, so it counts as no rule.
     nonisolated static func exampleResult(rules: [GoalongTextReplacement], sample: String) -> String {
-        if rules.allSatisfy({ $0.search.isEmpty }) { return "Aucun remplacement défini : indiquez un texte à remplacer." }
-        guard let result = try? GoalongTextTransformer(rules).apply(sample) else { return "Vérifiez les règles de remplacement." }
+        if rules.allSatisfy({ $0.search.isEmpty }) { return tu("Aucun remplacement défini : indiquez un texte à remplacer.") }
+        guard let result = try? GoalongTextTransformer(rules).apply(sample) else { return tu("Vérifiez les règles de remplacement.") }
         return result == sample ? "Aucun texte remplacé dans cet exemple." : result
     }
     private var instructions: some View {
@@ -335,7 +335,7 @@ import AgentActivity
                     Text("Les consignes influencent le bilan, pas les données envoyées.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     Spacer(); Text("\(selection.outputGuidance?.count ?? 0) / 4 000").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 }
-                Text("Pour retirer une information avant l’envoi, utilisez Données ou Remplacements.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                Text(tu("Pour retirer une information avant l’envoi, utilisez Données ou Remplacements.")).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
         }
     }
@@ -395,7 +395,7 @@ import AgentActivity
                 try GoalongQueryCLI.siteSelectionCatalog(rootDirectory: AppPaths.applicationSupportDirectory, day: day)
             }.value
         } catch {
-            catalogError = "Les appareils Apple ne sont pas disponibles pour cette date. Choisissez une autre journée ou utilisez seulement l’activité de ce Mac."
+            catalogError = tu("Les appareils Apple ne sont pas disponibles pour cette date. Choisissez une autre journée ou utilisez seulement l’activité de ce Mac.")
         }
         catalogLoading = false
         normalizeCatalogSelection()
@@ -419,7 +419,7 @@ import AgentActivity
             day.otherDevices = day.otherDevices && consents.isEnabled(.appleScreenTime)
             next.systemSources = day
         }
-        guard next.hasSources else { throw PrivacyScopeInput.invalid("Activez au moins une source pour l’analyse.") }
+        guard next.hasSources else { throw PrivacyScopeInput.invalid(tu("Activez au moins une source pour l’analyse.")) }
         if value.applicationIDs == nil { value.applicationIDs = apps.filter { !exclusions.policy.excludes(appID: $0.id, name: $0.name) }.map(\.id) }
         if value.detailApplicationIDs == nil { value.detailApplicationIDs = value.applicationIDs }
         if value.deviceIDs == nil { value.deviceIDs = localCatalog?.devices.map(\.id) ?? [] }
@@ -427,14 +427,14 @@ import AgentActivity
         value.applicationNames = Dictionary(apps.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         value.excludedDomains = try PrivacyScopeInput.domains(value.excludedDomains.joined(separator: "\n"))
         try value.validate()
-        if (next.screenTime || next.systemSources?.otherDevices == true) && (value.deviceIDs?.isEmpty ?? true) { throw PrivacyScopeInput.invalid("Choisissez au moins un appareil Apple, ou désactivez cette source.") }
-        if (next.computer || next.screenTime || next.systemSources?.calls == true) && (value.applicationIDs?.isEmpty ?? true) { throw PrivacyScopeInput.invalid("Choisissez au moins une application, ou désactivez les sources d’activité.") }
-        if next.conversations && (value.conversationFolderIDs?.isEmpty ?? true) { throw PrivacyScopeInput.invalid("Choisissez un dossier de conversations, ou désactivez cette source.") }
-        if next.conversations && !value.conversationCounts && !value.hasConversationText { throw PrivacyScopeInput.invalid("Choisissez le contenu des conversations à analyser, ou désactivez cette source.") }
+        if (next.screenTime || next.systemSources?.otherDevices == true) && (value.deviceIDs?.isEmpty ?? true) { throw PrivacyScopeInput.invalid(tu("Choisissez au moins un appareil Apple, ou désactivez cette source.")) }
+        if (next.computer || next.screenTime || next.systemSources?.calls == true) && (value.applicationIDs?.isEmpty ?? true) { throw PrivacyScopeInput.invalid(tu("Choisissez au moins une application, ou désactivez les sources d’activité.")) }
+        if next.conversations && (value.conversationFolderIDs?.isEmpty ?? true) { throw PrivacyScopeInput.invalid(tu("Choisissez un dossier de conversations, ou désactivez cette source.")) }
+        if next.conversations && !value.conversationCounts && !value.hasConversationText { throw PrivacyScopeInput.invalid(tu("Choisissez le contenu des conversations à analyser, ou désactivez cette source.")) }
         next.scope = value; next.version = 2; next.reviewed = true; next.revision = UUID().uuidString
         next.privacyRevision = exclusions.policy.revision
         guard !(next.replacements ?? []).contains(where: { $0.search.isEmpty && !$0.replacement.isEmpty }) else {
-            throw PrivacyScopeInput.invalid("Un remplacement est incomplet : indiquez le texte à rechercher.")
+            throw PrivacyScopeInput.invalid(tu("Un remplacement est incomplet : indiquez le texte à rechercher."))
         }
         next.replacements = (next.replacements ?? []).filter { !$0.search.isEmpty }
         _ = try GoalongTextTransformer(next.replacements ?? [])

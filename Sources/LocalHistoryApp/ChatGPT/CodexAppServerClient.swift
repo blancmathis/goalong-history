@@ -22,7 +22,7 @@
         var errorDescription: String? {
             switch self {
             case .executableUnavailable:
-                return "Codex n’est pas installé. Installez Codex (ligne de commande), puis revenez ici pour connecter ChatGPT."
+                return tu("Codex n’est pas installé. Installez Codex (ligne de commande), puis revenez ici pour connecter ChatGPT.")
             case .launchFailed(let message):
                 return "Codex n’a pas pu démarrer : \(Self.boundedDetail(message))"
             case .processExited(let message):
@@ -30,7 +30,7 @@
                     ? "Codex s’est arrêté de façon inattendue."
                     : "Codex s’est arrêté de façon inattendue : \(Self.boundedDetail(message))"
             case .timeout(let operation):
-                return "Codex n’a pas répondu à temps (\(Self.boundedDetail(operation))). Réessayez dans un instant."
+                return tu("Codex n’a pas répondu à temps (\(Self.boundedDetail(operation))). Réessayez dans un instant.")
             case .protocolLimitExceeded(let message):
                 return "La réponse de Codex dépasse la limite de sécurité de Goalong : \(Self.boundedDetail(message))"
             case .malformedResponse(let message):
@@ -43,11 +43,11 @@
                     : "La connexion à ChatGPT a échoué : \(Self.boundedDetail(message))"
             case .accountNotChatGPT(let mode):
                 return
-                    "Goalong n’utilise pas les identifiants \(Self.boundedDetail(mode)) actifs, car ils peuvent être facturés comme un usage de l’API. Connectez-vous plutôt avec ChatGPT."
+                    tu("Goalong n’utilise pas les identifiants \(Self.boundedDetail(mode)) actifs, car ils peuvent être facturés comme un usage de l’API. Connectez-vous plutôt avec ChatGPT.")
             case .signedOut:
-                return "Vous n’êtes pas connecté à ChatGPT. Connectez-vous, puis réessayez."
+                return tu("Vous n’êtes pas connecté à ChatGPT. Connectez-vous, puis réessayez.")
             case .homeBusy:
-                return "Une autre analyse utilise déjà la connexion Codex de Goalong. Réessayez dans un instant."
+                return tu("Une autre analyse utilise déjà la connexion Codex de Goalong. Réessayez dans un instant.")
             case .generationFailed(let message):
                 return message.isEmpty
                     ? "L’analyse n’a pas abouti."
@@ -858,7 +858,7 @@
                 )
                 guard let reportedHome = initialization["codexHome"] as? String else {
                     throw CodexAppServerError.malformedResponse(
-                        "Cette version de Codex n’indique pas son dossier ; mettez à jour Codex (ligne de commande)."
+                        tu("Cette version de Codex n’indique pas son dossier ; mettez à jour Codex (ligne de commande).")
                     )
                 }
                 let expectedHome = codexHomeURL.standardizedFileURL.resolvingSymlinksInPath()
@@ -1092,7 +1092,7 @@
             }
             try requireSameSelection()
             guard filteredForPrivacyRevision != nil || !GoalongPrivacyPolicy.load(in: AppPaths.applicationSupportDirectory).hasExclusions else {
-                throw CodexAppServerError.generationFailed("Les exclusions bloquent cette analyse de texte. Retirez-les dans Réglages → Apps et sites pour la lancer.")
+                throw CodexAppServerError.generationFailed(tu("Les exclusions bloquent cette analyse de texte. Retirez-les dans Réglages → Apps et sites pour la lancer."))
             }
             guard siteAnalysisOnly else {
                 throw CodexAppServerError.generationFailed("L’analyse de sites exige sa connexion Codex isolée.")
@@ -1146,7 +1146,7 @@
                 let roots = started["runtimeWorkspaceRoots"] as? [String],
                 Self.workspaceRootsAreConfined(roots, to: workingDirectory)
             else {
-                throw CodexAppServerError.generationFailed("Codex n’a pas confirmé les réglages restreints de l’analyse. Mettez Codex à jour, puis réessayez.")
+                throw CodexAppServerError.generationFailed(tu("Codex n’a pas confirmé les réglages restreints de l’analyse. Mettez Codex à jour, puis réessayez."))
             }
             guard GoalongPrivacyPolicy.load(in: AppPaths.applicationSupportDirectory).revision == privacyRevision else {
                 throw CodexAppServerError.generationFailed("Les exclusions ont changé. L’analyse a été arrêtée avant l’envoi.")
@@ -1217,7 +1217,7 @@
                         streamedBytes = 0
                         continue
                     }
-                    throw CodexAppServerError.generationFailed("ChatGPT n’a pas pu terminer l’analyse. Vérifiez la connexion et l’usage du compte, puis réessayez.")
+                    throw CodexAppServerError.generationFailed(tu("ChatGPT n’a pas pu terminer l’analyse. Vérifiez la connexion et l’usage du compte, puis réessayez."))
                 case "turn/completed":
                     guard let turn = params["turn"] as? [String: Any],
                         turn["id"] as? String == turnID,
@@ -1330,24 +1330,24 @@
                     operation: "suppression du fil de bilan persistant inattendu"
                 )
                 throw CodexAppServerError.malformedResponse(
-                    "Codex n’a pas créé de fil éphémère ; mettez à jour Codex (ligne de commande)."
+                    tu("Codex n’a pas créé de fil éphémère ; mettez à jour Codex (ligne de commande).")
                 )
             }
             guard started["model"] as? String == CodexDailyAssessmentContract.model else {
                 throw CodexAppServerError.generationFailed(
-                    "Codex n’a pas démarré GPT-5.6 Luna. Goalong n’utilisera pas un autre modèle sans vous le dire."
+                    tu("Codex n’a pas démarré GPT-5.6 Luna. Goalong n’utilisera pas un autre modèle sans vous le dire.")
                 )
             }
             guard started["reasoningEffort"] as? String == CodexDailyAssessmentContract.reasoningEffort else {
                 throw CodexAppServerError.generationFailed(
-                    "Codex n’a pas démarré GPT-5.6 Luna avec un raisonnement élevé. Goalong n’utilisera pas un autre niveau sans vous le dire."
+                    tu("Codex n’a pas démarré GPT-5.6 Luna avec un raisonnement élevé. Goalong n’utilisera pas un autre niveau sans vous le dire.")
                 )
             }
             guard let activeProfile = started["activePermissionProfile"] as? [String: Any],
                 activeProfile["id"] as? String == Self.recapPermissionProfile
             else {
                 throw CodexAppServerError.malformedResponse(
-                    "Codex n’a pas activé le profil d’autorisations restreint de Goalong ; mettez à jour Codex (ligne de commande)."
+                    tu("Codex n’a pas activé le profil d’autorisations restreint de Goalong ; mettez à jour Codex (ligne de commande).")
                 )
             }
             guard let startedWorkingDirectory = started["cwd"] as? String,
@@ -1487,7 +1487,7 @@
                         ($0["reasoningEffort"] as? String) == reasoningEffort
                     }) else {
                         throw CodexAppServerError.generationFailed(
-                            "Le modèle \(wanted) ne propose pas l’effort « \(reasoningEffort) ». Choisissez un effort du catalogue."
+                            tu("Le modèle \(wanted) ne propose pas l’effort « \(reasoningEffort) ». Choisissez un effort du catalogue.")
                         )
                     }
                     return

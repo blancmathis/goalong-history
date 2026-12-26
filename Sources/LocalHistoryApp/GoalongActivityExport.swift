@@ -62,7 +62,7 @@ enum GoalongActivityExport {
             return nil
         } catch {
             SupportDiagnostics.shared.failure(error, component: .storage)
-            return "L’export n’a pas pu être enregistré. Essayez un autre dossier."
+            return tu("L’export n’a pas pu être enregistré. Essayez un autre dossier.")
         }
     }
 

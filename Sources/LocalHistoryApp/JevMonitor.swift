@@ -104,7 +104,7 @@ struct JevRecentCheck: Identifiable {
         } catch {
             SupportDiagnostics.shared.failure(error, component: .monitoring)
             keyStorageInvalid = true
-            messages.append("Clé d’accès Jev illisible : Jev suspendu. Enregistrez-la à nouveau dans Gérer la connexion.")
+            messages.append(tu("Clé d’accès Jev illisible : Jev suspendu. Enregistrez-la à nouveau dans Gérer la connexion."))
         }
         do {
             if let data = try JevLocalFiles.read("break.json", root: localRoot) {
@@ -204,10 +204,10 @@ struct JevRecentCheck: Identifiable {
         if activeSettings == nil { return Self.waitingText }
         if let issue = JevWorkContextStore.shared.error { return issue }
         if keyStorageInvalid { return "Clé d’accès Jev illisible : Jev suspendu" }
-        if !hasKey { return "Configurez la connexion à Jev pour l’activer" }
-        if circuitOpen { return circuitReason?.errorDescription.map(GoalongPageName.renamed) ?? "Jev suspendu après erreur : vérifiez la connexion" }
+        if !hasKey { return tu("Configurez la connexion à Jev pour l’activer") }
+        if circuitOpen { return circuitReason?.errorDescription.map(GoalongPageName.renamed) ?? tu("Jev suspendu après erreur : vérifiez la connexion") }
         if GoalongGlobalPause.isPaused() { return "Tout l’enregistrement suspendu : enregistrement et Jev suspendus" }
-        if !consents.isEnabled(.localComputerHistory) { return "Activez l’enregistrement pour utiliser Jev" }
+        if !consents.isEnabled(.localComputerHistory) { return tu("Activez l’enregistrement pour utiliser Jev") }
         if BackgroundContinuityPreferences().manuallyPaused { return "Enregistrement suspendu : aucune analyse temps réel" }
         if !sessionAvailable { return "Mac inactif ou verrouillé : aucune analyse temps réel" }
         if GoalongPrivacyPolicy.load(in: AppPaths.applicationSupportDirectory).blocked { return "Exclusions illisibles : aucune analyse temps réel" }

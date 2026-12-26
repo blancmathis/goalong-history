@@ -8,7 +8,7 @@ enum BlockingListAdditionFailure: Error, LocalizedError, Equatable {
         switch self {
         case .notFound: return "Cette liste n’existe plus."
         case .invalidTarget: return "Cette distraction ne peut pas être ajoutée."
-        case .notBlockList: return "Choisissez une liste de distractions à bloquer, pas une liste d’autorisations."
+        case .notBlockList: return tu("Choisissez une liste de distractions à bloquer, pas une liste d’autorisations.")
         case .storageFailed: return "Goalong ne peut pas enregistrer la liste de blocage."
         case .refused(let reason): return reason
         }

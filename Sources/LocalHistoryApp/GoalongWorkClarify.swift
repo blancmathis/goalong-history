@@ -234,7 +234,7 @@ enum GoalongWorkPassLine {
     static func scopeHelp(_ scope: GoalongWorkSource, label: GoalongWorkContext.Label) -> String {
         switch scope {
         case .context, .agent: return "Seul ce contexte (même app, site et titre) est classé."
-        case .application: return "Tout ce que vous faites dans \(label.application) est classé, sans nouvelle question."
+        case .application: return tu("Tout ce que vous faites dans \(label.application) est classé, sans nouvelle question.")
         case .site: return "Toutes les pages de \(label.host ?? "ce site") sont classées, sans nouvelle question."
         }
     }
@@ -313,7 +313,7 @@ enum GoalongWorkPassLine {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("À préciser").font(LHTheme.sheetTitleFont).accessibilityAddTraits(.isHeader)
-                    Text("Le classement automatique n’a pas su trancher pour ces moments. Votre réponse sert ensuite à tous les contextes qu’elle couvre.")
+                    Text(tu("Le classement automatique n’a pas su trancher pour ces moments. Votre réponse sert ensuite à tous les contextes qu’elle couvre."))
                         .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -356,11 +356,11 @@ enum GoalongWorkPassLine {
                     .font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("clarify-question")
                 Text(([label.application, label.host].compactMap { $0 }).joined(separator: ", ")
-                     + (question.reason == .neverSent ? " · exclu de l’envoi : seule votre réponse peut le classer" : ""))
+                     + (question.reason == .neverSent ? tu(" · exclu de l’envoi : seule votre réponse peut le classer") : ""))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("Votre réponse vaut pour").font(.system(size: 12, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
+                Text(tu("Votre réponse vaut pour")).font(.system(size: 12, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
                 Picker("Portée", selection: $scope) {
                     ForEach(scopes, id: \.self) { Text(GoalongWorkAnswering.scopeTitle($0, label: label)).tag($0) }
                 }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("clarify-scope")
@@ -402,7 +402,7 @@ enum GoalongWorkPassLine {
                                   message: "Tout ce que le classement automatique ne savait pas est répondu. Les nouveaux contextes seront classés au prochain passage.")
             } else {
                 GoalongEmptyState(title: "Il reste \(skipped.count) question\(skipped.count > 1 ? "s" : "") passée\(skipped.count > 1 ? "s" : "")", kind: .empty,
-                                  message: "Vous pouvez y répondre maintenant ou plus tard : elles restent dans « À préciser ».")
+                                  message: tu("Vous pouvez y répondre maintenant ou plus tard : elles restent dans « À préciser »."))
                 Button("Revoir les questions passées") { skipped = [] }.buttonStyle(LHSecondaryButtonStyle())
             }
             undoButton
@@ -445,10 +445,10 @@ enum GoalongWorkDefinitionText {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 if let sentence {
-                    (Text("Pour vous, le travail c’est : ").foregroundColor(LHTheme.secondaryText) + Text("« \(sentence) »").fontWeight(.medium))
+                    (Text(tu("Pour vous, le travail c’est : ")).foregroundColor(LHTheme.secondaryText) + Text("« \(sentence) »").fontWeight(.medium))
                         .font(.system(size: 13)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Pour vous, le travail c’est : pas encore écrit.").font(.system(size: 13, weight: .medium))
+                    Text(tu("Pour vous, le travail c’est : pas encore écrit.")).font(.system(size: 13, weight: .medium))
                     Text(emptyHint).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 }
             }
@@ -511,12 +511,12 @@ enum GoalongWorkUsageText {
 
     var body: some View {
         let answers = work.answers
-        GoalongSettingsGroup(title: "Vos réponses") {
+        GoalongSettingsGroup(title: tu("Vos réponses")) {
             if answers.isEmpty {
-                Text("Aucune réponse pour l’instant. Quand le classement automatique ne sait pas, « À préciser » dans \(GoalongPageName.trends) vous pose la question.")
+                Text(tu("Aucune réponse pour l’instant. Quand le classement automatique ne sait pas, « À préciser » dans \(GoalongPageName.trends) vous pose la question."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Vos réponses priment toujours sur le classement automatique : la plus précise gagne (contexte, puis site, puis app).")
+                Text(tu("Vos réponses priment toujours sur le classement automatique : la plus précise gagne (contexte, puis site, puis app)."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 0) {
                     ForEach(Array((showsAll ? answers : Array(answers.prefix(Self.preview))).enumerated()), id: \.offset) { index, rule in

@@ -63,7 +63,7 @@ enum GuardConsent {
 /// is remembered and nothing then reopens Goalong. Independent of `GuardConsent` (v2), which keeps its blocks.
 enum GuardContinuityConsent {
     static let title = "Goalong se relance s’il est forcé à quitter"
-    static var text: String { "Si Goalong est forcé à quitter, il se rouvre seul. Pour cela, Goalong ajoute un petit service d’arrière-plan. macOS l’annonce, et peut l’annoncer de nouveau après une mise à jour. « Quitter » dans Goalong l’arrête sans relance. Vous pouvez retirer ce service dans \(GoalongPageName.blocking) › Protection." }
+    nonisolated static var text: String { tu("Si Goalong est forcé à quitter, il se rouvre seul. Pour cela, Goalong ajoute un petit service d’arrière-plan. macOS l’annonce, et peut l’annoncer de nouveau après une mise à jour. « Quitter » dans Goalong l’arrête sans relance. Vous pouvez retirer ce service dans \(GoalongPageName.blocking) › Protection.") }
     static let accept = "OK"
     static let decline = "Non merci"
 
@@ -293,7 +293,7 @@ struct GuardLaunchProbes: Sendable {
 /// failed. A bootout seen in this arming (kickstart 113) is final until the next arming. Never an alert.
 struct GuardEscalation {
     static let stoppedUntilLogin = "Service de protection arrêté jusqu’à la prochaine ouverture de session."
-    static let unreachable = "Service de protection injoignable. Réessayez dans \(LoginItemsPanel.path)."
+    nonisolated static var unreachable: String { tu("Service de protection injoignable. Réessayez dans \(LoginItemsPanel.path).") }
 
     var status: () -> SMAppService.Status
     var ping: () -> GuardPingOutcome
@@ -354,7 +354,7 @@ struct GuardEscalation {
 /// volume) may not register its guard. A severe block still starts; « Niveau » says why it would not hold
 /// through a forced quit. Never an alert, never a refusal.
 @MainActor final class GoalongGuardMissing: GoalongGuardClienting {
-    static let reason = "Installez Goalong dans Applications pour que le verrou tienne si l’app est forcée à quitter."
+    nonisolated static var reason: String { tu("Installez Goalong dans Applications pour que le verrou tienne si l’app est forcée à quitter.") }
 
     /// Goalong or Goalong Dev only: a test runner or a foreign bundle has no guard at all.
     static func make(identity: GuardIdentity? = GoalongGuardGate.identity) -> GoalongGuardMissing? {

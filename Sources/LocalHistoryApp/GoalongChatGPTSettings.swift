@@ -23,7 +23,7 @@ import LocalHistoryCore
         VStack(alignment: .leading, spacing: 22) {
             // Its sentence is under the pane title (SettingsPane.lead), close to it.
             ChatGPTAccountConnectionCard(runtime: runtime, updateIsPrimary: true)
-            GoalongSettingsList(title: "Votre analyse") {
+            GoalongSettingsList(title: tu("Votre analyse")) {
                 GoalongSettingsLink(title: "Données pour ChatGPT", value: sourceSummary, symbol: "line.3.horizontal.decrease.circle") { open(0) }.accessibilityIdentifier("analysis-open-data")
                 GoalongRowDivider()
                 GoalongSettingsLink(title: "Masquer des noms", value: replacementSummary, symbol: "text.badge.minus") { open(1) }.accessibilityIdentifier("analysis-open-replacements")
@@ -38,7 +38,7 @@ import LocalHistoryCore
                     else {
                         runtime.stop()
                         if !consents.set(.chatGPTAnalysis, enabled: false, surface: .settings) {
-                            error = "L’autorisation n’a pas pu être modifiée. Les analyses en cours ont été arrêtées ; réessayez pour enregistrer ce choix."
+                            error = tu("L’autorisation n’a pas pu être modifiée. Les analyses en cours ont été arrêtées ; réessayez pour enregistrer ce choix.")
                         }
                     }
                 })).toggleStyle(.goalongSwitch)
@@ -66,9 +66,9 @@ import LocalHistoryCore
                 // The hint names the action the account card really offers; when that is an update,
                 // the card already says it once (UI-12B, 38).
                 if !runtime.isAccountConnected && runtime.connectionState != .codexUnavailable {
-                    Text("Connectez ChatGPT pour analyser une journée.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    Text(tu("Connectez ChatGPT pour analyser une journée.")).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 }
-                Text("ChatGPT reçoit uniquement votre sélection. Le bilan n’est pas envoyé au site automatiquement.")
+                Text(tu("ChatGPT reçoit uniquement votre sélection. Le bilan n’est pas envoyé au site automatiquement."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             }
         }

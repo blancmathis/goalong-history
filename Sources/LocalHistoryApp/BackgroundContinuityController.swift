@@ -7,7 +7,7 @@
     @MainActor
     final class BackgroundContinuityController: ObservableObject {
         static let shared = BackgroundContinuityController()
-        static let interruptionNoticeText = "La session précédente ne s’est pas fermée correctement. Vérifiez l’état de l’enregistrement. L’activité pendant la fermeture de Goalong ne peut pas être reconstituée."
+        nonisolated static var interruptionNoticeText: String { tu("La session précédente ne s’est pas fermée correctement. Vérifiez l’état de l’enregistrement. L’activité pendant la fermeture de Goalong ne peut pas être reconstituée.") }
         @Published private(set) var interruptionNotice: String?
         private let preferences = BackgroundContinuityPreferences()
         private let journal = BackgroundSessionJournal()

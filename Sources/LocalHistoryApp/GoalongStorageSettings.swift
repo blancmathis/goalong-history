@@ -86,22 +86,22 @@ import Foundation
     var body: some View {
         // One row per tool, grouped by role, each with its one-line purpose (UI-41).
         VStack(alignment: .leading, spacing: 20) {
-            Text("Actions ponctuelles, à part des envois quotidiens. Rien ne part sans votre relecture.")
+            Text(tu("Actions ponctuelles, à part des envois quotidiens. Rien ne part sans votre relecture."))
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             GoalongSettingsList(title: "Partager") {
                 GoalongSettingsLink(title: "Exporter un fichier signé…", value: "", symbol: "doc.badge.arrow.up",
-                                    detail: "Un fichier vérifiable de vos journées, à transmettre vous-même.") { model.selectSection(.share) }
+                                    detail: tu("Un fichier vérifiable de vos journées, à transmettre vous-même.")) { model.selectSection(.share) }
                 GoalongRowDivider()
                 GoalongSettingsLink(title: "Partager un bilan relu…", value: "", symbol: "square.and.arrow.up",
-                                    detail: "Un bilan que vous relisez avant l’envoi.") { advancedShare = true }
+                                    detail: tu("Un bilan que vous relisez avant l’envoi.")) { advancedShare = true }
             }
             GoalongSettingsList(title: "Analyser") {
                 GoalongSettingsLink(title: "Comprendre mon travail", value: "", symbol: "chart.bar.doc.horizontal",
-                                    detail: "Vos projets et vos tâches, sur une période choisie.") { model.profileStudio.show(earliestDay: snapshotStore.snapshot.availableDays.min()) }
+                                    detail: tu("Vos projets et vos tâches, sur une période choisie.")) { model.profileStudio.show(earliestDay: snapshotStore.snapshot.availableDays.min()) }
                 GoalongRowDivider()
                 GoalongSettingsLink(title: "Analyser une demande du site…", value: "", symbol: "magnifyingglass",
-                                    detail: "Une demande du site Goalong, traitée avec votre ChatGPT.") { siteAnalysis = true }
+                                    detail: tu("Une demande du site Goalong, traitée avec votre ChatGPT.")) { siteAnalysis = true }
                 GoalongRowDivider()
                 GoalongSettingsLink(title: "Importer Apple Santé…", value: "", symbol: "heart",
                                     detail: "Sommeil, récupération et activité, lus sur ce Mac.") { health = true }

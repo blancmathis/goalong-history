@@ -16,9 +16,9 @@ import AppleScreenTime
             ConcentrationPageContent(controller: controller)
         } else {
             if !modules.isEnabled(.concentration) || runtime.error == nil {
-                GoalongModuleOffNote(module: .concentration, text: "Activez-le pour lancer des séances et des Pomodoro, préparer le plan du jour et lire le bilan.")
+                GoalongModuleOffNote(module: .concentration, text: tu("Activez-le pour lancer des séances et des Pomodoro, préparer le plan du jour et lire le bilan."))
             } else {
-                Text("Concentration n’a pas pu démarrer. Vos données restent intactes.")
+                Text(tu("Concentration n’a pas pu démarrer. Vos données restent intactes."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                     .padding(.horizontal, LHTheme.pageInset).padding(.top, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -110,13 +110,13 @@ import AppleScreenTime
             FocusComposer(controller: controller, now: now, draft: $draft,
                           blockingEnabled: modules.isEnabled(.blocking))
             FocusDistractionSuggestionsCard(controller: controller)
-            JevConnectHint(text: "Avec Jev, le service d’analyse partenaire, Goalong repère vos distractions pendant la séance et vous propose de les bloquer.")
+            JevConnectHint(text: tu("Avec Jev, le service d’analyse partenaire, Goalong repère vos distractions pendant la séance et vous propose de les bloquer."))
         }
     }
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text((controller.plan.processes ?? []).isEmpty ? "Le plan indique la suite. Goalong garde le temps et la mesure." : "Lancez, écrivez, débloquez. Gardez aussi les processus en vue.")
+            Text((controller.plan.processes ?? []).isEmpty ? "Le plan indique la suite. Goalong garde le temps et la mesure." : tu("Lancez, écrivez, débloquez. Gardez aussi les processus en vue."))
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             Spacer(minLength: 12)
             FocusStatusLabel(status: controller.status)
@@ -272,13 +272,13 @@ struct FocusComposerDraft: Equatable {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 10) {
                     // R-287 22: the question stays visible once the field is filled (a placeholder alone vanishes).
-                    GoalongFormField(title: "Sur quoi travaillez-vous ?") {
+                    GoalongFormField(title: tu("Sur quoi travaillez-vous ?")) {
                         TextField("", text: $draft.intent)
                             // 17 pt medium text is 20 pt high: 8 + 20 + 8 makes the field 36 pt, 2 pt taller than a standard one.
                             .textFieldStyle(GoalongFieldStyle(textFont: .medium17))
                             .goalongPlaceholder("Ex. : relire le contrat", isEmpty: draft.intent.isEmpty, textFont: .medium17)
                             .onSubmit { if !intent.isEmpty { begin() } }
-                            .accessibilityLabel("Sur quoi travaillez-vous ?")
+                            .accessibilityLabel(tu("Sur quoi travaillez-vous ?"))
                             .accessibilityIdentifier("concentration-intent")
                     }
                     if !openItems.isEmpty {
@@ -310,7 +310,7 @@ struct FocusComposerDraft: Equatable {
                 }
                 HStack {
                     if intent.isEmpty {
-                        Text("Dites ce que vous faites pour commencer.")
+                        Text(tu("Dites ce que vous faites pour commencer."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .accessibilityIdentifier("concentration-start-hint")
                     }
@@ -741,7 +741,7 @@ struct FocusThreadModel: Equatable {
         } content: {
             VStack(alignment: .leading, spacing: 12) {
                 if plan.items.isEmpty {
-                    Text("Une à dix tâches, écrites par vous. Goalong mesure le temps passé sur chacune.")
+                    Text(tu("Une à dix tâches, écrites par vous. Goalong mesure le temps passé sur chacune."))
                         .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 }
                 LHCard(padding: 0) {
@@ -921,7 +921,7 @@ struct FocusThreadModel: Equatable {
                 if let ratio = controller.estimateRatio {
                     Text("×\(FocusUIFormat.decimal(ratio))")
                         .font(.system(size: 12, weight: .medium).monospacedDigit()).foregroundStyle(LHTheme.secondaryText)
-                        .help("Vos estimations : ×\(FocusUIFormat.decimal(ratio)). Médiane du temps mesuré sur le temps prévu, sur vos 20 dernières tâches estimées.")
+                        .help(tu("Vos estimations : ×\(FocusUIFormat.decimal(ratio)). Médiane du temps mesuré sur le temps prévu, sur vos 20 dernières tâches estimées."))
                 }
                 // Never greyed out for an empty title (a pale button read as 2.5:1): it then puts the cursor in the field.
                 Button("Ajouter", action: add)
@@ -950,7 +950,7 @@ struct FocusThreadModel: Equatable {
     }
 
     private func reviewLine(_ review: FocusReview) -> String {
-        if let first = review.tomorrowFirst, !first.isEmpty { return "Bilan fait. Demain, vous commencez par « \(first) »." }
+        if let first = review.tomorrowFirst, !first.isEmpty { return tu("Bilan fait. Demain, vous commencez par « \(first) ».") }
         return "Bilan du jour fait."
     }
 
@@ -995,7 +995,7 @@ struct FocusThreadModel: Equatable {
         var next = plan
         next.items.removeAll { $0.id == item.id }
         // A plan file needs at least one item: removing the last one keeps an emptied intention-free plan out.
-        guard !next.items.isEmpty else { addError = "Le plan garde au moins une tâche. Abandonnez-la plutôt."; return }
+        guard !next.items.isEmpty else { addError = tu("Le plan garde au moins une tâche. Abandonnez-la plutôt."); return }
         act { try controller.setPlan(next) }
     }
 
@@ -1156,7 +1156,7 @@ struct FocusThreadModel: Equatable {
             if let limitError {
                 Text(limitError).font(.system(size: 12)).foregroundStyle(LHTheme.warning)
             }
-            Text("Sans valeur, pas de limite. Goalong prévient une fois, sans jamais bloquer le travail. Le travail compté suit votre définition du travail ; sans définition, Goalong compte tout le temps actif.")
+            Text(tu("Sans valeur, pas de limite. Goalong prévient une fois, sans jamais bloquer le travail. Le travail compté suit votre définition du travail ; sans définition, Goalong compte tout le temps actif."))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1247,7 +1247,7 @@ struct FocusThreadModel: Equatable {
         let weekdays = controller.settings.limits.weekdays
         return HStack(alignment: .center, spacing: 12) {
             labels("Fin de journée", controller.settings.limits.endMinute != nil
-                   ? "Prévient à cette heure, ces jours-là." : "Choisissez d’abord une heure de fin.")
+                   ? "Prévient à cette heure, ces jours-là." : tu("Choisissez d’abord une heure de fin."))
             Spacer(minLength: 12)
             // R-94: « Jours » and « Heure » are named above their controls, the chosen days are outlined.
             HStack(alignment: .top, spacing: 12) {
@@ -1273,13 +1273,13 @@ struct FocusThreadModel: Equatable {
                             }
                             .buttonStyle(.plain)
                             // Not `.disabled`: the system dims a disabled letter until it cannot be read.
-                            .help(controller.settings.limits.endMinute == nil ? "Choisissez d’abord une heure de fin." : "")
+                            .help(controller.settings.limits.endMinute == nil ? tu("Choisissez d’abord une heure de fin.") : "")
                             .accessibilityLabel(BlockingFormat.weekdayShort[day - 1])
                             .accessibilityAddTraits(on ? .isSelected : [])
                         }
                     }
                     .opacity(controller.settings.limits.endMinute == nil ? 0.85 : 1)
-                    .accessibilityHint(controller.settings.limits.endMinute == nil ? "Indisponible : choisissez d’abord une heure de fin." : "")
+                    .accessibilityHint(controller.settings.limits.endMinute == nil ? tu("Indisponible : choisissez d’abord une heure de fin.") : "")
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Heure de fin").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
@@ -1347,7 +1347,7 @@ enum FocusLimitsEditing {
             next.limits.endMinute = minute
             if next.limits.weekdays.isEmpty { next.limits.weekdays = Set(1...5) }
         } else if endValue.count >= 4 {
-            return .error("Fin de journée : écrivez l’heure au format \(GoalongUIFormat.time(minuteOfDay: 18 * 60 + 30)).")
+            return .error(tu("Fin de journée : écrivez l’heure au format \(GoalongUIFormat.time(minuteOfDay: 18 * 60 + 30))."))
         } else { return .wait }
         return .save(next)
     }
@@ -1355,7 +1355,7 @@ enum FocusLimitsEditing {
     static func toggled(_ settings: FocusSettings, day: Int) -> (settings: FocusSettings, error: String?) {
         var next = settings
         if next.limits.weekdays.contains(day) { next.limits.weekdays.remove(day) } else { next.limits.weekdays.insert(day) }
-        if next.limits.endMinute != nil, next.limits.weekdays.isEmpty { return (settings, "Gardez au moins un jour.") }
+        if next.limits.endMinute != nil, next.limits.weekdays.isEmpty { return (settings, tu("Gardez au moins un jour.")) }
         return (next, nil)
     }
 }
@@ -1420,9 +1420,9 @@ enum FocusUIFormat {
     static func limitLine(_ mark: FocusLimitMark, settings: FocusSettings) -> String {
         let what = mark.usesActiveTime ? "d’activité" : "de travail"
         switch mark.kind {
-        case "weekly": return "\(settings.limits.weeklyHours ?? 0) h \(what) cette semaine : votre limite est passée."
-        case "daily": return "\(settings.limits.dailyHours ?? 0) h \(what) aujourd’hui : votre limite est passée."
-        default: return "Votre fin de journée est passée."
+        case "weekly": return tu("\(settings.limits.weeklyHours ?? 0) h \(what) cette semaine : votre limite est passée.")
+        case "daily": return tu("\(settings.limits.dailyHours ?? 0) h \(what) aujourd’hui : votre limite est passée.")
+        default: return tu("Votre fin de journée est passée.")
         }
     }
 
@@ -1433,7 +1433,7 @@ enum FocusUIFormat {
 enum FocusUIError {
     static func message(_ error: Error) -> String {
         if let failure = error as? FocusFailure { return message(raw: failure.rawValue) }
-        return "L’action n’a pas abouti. Réessayez ; si cela continue, relancez Goalong."
+        return tu("L’action n’a pas abouti. Réessayez ; si cela continue, relancez Goalong.")
     }
 
     /// The controller also stores finished French sentences. A bare case name (`unsafePath`) or a debug dump
@@ -1448,15 +1448,15 @@ enum FocusUIError {
     static func message(raw: String) -> String {
         switch FocusFailure(rawValue: raw) {
         case .locked: return "Le blocage de cette phase est verrouillé jusqu’à sa fin."
-        case .invalidArgument: return "Vérifiez le texte et les durées."
-        case .conflict, .requestConflict: return "Le plan a changé. Rechargez sa dernière version avant de réessayer."
+        case .invalidArgument: return tu("Vérifiez le texte et les durées.")
+        case .conflict, .requestConflict: return tu("Le plan a changé. Rechargez sa dernière version avant de réessayer.")
         case .notFound: return "Cet élément n’existe plus."
         case .planFull: return "Le plan compte déjà dix tâches."
-        case .itemFinished: return "Une tâche terminée ou abandonnée ne se déplace pas. Rouvrez-la d’abord."
+        case .itemFinished: return tu("Une tâche terminée ou abandonnée ne se déplace pas. Rouvrez-la d’abord.")
         case .storageFailed: return "Enregistrement impossible. Les données déjà enregistrées restent intactes ; Goalong réessaie chaque minute."
-        case .moduleDisabled: return "Activez \(GoalongPageName.blocking) dans Réglages › Modules pour bloquer pendant une séance."
-        case .appNotRunning: return "Goalong ne répond pas. Réessayez ; si cela continue, relancez Goalong."
-        case nil: return isReadableSentence(raw) ? raw : "L’action n’a pas abouti. Réessayez."
+        case .moduleDisabled: return tu("Activez \(GoalongPageName.blocking) dans Réglages › Modules pour bloquer pendant une séance.")
+        case .appNotRunning: return tu("Goalong ne répond pas. Réessayez ; si cela continue, relancez Goalong.")
+        case nil: return isReadableSentence(raw) ? raw : tu("L’action n’a pas abouti. Réessayez.")
         }
     }
 }

@@ -15,7 +15,7 @@ import LocalHistoryCore
     }
 
     static let lockedText = "Une surveillance « Verrouillé » est en cours : elle ne peut pas être coupée tant qu’elle tourne."
-    static let noBlockingText = "Une surveillance « Mot de passe » est en cours et le blocage est désactivé. Réactivez le blocage dans Réglages › Modules pour entrer le mot de passe."
+    nonisolated static var noBlockingText: String { tu("Une surveillance « Mot de passe » est en cours et le blocage est désactivé. Réactivez le blocage dans Réglages › Modules pour entrer le mot de passe.") }
     /// Returned to the editor when the stop was not passed: nothing is saved.
     static let keptText = "La surveillance en cours reste inchangée."
     static let wrongText = "Texte différent. La surveillance continue."
@@ -98,7 +98,7 @@ import LocalHistoryCore
 
     /// Quitting Goalong stops Jev until the next launch: the same stop, like the blocking lists. « Verrouillé » says
     /// that the window can be closed. Pure.
-    static let quitLockedText = lockedText + " Goalong reste ouvert jusqu’à sa fin. Vous pouvez fermer la fenêtre."
+    nonisolated static var quitLockedText: String { lockedText + tu(" Goalong reste ouvert jusqu’à sa fin. Vous pouvez fermer la fenêtre.") }
     /// `passwordGiven`: the blocking password was just typed to quit (the lists' prompt). It covers « Taper » and
     /// « Mot de passe » here too: one quit asks the password once (T-050 B2a).
     static func quitStep(_ step: Step, passwordGiven: Bool = false) -> Step {
@@ -140,10 +140,10 @@ import LocalHistoryCore
             alert.runModal()
             return false
         case .typing(let text):
-            alert.informativeText = "Une surveillance « \(BlockLock.typing.title) » est en cours. Recopiez ce texte pour continuer :\n\n\(text)"
+            alert.informativeText = tu("Une surveillance « \(BlockLock.typing.title) » est en cours. Recopiez ce texte pour continuer :\n\n\(text)")
             field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         case .password:
-            alert.informativeText = "Une surveillance « \(BlockLock.password.title) » est en cours. Entrez le mot de passe de blocage pour continuer."
+            alert.informativeText = tu("Une surveillance « \(BlockLock.password.title) » est en cours. Entrez le mot de passe de blocage pour continuer.")
             field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         }
         // « Mot de passe »: « Verr. Maj activé » under the field while Caps Lock is on.

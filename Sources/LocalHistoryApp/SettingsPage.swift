@@ -26,9 +26,7 @@ import AppKit
     @State private var scrollSerial = 0
     @State private var showingDeveloperProjects = false
     @StateObject private var system = GoalongSystemSourcesModel()
-    /// New interface: the fold « Travail et concentration » and the sheet it shows.
-    @State private var workOpen = false
-    @State private var workSheet: SettingsWorkPart?
+    @Environment(\.goalongNewLook) private var newLook
     @State private var pendingPrivate = false
     @State private var pendingUnredacted = false
     private var pane: SettingsPane {
@@ -72,10 +70,6 @@ import AppKit
     private func open(_ entry: SettingsSearchEntry) {
         switch entry.id {
         case "jev": model.selectSection(.monitoring); return
-        case let id where id.hasPrefix("work-"):
-            search = ""
-            openWork(SettingsWorkRequest(part: SettingsWorkPart(rawValue: String(id.dropFirst(5)))))
-            return
         case "cmd-report": SupportRequestController.shared.present(); return
         case "cmd-welcome": navigationStore.showWelcome = true; return
         default: break
@@ -85,17 +79,6 @@ import AppKit
         guard let id = Self.target(of: entry) else { return }
         scrollSerial += 1
         scrollRequest = (id, scrollSerial)
-    }
-
-    private func openWork(_ request: SettingsWorkRequest) {
-        search = ""; pane = .home; workOpen = true; workSheet = request.part
-    }
-
-    /// A link to the fold, taken once, whether this page was already kept or not.
-    private func takeWorkRequest() {
-        guard let request = navigationStore.workRequest else { return }
-        navigationStore.workRequest = nil
-        openWork(request)
     }
 
     private func reveal(_ id: String, with proxy: ScrollViewProxy, serial: Int) async {
@@ -114,6 +97,12 @@ import AppKit
     }
 
     var body: some View {
+        // The switch « Nouvelle interface » changes the page at once.
+        if newLook { SettingsNewPage(model: model) } else { former }
+    }
+
+    /// Réglages of the old interface: a home and its panes.
+    private var former: some View {
         ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -147,10 +136,6 @@ import AppKit
                 }
             }
         }
-        .onAppearWhenShown { takeWorkRequest() }
-        .onReceive(navigationStore.sectionRequests) { section in
-            if section == .settings { DispatchQueue.main.async { takeWorkRequest() } }
-        }
         .background(LHTheme.pageBackground)
         .background(Button("") { pane = .home; searchFocusToken += 1 }.keyboardShortcut("f", modifiers: .command)
             .opacity(0).accessibilityHidden(true).allowsHitTesting(false))
@@ -173,10 +158,6 @@ import AppKit
             // While searching, the controls and commands that match come first (SettingsSearchIndex); the sections follow.
             if search.isEmpty { GoalongDataStatus(model: model) }
             else { SettingsSearchResults(query: search, onOpen: open) }
-            if search.isEmpty, GoalongNewInterface.current {
-                SettingsWorkFold(open: $workOpen, sheet: $workSheet, onDefinition: { pane = .work }, onModules: { pane = .modules },
-                                 onBlocking: { model.selectSection(.blocking) }, onRecording: { model.openRecordingSettings() })
-            }
             LHCard(padding: 0) {
                 VStack(spacing: 0) {
                     ForEach(visiblePanes, id: \.self) { item in
@@ -298,14 +279,9 @@ import AppKit
             }.font(.system(size: 13))
             GoalongSettingsGroup(title: "Autres sources, facultatives") {
                 SourceActivationToggle(capability: .appleScreenTime) { Text("Temps d’écran Apple") }
-                // The Journal of the new interface holds no other source: they open from here.
-                if GoalongNewInterface.current {
-                    Button("Ouvrir Temps d’écran Apple…") { model.selectSection(.screenTime) }.buttonStyle(LHSecondaryButtonStyle())
-                        .accessibilityIdentifier("settings-open-screen-time")
-                }
                 Divider()
                 SourceActivationToggle(capability: .aiConversations) { Text("Conversations locales") }
-                Button(GoalongPageName.choose("Choisir les dossiers de conversations…", "Voir les conversations et leurs dossiers…")) { model.selectSection(.agentActivity) }.buttonStyle(LHSecondaryButtonStyle())
+                Button("Choisir les dossiers de conversations…") { model.selectSection(.agentActivity) }.buttonStyle(LHSecondaryButtonStyle())
                 Divider()
                 SourceActivationToggle(capability: .developerActivity) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -379,13 +355,6 @@ import AppKit
             // UI-15A (58): the developer mode first, the pane's subject in view; it is two lines high,
             // so « Installer la version… » stays in view without scrolling (UI-9, 54).
             GoalongDeveloperSettings()
-            if GoalongNewInterface.current {
-                GoalongSettingsGroup(title: "Fichier du jour") {
-                    Text("Goalong écrit chaque journée dans un fichier lisible, gardé sur ce Mac.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
-                    Button("Ouvrir le journal d’origine", action: model.revealTodayJSON).buttonStyle(LHSecondaryButtonStyle())
-                        .accessibilityIdentifier("settings-open-day-file")
-                }
-            }
             searchTarget("adv-updates") { GoalongSettingsGroup(title: "Mises à jour") {
                 GoalongUpdateStatusRow()
                 // T-057: perso builds only, folded: the bounded history of `make perso` hand-offs.
@@ -678,12 +647,13 @@ enum SettingsPane: Hashable {
         }
     }
 
-    private var detail: String {
+    private var detail: String { Self.detail(updates) }
+    static func detail(_ updates: SoftwareUpdateManager) -> String {
         if updates.requiresSignedBuild { return "Cette version ne se met pas à jour toute seule." }
         if !updates.isConfigured { return updates.statusMessage }
         // R-82: while checking, the button already says « Recherche… »; the row keeps the last state.
         if let version = updates.availableVersion { return "La version \(version) est prête à être installée." }
-        let when = updates.lastCheckedAt.map { ", vérifié " + Self.relative($0) } ?? ""
+        let when = updates.lastCheckedAt.map { ", vérifié " + relative($0) } ?? ""
         switch updates.lastCheckResult {
         case .failed:
             return updates.automaticallyChecksForUpdates

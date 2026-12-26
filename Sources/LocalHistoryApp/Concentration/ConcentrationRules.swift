@@ -303,14 +303,14 @@ enum FocusCommitmentRules {
     static func historyClearWarning(_ commitments: [FocusCommitment]?, since cutoff: Date?, at now: Date,
                                     calendar: Calendar = .current) -> String? {
         guard let commitments else {
-            return "Attention : les engagements Concentration n’ont pas pu être lus. Si l’un d’eux mesure votre travail, le temps effacé ne comptera plus et son enjeu pourra s’appliquer."
+            return tu("Attention : les engagements Concentration n’ont pas pu être lus. Si l’un d’eux mesure votre travail, le temps effacé ne comptera plus et son enjeu pourra s’appliquer.")
         }
         let hit = commitments.filter { c in
             guard c.result == nil, c.kind == .work || c.kind == .task, let period = c.period.interval(calendar: calendar) else { return false }
             return period.start < now && period.end > (cutoff ?? .distantPast)
         }
         guard !hit.isEmpty else { return nil }
-        let base = "Attention : un engagement Concentration en cours mesure votre travail à partir de cet historique. Le temps effacé ne comptera plus"
+        let base = tu("Attention : un engagement Concentration en cours mesure votre travail à partir de cet historique. Le temps effacé ne comptera plus")
         return hit.contains { $0.stake != nil } ? base + " : si l’engagement n’est plus tenu, son enjeu s’appliquera." : base + "."
     }
     /// Warning for « Tout reclasser »: only today is classified again at once, other days when opened in Activité.
@@ -323,14 +323,14 @@ enum FocusCommitmentRules {
     /// Nil commitments: unreadable, so it says so instead of claiming an open one (review #164).
     private static func openWorkWarning(_ commitments: [FocusCommitment]?, at now: Date, calendar: Calendar, effect: String) -> String? {
         guard let commitments else {
-            return "Attention : les engagements Concentration n’ont pas pu être lus. " + effect + " Si l’un d’eux mesure votre travail, son enjeu pourra s’appliquer."
+            return "Attention : les engagements Concentration n’ont pas pu être lus. " + effect + tu(" Si l’un d’eux mesure votre travail, son enjeu pourra s’appliquer.")
         }
         let hit = commitments.filter { c in
             guard c.result == nil, c.kind == .work, let period = c.period.interval(calendar: calendar) else { return false }
             return period.start < now
         }
         guard !hit.isEmpty else { return nil }
-        let base = "Attention : un engagement « travail » en cours mesure votre temps de travail. " + effect
+        let base = tu("Attention : un engagement « travail » en cours mesure votre temps de travail. ") + effect
         return hit.contains { $0.stake != nil } ? base + " Si l’engagement n’est plus tenu, son enjeu s’appliquera." : base
     }
     /// Warning when the work definition changes: the agent verdicts of past days go (only the contexts of a followed task stay),

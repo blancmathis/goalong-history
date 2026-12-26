@@ -137,7 +137,7 @@ import SwiftUI
                         }
                         .buttonStyle(.plain)
                         .disabled(controller.lists.isEmpty)
-                        .help(controller.lists.isEmpty ? "Créez d’abord une liste" : "Ajouter une plage")
+                        .help(controller.lists.isEmpty ? tu("Créez d’abord une liste") : "Ajouter une plage")
                         .accessibilityLabel("Ajouter une plage, \(Self.weekdayNames[day - 1])")
                     }
                     .frame(width: Self.label, alignment: .leading)
@@ -170,7 +170,7 @@ import SwiftUI
                     legend(Capsule().fill(LHTheme.text.opacity(Self.freeFill)), "Libre")
                 }
                 if drawn.contains(where: { !$0.slowed && $0.lock == .typing }) {
-                    legend(Capsule().fill(LHTheme.text.opacity(Self.freeFill)), "Difficile", symbol: BlockLock.typing.symbol)
+                    legend(Capsule().fill(LHTheme.text.opacity(Self.freeFill)), tu("Difficile"), symbol: BlockLock.typing.symbol)
                 }
                 if drawn.contains(where: \.slowed) {
                     legend(Capsule().strokeBorder(LHTheme.text.opacity(0.7), lineWidth: 1.5), "Ralenti")
@@ -218,7 +218,7 @@ import SwiftUI
                                                anchor: CGRect(x: origin + x(start), y: top, width: x(end) - x(start), height: Self.rowHeight))
                         }
                 )
-                .help("Glissez pour programmer un blocage, ou utilisez le bouton +")
+                .help(tu("Glissez pour programmer un blocage, ou utilisez le bouton +"))
             Rectangle().fill(LHTheme.tertiaryText.opacity(0.45)).frame(height: 1)
                 .allowsHitTesting(false)
                 .offset(y: Self.laneHeight / 2 + (Self.rowHeight - Self.laneHeight) / 2)

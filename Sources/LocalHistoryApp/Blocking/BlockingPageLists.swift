@@ -12,7 +12,7 @@ import SwiftUI
     @Binding var editing: UUID?
 
     var body: some View {
-        GoalongSection(title: "Listes", subtitle: controller.lists.isEmpty ? "Ce que vous voulez bloquer. Choisissez un point de départ, vous pourrez tout modifier." : nil) {
+        GoalongSection(title: "Listes", subtitle: controller.lists.isEmpty ? tu("Ce que vous voulez bloquer. Choisissez un point de départ, vous pourrez tout modifier.") : nil) {
             if !controller.lists.isEmpty {
                 Button { create(from: nil) } label: { Label("Nouvelle liste", systemImage: "plus") }
                     .buttonStyle(LHQuietButtonStyle())
@@ -390,7 +390,7 @@ import SwiftUI
     }
 
     private var programLine: String {
-        guard let first = list.program.ranges.first else { return "Pas de programme. Glissez sur la semaine, ou utilisez le bouton + d’un jour, pour en créer un." }
+        guard let first = list.program.ranges.first else { return tu("Pas de programme. Glissez sur la semaine, ou utilisez le bouton + d’un jour, pour en créer un.") }
         let more = list.program.ranges.count > 1 ? " et \(list.program.ranges.count - 1) autre\(list.program.ranges.count > 2 ? "s" : "")" : ""
         return "Programme : \(BlockingFormat.weekdays(first.weekdays)) \(BlockingFormat.range(first))\(more)"
     }
@@ -1054,7 +1054,7 @@ struct BlockingWindowTitleEditor: View {
 
     private func apply(adding: Bool) {
         guard BlockingRules.validWindowTitle(filter) else {
-            error = match == .regex ? "Cette expression régulière n’est pas valide." : "Écrivez un texte d’au moins un caractère."
+            error = match == .regex ? "Cette expression régulière n’est pas valide." : tu("Écrivez un texte d’au moins un caractère.")
             return
         }
         if adding {

@@ -85,7 +85,7 @@
             case .sourceReadFailed:
                 return "L’export ChatGPT n’a pas pu être lu en sécurité."
             case .invalidRoot:
-                return "Choisissez le fichier conversations.json d’un export de données ChatGPT."
+                return tu("Choisissez le fichier conversations.json d’un export de données ChatGPT.")
             case .noMessages:
                 return "Aucun message daté n’a été trouvé dans cet export."
             case .tooManyMessages:
@@ -118,7 +118,7 @@
                 return "Goalong a refusé un fichier de stockage ChatGPT non sécurisé : \(url.path)."
             case .posix(_, let url, let code):
                 return
-                    "Goalong n’a pas pu accéder au dossier de stockage ChatGPT \(url.path) (code \(code)). Réessayez."
+                    tu("Goalong n’a pas pu accéder au dossier de stockage ChatGPT \(url.path) (code \(code)). Réessayez.")
             }
         }
     }

@@ -33,7 +33,7 @@
                     PageHeader(
                         title: "Commande goalong",
                         subtitle:
-                            "Interrogez votre historique depuis le Terminal, ou donnez à un agent des instructions prêtes à coller."
+                            tu("Interrogez votre historique depuis le Terminal, ou donnez à un agent des instructions prêtes à coller.")
                     )
 
                     readinessBanner
@@ -41,7 +41,7 @@
                     if let command = installationReport.linkCommand {
                         // UI-15A (36): the sentence ending with a colon sits right above its line.
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(installationReport.canInstall ? "Ou collez cette ligne dans le Terminal :" : "Collez cette ligne dans le Terminal :")
+                            Text(installationReport.canInstall ? tu("Ou collez cette ligne dans le Terminal :") : tu("Collez cette ligne dans le Terminal :"))
                                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             linkCommandRow(command)
                         }
@@ -140,7 +140,7 @@
                             Text("Donner Goalong à un agent")
                                 .font(.title3.weight(.bold))
                             Text(
-                                "Copiez une consigne complète et collez-la telle quelle dans votre agent : les commandes, comment traiter vos données avec soin, lire les résultats page par page, citer leur origine et signaler ce qui manque."
+                                tu("Copiez une consigne complète et collez-la telle quelle dans votre agent : les commandes, comment traiter vos données avec soin, lire les résultats page par page, citer leur origine et signaler ce qui manque.")
                             )
                             .font(.subheadline)
                             .foregroundStyle(LHTheme.secondaryText)
@@ -293,7 +293,7 @@
 
         private var readinessTitle: String {
             switch installationReport.state {
-            case .ready: return "Tapez « goalong » dans le Terminal"
+            case .ready: return tu("Tapez « goalong » dans le Terminal")
             case .missing: return "Un clic suffit pour l’utiliser dans le Terminal"
             case .conflict: return "Le lien de la commande n’est pas fiable"
             case .development: return "La commande goalong sert Goalong installé"
@@ -357,10 +357,10 @@
         /// The CLI's own help stays in English for agents; the French page describes it.
         static func frenchTitle(_ item: GoalongCLIQuickStartCommand) -> String {
             switch item.command {
-            case "goalong status": return "Vérifier chaque source"
+            case "goalong status": return tu("Vérifier chaque source")
             case "goalong days": return "Trouver les jours disponibles"
-            case "goalong help": return "Afficher l’aide"
-            default: return item.command.hasPrefix("goalong ask") ? "Poser une question sur votre journée" : item.title
+            case "goalong help": return tu("Afficher l’aide")
+            default: return item.command.hasPrefix("goalong ask") ? tu("Poser une question sur votre journée") : item.title
             }
         }
 
@@ -374,9 +374,9 @@
 
         static func frenchDetail(_ item: GoalongCLIQuickStartCommand) -> String {
             switch item.command {
-            case "goalong status": return "Ce que vous avez autorisé, la date des dernières données, les jours couverts et les erreurs, sans ouvrir les conversations."
+            case "goalong status": return tu("Ce que vous avez autorisé, la date des dernières données, les jours couverts et les erreurs, sans ouvrir les conversations.")
             case "goalong days": return "Liste les dates auxquelles Goalong peut répondre avec les données locales."
-            case "goalong help": return "Aide en clair ; ajoutez --json pour donner à un agent la liste des commandes."
+            case "goalong help": return tu("Aide en clair ; ajoutez --json pour donner à un agent la liste des commandes.")
             default:
                 return item.command.hasPrefix("goalong ask")
                     ? "Goalong choisit le plus petit ensemble de données locales utiles." : item.detail

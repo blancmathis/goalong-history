@@ -111,8 +111,8 @@ struct GoalongRecordingSetupSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 7) {
-                Text("Votre enregistrement local").font(LHTheme.sheetTitleFont)
-                Text("Tout est proposé. Décochez ce que vous ne souhaitez pas conserver.")
+                Text(tu("Votre enregistrement local")).font(LHTheme.sheetTitleFont)
+                Text(tu("Tout est proposé. Décochez ce que vous ne souhaitez pas conserver."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
             Divider()
@@ -125,7 +125,7 @@ struct GoalongRecordingSetupSheet: View {
                             RecordingChoicesView(draft: $proposal.settings)
                         }
                     }
-                    Text("Sur ce Mac uniquement. Les exclusions et la navigation privée gardent vos réglages. Aucun envoi n’est autorisé ici.")
+                    Text(tu("Sur ce Mac uniquement. Les exclusions et la navigation privée gardent vos réglages. Aucun envoi n’est autorisé ici."))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     if let error { Label(error, systemImage: "exclamationmark.circle").font(.system(size: 13)).foregroundStyle(LHTheme.warning) }
                 }.padding(24)
@@ -137,7 +137,7 @@ struct GoalongRecordingSetupSheet: View {
                 Spacer()
                 Button(activating ? "Valider et activer" : "Enregistrer mes choix") {
                     guard model.applyRecordingSetup(proposal) else {
-                        error = alertStore.alert?.message ?? "Les choix n’ont pas été enregistrés. Réessayez."
+                        error = alertStore.alert?.message ?? tu("Les choix n’ont pas été enregistrés. Réessayez.")
                         alertStore.alert = nil; return
                     }
                     onSaved(); dismiss()
@@ -244,10 +244,10 @@ struct GoalongRecordingStateNotice: View {
     }
     private func detail(_ kind: Kind) -> String {
         switch kind {
-        case .off: return "Activez-le pour voir ici votre temps actif, vos blocs de travail et vos apps et sites. Tout reste sur ce Mac."
+        case .off: return tu("Activez-le pour voir ici votre temps actif, vos blocs de travail et vos apps et sites. Tout reste sur ce Mac.")
         case .paused: return "Aucune nouvelle activité n’est enregistrée. L’historique existant reste consultable."
-        case .permissions: return "Rien n’est enregistré tant que l’accès n’est pas rétabli. Goalong vous guide pas à pas."
-        case .input: return "Une partie de votre activité peut manquer."
+        case .permissions: return tu("Rien n’est enregistré tant que l’accès n’est pas rétabli. Goalong vous guide pas à pas.")
+        case .input: return tu("Une partie de votre activité peut manquer.")
         }
     }
     private func actionTitle(_ kind: Kind) -> String {
@@ -299,7 +299,7 @@ struct GoalongRecordingCoverageNotice: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(count == 0 ? "Seules les applications sont enregistrées" : "Suivi personnalisé, \(count)/8 types de détails")
                             .font(.system(size: 13, weight: .semibold))
-                        Text("Selon vos choix, une partie des interactions et des textes n’est pas enregistrée. Les durées et les applications restent mesurées.")
+                        Text(tu("Selon vos choix, une partie des interactions et des textes n’est pas enregistrée. Les durées et les applications restent mesurées."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }

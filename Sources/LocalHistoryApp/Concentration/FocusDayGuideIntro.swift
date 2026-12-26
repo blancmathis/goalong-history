@@ -20,7 +20,7 @@ import SwiftUI
                     HStack(alignment: .center, spacing: 16) {
                         VStack(alignment: .leading, spacing: 5) {
                             Text("Savoir quoi faire maintenant").font(.system(size: 14, weight: .medium))
-                            Text("Votre programme, ses consignes et les processus en parallèle. Aucun horaire ni rappel n’est ajouté sans votre choix.")
+                            Text(tu("Votre programme, ses consignes et les processus en parallèle. Aucun horaire ni rappel n’est ajouté sans votre choix."))
                                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -31,7 +31,7 @@ import SwiftUI
                     }
                     Button("Découvrir la journée guidée") { showingIntroduction = true }
                         .buttonStyle(LHSecondaryButtonStyle())
-                    Text("L’activation démarre le suivi du programme dans Concentration. Les blocages conservent leurs propres réglages.")
+                    Text(tu("L’activation démarre le suivi du programme dans Concentration. Les blocages conservent leurs propres réglages."))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -49,7 +49,7 @@ import SwiftUI
 
     private func activateOrAcknowledge() {
         if runtime.controller == nil, !onEnableModule() {
-            error = "Concentration n’a pas pu démarrer. Réessayez depuis les réglages du module."
+            error = tu("Concentration n’a pas pu démarrer. Réessayez depuis les réglages du module.")
             return
         }
         guard let controller = runtime.controller else {
@@ -84,7 +84,7 @@ import SwiftUI
             HStack(alignment: .center, spacing: 16) {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Savoir quoi faire maintenant").font(.system(size: 14, weight: .medium))
-                    Text("Le programme est enregistré sur ce Mac. Vous ou un agent choisissez les actions, les horaires et les rappels.")
+                    Text(tu("Le programme est enregistré sur ce Mac. Vous ou un agent choisissez les actions, les horaires et les rappels."))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -150,7 +150,7 @@ import SwiftUI
                     .accessibilityIdentifier("settings-day-guide-explanation")
             }
             if !controller.settings.dayGuideSettings.enabled {
-                Text("Le programme reste consultable. Réactivez la journée guidée pour retrouver ses rappels et ses ajustements automatiques.")
+                Text(tu("Le programme reste consultable. Réactivez la journée guidée pour retrouver ses rappels et ses ajustements automatiques."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -187,7 +187,7 @@ import SwiftUI
     private func saveQuietHours() {
         guard let start = FocusDayUI.minute(quietStart), let end = FocusDayUI.minute(quietEnd),
               start < 1440, end < 1440, start != end else {
-            quietError = "Indiquez deux heures différentes, de 00:00 à 23:59, au format hh:mm."
+            quietError = tu("Indiquez deux heures différentes, de 00:00 à 23:59, au format hh:mm.")
             return
         }
         update { $0.quietStartMinute = start; $0.quietEndMinute = end }
@@ -215,9 +215,9 @@ struct FocusDayGuideIntro: View {
             VStack(alignment: .leading, spacing: 9) {
                 Label("Journée guidée", systemImage: "list.bullet.rectangle")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
-                Text("Votre programme, au fil de la journée").font(LHTheme.sheetTitleFont)
+                Text(tu("Votre programme, au fil de la journée")).font(LHTheme.sheetTitleFont)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Goalong affiche l’action à suivre et garde vos horaires en vue. Préparez votre programme vous-même ou avec un agent.")
+                Text(tu("Goalong affiche l’action à suivre et garde vos horaires en vue. Préparez votre programme vous-même ou avec un agent."))
                     .font(.system(size: 14)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -227,15 +227,15 @@ struct FocusDayGuideIntro: View {
                 explanation("Une journée qui s’ajuste", symbol: "calendar",
                             text: "Les actions souples peuvent se replacer après un changement. Les repères fixes et la fin de travail restent en place ; ce qui ne tient plus est indiqué à replacer.")
                 explanation("Seul ou avec plusieurs agents", symbol: "arrow.triangle.branch",
-                            text: "Vos actions occupent votre attention. Les processus avancent en parallèle, avec leurs questions et les résultats à relire.")
-                explanation("Votre programme, vos choix", symbol: "slider.horizontal.3",
+                            text: tu("Vos actions occupent votre attention. Les processus avancent en parallèle, avec leurs questions et les résultats à relire."))
+                explanation(tu("Votre programme, vos choix"), symbol: "slider.horizontal.3",
                             text: "Aucun programme personnel n’est ajouté. Tout se configure dans l’agenda, y compris les consignes hors du Mac et les créneaux silencieux. L’aide IA est facultative et se règle séparément.")
             }
             .padding(18)
             .background(GoalongSurface(corner: LHTheme.cardRadius, fill: LHTheme.controlBackground))
             if let error { GoalongNote(error, tone: .warning) }
             HStack(spacing: 12) {
-                Text("Vous retrouverez cette explication dans Réglages › Modules.")
+                Text(tu("Vous retrouverez cette explication dans Réglages › Modules."))
                     .font(.system(size: 11)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)

@@ -111,7 +111,7 @@ struct RedScreenRangeDraft: Identifiable, Equatable {
                 if showsTitle {
                     VStack(alignment: .leading, spacing: 6) {
                         GoalongPageTitle(.braise)
-                        Text("Le filtre rouge, à vos plages.").foregroundStyle(LHTheme.secondaryText)
+                        Text(tu("Le filtre rouge, à vos plages.")).foregroundStyle(LHTheme.secondaryText)
                     }
                 }
                 statusBlock
@@ -246,7 +246,7 @@ struct RedScreenRangeDraft: Identifiable, Equatable {
                 GoalongSection(title: "Plages protégées", subtitle: "Une plage qui passe minuit compte pour le jour où elle commence.") {
                     VStack(alignment: .leading, spacing: 12) {
                         if controller.ranges.program.ranges.isEmpty {
-                            GoalongEmptyState(title: "Aucune plage", kind: .empty, message: "Ajoutez une plage : elle suit ses horaires.")
+                            GoalongEmptyState(title: "Aucune plage", kind: .empty, message: tu("Ajoutez une plage : elle suit ses horaires."))
                         }
                         ForEach(controller.ranges.program.ranges) { range in rangeRow(range) }
                         if let rowError { GoalongNote(rowError, tone: .warning) }
@@ -267,7 +267,7 @@ struct RedScreenRangeDraft: Identifiable, Equatable {
     private var safetyDetails: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Retour aux couleurs naturelles : ⌃ ⌥ ⌘ R")
-            Text(controller.shortcutAvailable ? "Raccourci de secours global. Pendant une plage protégée, il passe par l’arrêt de la plage, comme un blocage." : "Raccourci indisponible ou déjà utilisé. Utilisez Rétablir les couleurs, ici ou dans le menu Goalong.")
+            Text(controller.shortcutAvailable ? "Raccourci de secours global. Pendant une plage protégée, il passe par l’arrêt de la plage, comme un blocage." : tu("Raccourci indisponible ou déjà utilisé. Utilisez Rétablir les couleurs, ici ou dans le menu Goalong."))
                 .foregroundStyle(LHTheme.secondaryText)
             Toggle("Lancer Goalong à l’ouverture de session", isOn: Binding(get: { controller.loginEnabled || controller.loginApprovalRequired }, set: { try? controller.setLogin($0) }))
                 .toggleStyle(.goalongSwitchInline)
@@ -512,9 +512,9 @@ private struct RedScreenChallenge: Identifiable {
     /// T-060 L2b: the ranges in progress name their password when it is a profile.
     private var prompt: String {
         if stop == nil, controller.passwordKeys.count == 1, let key = controller.passwordKeys.first ?? nil, let name = RuleStopGrant.profileName(key) {
-            return "Entrez le mot de passe « \(name) ». La commande demandée s’applique ensuite."
+            return tu("Entrez le mot de passe « \(name) ». La commande demandée s’applique ensuite.")
         }
-        return "Entrez le mot de passe de blocage. La commande demandée s’applique ensuite."
+        return tu("Entrez le mot de passe de blocage. La commande demandée s’applique ensuite.")
     }
     private func submit() {
         // Enter in an empty field: nothing is sent, no try is counted (T-063).
@@ -552,7 +552,7 @@ private struct RedScreenChallenge: Identifiable {
         switch answer {
         case .ok: return ""
         case .wrong(let remaining): return BlockingPasswordHelp.wrongMessage(remaining: remaining)
-        case .wait(let until): return "Trop d’essais. Réessayez à \(GoalongUIFormat.time(until))."
+        case .wait(let until): return tu("Trop d’essais. Réessayez à \(GoalongUIFormat.time(until)).")
         case .refused(let reason): return reason
         }
     }
@@ -602,7 +602,7 @@ private struct RedScreenChallenge: Identifiable {
                                                                              set: { if let preset = $0 { draft.range.weekdays = preset.weekdays } }),
                                     options: BraiseDayPreset.allCases.map(Optional.some), title: { $0?.title ?? "" })
             HStack(spacing: 24) { time("Début", minute: startMinute); time("Fin", minute: endMinute) }
-            Text(!RedScreenProgram.isUsable(draft.range) ? "Choisissez au moins un jour et deux heures différentes." : draft.range.crossesMidnight ? "La plage finit le lendemain à \(BlockingFormat.rangeEnd(draft.range.endMinute))." : "La plage commence et se termine le même jour.")
+            Text(!RedScreenProgram.isUsable(draft.range) ? tu("Choisissez au moins un jour et deux heures différentes.") : draft.range.crossesMidnight ? "La plage finit le lendemain à \(BlockingFormat.rangeEnd(draft.range.endMinute))." : "La plage commence et se termine le même jour.")
                 .foregroundStyle(LHTheme.secondaryText)
             VStack(alignment: .leading, spacing: 6) {
                 HStack { Text("Rouge à"); Spacer(); Text(GoalongUIFormat.percent(draft.intensity * 100)).monospacedDigit().foregroundStyle(LHTheme.secondaryText) }

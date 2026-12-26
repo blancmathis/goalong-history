@@ -14,7 +14,7 @@ final class GoalongExclusionStore: ObservableObject {
     init(root: URL = AppPaths.applicationSupportDirectory) { self.root = root; policy = .load(in: root) }
     @discardableResult func update(_ mutation: (inout GoalongPrivacyPolicy) -> Void) -> Bool {
         var next = policy
-        guard !next.blocked else { error = "Les exclusions sont illisibles. Ouvrez les diagnostics avant de reprendre."; return false }
+        guard !next.blocked else { error = tu("Les exclusions sont illisibles. Ouvrez les diagnostics avant de reprendre."); return false }
         mutation(&next)
         // A mutation that changes nothing must not bump the revision, stop the senders or notify.
         if next == policy { error = nil; return true }
@@ -210,7 +210,7 @@ enum GoalongKnownApplications {
                                 Toggle("Autoriser \(domain)", isOn: Binding(get: { !domainExcluded(domain) }, set: { setDomain(domain, enabled: $0) }))
                                     .labelsHidden().toggleStyle(.goalongSwitchOnly).controlSize(.small)
                                     .disabled(parent != nil)
-                                    .help(parent.map { "Pour autoriser ce site, retirez d’abord la règle « \($0) » : elle autoriserait aussi ses autres sous-domaines." } ?? "")
+                                    .help(parent.map { tu("Pour autoriser ce site, retirez d’abord la règle « \($0) » : elle autoriserait aussi ses autres sous-domaines.") } ?? "")
                             }.padding(.horizontal, LHTheme.cardInset).frame(minHeight: 44)
                             if domain != domains.last { GoalongRowDivider(inset: LHTheme.cardInset + 36) }
                         }
@@ -261,12 +261,12 @@ enum GoalongKnownApplications {
                     pendingDomain = nil; newDomain = ""; notice = "Site exclu. Les anciennes données sont conservées."
                 }
             }
-        } message: { Text("Goalong lira le nom du site pour appliquer vos exclusions, sans conserver l’adresse complète si son enregistrement est désactivé.") }
+        } message: { Text(tu("Goalong lira le nom du site pour appliquer vos exclusions, sans conserver l’adresse complète si son enregistrement est désactivé.")) }
         .alert("Exclusion non modifiée", isPresented: Binding(get: { exclusions.error != nil }, set: { if !$0 { exclusions.error = nil } })) {
             Button("Fermer", role: .cancel) {}
         } message: { Text(exclusions.error ?? "") }
     }
-    private var empty: some View { GoalongEmptyState(title: "Aucun résultat", kind: .empty, message: "Essayez un autre nom d’application.").padding(24) }
+    private var empty: some View { GoalongEmptyState(title: "Aucun résultat", kind: .empty, message: tu("Essayez un autre nom d’application.")).padding(24) }
     private func isExcluded(_ app: GoalongApplicationChoice) -> Bool { exclusions.policy.excludes(appID: app.id) || settingsStore.isApplicationExcludedFromCapture(app.id) }
     /// The rule, other than the host itself, that excludes this host (« example.fr » for docs.example.fr).
     /// Same matching as `URLRedactor.domain`: lowercase, surrounding dots and spaces trimmed, suffix after a dot.
@@ -298,7 +298,7 @@ enum GoalongKnownApplications {
     private func setDomain(_ domain: String, enabled: Bool) {
         if enabled {
             if let parent = parentRule(for: domain) {
-                notice = "Ce site est exclu par la règle « \(parent) ». Retirez cette règle pour l’autoriser."
+                notice = tu("Ce site est exclu par la règle « \(parent) ». Retirez cette règle pour l’autoriser.")
                 return
             }
             if exclusions.update({ $0.domains.removeAll { $0 == domain } }) { model.setDomainCaptureEnabled(true, host: domain) }
@@ -308,10 +308,10 @@ enum GoalongKnownApplications {
     private func addDomain() {
         do {
             let list = try PrivacyScopeInput.domains(newDomain)
-            guard list.count == 1, let domain = list.first else { domainError = "Ajoutez un site à la fois."; return }
+            guard list.count == 1, let domain = list.first else { domainError = tu("Ajoutez un site à la fois."); return }
             domainError = nil; setDomain(domain, enabled: false)
             if pendingDomain == nil { newDomain = "" }
-        } catch { domainError = "Saisissez un site, par exemple exemple.fr." }
+        } catch { domainError = tu("Saisissez un site, par exemple exemple.fr.") }
     }
 }
 #endif
@@ -405,9 +405,9 @@ enum GoalongOnboardingExclusionEdit {
             try GoalongOnboardingExclusionEdit.addDomains(website, to: &settingsStore.settingsDraft)
             website = ""
             announce(settingsStore.settingsDraft.captureURLs
-                ? "Site ajouté. Il sera exclu une fois vos choix validés."
-                : "Site ajouté. La lecture des adresses est désactivée : le navigateur entier sera exclu une fois vos choix validés.")
-        } catch { announce("Saisissez un site comme exemple.fr, sans espace ni chemin.") }
+                ? tu("Site ajouté. Il sera exclu une fois vos choix validés.")
+                : tu("Site ajouté. La lecture des adresses est désactivée : le navigateur entier sera exclu une fois vos choix validés."))
+        } catch { announce(tu("Saisissez un site comme exemple.fr, sans espace ni chemin.")) }
     }
 }
 #endif

@@ -35,7 +35,7 @@ extension Notification.Name {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(credentialAvailable ? "Connexion enregistrée" : accessRefused ? "Accès refusé par le site" : "Compte non relié").font(.system(size: 13, weight: .semibold))
                     Text(credentialAvailable ? (URL(string: origin)?.host ?? "Goalong")
-                         : accessRefused ? "Reliez de nouveau ce Mac pour reprendre les envois." : "La connexion ne transmet aucune activité.")
+                         : accessRefused ? tu("Reliez de nouveau ce Mac pour reprendre les envois.") : "La connexion ne transmet aucune activité.")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 }
                 Spacer()
@@ -57,7 +57,7 @@ extension Notification.Name {
                     if let day = sender.lastSuccess { Text("Dernière journée reçue : \(GoalongUIFormat.day(key: day))").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText) }
                     // UI-13B (4): a disabled button says why, beside it.
                     if !credentialAvailable, sender.pauseReason == nil {
-                        Text("Reliez d’abord votre compte.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                        Text(tu("Reliez d’abord votre compte.")).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     }
                 }
                 Spacer()
@@ -91,13 +91,13 @@ extension Notification.Name {
             Button("OK", role: .cancel) {}
         } message: { Text(Self.keptFileMessage) }
     }
-    static let keptFileMessage = "Ce Mac n’utilise plus ce compte, mais le fichier d’accès que vous aviez choisi reste à sa place. Supprimez-le vous-même ou révoquez l’accès dans les réglages du site."
+    nonisolated static var keptFileMessage: String { tu("Ce Mac n’utilise plus ce compte, mais le fichier d’accès que vous aviez choisi reste à sa place. Supprimez-le vous-même ou révoquez l’accès dans les réglages du site.") }
     /// Only a file created by « Relier mon Mac » is deleted; a file the user picked stays where it is.
     static func disconnectMessage(tokenPath: String) -> String {
         let file = GoalongWebsitePairingCoordinator.isManagedTokenPath(tokenPath)
             ? "le fichier d’accès sera supprimé de ce Mac"
-            : "le fichier d’accès que vous avez choisi restera à sa place"
-        return "Les prochains envois seront arrêtés et \(file). Les données déjà reçues restent sur le site. Un envoi déjà commencé peut encore aboutir. Pour révoquer l’accès immédiatement, utilisez les réglages du site."
+            : tu("le fichier d’accès que vous avez choisi restera à sa place")
+        return tu("Les prochains envois seront arrêtés et \(file). Les données déjà reçues restent sur le site. Un envoi déjà commencé peut encore aboutir. Pour révoquer l’accès immédiatement, utilisez les réglages du site.")
     }
     private func refreshCredential() {
         let readable = !origin.isEmpty && !tokenPath.isEmpty
@@ -126,7 +126,7 @@ struct GoalongWebsiteConnectionSheet: View {
         websiteCatalog: (URL, String) throws -> GoalongSiteSelectionCatalog = { try GoalongQueryCLI.siteSelectionCatalog(rootDirectory: $0, day: $1, includeWebsites: true) },
         export: (URL, String, GoalongSiteExportOptions) throws -> Data = { try GoalongQueryCLI.siteExportPayload(rootDirectory: $0, day: $1, options: $2) }) throws -> ReviewedExport {
         let before = GoalongPrivacyPolicy.load(in: root)
-        guard !before.blocked else { throw GoalongSiteExportError.invalid("Les exclusions sont illisibles. Vérifiez-les dans les réglages, puis préparez un nouvel aperçu.") }
+        guard !before.blocked else { throw GoalongSiteExportError.invalid(tu("Les exclusions sont illisibles. Vérifiez-les dans les réglages, puis préparez un nouvel aperçu.")) }
         var options = options
         if options.includeWebsites {
             // A nil list means "every domain": resolve it, so sites hidden in every share never leave.
@@ -146,7 +146,7 @@ struct GoalongWebsiteConnectionSheet: View {
         }
         let bytes = try export(root, day, options)
         guard GoalongPrivacyPolicy.load(in: root).revision == before.revision else {
-            throw GoalongSiteExportError.invalid("Les exclusions ont changé pendant la préparation. Préparez un nouvel aperçu.")
+            throw GoalongSiteExportError.invalid(tu("Les exclusions ont changé pendant la préparation. Préparez un nouvel aperçu."))
         }
         return ReviewedExport(payload: bytes, privacyRevision: before.revision)
     }
@@ -202,8 +202,8 @@ struct GoalongWebsiteConnectionSheet: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Relier votre compte Goalong").font(.title2.weight(.semibold))
-                    Text("Envoi dans votre compte. Les règles de partage configurées sur le site s’appliquent aux dates et champs autorisés.")
+                    Text(tu("Relier votre compte Goalong")).font(.title2.weight(.semibold))
+                    Text(tu("Envoi dans votre compte. Les règles de partage configurées sur le site s’appliquent aux dates et champs autorisés."))
                         .font(.subheadline).foregroundStyle(LHTheme.secondaryText)
                 }
                 Spacer()
@@ -215,13 +215,13 @@ struct GoalongWebsiteConnectionSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("1. Votre compte Goalong").font(.headline)
+                        Text(tu("1. Votre compte Goalong")).font(.headline)
                         if !tokenFilePath.isEmpty && !origin.isEmpty {
                             Label("Accès enregistré sur ce Mac", systemImage: "checkmark.circle.fill")
                                 .foregroundStyle(LHTheme.success)
                             Text(origin).font(.caption).foregroundStyle(LHTheme.secondaryText)
                         } else {
-                            Text("Depuis le site, ouvrez Sources et connexions puis Relier mon Mac. L’app reçoit votre accès automatiquement.")
+                            Text(tu("Depuis le site, ouvrez Sources et connexions puis Relier mon Mac. L’app reçoit votre accès automatiquement."))
                                 .font(.subheadline).foregroundStyle(LHTheme.secondaryText)
                             Button("Relier depuis le site") {
                                 _ = GoalongWorkspaceOpenPolicy.open(URL(string: "https://goalong.spry-crumb-3668.chatgpt.site/goalong.dc.html#settings")!, purpose: .goalongWebsite)
@@ -230,10 +230,10 @@ struct GoalongWebsiteConnectionSheet: View {
                         GoalongDisclosureGroup("Connexion manuelle et options avancées") {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Adresse et accès enregistrés").font(.headline)
-                        TextField("Adresse du site, par exemple https://votre-hote-goalong", text: $origin)
+                        TextField(tu("Adresse du site, par exemple https://votre-hote-goalong"), text: $origin)
                             .textFieldStyle(GoalongFieldStyle())
                             .accessibilityLabel("Adresse HTTPS du site Goalong")
-                        Text("Créez un accès en envoi seul dans la page Sources du site, puis choisissez ici le fichier téléchargé. Si besoin, Goalong propose « Protéger ce fichier » pour en limiter l’accès à votre compte. Le fichier reste sur votre Mac ; il autorise uniquement les envois que vous demandez vers ce site et peut y être révoqué.")
+                        Text(tu("Créez un accès en envoi seul dans la page Sources du site, puis choisissez ici le fichier téléchargé. Si besoin, Goalong propose « Protéger ce fichier » pour en limiter l’accès à votre compte. Le fichier reste sur votre Mac ; il autorise uniquement les envois que vous demandez vers ce site et peut y être révoqué."))
                             .font(.caption).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                         HStack {
@@ -255,7 +255,7 @@ struct GoalongWebsiteConnectionSheet: View {
                                 TextField("~/Downloads/goalong-token.txt", text: $tokenPathInput)
                                     .textFieldStyle(GoalongFieldStyle())
                                     .accessibilityLabel("Chemin local du fichier de connexion")
-                                Text("Collez le chemin du fichier téléchargé, pas la clé. Seul ce fichier sera lu ; la même protection et la même validation s’appliquent.")
+                                Text(tu("Collez le chemin du fichier téléchargé, pas la clé. Seul ce fichier sera lu ; la même protection et la même validation s’appliquent."))
                                     .font(.caption).foregroundStyle(LHTheme.secondaryText)
                                     .fixedSize(horizontal: false, vertical: true)
                                 Button("Valider ce fichier", action: validateTokenPath)
@@ -271,7 +271,7 @@ struct GoalongWebsiteConnectionSheet: View {
                     Divider()
                     if preparedAnalysis == nil {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("2. Choisir vos données").font(.headline)
+                        Text(tu("2. Choisir vos données")).font(.headline)
                         DatePicker("Journée enregistrée", selection: $date, in: ...GoalongToday.now, displayedComponents: .date)
                             .goalongDateField(label: "Journée enregistrée")
                             .environment(\.locale, GoalongUIFormat.locale)
@@ -306,10 +306,10 @@ struct GoalongWebsiteConnectionSheet: View {
                             Toggle("Inclure les épisodes simplifiés", isOn: $rhythmTimeline)
                             if contextualRhythm != nil && rhythmTimeline { Toggle("Inclure les sujets, explications et éléments de contexte relus", isOn: $rhythmContext) }
                             Toggle("Inclure l’heure de début précise", isOn: $rhythmTimes)
-                            Text("Agrégats, épisodes, contexte et horaires sont des choix distincts. Relisez l’aperçu final avant de transmettre.").font(.caption)
+                            Text(tu("Agrégats, épisodes, contexte et horaires sont des choix distincts. Relisez l’aperçu final avant de transmettre.")).font(.caption)
                         }
                         if structuredReport {
-                            Text("Les mêmes durées deviennent un rapport modifiable. Une application n’est pas considérée productive d’office : précisez son contexte sur le site, ou laissez votre agent préparer le rapport avant l’import. Les événements bruts et les conversations restent hors de cet export.")
+                            Text(tu("Les mêmes durées deviennent un rapport modifiable. Une application n’est pas considérée productive d’office : précisez son contexte sur le site, ou laissez votre agent préparer le rapport avant l’import. Les événements bruts et les conversations restent hors de cet export."))
                                 .font(.caption).foregroundStyle(LHTheme.secondaryText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -332,7 +332,7 @@ struct GoalongWebsiteConnectionSheet: View {
                     Divider()
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Partage ponctuel avancé").font(.headline)
-                        Text("Les récaps et analyses sont envoyés uniquement après votre relecture. Configurez l’envoi quotidien dans Réglages › Envoyer au site Goalong › Configurer les envois.").font(.caption)
+                        Text(tu("Les récaps et analyses sont envoyés uniquement après votre relecture. Configurez l’envoi quotidien dans Réglages › Envoyer au site Goalong › Configurer les envois.")).font(.caption)
                         if autoSender.enabled { Button("Suspendre la synchronisation") { autoSender.stop() } }
                     }
                     Divider()
@@ -352,7 +352,7 @@ struct GoalongWebsiteConnectionSheet: View {
                                 .frame(height: 230)
                                 .background(LHTheme.pageBackground, in: RoundedRectangle(cornerRadius: 8))
                             }
-                            Text("Seuls les champs affichés sont transmis, y compris les extraits de contexte si vous les avez sélectionnés. Relisez-les : les conversations et journaux complets restent hors de cet export. Les données restent déclaratives.")
+                            Text(tu("Seuls les champs affichés sont transmis, y compris les extraits de contexte si vous les avez sélectionnés. Relisez-les : les conversations et journaux complets restent hors de cet export. Les données restent déclaratives."))
                                 .font(.caption).foregroundStyle(LHTheme.secondaryText)
                         }
                         if let status {
@@ -373,7 +373,7 @@ struct GoalongWebsiteConnectionSheet: View {
             Divider()
             HStack {
                 if busy { ProgressView().controlSize(.small) }
-                Text("Vous gardez le contrôle des destinataires sur le site.")
+                Text(tu("Vous gardez le contrôle des destinataires sur le site."))
                     .font(.caption).foregroundStyle(LHTheme.secondaryText)
                 Spacer()
                 Button("Envoyer les données vérifiées", action: sendReviewedData)
@@ -411,11 +411,11 @@ struct GoalongWebsiteConnectionSheet: View {
 
     private func chooseTokenFile() {
         guard let window = windowHost.window else {
-            error = "Rouvrez la fenêtre de connexion au site avant de choisir un fichier d’accès."
+            error = tu("Rouvrez la fenêtre de connexion au site avant de choisir un fichier d’accès.")
             return
         }
         let panel = NSOpenPanel()
-        panel.title = "Choisissez votre fichier d’accès Goalong (envoi uniquement)"
+        panel.title = tu("Choisissez votre fichier d’accès Goalong (envoi uniquement)")
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -437,7 +437,7 @@ struct GoalongWebsiteConnectionSheet: View {
             if reviewed.requiresProtection {
                 let confirmation = NSAlert()
                 confirmation.messageText = "Protéger ce fichier ?"
-                confirmation.informativeText = "Goalong limitera l’accès à « \(file.lastPathComponent) » à votre compte macOS, puis le sélectionnera pour la connexion. Seul ce fichier sera modifié. Son contenu ne sera pas envoyé."
+                confirmation.informativeText = tu("Goalong limitera l’accès à « \(file.lastPathComponent) » à votre compte macOS, puis le sélectionnera pour la connexion. Seul ce fichier sera modifié. Son contenu ne sera pas envoyé.")
                 confirmation.alertStyle = .informational
                 confirmation.addButton(withTitle: "Protéger ce fichier")
                 confirmation.addButton(withTitle: "Annuler")
@@ -456,7 +456,7 @@ struct GoalongWebsiteConnectionSheet: View {
 
     private func validateTokenPath() {
         guard let window = windowHost.window else {
-            error = "Rouvrez la fenêtre de connexion au site avant de choisir un fichier d’accès."
+            error = tu("Rouvrez la fenêtre de connexion au site avant de choisir un fichier d’accès.")
             return
         }
         do {
@@ -489,7 +489,7 @@ struct GoalongWebsiteConnectionSheet: View {
             parts.path = "/goalong.dc.html"
             parts.fragment = "sources"
             if let url = parts.url, !GoalongWorkspaceOpenPolicy.open(url, purpose: .goalongWebsite) {
-                error = "Le site configuré n’a pas pu être ouvert. Vérifiez son adresse et réessayez."
+                error = tu("Le site configuré n’a pas pu être ouvert. Vérifiez son adresse et réessayez.")
             }
         } catch { self.error = goalongUserMessage(error) }
     }
@@ -497,7 +497,7 @@ struct GoalongWebsiteConnectionSheet: View {
     private func splitNames(_ text: String) -> [String] { text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty } }
     private var recapSelection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Choisissez les parties du récap produit par votre agent. Seuls les éléments cochés seront transmis.").font(.caption)
+            Text(tu("Choisissez les parties du récap produit par votre agent. Seuls les éléments cochés seront transmis.")).font(.caption)
             HStack {
                 Button("Charger le récap de cette journée", action: loadSavedRecap)
                 Button("Produire ou actualiser avec mon agent") { recapRuntime.selectDay(date); recapRuntime.generateRecap() }
@@ -518,14 +518,14 @@ struct GoalongWebsiteConnectionSheet: View {
         }
     }
     private func loadSavedRecap() {
-        guard GoalongCapabilityConsentStore.shared.isEnabled(.chatGPTAnalysis) else { recapNotice = "Activez l’accès aux analyses dans les réglages."; return }
+        guard GoalongCapabilityConsentStore.shared.isEnabled(.chatGPTAnalysis) else { recapNotice = tu("Activez l’accès aux analyses dans les réglages."); return }
         let selectedDay = date
         Task { @MainActor in
             let saved = await Task.detached { ChatGPTRecapPersistence.load(for: selectedDay, from: AppPaths.chatGPTRecapsDirectory) }.value
             guard Calendar.current.isDate(selectedDay, inSameDayAs: date), GoalongCapabilityConsentStore.shared.isEnabled(.chatGPTAnalysis) else { return }
             recapSections = saved.map { $0.summaryLines ?? $0.markdown.components(separatedBy: "\n\n").filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } } ?? []
             selectedRecapSections = []
-            recapNotice = saved == nil ? "Aucun récap enregistré pour cette journée. Produisez-le avec votre agent, puis choisissez ses éléments." : "Récap chargé. Aucune partie n’est sélectionnée par défaut."
+            recapNotice = saved == nil ? tu("Aucun récap enregistré pour cette journée. Produisez-le avec votre agent, puis choisissez ses éléments.") : "Récap chargé. Aucune partie n’est sélectionnée par défaut."
             invalidatePreview()
         }
     }
@@ -541,7 +541,7 @@ struct GoalongWebsiteConnectionSheet: View {
 
     private func preparePreview() {
         let selected = devices.filter { !excludedDevices.contains($0.id) }.map(\.id)
-        guard devices.isEmpty || !selected.isEmpty else { error = "Choisissez au moins un appareil."; return }
+        guard devices.isEmpty || !selected.isEmpty else { error = tu("Choisissez au moins un appareil."); return }
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -570,7 +570,7 @@ struct GoalongWebsiteConnectionSheet: View {
                     }
                 }
                 let applications = rows.reduce(0) { $0 + (($1["apps"] as? [Any])?.count ?? 0) }
-                previewSummary = "\(GoalongUIFormat.day(date)), \(FrenchCount.count(rows.count, "appareil", "appareils")), \(FrenchCount.count(applications, "ligne", "lignes")) d’applications, \(FrenchCount.count(result.count, "octet", "octets")). Vérifiez les champs exacts ci-dessous."
+                previewSummary = tu("\(GoalongUIFormat.day(date)), \(FrenchCount.count(rows.count, "appareil", "appareils")), \(FrenchCount.count(applications, "ligne", "lignes")) d’applications, \(FrenchCount.count(result.count, "octet", "octets")). Vérifiez les champs exacts ci-dessous.")
                 payload = result
                 previewPrivacyRevision = reviewed.privacyRevision
             } catch { self.error = goalongUserMessage(error) }
@@ -581,7 +581,7 @@ struct GoalongWebsiteConnectionSheet: View {
     private func sendReviewedData() {
         guard let reviewedPayload = payload else { return }
         if preparedAnalysis == nil && !GoalongWebsiteAutoSender.sourcesAllowed(selectedOptions()) {
-            invalidatePreview(); error = "Une source choisie a été désactivée. Préparez un nouvel aperçu."; return
+            invalidatePreview(); error = tu("Une source choisie a été désactivée. Préparez un nouvel aperçu."); return
         }
         let target = origin.trimmingCharacters(in: .whitespacesAndNewlines)
         let tokenFile = URL(fileURLWithPath: tokenFilePath)
@@ -598,7 +598,7 @@ struct GoalongWebsiteConnectionSheet: View {
                 }.value
                 let result = try JSONSerialization.jsonObject(with: receipt) as? [String: Any] ?? [:]
                 func count(_ key: String) -> Int { (result[key] as? NSNumber)?.intValue ?? 0 }
-                status = "Reçu par le site : \(FrenchCount.count(count("imported"), "nouveau", "nouveaux")), \(count("updated")) mis à jour, \(FrenchCount.count(count("skipped"), "inchangé", "inchangés")). Données non vérifiées ; vos règles de partage du site s’appliquent."
+                status = tu("Reçu par le site : \(FrenchCount.count(count("imported"), "nouveau", "nouveaux")), \(count("updated")) mis à jour, \(FrenchCount.count(count("skipped"), "inchangé", "inchangés")). Données non vérifiées ; vos règles de partage du site s’appliquent.")
                 payload = nil; previewPrivacyRevision = nil
             } catch {
                 if case GoalongSiteSubmissionError.accessRefused = error,

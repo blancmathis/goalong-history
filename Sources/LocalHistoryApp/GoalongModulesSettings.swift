@@ -80,7 +80,7 @@ import SwiftUI
                 .frame(width: 22).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(module.title).font(.system(size: 13, weight: .medium))
-                Text(locked ? "Un blocage verrouillé ou « Difficile » est en cours : impossible de désactiver avant sa fin." : module.summary)
+                Text(locked ? tu("Un blocage verrouillé ou « Difficile » est en cours : impossible de désactiver avant sa fin.") : module.summary)
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
                 // Concentration's data delete sits in its own row, not under every module.
@@ -113,7 +113,7 @@ import SwiftUI
                 .disabled(locked)
                 .accessibilityIdentifier("settings-module-\(module.rawValue)")
         }
-        .padding(.horizontal, LHTheme.cardInset).frame(minHeight: 60)
+        .padding(.horizontal, LHTheme.cardInset).padding(.vertical, LHTheme.isNew ? 13 : 0).frame(minHeight: 60)
     }
 
     /// T-050 lot C: the parts one row switches. « Garde-fous » = Blocage + Concentration.

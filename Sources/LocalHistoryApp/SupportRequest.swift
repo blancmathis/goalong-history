@@ -135,12 +135,12 @@ enum SupportReportStore {
         guard let service = NSSharingService(named: .composeEmail),
               service.canPerform(withItems: [body, url]) else {
             emailUnavailable = true
-            report("Aucune app de messagerie n’est configurée. Utilisez « Partager » ou « Enregistrer une copie ».", .problem)
+            report(tu("Aucune app de messagerie n’est configurée. Utilisez « Partager » ou « Enregistrer une copie »."), .problem)
             return
         }
         service.subject = "Goalong History \(SoftwareUpdateManager.shared.currentVersion) — rapport de diagnostic"
         service.perform(withItems: [body, url])
-        report("Un message avec le rapport en pièce jointe a été préparé. Décrivez le problème, puis envoyez-le.", .success)
+        report(tu("Un message avec le rapport en pièce jointe a été préparé. Décrivez le problème, puis envoyez-le."), .success)
     }
 
     func saveCopy() {
@@ -155,7 +155,7 @@ enum SupportReportStore {
             data = try SupportDiagnostics.readPrivateFile(url, maximum: Self.maximumReportBytes)
         } catch {
             SupportDiagnostics.shared.failure(error, component: .support)
-            report("Le rapport n’est plus disponible. Actualisez le rapport, puis réessayez.", .problem)
+            report(tu("Le rapport n’est plus disponible. Actualisez le rapport, puis réessayez."), .problem)
             return
         }
         do {
@@ -164,7 +164,7 @@ enum SupportReportStore {
             NSWorkspace.shared.activateFileViewerSelecting([destination])
         } catch {
             SupportDiagnostics.shared.failure(error, component: .support)
-            report("La copie n’a pas pu être enregistrée. Essayez un autre dossier.", .problem)
+            report(tu("La copie n’a pas pu être enregistrée. Essayez un autre dossier."), .problem)
         }
     }
 
@@ -182,10 +182,10 @@ enum SupportReportStore {
             return
         }
         journal.record(.userMarkedIssue, component: .support)
-        report("Repère ajouté à \(GoalongUIFormat.time(Date())). Reproduisez le problème, puis actualisez le rapport.", .success)
+        report(tu("Repère ajouté à \(GoalongUIFormat.time(Date())). Reproduisez le problème, puis actualisez le rapport."), .success)
     }
 
-    static let journalOffFeedback = "Repère non ajouté. Activez d’abord le journal technique, ci-dessous."
+    nonisolated static var journalOffFeedback: String { tu("Repère non ajouté. Activez d’abord le journal technique, ci-dessous.") }
 
     /// R9B-43: the « Journal technique désactivé » finding is fixed in place, then the report is rebuilt.
     func enableJournal(_ journal: SupportDiagnostics = .shared) {
@@ -212,7 +212,7 @@ enum SupportReportStore {
         return """
         Bonjour,
 
-        [Décrivez en quelques mots ce que vous faisiez, ce qui s’est passé et ce que vous attendiez.]
+        \(tu("[Décrivez en quelques mots ce que vous faisiez, ce qui s’est passé et ce que vous attendiez.]"))
 
         — Ce que Goalong a détecté —
         \(detected)
@@ -263,7 +263,7 @@ struct SupportRequestView: View {
                 .frame(width: 28, height: 32)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Signaler un problème").font(LHTheme.sheetTitleFont)
-                Text("Goalong prépare un rapport technique pour comprendre ce qui s’est passé. Vous le relisez et choisissez à qui l’envoyer : rien ne part automatiquement.")
+                Text(tu("Goalong prépare un rapport technique pour comprendre ce qui s’est passé. Vous le relisez et choisissez à qui l’envoyer : rien ne part automatiquement."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -320,7 +320,7 @@ struct SupportRequestView: View {
                     contentLine("checkmark.circle.fill", LHTheme.success,
                                 "Version de Goalong et de macOS, états des sources et des autorisations, erreurs et leurs codes, mises à jour, espace disque, indices de plantage — sur les 7 derniers jours.")
                     contentLine("minus.circle", LHTheme.secondaryText,
-                                "Jamais : votre historique, les apps ou sites visités, titres, textes, conversations, captures d’écran, e-mails, mots de passe ou clés.")
+                                tu("Jamais : votre historique, les apps ou sites visités, titres, textes, conversations, captures d’écran, e-mails, mots de passe ou clés."))
                     if case .ready(_, _, let bytes, let events) = controller.phase {
                         HStack(spacing: 12) {
                             Text("\(GoalongUIFormat.count(events, "événement")) technique\(events > 1 ? "s" : ""), \(GoalongUIFormat.bytes(Int64(bytes)))")
@@ -356,8 +356,8 @@ struct SupportRequestView: View {
 
     /// Why the e-mail button is disabled: the report is still being prepared, it failed, or no mail app can send it.
     var emailHint: String {
-        if case .failed = controller.phase { return "Réessayez d’abord de préparer le rapport." }
-        if controller.emailUnavailable { return "Aucune app de messagerie : utilisez « Partager… »." }
+        if case .failed = controller.phase { return tu("Réessayez d’abord de préparer le rapport.") }
+        if controller.emailUnavailable { return tu("Aucune app de messagerie : utilisez « Partager… ».") }
         return "Disponible quand le rapport est prêt."
     }
 

@@ -8,7 +8,7 @@ extension BlockLock {
     var title: String {
         switch self {
         case .free: return "Libre"
-        case .typing: return "Difficile"
+        case .typing: return tu("Difficile")
         case .password: return "Mot de passe"
         case .locked: return "Verrouillé"
         }
@@ -77,7 +77,7 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                 .pickerStyle(.menu).fixedSize()
                 .accessibilityIdentifier("blocking-password-profile")
                 if profile.map({ id in !controller.passwordProfiles.contains { $0.id == id } }) == true {
-                    Text("Ce mot de passe n’existe plus : choisissez-en un autre.")
+                    Text(tu("Ce mot de passe n’existe plus : choisissez-en un autre."))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning)
                 } else if profile != nil, !controller.passwordAvailable(profile) {
                     Text("Ce mot de passe n’est pas utilisable : la plage serait verrouillée.")
@@ -262,8 +262,8 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
     private var handOver: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array([
-                ("person.2", "Demandez à un proche de le taper, sans vous le montrer."),
-                ("key", "Votre proche le garde. Sans lui, un blocage « Mot de passe » va jusqu’à sa fin."),
+                ("person.2", tu("Demandez à un proche de le taper, sans vous le montrer.")),
+                ("key", tu("Votre proche le garde. Sans lui, un blocage « Mot de passe » va jusqu’à sa fin.")),
                 ("arrow.counterclockwise", "Oublié ? Le blocage finit à son heure. Goalong ne peut pas le retrouver."),
             ].enumerated()), id: \.offset) { _, line in
                 // A fixed icon column keeps the three texts on one left edge.
@@ -369,14 +369,14 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
     private func apply() {
         let result: BlockingPasswordResult
         switch purpose {
-        case .create: result = controller.setPassword(new) ? .ok : .refused(reason: controller.error ?? "Mot de passe refusé : choisissez-en un non vide, plus court.")
+        case .create: result = controller.setPassword(new) ? .ok : .refused(reason: controller.error ?? tu("Mot de passe refusé : choisissez-en un non vide, plus court."))
         case .unlock(let id, _): result = controller.unlockWithPassword(old, blockID: id)
         case .change: result = controller.changePassword(old: old, new: new)
         case .remove: result = controller.removePassword(old: old)
         case .extraBreak(let id, _): result = controller.takeBreak(listID: id, password: old)
         case .createProfile:
             result = controller.createPasswordProfile(name: name, password: new) != nil ? .ok
-                : .refused(reason: controller.error ?? "Mot de passe refusé : choisissez-en un non vide, plus court.")
+                : .refused(reason: controller.error ?? tu("Mot de passe refusé : choisissez-en un non vide, plus court."))
         case .renameProfile: result = .ok
         case .changeProfile(let id): result = controller.changePasswordProfile(id, old: old, new: new)
         case .deleteProfile(let id): result = controller.deletePasswordProfile(id, password: old)
@@ -392,7 +392,7 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
         case .wait(let until):
             controller.error = nil
             old = ""
-            message = "Trop d’essais. Réessayez \(BlockingFormat.moment(until))."
+            message = tu("Trop d’essais. Réessayez \(BlockingFormat.moment(until)).")
         case .refused(let reason):
             controller.error = nil
             message = reason

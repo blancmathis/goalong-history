@@ -153,7 +153,7 @@ extension Notification.Name {
         case .unreadable:
             loaded = Document()
             if let name = try? Self.moveDamagedFileAside(fileURL) {
-                storageNotice = "Le classement enregistré était illisible. Il a été mis de côté (\(name)) et vos corrections Travail / Hors travail repartent de zéro."
+                storageNotice = tu("Le classement enregistré était illisible. Il a été mis de côté (\(name)) et vos corrections Travail / Hors travail repartent de zéro.")
             } else {
                 writesBlocked = true
                 storageNotice = "Le classement enregistré est illisible. Rien ne sera enregistré par-dessus tant qu’il n’est pas réparé ou supprimé."
@@ -336,10 +336,10 @@ extension Notification.Name {
         guard let name = GoalongWorkClassification.cleanTask(new), name != old else { return nil }
         if name.localizedCaseInsensitiveCompare(old) != .orderedSame {
             guard let committed = committedTasks() else {
-                return "Les engagements Concentration n’ont pas pu être lus : l’un d’eux suit peut-être « \(old) » par son nom. Réessayez plus tard ; si le message revient, supprimez les données Concentration (Réglages › Modules) ; cela efface aussi les engagements, leurs enjeux et les séances. Renommez ensuite la tâche."
+                return tu("Les engagements Concentration n’ont pas pu être lus : l’un d’eux suit peut-être « \(old) » par son nom. Réessayez plus tard ; si le message revient, supprimez les données Concentration (Réglages › Modules) ; cela efface aussi les engagements, leurs enjeux et les séances. Renommez ensuite la tâche.")
             }
             if committed.contains(where: { $0.localizedCaseInsensitiveCompare(old) == .orderedSame }) {
-                return "« \(old) » a un engagement Concentration en cours, qui suit la tâche par son nom. Renommez-la une fois l’engagement réglé."
+                return tu("« \(old) » a un engagement Concentration en cours, qui suit la tâche par son nom. Renommez-la une fois l’engagement réglé.")
             }
         }
         for (key, entry) in document.entries where entry.task?.localizedCaseInsensitiveCompare(old) == .orderedSame { document.entries[key]?.task = name }
@@ -486,7 +486,7 @@ extension Notification.Name {
             storageNotice = nil
         case .unreadable:
             guard let name = try? Self.moveDamagedFileAside(fileURL) else { return }
-            storageNotice = "Le classement enregistré était illisible. Il a été mis de côté (\(name)) et vos corrections Travail / Hors travail repartent de zéro."
+            storageNotice = tu("Le classement enregistré était illisible. Il a été mis de côté (\(name)) et vos corrections Travail / Hors travail repartent de zéro.")
         }
         writesBlocked = false
         automaticChangedWhileBlocked = false
@@ -525,7 +525,7 @@ extension Notification.Name {
             do { try fm.removeItem(at: folder.appendingPathComponent(name, isDirectory: false)) } catch { failed = true }
         }
         if failed {
-            if lastError == nil { lastError = "Une copie illisible du classement n’a pas pu être effacée. Supprimez-la dans le dossier de Goalong." }
+            if lastError == nil { lastError = tu("Une copie illisible du classement n’a pas pu être effacée. Supprimez-la dans le dossier de Goalong.") }
         } else if !writesBlocked {
             storageNotice = nil
         }
@@ -545,7 +545,7 @@ extension Notification.Name {
             lastError = nil
         } catch {
             SupportDiagnostics.shared.failure(error, component: .storage)
-            lastError = "Le classement n’a pas pu être enregistré. Réessayez."
+            lastError = tu("Le classement n’a pas pu être enregistré. Réessayez.")
         }
     }
 
