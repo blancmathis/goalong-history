@@ -7,10 +7,139 @@ import SwiftUI
 /// T-portage: the new interface, its menu and « Accueil ».
 extension GalleryCatalog {
     static var homeEntries: [GalleryEntry] {
-        [
-            dashboard("accueil/semaine", section: .home, sizes: [.window], fixture: .classified,
-                      prepare: { $0.defaults.set(true, forKey: GoalongNewInterface.key) }),
+        func home(_ id: String, _ state: GalleryHomeFixtures.State, sizes: [GallerySize] = [.window], themes: [GalleryTheme] = GalleryTheme.standard,
+                  fixture: GalleryFixtureHome.Kind = .classified, period: HomePeriod = .week, paused: Bool = false, note: String? = nil,
+                  damage: Bool = false) -> GalleryEntry {
+            dashboard(id, section: .home, sizes: sizes, themes: themes, paused: paused, fixture: fixture, note: note,
+                      reached: { HomeModel.inFlight == 0 }, prepare: { ctx in
+                ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                if damage { try GalleryHomeFixtures.damageDay(offset: 1) }
+                HomeModel.gallery = try GalleryHomeFixtures.make(state)
+                HomePage.galleryPeriod = period
+                ctx.cleanups.append { HomeModel.gallery = nil; HomePage.galleryPeriod = nil }
+            })
+        }
+        return [
+            home("accueil/semaine", .full, sizes: [.window, .minimum, .large]),
+            home("accueil/semaine-entiere-900", .full, sizes: [.full(900)]),
+            home("accueil/semaine-entiere-1080", .full, sizes: [.full(1_080)]),
+            home("accueil/semaine-entiere-1600", .full, sizes: [.full(1_600)]),
+            home("accueil/semaine-entiere", .full, sizes: [.full(1_240)], themes: GalleryTheme.withContrast,
+                 note: "Toute la page : engagements, plan du jour, limites, activité."),
+            home("accueil/aujourdhui", .full, sizes: [.full(1_240)], period: .today),
+            home("accueil/28-jours", .full, sizes: [.full(1_240)], period: .month),
+            home("accueil/seance-en-cours", .session, sizes: [.full(1_240)]),
+            home("accueil/seance-en-cours-900", .session, sizes: [.full(900)]),
+            home("accueil/sans-engagement", .plain, sizes: [.full(1_240)], note: "Ni engagement, ni limite, ni blocage : ces blocs n’existent pas."),
+            home("accueil/a-classer", .plain, sizes: [.full(1_240)], fixture: .realistic, note: "La ligne d’Otto : du temps reste à classer."),
+            home("accueil/a-classer-900", .plain, sizes: [.full(900)], fixture: .realistic),
+            home("accueil/jour-incomplet", .plain, sizes: [.full(1_240)], damage: true),
+            home("accueil/vide", .empty, sizes: [.full(1_240)], fixture: .recordingOn, note: "Premier matin : rien de mesuré, rien de prévu."),
+            home("accueil/modules-coupes", .off, sizes: [.full(1_240)], note: "Concentration et Blocages coupés."),
+            home("accueil/suspendu", .plain, paused: true),
         ]
+    }
+}
+
+/// The controllers Accueil reads, at the gallery's own time (Friday 09:41), written through the app's own functions.
+@MainActor enum GalleryHomeFixtures {
+    enum State { case full, session, plain, empty, off }
+    final class Clock { var now = GalleryClock.now }
+
+    static func make(_ state: State) throws -> HomeModel.Gallery {
+        guard state != .off else { return HomeModel.Gallery() }
+        let clock = Clock()
+        let blocking = blocking(state)
+        let support = AppPaths.applicationSupportDirectory
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        // `FocusStore` opens each path part with `O_NOFOLLOW`: the HOME under `/tmp` (a symlink) goes through `realpath`.
+        let real = realpath(support.path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) }
+        let directory = URL(fileURLWithPath: real ?? support.path, isDirectory: true).appendingPathComponent("gallery-home", isDirectory: true)
+        if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        let store = FocusStore(directory: directory)
+        clock.now = GalleryClock.at(7, 55)
+        let focus = try ConcentrationController(store: store, clock: { clock.now }, blocking: { blocking })
+        if state != .empty { try plan(focus, clock: clock) }
+        if state == .full || state == .session {
+            let day = FocusCommitmentPeriod(kind: .day, key: FocusCalendar.dayKey(clock.now))
+            let week = FocusCommitmentPeriod(kind: .week, key: FocusCalendar.weekKey(clock.now))
+            try focus.setCommitment(period: day, kind: .work, target: 6 * 60)
+            try focus.setCommitment(period: week, kind: .sessions, target: 8)
+            focus.applyMeasurements([workedDay], hasDefinition: true)
+        }
+        if state == .session {
+            clock.now = GalleryClock.at(9, 20)
+            let slot = focus.plan.agenda!.slots.first { $0.itemID != nil }!
+            try focus.startAgendaSlot(slot.id)
+        }
+        clock.now = GalleryClock.now
+        focus.refresh(); focus.dismissPanel()
+        return HomeModel.Gallery(concentration: focus, blocking: blocking, store: store)
+    }
+
+    /// 1 h 22 of work this morning, for the day commitment.
+    private static var workedDay: GoalongLocalAnalytics.Day {
+        let segment = GoalongLocalAnalytics.Segment(start: GalleryClock.at(8, 12), end: GalleryClock.at(9, 34), kind: .work,
+                                                    application: "Xcode", bundleIdentifier: "com.apple.dt.Xcode", host: nil)
+        return .init(date: GalleryClock.today, end: GalleryClock.at(0, 0, dayOffset: 1), state: .ready, segments: [segment], eventCount: 1,
+                     classifierVersions: [])
+    }
+
+    private static func plan(_ focus: ConcentrationController, clock: Clock) throws {
+        let screen = FocusPlanItem(title: "Finir l’écran du planning", project: "Atlas", estimateMinutes: 90)
+        let docs = FocusPlanItem(title: "Relire la documentation", project: "Atlas", estimateMinutes: 60)
+        func at(_ hour: Int, _ minute: Int = 0) -> Int { hour * 60 + minute }
+        var agenda = FocusAgenda(timeZoneID: GalleryClock.timeZone.identifier)
+        agenda.slots = [
+            FocusAgendaSlot(title: "Revue de code", startMinute: at(8, 15), endMinute: at(9), state: .done),
+            FocusAgendaSlot(itemID: screen.id, title: screen.title, startMinute: at(9, 15), endMinute: at(10, 45),
+                            instructions: "D’abord les créneaux du matin, sans ouvrir les messages."),
+            FocusAgendaSlot(title: "Point avec l’équipe", startMinute: at(11), endMinute: at(11, 30), fixed: true),
+            FocusAgendaSlot(itemID: docs.id, title: docs.title, startMinute: at(14), endMinute: at(15)),
+        ]
+        var today = focus.plan
+        today.items = [screen, docs]; today.agenda = agenda
+        try focus.applyDayPlan(today, expectedRevision: focus.plan.effectiveRevision)
+        let key = FocusCalendar.dayKey(GalleryClock.at(9, 0, dayOffset: 1))
+        var tomorrow = try focus.plan(on: key)
+        let revision = tomorrow.effectiveRevision
+        var next = FocusAgenda(timeZoneID: GalleryClock.timeZone.identifier)
+        next.slots = [FocusAgendaSlot(title: "Déjeuner entre amis", startMinute: at(12, 30), endMinute: at(14), fixed: true)]
+        tomorrow.agenda = next
+        try focus.applyDayPlan(tomorrow, expectedRevision: revision)
+    }
+
+    private static func blocking(_ state: State) -> BlockingController {
+        var document = BlockingDocument()
+        if state == .full || state == .session {
+            let workday = BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...5), startMinute: 540, endMinute: 1_080)])
+            func list(_ name: String, _ sites: [String], quota: Int?, app: BlockAppRule? = nil, program: BlockProgram = BlockProgram()) -> BlockList {
+                BlockList(name: name, sites: sites.map { BlockSiteRule(pattern: $0) }, apps: app.map { [$0] } ?? [], program: program,
+                          quotaMinutesPerDay: quota)
+            }
+            let social = list("Réseaux sociaux", ["instagram.com", "x.com", "tiktok.com"], quota: 60,
+                              app: BlockAppRule(bundleIdentifier: "com.apple.MobileSMS", name: "Messages"), program: workday)
+            let video = list("Vidéo", ["youtube.com", "twitch.tv"], quota: 30, app: BlockAppRule(bundleIdentifier: "com.apple.TV", name: "TV"))
+            let news = list("Actualités", ["lemonde.fr", "news.ycombinator.com"], quota: 15, program: workday)
+            let games = list("Jeux", ["chess.com"], quota: nil, app: BlockAppRule(bundleIdentifier: "com.apple.Chess", name: "Échecs"))
+            document.lists = [social, video, news, games]
+            document.sessions = [BlockSession(listIDs: [games.id], start: GalleryClock.at(9, 0), end: GalleryClock.at(12, 0), lock: .free)]
+            var usage = BlockDayUsage(day: BlockingController.dayKey(GalleryClock.now))
+            usage.quotaSecondsUsed = [social.id: 26 * 60, video.id: 18 * 60, news.id: 15 * 60]
+            document.usage = usage
+        }
+        let controller = BlockingController(document: document, clock: { GalleryClock.now }, continuous: { GalleryClock.now.timeIntervalSince1970 }, runningApps: { [] })
+        controller.refresh(enforceLast: false)
+        return controller
+    }
+
+    /// One unreadable line in a past day: the reader keeps the rest and says « incomplet ».
+    static func damageDay(offset: Int) throws {
+        let day = GalleryClock.at(12, 0, dayOffset: -offset)
+        let url = AppPaths.eventsDirectory.appendingPathComponent("\(FocusCalendar.dayKey(day)).jsonl")
+        var bytes = try Data(contentsOf: url)
+        bytes.append(Data("{\"illisible\"\n".utf8))
+        try bytes.write(to: url, options: .atomic)
     }
 }
 #endif
