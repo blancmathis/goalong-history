@@ -40,6 +40,23 @@ when only distribution scripts change, re-signing a previous binary is permitted
 only after independently verifying no app source/dependency/resource has changed.
 This is an explicit release route, not an unattended local signing daemon.
 
+## Yearly certificate renewal
+
+Apple Development certificates last one year. A renewal by the same Apple account keeps the
+certificate name and the team, so the designated requirement (bundle ID + certificate name) stays
+byte-for-byte the same and macOS keeps the granted permissions. Only the leaf fingerprint changes:
+
+1. Set `certificateSHA1` in `Distribution/release-signing.json` to the new fingerprint
+   (`security find-identity -v -p codesigning`). `permission-requirements.json` must not change.
+2. Run `scripts/test_stable_release_identity.sh`: the requirement must match its reviewed pin.
+3. Tell the owner, and get a yes, before the first install.
+4. Do that first install with Goalong **closed**. A running perso Goalong compares the leaf certificate
+   of the candidate with its own (`PersoSignature.check`) and refuses the new one; the classic
+   installer compares the designated requirement and accepts it. Later installs work both ways.
+5. Before the next public release, replace the signing identity in the CI secrets too.
+
+- 2026-12: `D1E4F293…` (expired 2026-12-09) replaced by `2C8674A8…` (2026-12-14 to 2027-12-14).
+
 ## Limits
 
 The available certificate is Apple Development, not a notarized Developer ID
