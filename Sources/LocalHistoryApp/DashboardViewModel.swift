@@ -565,7 +565,7 @@ import AppleScreenTime
                 return
             }
             // « Accueil » has no page in the old interface.
-            if section == .home, !newInterface { selectSection(.overview); return }
+            if section == .home || section == .habits, !newInterface { selectSection(.overview); return }
             if newInterface, let request = workRequest(for: section) { openWorkFold(request.part); return }
             let previousSection = selectedSection
             if section.isSecondary {
