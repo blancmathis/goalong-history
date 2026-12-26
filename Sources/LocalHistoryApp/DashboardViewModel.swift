@@ -540,8 +540,16 @@ import AppleScreenTime
         /// Lot 2a (11): the last main page, read again when the window reopens.
         static let lastPageKey = "goalong.dashboard.lastPage"
 
+        /// T-portage: the new interface is on for this member (Réglages › Affichage).
+        var newInterface: Bool { GoalongNewInterface.isOn(in: defaults) }
+
         /// The main page the window reopens on: the last one shown, else Activité. Ambiance only while its module is on.
+        /// In the new interface, Accueil takes the place of Activité.
         func lastMainSection(ambianceAvailable: Bool) -> DashboardSection {
+            GoalongNewInterface.resumed(storedMainSection(ambianceAvailable: ambianceAvailable), on: newInterface)
+        }
+
+        private func storedMainSection(ambianceAvailable: Bool) -> DashboardSection {
             guard let raw = defaults.string(forKey: Self.lastPageKey), let section = DashboardSection(rawValue: raw),
                   !section.isSecondary, section != .work, section != .monitoring, section != .analytics
             else { return .overview }
@@ -556,6 +564,8 @@ import AppleScreenTime
                 openSettingsPane(.work)
                 return
             }
+            // « Accueil » has no page in the old interface.
+            if section == .home, !newInterface { selectSection(.overview); return }
             let previousSection = selectedSection
             if section.isSecondary {
                 // Re-selecting the same secondary page (e.g. reopening the window) keeps its origin.

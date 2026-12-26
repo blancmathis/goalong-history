@@ -119,6 +119,7 @@
         var secondaryReturnTitle: String {
             switch secondaryReturn?.section ?? selectedSection.defaultReturnSection {
             case .settings: return "Retour aux réglages"
+            case .home: return "Retour à l’accueil"
             case .history: return "Retour à l’historique"
             case .monitoring: return "Retour à Jev"
             case .blocking, .concentration, .distractions, .braise: return "Retour aux blocages"

@@ -58,6 +58,7 @@ import AppKit
         case "rec-idle": return "rec-activity"
         case "rec-private": return "rec-data"
         case "home-login", "home-motion", "home-keyboard", "chatgpt", "privacy-stop": return entry.id
+        case "home-interface": return "home-motion"
         case "cmd-pause": return "privacy-stop"
         case "site-daily": return "website"
         case "adv-version": return "adv-updates"
@@ -170,7 +171,7 @@ import AppKit
                         jevLink.accessibilityIdentifier("settings-jev")
                     }
                     if !search.isEmpty { EmptyView() } else if visiblePanes.isEmpty && !SettingsPane.matchesStartup(search) && !SettingsPane.matchesJev(search)
-                        && !GoalongMotionSettings.matches(search) && !KeyboardBacklightSettings.matches(search) {
+                        && !GoalongMotionSettings.matches(search) && !GoalongNewInterfaceSettings.matches(search) && !KeyboardBacklightSettings.matches(search) {
                         Text("Aucun réglage ne correspond à cette recherche.").font(.system(size: 13))
                             .foregroundStyle(LHTheme.secondaryText)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(LHTheme.cardInset)

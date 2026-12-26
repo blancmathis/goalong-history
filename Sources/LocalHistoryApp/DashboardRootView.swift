@@ -16,6 +16,9 @@
         /// shows them at once; closing the window releases them.
         @StateObject private var activity: GoalongAnalyticsModel
         @Environment(\.dashboardToastsAbovePages) private var toastsAbovePages
+        /// T-portage: the menu and « Accueil » of the new interface, or the sidebar as before.
+        @AppStorage(GoalongNewInterface.key) private var storedInterface: Bool?
+        private var newInterface: Bool { GoalongNewInterface.isOn(stored: storedInterface) }
 
         /// `activityPeriod` (1, 7 or 28 days) lets the gallery open Activité on a week or a month.
         init(model: DashboardViewModel, activityPeriod: Int = 1) {
@@ -33,12 +36,17 @@
                 if navigationStore.showWelcome {
                     LocalHistoryOnboardingView(model: model)
                 } else {
-                    HStack(spacing: 0) {
+                    // One container for both interfaces, so the switch in Réglages never rebuilds the pages.
+                    (newInterface ? AnyLayout(HomeShellLayout()) : AnyLayout(HStackLayout(spacing: 0))) {
+                        if newInterface {
+                            HomeSidebar(model: model)
+                        } else {
                         DashboardSidebar(model: model)
                             .frame(width: 208)
                         Rectangle()
                             .fill(LHTheme.separator)
                             .frame(width: 1)
+                        }
                         // R14a: each page visited stays alive, out of the window while hidden; coming back shows it as
                         // it was left, at once. No crossfade: it kept two pages laid out and drawn for 0.16 s.
                         DashboardKeptPages(key: key(navigationStore.selectedSection),
@@ -78,6 +86,10 @@
             .onChange(of: navigationStore.selectedDay) { day in
                 activityNavigation.followShared(day: day, now: model.now())
             }
+            // Accueil belongs to the new interface: switched off while it is shown, the page is Activité.
+            .onChange(of: newInterface) { on in
+                if !on, navigationStore.selectedSection == .home { model.selectSection(.overview) }
+            }
             .background(GoalongProfileShareHost(host: model.profileStudio))
             .background(LHTheme.pageBackground)
             .foregroundStyle(LHTheme.text)
@@ -115,6 +127,8 @@
 
         @ViewBuilder private func page(for section: DashboardSection) -> some View {
             switch section {
+            case .home:
+                HomePage(model: model)
             case .overview, .analytics:
                 GoalongAnalyticsPage(model: model, navigation: $activityNavigation, analytics: activity)
             case .history:
@@ -484,6 +498,7 @@
 
         var simpleTitle: String {
             switch self {
+            case .home: return "Accueil"
             case .overview, .analytics: return "Activité"
             case .work: return "Définition du travail"
             case .history: return "Historique"
@@ -507,6 +522,7 @@
 
         var sidebarParent: DashboardSection {
             switch self {
+            case .home: return .home
             case .overview, .analytics, .chatGPTRecap, .share:
                 return .overview
             case .concentration, .distractions, .blocking, .braise, .monitoring: return .blocking

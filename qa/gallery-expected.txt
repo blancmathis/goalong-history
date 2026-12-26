@@ -3292,3 +3292,7 @@ programme/mot-de-passe-verr-maj   # T-c1 F : nouveau rendu, « Verr. Maj activé
 programme/mot-de-passe-regle-verr-maj   # T-c1 F : nouveau rendu, arrêt d’une règle
 braise/arret-mot-de-passe-faux-verr-maj   # T-c1 F : nouveau rendu, arrêt de l’écran rouge
 telephone/code-et-appareil-   # T-c1 J : groupe « Page web (iPhone) » : adresse HTTPS, bouton Activer/Retirer
+
+# T-portage : nouvelle interface (réglage éteint hors build perso ; aucune autre image ne change).
+accueil/   # T-portage : nouvelle page Accueil et son menu
+settings/accueil   # T-portage : interrupteur « Nouvelle interface » dans « Affichage »

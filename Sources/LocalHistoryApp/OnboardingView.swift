@@ -217,7 +217,7 @@
                 return
             }
             defaults.set(launchAtLoginPreference, forKey: "launchAtLoginPreference")
-            model.selectSection(.overview)
+            model.selectSection(GoalongNewInterface.startSection(on: model.newInterface))
             model.dismissWelcome()
             step = .privacy
         }

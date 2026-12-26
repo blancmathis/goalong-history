@@ -51,6 +51,8 @@ struct GoalongMotionSettings: View {
 
     var body: some View {
         GoalongSettingsGroup(title: "Affichage") {
+            GoalongNewInterfaceSettings()
+            GoalongRowDivider()
             Toggle("Animations", isOn: Binding(get: { !off }, set: { off = !$0 }))
                 .toggleStyle(.goalongSwitch)
                 .accessibilityIdentifier("settings-animations")

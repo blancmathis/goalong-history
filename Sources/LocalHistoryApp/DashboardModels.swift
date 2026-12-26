@@ -3,6 +3,8 @@
     import LocalHistoryCore
 
     enum DashboardSection: String, CaseIterable, Identifiable, Hashable {
+        /// T-portage: « Accueil », only in the new interface (GoalongNewInterface).
+        case home
         case overview
         case work
         case history
@@ -43,7 +45,7 @@
         /// T-052 (6): Ambiance and Temps d’écran Apple are the two exceptions: scroll, filter and search survive a visit elsewhere.
         var keepsPage: Bool {
             switch self {
-            case .overview, .analytics, .work, .history, .concentration, .distractions, .blocking, .braise, .settings, .monitoring,
+            case .home, .overview, .analytics, .work, .history, .concentration, .distractions, .blocking, .braise, .settings, .monitoring,
                  .ambiance, .screenTime: return true
             default: return false
             }
@@ -54,6 +56,7 @@
 
         var title: String {
             switch self {
+            case .home: return "Accueil"
             case .overview: return "Activité"
             case .analytics: return "Activité"
             case .work: return "Définition du travail"
@@ -78,6 +81,7 @@
 
         var symbol: String {
             switch self {
+            case .home: return "house"
             case .overview: return "sun.max"
             case .analytics: return "chart.xyaxis.line"
             case .work: return "briefcase"
@@ -111,7 +115,7 @@
         var isSecondary: Bool {
             switch self {
             case .screenTime, .agentActivity, .chatGPTRecap, .share, .privacy, .cli, .phone: return true
-            case .overview, .work, .history, .monitoring, .blocking, .concentration, .distractions, .ambiance, .braise, .analytics, .activity, .settings: return false
+            case .home, .overview, .work, .history, .monitoring, .blocking, .concentration, .distractions, .ambiance, .braise, .analytics, .activity, .settings: return false
             }
         }
 

@@ -1,0 +1,125 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import XCTest
+@testable import LocalHistoryApp
+@testable import LocalHistoryCore
+
+/// T-portage: the setting « Nouvelle interface », its menu and the way to and from Accueil.
+@MainActor final class HomeInterfaceTests: XCTestCase {
+    private func defaults() -> UserDefaults {
+        let name = "goalong-home-interface-" + UUID().uuidString
+        let value = UserDefaults(suiteName: name)!
+        addTeardownBlock { value.removePersistentDomain(forName: name) }
+        return value
+    }
+
+    private func model(on: Bool?) throws -> DashboardViewModel {
+        let ctx = GalleryContext()
+        addTeardownBlock { @MainActor in ctx.finish(); ctx.defaults.removePersistentDomain(forName: ctx.suiteName) }
+        if let on { ctx.defaults.set(on, forKey: GoalongNewInterface.key) }
+        return try GalleryFixtures.dashboardModel(ctx)
+    }
+
+    // MARK: Setting
+
+    func testAnAbsentChoiceIsOnInThePersoBuildOnly() {
+        let store = defaults()
+        XCTAssertTrue(GoalongNewInterface.isOn(in: store, perso: true))
+        XCTAssertFalse(GoalongNewInterface.isOn(in: store, perso: false), "a release shows nothing new")
+        store.set(false, forKey: GoalongNewInterface.key)
+        XCTAssertFalse(GoalongNewInterface.isOn(in: store, perso: true), "the member's choice wins")
+        store.set(true, forKey: GoalongNewInterface.key)
+        XCTAssertTrue(GoalongNewInterface.isOn(in: store, perso: false))
+    }
+
+    func testTheSettingIsFoundBySearch() {
+        for query in ["nouvelle interface", "ancienne", "accueil", "Interface"] {
+            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "home-interface" }, query)
+        }
+        XCTAssertTrue(GoalongNewInterfaceSettings.matches("interface"))
+        XCTAssertFalse(GoalongNewInterfaceSettings.matches("clavier"))
+    }
+
+    // MARK: Pages
+
+    func testTheWindowOpensOnAccueilInTheNewInterface() throws {
+        let new = try model(on: true)
+        XCTAssertEqual(new.lastMainSection(ambianceAvailable: true), .home, "no last page")
+        new.selectSection(.overview)
+        XCTAssertEqual(new.lastMainSection(ambianceAvailable: true), .home, "Activité was the old first page")
+        new.selectSection(.history)
+        XCTAssertEqual(new.lastMainSection(ambianceAvailable: true), .history, "another page is kept")
+        new.selectSection(.home)
+        XCTAssertEqual(new.lastMainSection(ambianceAvailable: true), .home)
+    }
+
+    func testWithoutTheSettingNothingLeadsToAccueil() throws {
+        let old = try model(on: false)
+        XCTAssertEqual(old.lastMainSection(ambianceAvailable: true), .overview)
+        old.selectSection(.home)
+        XCTAssertEqual(old.navigationStore.selectedSection, .overview)
+        XCTAssertEqual(GoalongNewInterface.resumed(.home, on: false), .overview, "a last page « Accueil » is Activité")
+        XCTAssertFalse(DashboardSection.primarySections.contains(.home))
+        XCTAssertFalse(DashboardSection.preheated.contains(.home))
+    }
+
+    // MARK: Menu
+
+    func testTheMenuListsOnlyPagesThatExist() {
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance]),
+                       [[.home, .overview, .history, .blocking], [.ambiance, .braise]])
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: []), [[.home, .overview, .history, .blocking], [.braise]])
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], showing: .ambiance).last, [.ambiance, .braise],
+                       "the open page of a module turned off keeps its entry")
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance]).flatMap { $0 }.map(\.simpleTitle),
+                       ["Accueil", "Activité", "Historique", "Garde-fous", "Ambiance", "Écran rouge"])
+    }
+
+    func testEcranRougeLightsItsOwnEntry() {
+        XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .braise, highlighted: .blocking), .braise)
+        XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .concentration, highlighted: .blocking), .blocking)
+        XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .home, highlighted: .home), .home)
+    }
+
+    func testTheMenuIsNarrowOnlyInTheSmallestWindow() {
+        XCTAssertEqual(HomeShellLayout.menuWidth(window: 900), 64)
+        XCTAssertEqual(HomeShellLayout.menuWidth(window: 901), 240)
+        XCTAssertEqual(HomeShellLayout.menuWidth(window: 1_600), 240)
+    }
+
+    func testCommandOneFollowsTheInterface() {
+        var opened: [DashboardSection] = [], on = true
+        let controller = ApplicationMenuController(
+            onOpenSettings: {}, onNavigate: { opened.append($0) }, onCheckForUpdates: {}, canCheckForUpdates: { true }, onQuit: {},
+            isSectionAvailable: { _ in true }, isNewInterface: { on })
+        func press(_ digits: String...) {
+            for digit in digits {
+                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0, context: nil,
+                                             characters: digit, charactersIgnoringModifiers: digit, isARepeat: false, keyCode: 0)!
+                _ = controller.mainMenu.performKeyEquivalent(with: event)
+            }
+        }
+        press("1", "2", "3", "4", "5")
+        XCTAssertEqual(opened, [.home, .history, .blocking, .ambiance, .overview])
+        on = false; opened = []
+        controller.followInterface()
+        press("1", "2", "3", "4", "5")
+        XCTAssertEqual(opened, [.overview, .history, .blocking, .ambiance], "the old interface keeps its keys")
+    }
+
+    // MARK: Drawings
+
+    func testTheIconDataIsReadToItsEnd() {
+        for (name, path) in [("home", HomeIcons.home), ("settings", HomeIcons.settings), ("replan", HomeIcons.replan),
+                             ("pencil", HomeIcons.pencil), ("blocking", HomeIcons.blocking), ("history", HomeIcons.history)] {
+            let box = path.boundingRect
+            XCTAssertTrue(CGRect(x: 0, y: 0, width: 24, height: 24).contains(box), "\(name) \(box)")
+            XCTAssertGreaterThan(box.height, 14, name)
+        }
+        XCTAssertEqual(HomeIcons.otto.boundingRect.width, 52, accuracy: 0.5)
+        XCTAssertEqual(HomeIcons.settings.boundingRect.width, 22, accuracy: 1.5, "the gear with its arcs")
+    }
+}
+#endif

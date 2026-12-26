@@ -38,6 +38,8 @@ enum SettingsSearchIndex {
               words: "démarrage démarrer ouverture session login arrière-plan quitter fermer", symbol: "power", pane: .home),
         .init(id: "home-motion", kind: .setting, path: ["Réglages", "Affichage"], title: "Animations",
               words: "animations mouvement réduire transitions affichage", symbol: "wand.and.sparkles", pane: .home),
+        .init(id: "home-interface", kind: .setting, path: ["Réglages", "Affichage"], title: "Nouvelle interface",
+              words: "nouvelle interface ancienne accueil menu affichage", symbol: "house", pane: .home),
         .init(id: "home-keyboard", kind: .setting, path: ["Réglages", "Clavier"], title: "Rétroéclairage du clavier",
               words: "clavier luminosité rétroéclairage plages horaires", symbol: "keyboard", pane: .home),
         .init(id: "chatgpt", kind: .setting, path: ["Analyse ChatGPT", "Consignes"], title: "Personnaliser les consignes du bilan",
