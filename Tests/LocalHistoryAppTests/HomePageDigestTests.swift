@@ -206,7 +206,7 @@ final class HomePageDigestTests: XCTestCase {
     func testWidths() {
         XCTAssertTrue(HomeLayout(width: 900 - 64).isNarrow); XCTAssertTrue(HomeLayout(width: 1_080 - 240).isNarrow); XCTAssertFalse(HomeLayout(width: 1_081 - 240).isNarrow)
         XCTAssertFalse(HomeLayout(width: 1_239 - 240).isWide); XCTAssertTrue(HomeLayout(width: 1_240 - 240).isWide)
-        XCTAssertEqual(HomeLayout(width: 901 - 240).limitColumns, 1); XCTAssertEqual(HomeLayout(width: 900 - 64).limitColumns, 3)
+        XCTAssertEqual(HomeLayout(width: 901 - 240).limitColumns, 1); XCTAssertEqual(HomeLayout(width: 900 - 64).limitColumns, 1); XCTAssertEqual(HomeLayout(width: 1_100 - 240).limitColumns, 3)
     }
 }
 #endif

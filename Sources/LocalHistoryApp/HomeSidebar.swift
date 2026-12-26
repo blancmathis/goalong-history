@@ -164,7 +164,7 @@ struct HomeSidebar: View {
                                                       storageNamedByBanner: storageNamed)
         return Button(action: target.open) {
             HStack(spacing: 10) {
-                Circle().fill(recording ? runtimeStore.runtime.displayTint : HomeTheme.faint)
+                Circle().fill(recording && !globalPause.blocksActivity ? runtimeStore.runtime.displayTint : HomeTheme.faint)
                     .frame(width: 7, height: 7).frame(width: 16)
                 if !compact {
                     Text(title).font(.system(size: 12)).foregroundStyle(HomeTheme.muted)

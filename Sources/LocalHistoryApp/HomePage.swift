@@ -163,6 +163,6 @@ struct HomeLayout: Equatable {
     /// Window from 1 240 pt: tall chart, commitments at its right.
     var isWide: Bool { width >= 1_000 }
     var margin: CGFloat { isNarrow ? 28 : 48 }
-    var limitColumns: Int { width < 780 ? 1 : 3 }
+    var limitColumns: Int { isNarrow ? 1 : 3 }
 }
 #endif

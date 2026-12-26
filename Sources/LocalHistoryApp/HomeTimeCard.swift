@@ -16,7 +16,10 @@ struct HomeTimeCard: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(total).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
+                    // Paused or unreadable: no total, and no hole where it would be.
+                    if summary != nil || message == nil {
+                        Text(total).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
+                    }
                     HStack(spacing: 6) {
                         Text((summary?.period ?? period).caption).homeText(12, HomeTheme.muted)
                         if let change = summary?.changeText {
