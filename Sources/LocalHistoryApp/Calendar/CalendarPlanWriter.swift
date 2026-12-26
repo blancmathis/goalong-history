@@ -1,0 +1,162 @@
+#if os(macOS)
+import Foundation
+
+/// T-portage C4: what « Calendrier » writes, in the day plans of Concentration and nowhere else. Each write carries the
+/// revision that was read: a plan changed meanwhile by an agent is never written over (`FocusFailure.conflict`).
+@MainActor struct CalendarPlanWriter {
+    /// Enough to take one gesture back.
+    struct Change: Equatable {
+        let before: [FocusPlan]
+        let revisions: [String: Int]
+    }
+    enum Failure: Error, Equatable {
+        /// The block, or the action it is about, is running now.
+        case running
+        /// The plan moved on after the gesture: taking it back would erase that.
+        case movedOn
+    }
+    /// The fields of the editor.
+    struct Fields: Equatable {
+        var title: String
+        var start: Int
+        var end: Int
+        var instructions: String?
+        var reminder: FocusAgendaSlot.Reminder = .inherit
+    }
+
+    let controller: ConcentrationController
+    var timeZoneID = TimeZone.current.identifier
+
+    func add(_ fields: Fields, day: String) throws -> Change {
+        let old = try controller.plan(on: day)
+        var next = old
+        // A block with a time is « fixe »: the automatic adjustment of the day moves flexible slots only.
+        append(FocusAgendaSlot(title: fields.title, startMinute: fields.start, endMinute: fields.end, fixed: true,
+                               instructions: fields.instructions, reminder: fields.reminder), to: &next)
+        return try save([(old, next)], reason: "Bloc ajouté dans Calendrier")
+    }
+
+    /// Changes a block, and its day when `target` is another one.
+    func update(_ id: UUID, on day: String, to target: String, fields: Fields) throws -> Change {
+        let old = try controller.plan(on: day)
+        guard var slot = old.agenda?.slots.first(where: { $0.id == id }) else { throw FocusFailure.notFound }
+        guard slot.state != .active else { throw Failure.running }
+        slot.title = fields.title; slot.startMinute = fields.start; slot.endMinute = fields.end
+        slot.instructions = fields.instructions; slot.reminder = fields.reminder
+        slot.fixed = true
+        if slot.state == .unscheduled { slot.state = .planned }
+        // The bounds of a flexible slot do not hold the hour a person chose.
+        if let earliest = slot.earliestMinute, slot.startMinute < earliest { slot.earliestMinute = nil }
+        if let latest = slot.latestEndMinute, slot.endMinute > latest { slot.latestEndMinute = nil }
+        guard target != day else {
+            var next = old
+            next.agenda?.slots.removeAll { $0.id == id }
+            append(slot, to: &next)
+            return try save([(old, next)], reason: "Bloc modifié dans Calendrier")
+        }
+        var source = old
+        source.agenda?.slots.removeAll { $0.id == id }
+        return try move(slot, from: (old, source), to: target, reason: "Bloc déplacé dans Calendrier")
+    }
+
+    func remove(_ id: UUID, on day: String) throws -> Change {
+        let old = try controller.plan(on: day)
+        guard let slot = old.agenda?.slots.first(where: { $0.id == id }) else { throw FocusFailure.notFound }
+        guard slot.state != .active else { throw Failure.running }
+        var next = old
+        next.agenda?.slots.removeAll { $0.id == id }
+        return try save([(old, next)], reason: "Bloc retiré dans Calendrier")
+    }
+
+    /// Gives its time to an action of `day` (« Pas encore prévu ») or to a slot to place again.
+    func place(_ waiting: CalendarWaiting, from day: String, to target: String, start: Int, length: Int) throws -> Change {
+        if waiting.isSlot {
+            guard let slot = try controller.plan(on: day).agenda?.slots.first(where: { $0.id == waiting.id }) else { throw FocusFailure.notFound }
+            return try update(waiting.id, on: day, to: target, fields: Fields(title: slot.title, start: start, end: start + length,
+                                                                             instructions: slot.instructions, reminder: slot.reminder))
+        }
+        let old = try controller.plan(on: day)
+        guard let item = old.items.first(where: { $0.id == waiting.id }), item.status == .open else { throw FocusFailure.notFound }
+        let slot = FocusAgendaSlot(itemID: item.id, title: item.title, startMinute: start, endMinute: start + length, fixed: true)
+        guard target != day else {
+            var next = old
+            append(slot, to: &next)
+            return try save([(old, next)], reason: "Créneau trouvé dans Calendrier")
+        }
+        return try move(slot, from: (old, old), to: target, reason: "Créneau trouvé dans Calendrier")
+    }
+
+    /// Takes one gesture back, only while nothing else changed those days.
+    func undo(_ change: Change) throws {
+        for old in change.before {
+            guard try controller.plan(on: old.day).effectiveRevision == change.revisions[old.day] else { throw Failure.movedOn }
+        }
+        // The day a block came from first: it is never lost on the way back.
+        for old in change.before.reversed() { try restore(old) }
+    }
+
+    // MARK: Steps
+
+    private func append(_ slot: FocusAgendaSlot, to plan: inout FocusPlan) {
+        var agenda = plan.agenda ?? FocusAgenda(timeZoneID: timeZoneID)
+        agenda.slots.append(slot)
+        agenda.slots.sort { ($0.startMinute, $0.endMinute) < ($1.startMinute, $1.endMinute) }
+        plan.agenda = agenda
+    }
+
+    /// The day of arrival first, then the day of departure: a failure in between leaves two copies, never none, and the
+    /// first write is then taken back.
+    private func move(_ moved: FocusAgendaSlot, from source: (old: FocusPlan, next: FocusPlan), to target: String, reason: String) throws -> Change {
+        let old = try controller.plan(on: target)
+        var arrival = old, departure = source.next, slot = moved
+        if let id = slot.itemID {
+            guard controller.currentSession?.planItemId != id else { throw Failure.running }
+            // The action follows its block, as « Reporter » does.
+            if let i = departure.items.firstIndex(where: { $0.id == id }) {
+                var item = departure.items[i]
+                item.status = .open; item.toDay = nil
+                if departure.agenda?.slots.contains(where: { $0.itemID == id && !$0.state.isFinished }) == true {
+                    // The rest of the action keeps its time on that day: only this part goes, under its own name.
+                    item.id = UUID(); item.processIDs = nil
+                    item.estimateMinutes = min(600, max(5, slot.durationMinutes))
+                    departure.items[i].estimateMinutes = departure.items[i].estimateMinutes.map { max(5, $0 - slot.durationMinutes) }
+                    slot.itemID = item.id
+                    arrival.items.append(item)
+                } else if let there = arrival.items.firstIndex(where: { $0.id == id }) {
+                    if arrival.items[there].status == .moved { arrival.items[there].status = .open; arrival.items[there].toDay = nil }
+                    departure.items[i].status = .moved; departure.items[i].toDay = target
+                } else {
+                    arrival.items.append(item)
+                    departure.items[i].status = .moved; departure.items[i].toDay = target
+                }
+            } else { slot.itemID = nil }
+        }
+        if arrival.agenda?.slots.contains(where: { $0.id == slot.id }) == true { slot.id = UUID() }
+        append(slot, to: &arrival)
+        return try save([(old, arrival), (source.old, departure)], reason: reason)
+    }
+
+    private func save(_ values: [(old: FocusPlan, next: FocusPlan)], reason: String) throws -> Change {
+        var written: [FocusPlan] = []
+        do {
+            for value in values {
+                try controller.applyDayPlan(value.next, expectedRevision: value.old.effectiveRevision, reason: reason)
+                written.append(value.old)
+            }
+        } catch {
+            for old in written.reversed() { try? restore(old) }
+            throw error
+        }
+        var revisions: [String: Int] = [:]
+        for value in values { revisions[value.old.day] = try controller.plan(on: value.old.day).effectiveRevision }
+        return Change(before: values.map(\.old), revisions: revisions)
+    }
+
+    private func restore(_ old: FocusPlan) throws {
+        let current = try controller.plan(on: old.day)
+        var value = old
+        value.revision = current.revision; value.receipts = current.receipts; value.changes = current.changes
+        try controller.applyDayPlan(value, expectedRevision: current.effectiveRevision, reason: "Changement annulé dans Calendrier")
+    }
+}
+#endif

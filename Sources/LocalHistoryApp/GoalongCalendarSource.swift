@@ -128,5 +128,40 @@ actor GoalongCalendarSource {
         if cache.count >= 64 { cache.removeAll() }; cache[key] = (generation, lane)
         return lane
     }
+
+    private var spans: [String: (Int, GoalongCalendarSpanEvents)] = [:]
+    /// T-portage C4: the events of a whole span in one enumeration, for the page « Calendrier ». Same rules as `read(day:)`:
+    /// nothing asked, nothing kept outside memory, 1 000 events and two seconds at most. Reminders are not read.
+    func read(from start: Date, to end: Date, enabled: Bool, calendar: Calendar = .current) async -> GoalongCalendarSpanEvents {
+        guard enabled else { disable(); spans.removeAll(); return .init(status: .disabled) }
+        let backend = backend, revision = backendRevision
+        startObserving(backend, revision: revision)
+        let permission = backend.authorization(for: .event)
+        guard permission == .ready, end > start else { return .init(status: permission) }
+        let key = "\(start.timeIntervalSince1970)|\(end.timeIntervalSince1970)|\(calendar.timeZone.identifier)|\(revision)"
+        let initialGeneration = generation
+        if let cached = spans[key], cached.0 == generation { return cached.1 }
+        var events: [GoalongCalendarEvent] = [], exhausted = false
+        let deadline = Date().addingTimeInterval(2)
+        backend.enumerateEvents(start: start, end: end) { event in
+            guard events.count < Self.maximumItems, Date() < deadline, !Task.isCancelled else { exhausted = true; return false }
+            guard event.end > event.start, event.end > start, event.start < end else { return true }
+            events.append(.init(id: event.id ?? UUID().uuidString, start: event.start, end: event.end, allDay: event.allDay,
+                availability: event.availability, title: Self.bounded(event.title), calendarName: Self.bounded(event.calendarName),
+                attendeeCount: min(10_000, event.attendeeCount)))
+            return true
+        }
+        guard generation == initialGeneration, !Task.isCancelled else { return .init(status: .partial) }
+        guard backend.authorization(for: .event) == .ready else { invalidate(); return .init(status: backend.authorization(for: .event)) }
+        events.sort { ($0.start, $0.end, $0.id) < ($1.start, $1.end, $1.id) }
+        let result = GoalongCalendarSpanEvents(status: exhausted ? .partial : events.isEmpty ? .noData : .ready, events: events)
+        if spans.count >= 16 { spans.removeAll() }; spans[key] = (generation, result)
+        return result
+    }
+}
+/// Whole events, not cut at the edges of the span. `partial`: the bounds were reached.
+struct GoalongCalendarSpanEvents: Equatable, Sendable {
+    var status: GoalongSystemSourceStatus
+    var events: [GoalongCalendarEvent] = []
 }
 #endif

@@ -63,7 +63,7 @@ enum GoalongNewInterface {
     /// The main page the window reopens on. On: Activité, the page the app always opened on, gives way to Accueil.
     /// Off: a last page « Accueil » is Activité.
     static func resumed(_ last: DashboardSection, on: Bool) -> DashboardSection {
-        on ? (last == .overview ? .home : last) : (last == .home || last == .habits ? .overview : last)
+        on ? (last == .overview ? .home : last) : (last.isNewInterfaceOnly ? .overview : last)
     }
 }
 
@@ -75,7 +75,15 @@ extension DashboardSection {
     static func homeMenuGroups(modules: Set<GoalongModule>, choices: [String: Bool] = [:], showing: DashboardSection? = nil) -> [[DashboardSection]] {
         // Same rule as the sidebar (R-73): the open page of a module turned off keeps its entry until the user leaves it.
         let extras = ExtraPage.all.filter { $0.section == showing || $0.isInMenu(modules: modules, choices: choices) }.map(\.section)
-        return [[.home, .habits, .blocking, .history], extras].filter { !$0.isEmpty }
+        return [[.home, .calendar, .habits, .blocking, .history], extras, [.sources]].filter { !$0.isEmpty }
+    }
+
+    /// The pages the old interface does not have: their place there is Activité.
+    var isNewInterfaceOnly: Bool {
+        switch self {
+        case .home, .calendar, .habits, .sources: return true
+        default: return false
+        }
     }
 
     /// The menu entry lit for a page. « Écran » is a part of the page « Blocage » with its own entry here; « Tendances »

@@ -133,7 +133,7 @@ enum SettingsIdle {
         if filter.shows(.idle) { idle }
         if filter.shows(.sources) {
             SettingsFoldRow(title: SettingsRow.sources.title, first: filter.first(.sources)) {
-                Button("Choisir les sources →") { context.sheet(.sources) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("settings-sources")
+                Button("Choisir les sources →") { context.model.selectSection(.sources) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("settings-sources")
             }
             .disabled(context.inert(.sources))
         }

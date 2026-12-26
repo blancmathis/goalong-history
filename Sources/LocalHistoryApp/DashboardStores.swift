@@ -124,6 +124,8 @@
             switch secondaryReturn?.section ?? selectedSection.defaultReturnSection {
             case .settings: return "Retour aux réglages"
             case .home: return "Retour à l’accueil"
+            case .calendar: return "Retour au calendrier"
+            case .sources: return "Retour aux sources"
             case .history: return GoalongPageName.choose("Retour à l’historique", "Retour au Journal")
             case .monitoring: return "Retour à Jev"
             case .braise: return GoalongPageName.choose("Retour aux blocages", "Retour à l’écran")

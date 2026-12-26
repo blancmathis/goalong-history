@@ -1,0 +1,233 @@
+#if os(macOS)
+import EventKit
+import XCTest
+@testable import LocalHistoryApp
+
+/// T-portage C4: what « Calendrier » writes, always in a folder of the test and never in the agenda of macOS.
+@MainActor final class CalendarPlanWriteTests: XCTestCase {
+    private var root: URL!
+    private var now = Date(timeIntervalSince1970: 1_792_741_260) // Friday 2026-10-23, 09:41 in Paris
+    private var focus: ConcentrationController!
+    private let backend = GoalongFakeCalendarBackend()
+    private let today = "2026-10-23", tomorrow = "2026-10-24"
+    private var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(identifier: "Europe/Paris")!; value.locale = Locale(identifier: "fr_FR"); value.firstWeekday = 2
+        return value
+    }
+
+    override func setUp() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("calendar-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // `FocusStore` refuses a symlink anywhere in its path.
+        let real = realpath(folder.path, nil)!
+        defer { free(real) }
+        root = URL(fileURLWithPath: String(cString: real), isDirectory: true)
+        focus = try ConcentrationController(store: FocusStore(directory: root.appendingPathComponent("Focus")), clock: { [unowned self] in now }, calendar: calendar)
+    }
+    override func tearDown() async throws { focus = nil; try? FileManager.default.removeItem(at: root) }
+
+    private func page(_ span: CalendarSpan = .week, agenda: Bool = true) async -> CalendarModel {
+        let model = CalendarModel(controller: focus, directory: root.appendingPathComponent("Focus"), source: GoalongCalendarSource(backend: backend),
+                                  agendaEnabled: { agenda }, clock: { [unowned self] in now }, calendar: calendar, span: span)
+        await model.load()
+        return model
+    }
+    private var writer: CalendarPlanWriter { CalendarPlanWriter(controller: focus, timeZoneID: "Europe/Paris") }
+    private func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now))! }
+    private func at(_ hour: Int, _ minute: Int = 0, day offset: Int = 0) -> Date { calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day(offset))! }
+    private func slots(_ day: String) throws -> [FocusAgendaSlot] { try focus.plan(on: day).agenda?.slots ?? [] }
+    private func fields(_ title: String, _ start: Int, _ end: Int) -> CalendarPlanWriter.Fields { .init(title: title, start: start, end: end) }
+
+    func testAddingABlockWritesAFixedSlotAndUndoTakesItBack() async throws {
+        let model = await page()
+        model.draft = CalendarDraft(date: day(1), start: 600, end: 660)
+        await model.save()
+        XCTAssertEqual(model.refusal, .noName)
+        model.draft?.title = "  Écrire le guide "
+        await model.save()
+        let slot = try XCTUnwrap(slots(tomorrow).first)
+        XCTAssertEqual(slot.title, "Écrire le guide")
+        XCTAssertTrue(slot.fixed)
+        XCTAssertNil(model.panel)
+        XCTAssertNotNil(model.block(CalendarBlock.id(slot: slot.id, day: tomorrow)), "on the page at once")
+        XCTAssertEqual(model.done?.text, "« Écrire le guide » : sam. 24 oct. à 10:00.")
+        XCTAssertEqual(model.done?.undoes, true)
+        model.undo()
+        XCTAssertEqual(try slots(tomorrow), [])
+        XCTAssertNil(model.done)
+    }
+
+    func testATakenHourIsRefusedAndTheNextFreeOneIsOffered() async throws {
+        backend.events = [.init(id: "e", start: at(10, day: 1), end: at(11, 20, day: 1), allDay: false, availability: EKEventAvailability.busy.rawValue,
+                                title: "Atelier", calendarName: "Travail", attendeeCount: 0)]
+        let model = await page()
+        model.draft = CalendarDraft(title: "Lire", date: day(1), start: 630, end: 690)
+        await model.save()
+        XCTAssertEqual(model.refusal?.text, "Il y a déjà Atelier, 10:00–11:20.")
+        XCTAssertEqual(model.refusal?.instead, 690)
+        XCTAssertEqual(try slots(tomorrow), [])
+        await model.takeInstead()
+        XCTAssertEqual(try slots(tomorrow).map { [$0.startMinute, $0.endMinute] }, [[690, 750]])
+    }
+
+    func testThePastAndAnEndBeforeTheStartAreRefused() async throws {
+        let model = await page()
+        model.draft = CalendarDraft(title: "Lire", date: day(0), start: 540, end: 600)
+        await model.save()
+        XCTAssertEqual(model.refusal, .past)
+        model.draft = CalendarDraft(title: "Lire", date: day(0), start: 720, end: 700)
+        await model.save()
+        XCTAssertEqual(model.refusal, .endBeforeStart)
+        XCTAssertEqual(try slots(today), [])
+    }
+
+    func testRenamingABlockThatStartedIsNotRefusedForThePast() async throws {
+        _ = try writer.add(fields("Lire", 540, 660), day: today)
+        let model = await page()
+        model.modify(try XCTUnwrap(model.days?.first?.blocks.first))
+        model.draft?.title = "Relire"
+        await model.save()
+        XCTAssertEqual(try slots(today).map(\.title), ["Relire"])
+    }
+
+    func testMovingToAnotherDayTakesTheActionAlongAndUndoBringsItBack() throws {
+        let item = try focus.addPlanItem(title: "Rapport", day: today, estimateMinutes: 60)
+        let waiting = try XCTUnwrap(CalendarLayout.waiting(focus.plan(on: today)).first)
+        let placed = try writer.place(waiting, from: today, to: today, start: 660, length: 60)
+        XCTAssertEqual(placed.before.map(\.day), [today])
+        let slot = try XCTUnwrap(slots(today).first)
+        XCTAssertEqual(slot.itemID, item.id)
+        let change = try writer.update(slot.id, on: today, to: tomorrow, fields: fields("Rapport", 600, 660))
+        XCTAssertEqual(try slots(today), [])
+        XCTAssertEqual(try focus.plan(on: today).items.first?.status, .moved)
+        XCTAssertEqual(try focus.plan(on: tomorrow).items.map(\.id), [item.id])
+        XCTAssertEqual(try slots(tomorrow).map(\.itemID), [item.id])
+        try writer.undo(change)
+        XCTAssertEqual(try slots(today).map(\.id), [slot.id])
+        XCTAssertEqual(try focus.plan(on: today).items.first?.status, .open)
+        XCTAssertEqual(try slots(tomorrow), [])
+        XCTAssertEqual(try focus.plan(on: tomorrow).items, [])
+    }
+
+    func testMovingOnePartOfAnActionLeavesTheRestWithItsTime() throws {
+        let item = try focus.addPlanItem(title: "Rapport", day: today, estimateMinutes: 120)
+        for start in [660, 780] {
+            let waiting = try XCTUnwrap(CalendarLayout.waiting(focus.plan(on: today)).first)
+            _ = try writer.place(waiting, from: today, to: today, start: start, length: 60)
+        }
+        let first = try XCTUnwrap(slots(today).first)
+        _ = try writer.update(first.id, on: today, to: tomorrow, fields: fields("Rapport", 660, 720))
+        let left = try focus.plan(on: today), there = try focus.plan(on: tomorrow)
+        XCTAssertEqual(left.items.first?.status, .open)
+        XCTAssertEqual(left.items.first?.estimateMinutes, 60)
+        XCTAssertEqual(left.agenda?.slots.map(\.startMinute), [780])
+        XCTAssertEqual(there.items.first?.estimateMinutes, 60)
+        XCTAssertNotEqual(there.items.first?.id, item.id)
+        XCTAssertEqual(there.agenda?.slots.first?.itemID, there.items.first?.id)
+    }
+
+    func testUndoRefusesWhenThePlanMovedOn() throws {
+        let change = try writer.add(fields("Lire", 720, 780), day: today)
+        _ = try writer.add(fields("Marcher", 800, 830), day: today)
+        XCTAssertThrowsError(try writer.undo(change)) { XCTAssertEqual($0 as? CalendarPlanWriter.Failure, .movedOn) }
+        XCTAssertEqual(try slots(today).count, 2)
+    }
+
+    func testARoutineIsShownAndABlockAddedThatDayKeepsIt() async throws {
+        var template = FocusAgenda(timeZoneID: "Europe/Paris")
+        template.slots = [FocusAgendaSlot(title: "Marche", startMinute: 450, endMinute: 480)]
+        try focus.updateAgendaTemplate(template)
+        let model = await page()
+        XCTAssertEqual(model.days?[1].blocks.map(\.kind), [.routine])
+        model.draft = CalendarDraft(title: "Lire", date: day(1), start: 465, end: 525)
+        await model.save()
+        XCTAssertNil(model.refusal, "a routine leaves its time")
+        XCTAssertEqual(try slots(tomorrow).map(\.title), ["Marche", "Lire"])
+        XCTAssertEqual(model.days?[1].blocks.map(\.kind), [.routine, .own])
+        XCTAssertEqual(model.days?[2].blocks.map(\.kind), [.routine], "the other days still follow the repeated day")
+    }
+
+    func testDraggingABlockSnapsToAQuarterAndRefusesATakenHour() async throws {
+        _ = try writer.add(fields("Lire", 720, 780), day: today)
+        _ = try writer.add(fields("Marcher", 840, 900), day: today)
+        let model = await page()
+        let block = try XCTUnwrap(model.days?.first?.blocks.first { $0.title == "Lire" })
+        XCTAssertTrue(model.canMove(block))
+        model.move(block, dayOffset: 1, minutes: 22)
+        XCTAssertEqual(model.drag?.start, 735)
+        XCTAssertEqual(model.drag?.date, day(1))
+        model.drop()
+        XCTAssertEqual(try slots(tomorrow).map { [$0.startMinute, $0.endMinute] }, [[735, 795]])
+        XCTAssertEqual(try slots(today).map(\.title), ["Marcher"])
+        let moved = try XCTUnwrap(model.days?[1].blocks.first)
+        model.move(moved, dayOffset: -1, minutes: 90)
+        XCTAssertEqual(model.drag?.refused, true)
+        model.drop()
+        XCTAssertEqual(try slots(today).map(\.title), ["Marcher"])
+        XCTAssertEqual(model.done?.text, "Il y a déjà Marcher. Rien n’a bougé.")
+        model.move(moved, dayOffset: 0, minutes: 60); model.cancelDrag(); model.move(moved, dayOffset: 0, minutes: 75)
+        XCTAssertNil(model.drag, "after Échap the rest of the gesture does nothing")
+        model.drop()
+        XCTAssertEqual(try slots(tomorrow).map(\.startMinute), [735])
+    }
+
+    func testTheAgendaIsReadOnlyAndNeverAsked() async throws {
+        backend.events = [.init(id: "e", start: at(14), end: at(15), allDay: false, availability: EKEventAvailability.busy.rawValue,
+                                title: "Atelier", calendarName: "Travail", attendeeCount: 0)]
+        let model = await page()
+        let event = try XCTUnwrap(model.days?.first?.blocks.first)
+        XCTAssertEqual(event.kind, .agenda)
+        XCTAssertFalse(model.canMove(event))
+        model.modify(event); XCTAssertNil(model.draft)
+        model.remove(event); XCTAssertNil(model.done)
+        XCTAssertEqual(backend.requests, [], "the page asks nothing to macOS")
+        let without = await page(agenda: false)
+        XCTAssertEqual(without.agenda, .notLinked)
+        XCTAssertEqual(without.days?.first?.blocks, [])
+        backend.setPermissions(events: .permissionDenied, reminders: .permissionDenied)
+        let refused = await page()
+        XCTAssertEqual(refused.agenda, .denied)
+        // One title of an event never reaches the plan files.
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        for file in files { if let text = try? String(contentsOf: file, encoding: .utf8) { XCTAssertFalse(text.contains("Atelier"), file.lastPathComponent) } }
+    }
+
+    func testAnUnreadablePlanIsSaidAndNeverWrittenOver() async throws {
+        _ = try writer.add(fields("Lire", 720, 780), day: tomorrow)
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        let file = try XCTUnwrap(files.first { $0.lastPathComponent.contains(tomorrow) && $0.pathExtension == "json" })
+        let broken = Data("{".utf8)
+        try broken.write(to: file)
+        let model = await page()
+        XCTAssertEqual(model.unreadableDays.map(\.key), [tomorrow])
+        XCTAssertFalse(model.isEmpty)
+        model.draft = CalendarDraft(title: "Courir", date: day(1), start: 900, end: 960)
+        await model.save()
+        XCTAssertEqual(model.refusal?.text, "Le plan de ce jour ne se lit pas : rien n’y est écrit.")
+        XCTAssertEqual(try Data(contentsOf: file), broken)
+    }
+
+    func testFindingAnHourForWhatWaits() async throws {
+        try focus.addPlanItem(title: "Rapport", day: today, estimateMinutes: 45)
+        backend.events = [.init(id: "e", start: at(9), end: at(12), allDay: false, availability: EKEventAvailability.busy.rawValue,
+                                title: "Atelier", calendarName: "Travail", attendeeCount: 0)]
+        let model = await page()
+        XCTAssertEqual(model.waiting.map(\.title), ["Rapport"])
+        await model.find(model.waiting[0])
+        XCTAssertEqual(try slots(today).map { [$0.startMinute, $0.endMinute] }, [[720, 765]])
+        XCTAssertEqual(model.waiting, [])
+        model.undo()
+        XCTAssertEqual(model.waiting.map(\.title), ["Rapport"])
+    }
+
+    func testMidnightMovesThePageToTheNewDay() async throws {
+        let model = await page()
+        now = at(0, 1, day: 1)
+        model.tick()
+        XCTAssertEqual(model.now.key, tomorrow)
+        XCTAssertEqual(model.start, day(0))
+        XCTAssertTrue(model.isAtStart)
+    }
+}
+#endif
