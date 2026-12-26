@@ -99,6 +99,19 @@ import Foundation
         guard GoalongGlobalPause.load(in: root).paused else { throw GalleryError.fixture("global-pause.json not read back") }
     }
 
+    /// The recording was paused in the evening, ten days ago; since then Goalong was only opened and closed.
+    static func writePausedJournal() throws {
+        func event(_ kind: EventKind, _ date: Date) -> HistoryEvent {
+            HistoryEvent(id: "galerie-\(kind.rawValue)-\(Int(date.timeIntervalSince1970))", sessionID: "galerie", timestamp: date, kind: kind)
+        }
+        let start = GalleryClock.at(23, 58, dayOffset: -10)
+        try write([event(.recordingPaused, start)], day: start)
+        for offset in [-3, 0] {
+            let opened = GalleryClock.at(8, 30, dayOffset: offset)
+            try write([event(.recorderStarted, opened), event(.permissionStatus, opened.addingTimeInterval(1))], day: opened)
+        }
+    }
+
     // MARK: Days
 
     private struct Activity {

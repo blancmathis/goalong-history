@@ -29,7 +29,7 @@ import SwiftUI
     let onPrepare: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            if showsTitle { Text("Écran rouge").goalongPageTitle() }
+            if showsTitle { GoalongPageTitle(.braise) }
             if let error {
                 GoalongEmptyState(title: "L’écran rouge n’a pas pu démarrer", kind: .unavailable, message: error) {
                     Button("Réessayer", action: onRetry).buttonStyle(LHPrimaryButtonStyle())
@@ -108,7 +108,7 @@ struct RedScreenRangeDraft: Identifiable, Equatable {
             VStack(alignment: .leading, spacing: LHTheme.sectionSpacing) {
                 if showsTitle {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Écran rouge").goalongPageTitle()
+                        GoalongPageTitle(.braise)
                         Text("Le filtre rouge, à vos plages.").foregroundStyle(LHTheme.secondaryText)
                     }
                 }

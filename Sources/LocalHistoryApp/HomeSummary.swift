@@ -2,7 +2,7 @@
 import Foundation
 import LocalHistoryCore
 
-/// The three periods of Accueil. The app reads at most 28 days, so there is no « Mois ».
+/// The three periods of Accueil. The app reads at most 28 days: « Mois » says so under its total.
 enum HomePeriod: Int, CaseIterable, Identifiable, Sendable {
     case today = 1, week = 7, month = 28
     var id: Int { rawValue }
@@ -10,7 +10,7 @@ enum HomePeriod: Int, CaseIterable, Identifiable, Sendable {
         switch self {
         case .today: return "Aujourd’hui"
         case .week: return "Semaine"
-        case .month: return "28 jours"
+        case .month: return "Mois"
         }
     }
     /// Under the total.
@@ -68,6 +68,20 @@ struct HomeSummary: Equatable, Sendable {
         /// Of the longest one.
         let share: Double
         var id: String { item.id }
+    }
+
+    /// The same chart with nothing in it: each day keeps its place and says that it was not measured.
+    static func unmeasured(_ period: HomePeriod, now: Date, calendar: Calendar = .current) -> HomeSummary {
+        let today = calendar.startOfDay(for: now)
+        let days = (0..<period.rawValue).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }.map {
+            GoalongLocalAnalytics.Day(date: $0, end: calendar.date(byAdding: .day, value: 1, to: $0) ?? $0, state: .noSource, segments: [],
+                                      eventCount: 0, classifierVersions: [], hasDetailedSource: false)
+        }
+        return make(.init(days: days), previous: nil, now: now, calendar: calendar)
+    }
+    /// A day whose journal only says that Goalong was opened, or paused, was not measured: it is not a zero.
+    static func isMeasured(_ day: GoalongLocalAnalytics.Day) -> Bool {
+        day.state == .ready && (day.activeSeconds > 0 || day.seconds(.idle) > 0)
     }
 
     let period: HomePeriod
@@ -146,7 +160,7 @@ struct HomeSummary: Equatable, Sendable {
     static func change(_ current: GoalongLocalAnalytics.Period, _ previous: GoalongLocalAnalytics.Period,
                        now: Date, calendar: Calendar) -> TimeInterval? {
         guard !current.days.isEmpty, current.days.count == previous.days.count,
-              (current.days + previous.days).allSatisfy({ $0.state == .ready }),
+              (current.days + previous.days).allSatisfy(isMeasured),
               let last = current.days.last, let previousLast = previous.days.last else { return nil }
         var before = previous.activeSeconds
         if calendar.isDate(last.date, inSameDayAs: now) {
@@ -167,7 +181,7 @@ struct HomeSummary: Equatable, Sendable {
         parts.add(day)
         let measure: Measure
         switch day.state {
-        case .ready: measure = .complete
+        case .ready: measure = isMeasured(day) ? .complete : .none
         case .incomplete: measure = .incomplete
         default: measure = .none
         }
@@ -179,7 +193,9 @@ struct HomeSummary: Equatable, Sendable {
 
     /// From 6 h to 23 h, earlier when the day began earlier.
     private static func hourBars(_ day: GoalongLocalAnalytics.Day?, now: Date, calendar: Calendar) -> [Bar] {
-        guard let day, day.hasDetailedSource else { return [] }
+        // Totals without their hours: no tube can be right.
+        guard let day, day.hasDetailedSource || day.activeSeconds <= 0 else { return [] }
+        let measured = isMeasured(day) || day.state == .incomplete
         let hours = day.hours(minimumMinutes: 1, calendar: calendar)
         let first = min(firstHour, hours.first { $0.seconds > 0 }.map { calendar.component(.hour, from: $0.start) } ?? firstHour)
         let current = calendar.component(.hour, from: now)
@@ -189,7 +205,7 @@ struct HomeSummary: Equatable, Sendable {
             let parts = Parts(work: found?.workSeconds ?? 0, other: found?.otherSeconds ?? 0, unclassified: found?.unclassifiedSeconds ?? 0)
             return Bar(id: start, label: hour == current ? "Maintenant" : hour % 3 == 0 ? GoalongUIFormat.time(minuteOfDay: hour * 60) : "",
                        fullLabel: "\(GoalongUIFormat.time(minuteOfDay: hour * 60)) – \(GoalongUIFormat.time(minuteOfDay: (hour + 1) * 60))",
-                       parts: parts, measure: hour > current ? .future : .complete, isCurrent: hour == current)
+                       parts: parts, measure: hour > current ? .future : measured ? .complete : .none, isCurrent: hour == current)
         }
     }
 

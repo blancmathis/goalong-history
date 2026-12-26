@@ -15,6 +15,15 @@ enum GoalongNewInterface {
         isOn(stored: defaults.object(forKey: key) as? Bool, perso: perso)
     }
 
+    /// Tests and the gallery only: the interface seen by code that has no preferences at hand.
+    nonisolated(unsafe) static var currentOverride: Bool?
+    /// For code outside a view: the names of the pages, the clock, the logos. Under XCTest it reads no preference (the
+    /// gallery forbids it) and stays the old interface unless a test asks.
+    static var current: Bool {
+        if let currentOverride { return currentOverride }
+        return GoalongTestEnvironment.isXCTest ? false : isOn()
+    }
+
     /// The switch exists in the owner's build only. Someone who already chose keeps it: never on without a way back.
     static func isOffered(stored: Bool?, perso: Bool = PersoBuildInfo.current != nil) -> Bool { perso || stored != nil }
     static func isOffered(in defaults: UserDefaults = GoalongDefaults.standard, perso: Bool = PersoBuildInfo.current != nil) -> Bool {
@@ -32,20 +41,24 @@ enum GoalongNewInterface {
 }
 
 extension DashboardSection {
-    /// The entries of the new menu, in its order. An entry is a page that exists: no goals, habits, calendar or
-    /// website entry before their page does. Réglages sits alone at the bottom.
+    /// The entries of the new menu, in the order of the mock-up. An entry is a page that exists. The others come with
+    /// their page, at their place: Accueil · Calendrier · Objectifs · Habitudes · Blocage · Journal | Entraînement · Sons ·
+    /// Écran · Bonnes pratiques | Sources · Together. Réglages sits alone at the bottom. Activité has no entry: Accueil
+    /// leads to it (« Toute l’activité »), and ⌘5.
     static func homeMenuGroups(modules: Set<GoalongModule>, showing: DashboardSection? = nil) -> [[DashboardSection]] {
         // Same rule as the sidebar (R-73): the open page of a module turned off keeps its entry until the user leaves it.
         let sounds: [DashboardSection] = modules.contains(.ambiance) || showing == .ambiance ? [.ambiance] : []
-        return [[.home, .overview, .history, .blocking], sounds + [.braise]]
+        return [[.home, .blocking, .history], sounds + [.braise]]
     }
 
-    /// The menu entry lit for a page. « Écran rouge » is a part of the page « Garde-fous » with its own entry here.
+    /// The menu entry lit for a page. « Écran » is a part of the page « Blocage » with its own entry here; Activité and
+    /// the pages opened from it belong to Accueil.
     static func homeMenuSelection(selected: DashboardSection, highlighted: DashboardSection) -> DashboardSection {
-        selected == .braise ? .braise : highlighted
+        if selected == .braise { return .braise }
+        return highlighted == .overview ? .home : highlighted
     }
 
-    /// ⌘1 opens Accueil; the other pages keep the key the member knows (⌘2 Historique, ⌘3 Garde-fous, ⌘4 Ambiance), and
+    /// ⌘1 opens Accueil; the other pages keep the key the member knows (⌘2 Journal, ⌘3 Blocage, ⌘4 Sons), and
     /// Activité takes the next free one.
     func shortcutKey(newInterface: Bool) -> String? {
         guard newInterface else { return sidebarShortcutKey }

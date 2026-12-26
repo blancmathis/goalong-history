@@ -722,6 +722,11 @@ import AppleScreenTime
             snapshotStore.show(next)
         }
 
+        /// « Reprendre » on Accueil: only ever resumes. The menu bar may have resumed since the last reading of the state.
+        func resumeRecording() {
+            if state.isManuallyPaused { togglePause() } else { refreshRuntime() }
+        }
+
         func togglePause() {
             onTogglePause()
             refreshRuntime()

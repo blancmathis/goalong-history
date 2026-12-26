@@ -13,6 +13,9 @@ import SwiftUI
         var section: DashboardSection = .overview
         var settingsPane: SettingsPane = .home
         var globallyPaused = false
+        /// The recording paused by hand, in the menu bar.
+        var manuallyPaused = false
+        var onTogglePause: () -> Void = {}
         var showWelcome = false
         /// R14b: the rest test fires the model's wakeups by hand.
         var refreshScheduler: DashboardRefreshScheduler? = nil
@@ -79,6 +82,7 @@ import SwiftUI
         if let kind = ctx.environment.storageFailure {
             health.markStorageInterrupted(kind, at: GalleryClock.now.addingTimeInterval(-60))
         }
+        if options.manuallyPaused { health.setPaused(true) }
         let agents = try AgentActivityRuntime(rootDirectory: AppPaths.agentActivityDirectory,
             executableURL: URL(fileURLWithPath: "/nonexistent/goalong-gallery"),
             performInitialDiscovery: false, sourceDiscovery: { [] }, onCaptured: { _ in })
@@ -86,11 +90,13 @@ import SwiftUI
         if paused { try GalleryFixtureHome.writeGlobalPause() }
         let freeBytes = ctx.environment.freeBytes
         let usedBytes = ctx.environment.usedBytes
-        let model = DashboardViewModel(state: CaptureState(isGloballyPaused: { paused }), permissions: permissions,
+        let capture = CaptureState(isGloballyPaused: { paused })
+        capture.setManualPaused(options.manuallyPaused)
+        let model = DashboardViewModel(state: capture, permissions: permissions,
             configManager: config, sharingRulesStore: SharingRulesStore(), agentActivityRuntime: agents,
             deviceInfo: DeviceIdentityInfo(deviceID: "galerie", publicKeyBase64: "", trustTier: "test", algorithm: "test"),
             eventTapStatus: { true }, currentSuppression: { nil }, captureHealthSnapshot: { health.snapshot },
-            onBeginCaptureValidation: {}, onTogglePause: {}, onRequestPermissions: {},
+            onBeginCaptureValidation: {}, onTogglePause: options.onTogglePause, onRequestPermissions: {},
             onSaveConfiguration: { try config.save($0) }, onDeleteDetails: { _, done in done(.success(0)) },
             onDeleteTargetedDetails: { _, done in done(.success(0)) },
             refreshScheduler: options.refreshScheduler ?? DashboardRefreshScheduler(),

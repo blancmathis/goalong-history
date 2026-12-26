@@ -69,18 +69,11 @@ struct HomeLimitsCard: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("home-limits")
     }
 
-    /// One icon says which list it is; the page « Garde-fous » has them all.
-    private static func sample(_ list: BlockList) -> BlockList {
-        var value = list
-        value.apps = Array(list.apps.prefix(1)); value.sites = list.apps.isEmpty ? Array(list.sites.prefix(1)) : []
-        return value
-    }
-
     private func tile(_ value: HomeLimit) -> some View {
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {
-                    BlockingIconCluster(lists: [Self.sample(value.list)], size: 20, limit: 1)
+                    HomeListIcon(list: value.list)
                     Text(value.list.name).homeText(13, HomeTheme.active).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 8)
                     HStack(spacing: 0) {
@@ -98,24 +91,27 @@ struct HomeLimitsCard: View {
     }
 }
 
-/// The seven longest apps and sites of the period.
+/// The seven longest apps and sites of the period. Always there: it is the way to Activité.
 struct HomeActivityCard: View {
-    let summary: HomeSummary
+    let period: HomePeriod
+    let usage: [HomeSummary.Usage]
+    /// In the place of the rows when there is none.
+    let message: String
     let onOpen: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 12) {
-                Text(summary.period.activityTitle).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+                Text(period.activityTitle).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Button(action: onOpen) {
                     HStack(spacing: 5) { Text("Toute l’activité"); HomeIcon(path: HomeIcons.arrow, size: 11, stroke: 2.2) }
                 }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("home-all-activity")
             }.frame(height: 20)
-            if summary.usage.isEmpty {
-                Text("Rien pour l’instant. Ça se remplit tout seul pendant que vous travaillez.").homeText(13, HomeTheme.soft)
+            if usage.isEmpty {
+                Text(message).homeText(13, HomeTheme.soft)
             } else {
-                VStack(spacing: 13) { ForEach(summary.usage) { row($0) } }
+                VStack(spacing: 13) { ForEach(usage) { row($0) } }
             }
         }
         .padding(.horizontal, 24).padding(.vertical, 22)
@@ -129,7 +125,7 @@ struct HomeActivityCard: View {
             HStack(spacing: 10) {
                 GoalongActivityUsageIcon(item: item, size: 28)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(item.displayName).homeText(13, HomeTheme.active).truncationMode(.tail)
+                    Text(item.displayName).homeText(13, item.dominantClass == .other ? HomeTheme.muted : HomeTheme.active).truncationMode(.tail)
                     Text(source).homeText(12, HomeTheme.muted)
                 }.lineLimit(1)
             }.frame(width: 148, alignment: .leading)
@@ -161,7 +157,7 @@ struct HomeOttoLine: View {
     let isReady: Bool
     let onClassify: () -> Void
     private var share: String {
-        "C’est " + GoalongUIFormat.number(Int((seconds / max(1, total) * 100).rounded())) + " % de votre temps mesuré. Travail ou pas ?"
+        "C’est " + GoalongUIFormat.number(Int((seconds / max(1, total) * 100).rounded())) + " % de ton temps mesuré. Travail ou pas ?"
     }
 
     var body: some View {

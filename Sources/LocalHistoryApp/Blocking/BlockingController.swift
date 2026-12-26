@@ -266,7 +266,7 @@ import LocalHistoryQueryCLI
     var moduleOffRuleRefusal: String? {
         guard let lock = moduleOffRuleStop else { return nil }
         if lock == .locked { return RuleStopGrant.lockedText }
-        return stopGrant.covers(lock, keys: moduleOffRuleKeys) ? nil : "Une règle protégée (« \(lock.title) ») tourne dans Garde-fous : passez son arrêt pour le désactiver."
+        return stopGrant.covers(lock, keys: moduleOffRuleKeys) ? nil : "Une règle protégée (« \(lock.title) ») tourne dans \(GoalongPageName.blocking) : passez son arrêt pour le désactiver."
     }
     /// End of the latest commitment. A store error is not a lock: it refuses edits, never quitting.
     var lockedUntil: Date? {

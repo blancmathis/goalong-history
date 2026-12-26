@@ -342,7 +342,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             }
         case .schedule: break
         }
-        if lock == .password, blocking == nil { return "Le mot de passe vient du module Garde-fous." }
+        if lock == .password, blocking == nil { return "Le mot de passe vient du module \(GoalongPageName.blocking)." }
         return nil
     }
 
@@ -559,9 +559,9 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     private var moduleOff: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Les listes de sites et d’apps viennent du module Garde-fous.").foregroundStyle(LHTheme.secondaryText)
+            Text("Les listes de sites et d’apps viennent du module \(GoalongPageName.blocking).").foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Activer Garde-fous") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
+            Button("Activer \(GoalongPageName.blocking)") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
                 .buttonStyle(LHSecondaryButtonStyle())
                 .accessibilityIdentifier("block-rule-enable-blocking")
         }
@@ -1283,7 +1283,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             return plan.startsLater ? BlockingFormat.period(from: plan.start, to: plan.end, now: now).capitalizedFirst
                                     : BlockingFormat.until(plan.end, now: now).capitalizedFirst
         }
-        guard let blocking else { return "Activez Garde-fous, ou donnez une intention." }
+        guard let blocking else { return "Activez \(GoalongPageName.blocking), ou donnez une intention." }
         let hint = BlockingProtectionDetails.startHint(wholeMac: freezing, frozen: blocking.freeze != nil,
                                                        hasLists: !blocking.lists.isEmpty || sessionHoldsScreen,
                                                        anySelected: !chosenIDs.isEmpty || sessionHoldsScreen,

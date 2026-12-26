@@ -12,33 +12,35 @@ struct HomeTimeCard: View {
     var chartHeight: CGFloat = 238
     let onOpen: (Date) -> Void
 
-    /// Paused or unreadable: a sentence in the place of the figures. After a good read of the same period: under them.
-    enum Notice: Equatable { case replaces(String), under(String) }
-    static func notice(_ summary: HomeSummary?, period: HomePeriod, paused: Bool, error: String?) -> Notice? {
+    /// The card keeps its shape in every state: scale, tubes, days. What changes is the total and one line under the chart.
+    enum Shown: Equatable {
+        /// These figures; `note` when they are those of an older read.
+        case figures(note: String?)
+        /// Nothing was read: no total, empty tubes, and why.
+        case nothing(String)
+    }
+    static func shown(_ summary: HomeSummary?, period: HomePeriod, paused: Bool, error: String?) -> Shown {
         if let error {
-            guard let summary, summary.period == period else { return .replaces(error) }
-            return summary.isEmpty ? .replaces("Actualisation impossible. Goalong réessaie tout seul.")
-                : .under("Actualisation impossible. Ces chiffres sont ceux de la dernière lecture ; Goalong réessaie tout seul.")
+            guard let summary, summary.period == period else { return .nothing(error) }
+            return summary.isEmpty ? .nothing("Actualisation impossible. Goalong réessaie tout seul.")
+                : .figures(note: "Actualisation impossible. Ces chiffres sont ceux de la dernière lecture ; Goalong réessaie tout seul.")
         }
-        return paused ? .replaces("Tout l’enregistrement est suspendu : rien n’est lu pour l’instant.") : nil
+        return paused ? .nothing("Tout l’enregistrement est suspendu : rien n’est lu pour l’instant.") : .figures(note: nil)
     }
 
     var body: some View {
-        switch Self.notice(summary, period: period, paused: paused, error: error) {
-        case .replaces(let text): card(nil, text, showsTotal: false)
-        case .under(let text): card(summary, nil, under: text)
-        case nil: card(summary, summary.flatMap(Self.empty))
+        switch Self.shown(summary, period: period, paused: paused, error: error) {
+        case .figures(let note): card(summary, total: Self.total(summary), note: note)
+        case .nothing(let why): card(.unmeasured(period, now: GoalongToday.now), total: "–", note: why)
         }
     }
 
-    /// Without a figure to show, no total and no hole where it would be.
-    private func card(_ summary: HomeSummary?, _ message: String?, under: String? = nil, showsTotal: Bool = true) -> some View {
+    private func card(_ summary: HomeSummary?, total: String, note: String?) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    if showsTotal {
-                        Text(Self.total(summary)).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
-                    }
+                    Text(total).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
+                        .accessibilityLabel(total == "–" ? "Aucun total" : total)
                     HStack(spacing: 6) {
                         Text((summary?.period ?? period).caption).homeText(12, HomeTheme.muted)
                         if let change = summary?.changeText {
@@ -48,33 +50,18 @@ struct HomeTimeCard: View {
                     }.lineLimit(1)
                 }.accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
-                if let series {
-                    HStack(spacing: 6) {
-                        Text("Série").homeText(12, HomeTheme.muted)
-                        Text(series).homeText(12, .semibold, HomeTheme.ink)
-                    }.frame(height: 24).accessibilityElement(children: .combine)
-                }
             }
-            if let message {
-                Text(message).homeText(13, HomeTheme.soft).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-            } else {
-                legend(summary)
-                HomeChart(summary: summary, period: period, height: chartHeight, onOpen: onOpen)
-                if let under { Text(under).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true) }
-            }
+            legend(summary)
+            HomeChart(summary: summary, period: period, height: chartHeight, onOpen: onOpen)
+            if let note { Text(note).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).homeCard(shadow: true)
         .accessibilityElement(children: .contain).accessibilityIdentifier("home-time")
     }
 
-    private static func total(_ summary: HomeSummary?) -> String {
+    static func total(_ summary: HomeSummary?) -> String {
         guard let summary else { return " " }
-        return summary.isEmpty ? "Rien de mesuré pour l’instant" : GoalongAnalyticsFormatting.duration(summary.parts.total)
-    }
-    private static func empty(_ summary: HomeSummary) -> String? {
-        guard summary.isEmpty else { return nil }
-        return summary.incompleteText ?? "Goalong mesure vos apps et vos sites tout seul. Votre temps apparaîtra ici."
+        return summary.isEmpty ? "Rien de mesuré" : GoalongAnalyticsFormatting.duration(summary.parts.total)
     }
 
     private func legend(_ summary: HomeSummary?) -> some View {
@@ -86,6 +73,12 @@ struct HomeTimeCard: View {
             }
             Spacer(minLength: 0)
             if let text = summary?.incompleteText { Text(text).homeText(12, HomeTheme.muted).lineLimit(1) }
+            if let series {
+                HStack(spacing: 6) {
+                    Text("Série").homeText(12, HomeTheme.muted)
+                    Text(series).homeText(12, .semibold, HomeTheme.ink)
+                }.lineLimit(1).fixedSize().padding(.leading, 4).accessibilityElement(children: .combine)
+            }
         }
         .frame(height: 24)
     }
@@ -161,13 +154,13 @@ struct HomeChart: View {
                               bar.isCurrent ? HomeTheme.strong : HomeTheme.muted)
                     .fixedSize().frame(width: 1, height: 15).padding(.top, 10)
                 if shown == .week {
-                    Text(caption(bar)).homeText(11, bar.isCurrent ? HomeTheme.ink : HomeTheme.muted)
+                    Text(Self.caption(bar, inEmptyPeriod: summary?.isEmpty == true)).homeText(11, bar.isCurrent ? HomeTheme.ink : HomeTheme.muted)
                         .monospacedDigit().lineLimit(1).fixedSize().frame(width: 1, height: 14).padding(.top, 2)
                 }
             }
             .frame(maxWidth: .infinity).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).disabled(inert)
+        .buttonStyle(HomeColumnButtonStyle()).disabled(inert)
         .overlay(alignment: .top) {
             if hovered == bar.id, !inert {
                 HomeBarTip(bar: bar).fixedSize().alignmentGuide(.top) { $0[.bottom] + 8 }.allowsHitTesting(false)
@@ -176,7 +169,7 @@ struct HomeChart: View {
         .zIndex(hovered == bar.id ? 1 : 0)
         .onHover { inside in hovered = inside ? bar.id : hovered == bar.id ? nil : hovered }
         .accessibilityLabel(Self.spoken(bar)).accessibilityHidden(hourly && inert)
-        .accessibilityHint(inert ? "" : "Ouvre cette journée dans l’historique")
+        .accessibilityHint(inert ? "" : "Ouvre cette journée dans le Journal")
     }
 
     /// Bottom to top: work, other, still to classify. A day with a hole keeps its real time inside a dashed tube.
@@ -201,8 +194,9 @@ struct HomeChart: View {
         }
     }
 
-    private func caption(_ bar: HomeSummary.Bar) -> String {
-        if bar.measure == .none { return "Non mesuré" }
+    /// « Non mesuré » names the exception of a measured week; seven of them would only repeat the title.
+    static func caption(_ bar: HomeSummary.Bar, inEmptyPeriod: Bool) -> String {
+        if bar.measure == .none { return inEmptyPeriod ? "–" : "Non mesuré" }
         // A hole is not a zero.
         if bar.measure == .incomplete, bar.parts.total < 60 { return "Incomplet" }
         return GoalongAnalyticsFormatting.duration(bar.parts.total)
@@ -214,6 +208,11 @@ struct HomeChart: View {
         return "\(bar.fullLabel) : \(duration(bar.parts.total)), dont \(duration(bar.parts.work)) de travail"
             + (bar.measure == .incomplete ? ". Mesure incomplète" : "")
     }
+}
+
+/// A day without a measure is not clickable, and its name stays as readable as the others.
+private struct HomeColumnButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
 private struct HomeBarTip: View {

@@ -21,6 +21,77 @@ import XCTest
         return try GalleryFixtures.dashboardModel(ctx)
     }
 
+    /// Code outside a view reads the interface here (names, clock, logos).
+    private func use(newInterface on: Bool) {
+        GoalongNewInterface.currentOverride = on
+        addTeardownBlock { GoalongNewInterface.currentOverride = nil }
+    }
+
+    // MARK: Names
+
+    func testThePagesTakeTheirNewNamesInTheNewInterfaceOnly() {
+        let pages: [DashboardSection] = [.history, .blocking, .ambiance, .braise]
+        func said() -> [[String]] {
+            [pages.map(\.title), pages.map(\.simpleTitle), [.blocking, .ambiance, .braise].map { (module: GoalongModule) in module.title }]
+        }
+        use(newInterface: false)
+        XCTAssertEqual(said(), [["Historique", "Garde-fous", "Ambiance", "Écran rouge"], ["Historique", "Garde-fous", "Ambiance", "Écran rouge"],
+                                ["Garde-fous", "Ambiance", "Écran rouge"]])
+        XCTAssertEqual(GoalongPageName.choose("Retour à l’historique", "Retour au Journal"), "Retour à l’historique")
+        XCTAssertEqual(GoalongPageName.renamed("Garde-fous › Surveillance"), "Garde-fous › Surveillance")
+        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.path == ["Garde-fous", "Règles"] })
+        use(newInterface: true)
+        XCTAssertEqual(said(), [["Journal", "Blocage", "Sons", "Écran"], ["Journal", "Blocage", "Sons", "Écran"], ["Blocage", "Sons", "Écran"]])
+        XCTAssertEqual(GoalongPageName.renamed("Garde-fous › Surveillance"), "Blocage › Surveillance")
+        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.path == ["Blocage", "Règles"] })
+        XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.path.contains("Garde-fous") })
+        XCTAssertTrue(DashboardSection.homeMenuGroups(modules: [.ambiance]).flatMap { $0 }.map(\.homeMenuTooltip)
+            .allSatisfy { text in !["Historique", "Garde-fous", "Ambiance", "rouge"].contains(where: text.contains) })
+    }
+
+    /// No page name is written by hand in a text of the app: it would keep the old name in the new interface.
+    func testNoTextWritesTheOldNameOfBlocage() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/LocalHistoryApp")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" && $0.lastPathComponent != "GoalongPageName.swift" }
+        XCTAssertGreaterThan(files.count, 100)
+        for file in files {
+            for (index, line) in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").enumerated() {
+                let code = line.range(of: "//").map { String(line[..<$0.lowerBound]) } ?? line
+                XCTAssertFalse(code.contains("Garde-fous"), "\(file.lastPathComponent):\(index + 1)")
+            }
+        }
+    }
+
+    // MARK: Clock
+
+    func testTheNewInterfaceIsAlwaysTwentyFourHours() {
+        GoalongUIFormat.twelveHourOverride = true
+        addTeardownBlock { GoalongUIFormat.twelveHourOverride = nil }
+        use(newInterface: false)
+        XCTAssertEqual(GoalongUIFormat.time(minuteOfDay: 13 * 60), "1:00 PM", "the old interface follows macOS")
+        use(newInterface: true)
+        XCTAssertEqual(HomeToday.range(13 * 60, 17 * 60 + 15), "13:00 – 17:15")
+    }
+
+    // MARK: Pause
+
+    func testResumeNeverPauses() throws {
+        let ctx = GalleryContext()
+        addTeardownBlock { @MainActor in ctx.finish(); ctx.defaults.removePersistentDomain(forName: ctx.suiteName) }
+        var clicks = 0
+        func model(paused: Bool) throws -> DashboardViewModel {
+            var options = GalleryFixtures.DashboardOptions()
+            options.manuallyPaused = paused; options.onTogglePause = { clicks += 1 }
+            return try GalleryFixtures.dashboardModel(ctx, options)
+        }
+        try model(paused: false).resumeRecording()
+        XCTAssertEqual(clicks, 0, "already resumed from the menu bar")
+        try model(paused: true).resumeRecording()
+        XCTAssertEqual(clicks, 1)
+    }
+
     // MARK: Setting
 
     func testAnAbsentChoiceIsOnInThePersoBuildOnly() {
@@ -100,18 +171,20 @@ import XCTest
 
     func testTheMenuListsOnlyPagesThatExist() {
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance]),
-                       [[.home, .overview, .history, .blocking], [.ambiance, .braise]])
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: []), [[.home, .overview, .history, .blocking], [.braise]])
+                       [[.home, .blocking, .history], [.ambiance, .braise]])
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: []), [[.home, .blocking, .history], [.braise]])
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], showing: .ambiance).last, [.ambiance, .braise],
                        "the open page of a module turned off keeps its entry")
+        use(newInterface: true)
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance]).flatMap { $0 }.map(\.simpleTitle),
-                       ["Accueil", "Activité", "Historique", "Garde-fous", "Ambiance", "Écran rouge"])
+                       ["Accueil", "Blocage", "Journal", "Sons", "Écran"])
     }
 
     func testEcranRougeLightsItsOwnEntry() {
         XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .braise, highlighted: .blocking), .braise)
         XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .concentration, highlighted: .blocking), .blocking)
         XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .home, highlighted: .home), .home)
+        XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .overview, highlighted: .overview), .home, "Activité is reached from Accueil")
     }
 
     func testTheMenuIsNarrowOnlyInTheSmallestWindow() {
@@ -135,17 +208,22 @@ import XCTest
         }
         press("1", "2", "3", "4", "5")
         XCTAssertEqual(opened, [.home, .history, .blocking, .ambiance, .overview])
+        func titles() -> [String] {
+            controller.mainMenu.items.first { $0.submenu?.title == "Présentation" }?.submenu?.items.prefix { !$0.isSeparatorItem }.map(\.title) ?? []
+        }
+        XCTAssertEqual(titles(), ["Accueil", "Journal", "Blocage", "Sons", "Activité"])
         on = false; opened = []
         controller.followInterface()
         press("1", "2", "3", "4", "5")
         XCTAssertEqual(opened, [.overview, .history, .blocking, .ambiance], "the old interface keeps its keys")
+        XCTAssertEqual(titles(), ["Activité", "Historique", "Garde-fous", "Ambiance"], "and its names")
     }
 
     // MARK: Drawings
 
     func testTheIconDataIsReadToItsEnd() {
         for (name, path) in [("home", HomeIcons.home), ("settings", HomeIcons.settings), ("replan", HomeIcons.replan),
-                             ("pencil", HomeIcons.pencil), ("blocking", HomeIcons.blocking), ("history", HomeIcons.history)] {
+                             ("pencil", HomeIcons.pencil), ("blocking", HomeIcons.blocking), ("history", HomeIcons.history), ("eyeOff", HomeIcons.eyeOff)] {
             let box = path.boundingRect
             XCTAssertTrue(CGRect(x: 0, y: 0, width: 24, height: 24).contains(box), "\(name) \(box)")
             XCTAssertGreaterThan(box.height, 14, name)

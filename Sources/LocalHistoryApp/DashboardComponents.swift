@@ -284,6 +284,8 @@
                         .resizable()
                         .interpolation(.high)
                         .scaledToFit()
+                } else if GoalongNewInterface.current {
+                    SiteLetterTile(letter: Self.initial(for: appName), size: size)
                 } else {
                     ZStack(alignment: .bottomTrailing) {
                         RoundedRectangle(cornerRadius: size * 0.23, style: .continuous)

@@ -100,8 +100,7 @@ struct HomeTodayCard: View {
     private func mainButton(_ action: HomeToday.Now.Action) -> some View {
         let label: String, icon: Path
         switch action {
-        case .focus: label = "Se concentrer"; icon = HomeIcons.play
-        case .begin: label = "Commencer"; icon = HomeIcons.play
+        case .focus, .begin: label = "Se concentrer"; icon = HomeIcons.play
         case .finish: label = "Terminer"; icon = HomeIcons.check
         case .stop: label = "Arrêter"; icon = HomeIcons.stop
         }
@@ -121,7 +120,7 @@ struct HomeTodayCard: View {
             ForEach(blocks.prefix(3)) { block in
                 Button(action: onBlocks) {
                     HStack(spacing: 8) {
-                        BlockingIconCluster(lists: block.lists, size: 16, limit: 3, overflowFont: 11)
+                        HomeListStack(lists: block.lists)
                         Text(block.names).homeText(12, HomeTheme.active).lineLimit(1).truncationMode(.tail)
                         Text(block.text).homeText(12, HomeTheme.muted).lineLimit(1).fixedSize()
                         HomeIcon(path: HomeIcons.chevron, size: 12, stroke: 2).foregroundStyle(HomeTheme.muted)

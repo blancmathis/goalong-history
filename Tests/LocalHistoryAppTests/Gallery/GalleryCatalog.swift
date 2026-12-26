@@ -25,7 +25,7 @@ import SwiftUI
     static func dashboard(_ id: String, section: DashboardSection, pane: SettingsPane = .home,
                           sizes: [GallerySize] = [.window], themes: [GalleryTheme] = GalleryTheme.standard,
                           environment: ((inout GalleryEnvironment) -> Void)? = nil,
-                          paused: Bool = false, fixture: GalleryFixtureHome.Kind = .empty, period: Int = 1,
+                          paused: Bool = false, manuallyPaused: Bool = false, fixture: GalleryFixtureHome.Kind = .empty, period: Int = 1,
                           note: String? = nil, file: String = #fileID,
                           reached: (@MainActor () -> Bool)? = nil,
                           prepare: (@MainActor (GalleryContext) throws -> Void)? = nil,
@@ -43,7 +43,7 @@ import SwiftUI
             try GalleryFixtureHome.install(fixture)
             try prepare?(ctx)
             var options = GalleryFixtures.DashboardOptions()
-            options.section = section; options.settingsPane = pane; options.globallyPaused = paused
+            options.section = section; options.settingsPane = pane; options.globallyPaused = paused; options.manuallyPaused = manuallyPaused
             let built = try GalleryFixtures.dashboardModel(ctx, options)
             try configure?(built, ctx)
             model = built

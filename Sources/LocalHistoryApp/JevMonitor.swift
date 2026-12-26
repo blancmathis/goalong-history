@@ -205,7 +205,7 @@ struct JevRecentCheck: Identifiable {
         if let issue = JevWorkContextStore.shared.error { return issue }
         if keyStorageInvalid { return "Clé d’accès Jev illisible : Jev suspendu" }
         if !hasKey { return "Configurez la connexion à Jev pour l’activer" }
-        if circuitOpen { return circuitReason?.errorDescription ?? "Jev suspendu après erreur : vérifiez la connexion" }
+        if circuitOpen { return circuitReason?.errorDescription.map(GoalongPageName.renamed) ?? "Jev suspendu après erreur : vérifiez la connexion" }
         if GoalongGlobalPause.isPaused() { return "Tout l’enregistrement suspendu : enregistrement et Jev suspendus" }
         if !consents.isEnabled(.localComputerHistory) { return "Activez l’enregistrement pour utiliser Jev" }
         if BackgroundContinuityPreferences().manuallyPaused { return "Enregistrement suspendu : aucune analyse temps réel" }
@@ -427,7 +427,7 @@ struct JevRecentCheck: Identifiable {
                 SupportDiagnostics.shared.failure(error, component: .monitoring)
                 guard self.epoch == token, !Task.isCancelled else { return }
                 self.request = nil; self.resetInterventions()
-                self.error = (error as? JevError)?.errorDescription ?? "Connexion à Jev indisponible. Aucun classement inventé."
+                self.error = (error as? JevError)?.errorDescription.map(GoalongPageName.renamed) ?? "Connexion à Jev indisponible. Aucun classement inventé."
                 self.status = self.error ?? "Service Jev indisponible"
                 self.consecutiveFailures += 1
                 self.errorIsTransient = true

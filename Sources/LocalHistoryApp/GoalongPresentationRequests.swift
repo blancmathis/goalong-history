@@ -35,7 +35,9 @@ enum GoalongUIFormat {
     /// Pins the 12/24 h choice (tests, gallery). nil = the user's macOS choice.
     nonisolated(unsafe) static var twelveHourOverride: Bool?
     /// French text is 24 h unless the user chose the 12 h clock in macOS (Réglages › Général › Date et heure).
-    static var usesTwelveHourClock: Bool {
+    /// The new interface is always 24 h, like its mock-up: a Mac in the US region would read « 1:00 PM » in French text.
+    static var usesTwelveHourClock: Bool { systemUsesTwelveHourClock && !GoalongNewInterface.current }
+    private static var systemUsesTwelveHourClock: Bool {
         // The user's locale carries the macOS 12/24 h choice; no UserDefaults read (the gallery forbids them).
         // Tests and the gallery stay 24 h whatever the machine's region, so renders do not depend on it.
         if let twelveHourOverride { return twelveHourOverride }

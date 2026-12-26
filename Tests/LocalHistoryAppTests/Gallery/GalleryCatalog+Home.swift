@@ -8,18 +8,36 @@ import SwiftUI
 extension GalleryCatalog {
     static var homeEntries: [GalleryEntry] {
         func home(_ id: String, _ state: GalleryHomeFixtures.State, sizes: [GallerySize] = [.window], themes: [GalleryTheme] = GalleryTheme.standard,
-                  fixture: GalleryFixtureHome.Kind = .classified, period: HomePeriod = .week, paused: Bool = false, note: String? = nil,
+                  fixture: GalleryFixtureHome.Kind = .classified, period: HomePeriod = .week, paused: Bool = false, manuallyPaused: Bool = false, note: String? = nil,
                   damage: Bool = false) -> GalleryEntry {
-            dashboard(id, section: .home, sizes: sizes, themes: themes, paused: paused, fixture: fixture, note: note,
+            dashboard(id, section: .home, sizes: sizes, themes: themes, paused: paused, manuallyPaused: manuallyPaused, fixture: fixture, note: note,
                       reached: { HomeModel.inFlight == 0 }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                GoalongNewInterface.currentOverride = true
+                if manuallyPaused {
+                    try GalleryFixtureHome.writePausedJournal()
+                    // « Sons » is in the menu when its module is on, like on a real Mac.
+                    let wasOn = GoalongModuleStore.shared.isEnabled(.ambiance)
+                    GoalongModuleStore.shared.setEnabled(.ambiance, true)
+                    ctx.cleanups.append { GoalongModuleStore.shared.setEnabled(.ambiance, wasOn) }
+                }
                 if damage { try GalleryHomeFixtures.damageDay(offset: 1) }
                 HomeModel.gallery = try GalleryHomeFixtures.make(state)
                 HomePage.galleryPeriod = period
-                ctx.cleanups.append { HomeModel.gallery = nil; HomePage.galleryPeriod = nil }
+                ctx.cleanups.append { HomeModel.gallery = nil; HomePage.galleryPeriod = nil; GoalongNewInterface.currentOverride = nil }
+            })
+        }
+        /// The other pages with the names and the menu of the new interface.
+        func page(_ id: String, _ section: DashboardSection) -> GalleryEntry {
+            dashboard(id, section: section, themes: [.dark], fixture: .classified, prepare: { ctx in
+                ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                GoalongNewInterface.currentOverride = true
+                ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
             })
         }
         return [
+            page("accueil/page-activite", .overview), page("accueil/page-journal", .history),
+            page("accueil/page-blocage", .blocking), page("accueil/page-ecran", .braise),
             home("accueil/semaine", .full, sizes: [.window, .minimum, .large]),
             home("accueil/semaine-entiere-900", .full, sizes: [.full(900)]),
             home("accueil/semaine-entiere-1080", .full, sizes: [.full(1_080)]),
@@ -35,14 +53,18 @@ extension GalleryCatalog {
             home("accueil/a-classer-900", .plain, sizes: [.full(900)], fixture: .realistic),
             home("accueil/jour-incomplet", .plain, sizes: [.full(1_240)], damage: true),
             home("accueil/vide", .empty, sizes: [.full(1_240)], fixture: .recordingOn, note: "Premier matin : rien de mesuré, rien de prévu."),
+            home("accueil/en-pause", .long, sizes: [.full(1_240)], fixture: .recordingOn, manuallyPaused: true,
+                 note: "Enregistrement en pause depuis dix jours, rien de mesuré, onze créneaux aujourd’hui."),
+            home("accueil/en-pause-1720", .long, sizes: [.full(1_720)], fixture: .recordingOn, manuallyPaused: true),
             home("accueil/modules-coupes", .off, sizes: [.full(1_240)], note: "Concentration et Blocages coupés."),
             home("accueil/suspendu", .plain, paused: true),
             dashboard("accueil/reglages", section: .settings, pane: .home, sizes: [.full(1_240)],
                       note: "« Nouvelle interface » : proposée dans le build de Mathis, ou à qui a déjà choisi.",
                       prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                GoalongNewInterface.currentOverride = true
                 LaunchAtLoginManager.galleryState = .enabled
-                ctx.cleanups.append { LaunchAtLoginManager.galleryState = nil }
+                ctx.cleanups.append { LaunchAtLoginManager.galleryState = nil; GoalongNewInterface.currentOverride = nil }
             }),
         ]
     }
@@ -50,7 +72,8 @@ extension GalleryCatalog {
 
 /// The controllers Accueil reads, at the gallery's own time (Friday 09:41), written through the app's own functions.
 @MainActor enum GalleryHomeFixtures {
-    enum State { case full, session, plain, empty, off }
+    /// `long`: eleven slots without an action from 06:00 to 23:45, strict lists, daily times.
+    enum State { case full, session, plain, long, empty, off }
     final class Clock { var now = GalleryClock.now }
 
     static func make(_ state: State) throws -> HomeModel.Gallery {
@@ -66,7 +89,7 @@ extension GalleryCatalog {
         let store = FocusStore(directory: directory)
         clock.now = GalleryClock.at(7, 55)
         let focus = try ConcentrationController(store: store, clock: { clock.now }, blocking: { blocking })
-        if state != .empty { try plan(focus, clock: clock) }
+        if state == .long { try longPlan(focus) } else if state != .empty { try plan(focus, clock: clock) }
         if state == .full || state == .session {
             let day = FocusCommitmentPeriod(kind: .day, key: FocusCalendar.dayKey(clock.now))
             let week = FocusCommitmentPeriod(kind: .week, key: FocusCalendar.weekKey(clock.now))
@@ -116,8 +139,35 @@ extension GalleryCatalog {
         try focus.applyDayPlan(tomorrow, expectedRevision: revision)
     }
 
+    private static func longPlan(_ focus: ConcentrationController) throws {
+        let day: [(String, Int, Int, String?)] = [
+            ("Réveil et marche", 360, 420, nil), ("Bloc profond 1", 435, 525, nil),
+            ("Bloc profond 2", 540, 690, "Le module de paiement, de bout en bout. Pas de messages avant la fin du bloc."),
+            ("Déjeuner", 705, 765, nil), ("Bloc profond 3", 780, 915, nil), ("Pause dehors", 915, 945, nil), ("Relecture", 960, 1_035, nil),
+            ("Messages", 1_050, 1_095, nil), ("Sport", 1_110, 1_200, nil), ("Dîner", 1_215, 1_290, nil), ("Lecture, puis dodo", 1_320, 1_425, nil),
+        ]
+        var agenda = FocusAgenda(timeZoneID: GalleryClock.timeZone.identifier)
+        agenda.slots = day.map { FocusAgendaSlot(title: $0.0, startMinute: $0.1, endMinute: $0.2, instructions: $0.3) }
+        var today = focus.plan
+        today.agenda = agenda
+        try focus.applyDayPlan(today, expectedRevision: focus.plan.effectiveRevision)
+    }
+
     private static func blocking(_ state: State) -> BlockingController {
         var document = BlockingDocument()
+        if state == .long {
+            let strict = BlockList(name: "YouTube — plages strictes", sites: ["youtube.com", "youtu.be"].map { BlockSiteRule(pattern: $0) })
+            let sites = ["instagram.com", "tiktok.com", "x.com", "reddit.com", "facebook.com", "twitch.tv", "netflix.com", "snapchat.com",
+                         "9gag.com", "lemonde.fr"]
+            let never = BlockList(name: "Zéro tolérance", sites: sites.map { BlockSiteRule(pattern: $0) })
+            let video = BlockList(name: "YouTube — budget", sites: [BlockSiteRule(pattern: "youtube.com")], quotaMinutesPerDay: 60)
+            let chess = BlockList(name: "Échecs — budget", sites: ["chess.com", "lichess.org"].map { BlockSiteRule(pattern: $0) }, quotaMinutesPerDay: 45)
+            document.lists = [strict, never, video, chess]
+            document.sessions = [BlockSession(listIDs: [strict.id, never.id], start: GalleryClock.at(9, 0), end: GalleryClock.at(11, 30), lock: .locked)]
+            var usage = BlockDayUsage(day: BlockingController.dayKey(GalleryClock.now))
+            usage.quotaSecondsUsed = [video.id: 18 * 60]
+            document.usage = usage
+        }
         if state == .full || state == .session {
             let workday = BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...5), startMinute: 540, endMinute: 1_080)])
             func list(_ name: String, _ sites: [String], quota: Int?, app: BlockAppRule? = nil, program: BlockProgram = BlockProgram()) -> BlockList {

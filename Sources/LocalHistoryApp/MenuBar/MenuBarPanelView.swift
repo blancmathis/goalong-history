@@ -471,7 +471,7 @@
                 case .page:
                     Button("Arrêter…") { model.stopLive(item.id) }
                         .buttonStyle(LHQuietButtonStyle()).font(.system(size: 12, weight: .medium))
-                        .help("L’arrêt se demande dans Garde-fous (\(item.lock.title))")
+                        .help("L’arrêt se demande dans \(GoalongPageName.blocking) (\(item.lock.title))")
                         .accessibilityLabel("Demander l’arrêt : \(item.title)")
                 case .none:
                     EmptyView()
@@ -742,7 +742,7 @@
 
         var body: some View {
             if !model.ambianceEnabled {
-                PanelSection(title: "Ambiance") {
+                PanelSection(title: GoalongPageName.sounds) {
                     InactiveRow(text: "Musique générative pour travailler ou se reposer.",
                                 action: "Activer dans Réglages", perform: model.enableAmbiance)
                 }
@@ -809,7 +809,7 @@
                 .help(playLabel)
                 .accessibilityLabel(playLabel)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model.ambianceCurrent?.title ?? "Ambiance")
+                    Text(model.ambianceCurrent?.title ?? GoalongPageName.sounds)
                         .font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     Text(subtitle).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1)
                 }
@@ -827,13 +827,13 @@
 
         private var playLabel: String {
             if model.ambianceCurrent == nil { return "Choisir un son" }
-            return model.ambiancePlaying ? "Arrêter l’Ambiance" : "Lire l’Ambiance"
+            return model.ambiancePlaying ? GoalongPageName.choose("Arrêter l’Ambiance", "Arrêter le son") : GoalongPageName.choose("Lire l’Ambiance", "Lire le son")
         }
 
         private var subtitle: String {
-            guard let current = model.ambianceCurrent else { return "Ambiance, aucun son choisi" }
+            guard let current = model.ambianceCurrent else { return "\(GoalongPageName.sounds), aucun son choisi" }
             if model.ambianceLoading { return "Chargement du son…" }  // R-73 (R9A-24)
-            return model.ambiancePlaying ? "\(kindTitle(current.kind)), en cours" : "Ambiance, dernier son écouté"
+            return model.ambiancePlaying ? "\(kindTitle(current.kind)), en cours" : "\(GoalongPageName.sounds), dernier son écouté"
         }
 
         private var volume: some View {
@@ -842,7 +842,7 @@
                 Slider(value: $model.ambianceVolume, in: 0...1)
                     .controlSize(.small)
                     .tint(LHTheme.secondaryText)
-                    .accessibilityLabel("Volume de l’Ambiance")
+                    .accessibilityLabel(GoalongPageName.choose("Volume de l’Ambiance", "Volume du son"))
                 Image(systemName: "speaker.wave.2.fill").font(.system(size: 10)).accessibilityHidden(true)
             }
             .foregroundStyle(LHTheme.secondaryText)
@@ -928,8 +928,8 @@
             .disabled(!source.isAvailable)
             .onHover { hovered = $0 }
             .animation(reduceMotion ? nil : LHTheme.hover, value: hovered)
-            .help(source.isAvailable ? source.title : "\(source.title) : à télécharger dans Ambiance")
-            .accessibilityLabel(source.isAvailable ? source.title : "\(source.title), à télécharger dans Ambiance")
+            .help(source.isAvailable ? source.title : "\(source.title) : à télécharger dans \(GoalongPageName.sounds)")
+            .accessibilityLabel(source.isAvailable ? source.title : "\(source.title), à télécharger dans \(GoalongPageName.sounds)")
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
     }
@@ -996,7 +996,7 @@
                     // T-050 point 13: the ranges are rules of the page « Blocages ».
                     Button("Règles…") { model.openRedScreenSettings() }
                         .buttonStyle(.link).font(.system(size: 12))
-                        .help("Ouvrir Garde-fous › Règles")
+                        .help("Ouvrir \(GoalongPageName.blocking) › Règles")
                         .accessibilityIdentifier("menubar-red-screen-ranges")
                 }
             }

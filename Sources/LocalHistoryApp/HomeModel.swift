@@ -19,6 +19,8 @@ import SwiftUI
     @Published private(set) var limits: [HomeLimit] = []
     /// A refusal of the engine, or its own error (a plan not saved, a plan not read), as it says it.
     @Published private(set) var refusal: String?
+    /// « Rien n’est mesuré depuis … »; nil when the recording is not paused, or while the journal is read.
+    @Published private(set) var pauseText: String?
     /// Summaries being built (the gallery waits for them).
     private(set) static var inFlight = 0
 
@@ -148,13 +150,22 @@ import SwiftUI
         if id == tomorrowRead { set(\.tomorrow, value) }
     }
 
+    func readPause(_ paused: Bool) async {
+        guard paused else { set(\.pauseText, nil); return }
+        let directory = AppPaths.eventsDirectory
+        Self.inFlight += 1
+        let since = await Task.detached(priority: .userInitiated) { HomePause.since(in: directory) }.value
+        Self.inFlight -= 1
+        if !Task.isCancelled { set(\.pauseText, HomePause.sentence(since: since, now: GoalongToday.now)) }
+    }
+
     // MARK: Actions
 
     func perform(_ action: HomeToday.Now.Action) {
         guard let controller = concentration else { return }
         switch action {
         case .focus(let id), .begin(let id):
-            attempt(invalid: "Ce créneau ne tient plus avant la suite du plan. Ajustez le plan, puis réessayez.") { try controller.startAgendaSlot(id) }
+            attempt(invalid: "Ce créneau ne tient plus avant la suite du plan. Ajuste le plan, puis réessaie.") { try controller.startAgendaSlot(id) }
         case .finish(let id): attempt { try controller.finishAgendaSlot(id) }
         case .stop:
             guard JevStopGate.confirm(action: "Arrêter la séance", step: JevStopGate.focusStep()) else { return }

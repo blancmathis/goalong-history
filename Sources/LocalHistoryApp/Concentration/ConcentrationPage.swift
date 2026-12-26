@@ -1430,7 +1430,7 @@ enum FocusUIError {
         case .planFull: return "Le plan compte déjà dix tâches."
         case .itemFinished: return "Une tâche terminée ou abandonnée ne se déplace pas. Rouvrez-la d’abord."
         case .storageFailed: return "Enregistrement impossible. Les données déjà enregistrées restent intactes ; Goalong réessaie chaque minute."
-        case .moduleDisabled: return "Activez Garde-fous dans Réglages › Modules pour bloquer pendant une séance."
+        case .moduleDisabled: return "Activez \(GoalongPageName.blocking) dans Réglages › Modules pour bloquer pendant une séance."
         case .appNotRunning: return "Goalong ne répond pas. Réessayez ; si cela continue, relancez Goalong."
         case nil: return isReadableSentence(raw) ? raw : "L’action n’a pas abouti. Réessayez."
         }

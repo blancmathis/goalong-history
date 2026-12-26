@@ -505,7 +505,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
                     throw RedScreenRefusal(message: "24 h de protection au maximum.", isLock: false)
                 }
                 if value.effectiveLock == .password, !passwordAvailable(nil), ranges.brightnessLock?.effectiveLock != .password {
-                    throw RedScreenRefusal(message: "Créez d’abord un mot de passe de blocage (Garde-fous › Protection).", isLock: false)
+                    throw RedScreenRefusal(message: "Créez d’abord un mot de passe de blocage (\(GoalongPageName.blocking) › Protection).", isLock: false)
                 }
             }
             next = value
@@ -625,7 +625,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             let old = ranges.program.ranges.first(where: { $0.id == range.id })
             if range.effectiveLock == .password, !passwordAvailable(range.passwordProfileID),
                old?.effectiveLock != .password || old?.passwordProfileID != range.passwordProfileID {
-                throw RedScreenRefusal(message: range.passwordProfileID == nil ? "Créez d’abord un mot de passe de blocage (Garde-fous › Protection)."
+                throw RedScreenRefusal(message: range.passwordProfileID == nil ? "Créez d’abord un mot de passe de blocage (\(GoalongPageName.blocking) › Protection)."
                                        : "Ce mot de passe n’existe plus ou n’est pas défini.", isLock: false)
             }
             if let i = next.program.ranges.firstIndex(where: { $0.id == range.id }) { next.program.ranges[i] = range }
@@ -692,7 +692,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             return RedScreenRefusal(message: "Ce mot de passe n’existe plus ou n’est pas défini.", isLock: false)
         }
         if lock == .password, passwordProfileID == nil, !passwordAvailable(nil) {
-            return RedScreenRefusal(message: "Créez d’abord un mot de passe de blocage (Garde-fous › Protection).", isLock: false)
+            return RedScreenRefusal(message: "Créez d’abord un mot de passe de blocage (\(GoalongPageName.blocking) › Protection).", isLock: false)
         }
         if brightness != nil, !canControlBrightness {
             return RedScreenRefusal(message: "Goalong ne peut régler la luminosité d’aucun écran de ce Mac.", isLock: false)

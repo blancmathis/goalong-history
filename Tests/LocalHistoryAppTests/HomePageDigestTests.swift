@@ -61,6 +61,9 @@ final class HomePageDigestTests: XCTestCase {
 
     func testAnEmptyPeriodHasNoNumber() {
         let value = summary((-6...0).map { day($0, []) }, previous: (-13 ... -7).map { day($0, []) }, now: at(9))
+        XCTAssertEqual(value.bars.map(\.measure), Array(repeating: .none, count: 7), "a journal without activity is not a zero")
+        XCTAssertEqual(Set(value.bars.map { HomeChart.caption($0, inEmptyPeriod: true) }), ["–"])
+        XCTAssertEqual(HomeTimeCard.total(value), "Rien de mesuré")
         XCTAssertTrue(value.isEmpty); XCTAssertNil(value.changeText); XCTAssertNil(value.toClassify); XCTAssertTrue(value.usage.isEmpty)
     }
 
@@ -98,6 +101,60 @@ final class HomePageDigestTests: XCTestCase {
         XCTAssertEqual(value.usage.first?.share, 1)
     }
 
+    func testWithoutDataTheChartKeepsItsShape() {
+        for (period, count) in [(HomePeriod.today, 18), (.week, 7), (.month, 28)] {
+            let value = HomeSummary.unmeasured(period, now: at(9, 41), calendar: calendar)
+            XCTAssertEqual(value.period, period); XCTAssertEqual(value.bars.count, count); XCTAssertTrue(value.isEmpty)
+            XCTAssertTrue(value.bars.allSatisfy { $0.measure == .none || $0.measure == .future }, "no tube reads as a zero")
+            XCTAssertTrue(value.bars.contains { $0.isCurrent }); XCTAssertNil(value.incompleteText)
+        }
+        let week = HomeSummary.unmeasured(.week, now: at(9, 41), calendar: calendar)
+        XCTAssertEqual(week.bars.map(\.label), ["sam.", "dim.", "lun.", "mar.", "mer.", "jeu.", "Auj."]); XCTAssertEqual(week.topLabel, "8 h")
+        XCTAssertEqual(HomePeriod.allCases.map(\.title), ["Aujourd’hui", "Semaine", "Mois"]); XCTAssertEqual(HomePeriod.month.caption, "28 derniers jours")
+        let mixed = summary([day(-1, []), day(0, [(8, 60, .work)])], now: at(11))
+        XCTAssertEqual(mixed.bars.map { HomeChart.caption($0, inEmptyPeriod: mixed.isEmpty) }.map(plain), ["Non mesuré", "1 h"])
+        XCTAssertEqual(summary([day(-1, [(8, 5, .idle)]), day(0, [(8, 60, .work)])], now: at(11)).bars.first?.measure, .complete, "seen, and idle")
+    }
+
+    // MARK: Pause
+
+    private func journal(_ days: [String: [String]]) throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("goalong-home-pause-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        for (day, lines) in days {
+            try Data(lines.map { $0 + "\n" }.joined().utf8).write(to: directory.appendingPathComponent(day + ".jsonl"))
+        }
+        return directory
+    }
+    private func line(_ kind: String, _ time: String) -> String { #"{"kind":"\#(kind)","timestamp":"\#(time)"}"# }
+
+    func testThePauseBeginsAfterTheLastThingMeasured() throws {
+        let worked = line("typingBurst", "2026-10-12T20:00:00Z"), paused = line("recordingPaused", "2026-10-13T21:58:14Z")
+        let opened = line("recorderStarted", "2026-10-20T06:00:00Z"), again = line("recordingPaused", "2026-10-20T06:00:01Z")
+        let expected = ISO8601DateFormatter().date(from: "2026-10-13T21:58:14Z")
+        XCTAssertEqual(HomePause.since(in: try journal(["2026-10-13": [worked, paused], "2026-10-20": [opened]])), expected)
+        XCTAssertEqual(HomePause.since(in: try journal(["2026-10-13": [worked, paused], "2026-10-20": [opened, again]])), expected,
+                       "Goalong opened again says the pause again: it began before")
+        XCTAssertNil(HomePause.since(in: try journal(["2026-10-13": [paused], "2026-10-20": [opened, worked]])), "something was measured since")
+        XCTAssertNil(HomePause.since(in: try journal(["2026-10-13": [paused], "2026-10-20": ["illisible"]])), "not sure: no date")
+        XCTAssertNil(HomePause.since(in: try journal([:])))
+        XCTAssertNil(HomePause.since(in: URL(fileURLWithPath: "/nonexistent/goalong")))
+        let filler = Array(repeating: opened, count: 2_000)
+        XCTAssertNil(HomePause.since(in: try journal(["2026-10-13": [paused], "2026-10-20": filler])), "a long file is not read to its start")
+        XCTAssertEqual(HomePause.since(in: try journal(["2026-10-13": filler + [paused]])), expected)
+    }
+
+    func testThePauseSaysSinceWhen() {
+        func said(_ date: Date?) -> String { HomePause.sentence(since: date, now: at(17), calendar: calendar) }
+        XCTAssertEqual(said(nil), "Rien n’est mesuré pour l’instant.")
+        XCTAssertEqual(said(at(16, 40)), "Rien n’est mesuré depuis 16:40.")
+        XCTAssertEqual(said(at(23, 58, day: -1)), "Rien n’est mesuré depuis hier, 23:58.")
+        XCTAssertEqual(said(at(9, day: -10)), "Rien n’est mesuré depuis le 13 octobre.")
+        XCTAssertEqual(said(at(9, day: -22)), "Rien n’est mesuré depuis le 1er octobre.")
+        XCTAssertEqual(said(calendar.date(byAdding: .year, value: -1, to: at(9))), "Rien n’est mesuré depuis le 23 octobre 2025.")
+    }
+
     func testTheFiguresOfYesterdayAreNotTodays() {
         let value = summary([day(0, [(8, 60, .work)])], now: at(12))
         XCTAssertTrue(value.isAbout(at(23), calendar: calendar)); XCTAssertFalse(value.isAbout(at(0, 1, day: 1), calendar: calendar))
@@ -105,15 +162,15 @@ final class HomePageDigestTests: XCTestCase {
 
     func testAFailedReadKeepsTheFiguresOfItsOwnPeriodOnly() {
         let read = summary([day(0, [(8, 60, .work)])], now: at(12)), empty = summary([day(0, [])], now: at(12))
-        func notice(_ value: HomeSummary?, _ period: HomePeriod = .today, paused: Bool = false, error: String? = "Illisible.") -> HomeTimeCard.Notice? {
-            HomeTimeCard.notice(value, period: period, paused: paused, error: error)
+        func shown(_ value: HomeSummary?, _ period: HomePeriod = .today, paused: Bool = false, error: String? = "Illisible.") -> HomeTimeCard.Shown {
+            HomeTimeCard.shown(value, period: period, paused: paused, error: error)
         }
-        XCTAssertNil(notice(read, error: nil))
-        guard case .under = notice(read) else { return XCTFail("the figures stay, the failure is under them") }
-        XCTAssertEqual(notice(read, .week), .replaces("Illisible."), "the figures of another period do not stay")
-        XCTAssertEqual(notice(nil), .replaces("Illisible."))
-        for value in [notice(empty), notice(read, paused: true, error: nil)] {
-            guard case .replaces = value else { return XCTFail("no total over nothing read") }
+        XCTAssertEqual(shown(read, error: nil), .figures(note: nil)); XCTAssertEqual(shown(empty, error: nil), .figures(note: nil))
+        guard case .figures(.some) = shown(read) else { return XCTFail("the figures stay, the failure is under them") }
+        XCTAssertEqual(shown(read, .week), .nothing("Illisible."), "the figures of another period do not stay")
+        XCTAssertEqual(shown(nil), .nothing("Illisible."))
+        for value in [shown(empty), shown(read, paused: true, error: nil)] {
+            guard case .nothing = value else { return XCTFail("no total over nothing read") }
         }
     }
 

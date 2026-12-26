@@ -17,7 +17,7 @@ import SwiftUI
     nonisolated static let tabs: [DashboardSection] = [.blocking, .braise]
 
     nonisolated static func tabTitle(_ section: DashboardSection) -> String {
-        section == .braise ? "Écran rouge" : "Garde-fous"
+        GoalongPageName.of(section == .braise ? .braise : .blocking)
     }
 
     private var tab: DashboardSection { navigationStore.selectedSection == .braise ? .braise : .blocking }
@@ -25,7 +25,7 @@ import SwiftUI
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Garde-fous").goalongPageTitle()
+                GoalongPageTitle(.blocking)
                 GoalongSegmentedControl("Garde-fou", selection: Binding(get: { tab }, set: { model.selectSection($0) }),
                                         options: Self.tabs, title: Self.tabTitle)
                     .accessibilityIdentifier("safeguards-tabs")

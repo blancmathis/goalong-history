@@ -14,6 +14,7 @@
         @ObservedObject private var agents: AgentActivityRuntime
         @StateObject private var screenTime: AppleScreenTimeDashboardModel
         @State private var source: HistorySource = .computer
+        @AppStorage(GoalongNewInterface.key) private var storedInterface: Bool?
         @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
 
         init(model: DashboardViewModel) {
@@ -38,7 +39,7 @@
             VStack(alignment: .leading, spacing: 0) {
                 header
 
-                GoalongSegmentedControl("Source de l’historique", selection: $source,
+                GoalongSegmentedControl(GoalongPageName.choose("Source de l’historique", "Source du Journal"), selection: $source,
                                         options: HistorySource.allCases) { $0.title }
                 .padding(.horizontal, LHTheme.pageInset)
                 .padding(.bottom, 16)
@@ -81,7 +82,7 @@
 
         private var header: some View {
             DayNavigationHeader(
-                title: "Historique", day: navigationStore.selectedDay,
+                title: GoalongPageName.of(.history, newInterface: GoalongNewInterface.isOn(stored: storedInterface)), day: navigationStore.selectedDay,
                 isRefreshing: snapshotStore.isRefreshing || agents.isScanning || screenTime.isBusy,
                 onSelectDay: selectDay,
                 onShare: { navigationStore.showingWebsiteShare = true },

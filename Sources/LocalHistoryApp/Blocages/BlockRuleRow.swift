@@ -75,7 +75,7 @@ enum BlockRuleSwitchAction {
             case (.typing, .typed(let typed, let challenge)):
                 if typed != challenge || challenge != grant.challenge { return "Le texte ne correspond pas." }
             case (.password, .password):
-                guard blocking != nil else { return "Le mot de passe vient du module Garde-fous." }
+                guard blocking != nil else { return "Le mot de passe vient du module \(GoalongPageName.blocking)." }
             default: return "L’arrêt de cette règle est demandé d’abord."
             }
             // T-060 L2b: a red rule's own password (nil = the global one).
@@ -252,7 +252,7 @@ enum PasswordDisengagement {
     /// `key`: the password typed (T-060 L2; nil = the global one). Only the blocks of that password end: another
     /// profile's counter never sees it.
     @MainActor static func end(password: String, key: UUID? = nil, blocking: BlockingController?, braise: BraiseController?) -> String? {
-        guard let blocking else { return "Le mot de passe vient du module Garde-fous." }
+        guard let blocking else { return "Le mot de passe vient du module \(GoalongPageName.blocking)." }
         if password.isEmpty { return BlockingController.emptyPasswordText }
         var ended = false
         for block in blocking.activeBlocks where block.lock == .password && block.passwordProfileID == key {

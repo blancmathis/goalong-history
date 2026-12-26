@@ -15,10 +15,11 @@
         private let canFindInPage: () -> Bool
         /// A page of the sidebar that is not on offer (Ambiance with its module off) has its shortcut off.
         private let isSectionAvailable: (DashboardSection) -> Bool
-        /// T-portage: in the new interface ⌘1 opens Accueil, first of the pages.
+        /// T-portage: in the new interface ⌘1 opens Accueil, first of the pages, and the pages have their new names.
         private let isNewInterface: () -> Bool
         private weak var pagesMenu: NSMenu?
-        private var homeItem: NSMenuItem?
+        private var pageItems: [NSMenuItem] = []
+        private var pagesAreNew: Bool?
         private var interfaceObserver: NSObjectProtocol?
 
         private let servicesMenu = NSMenu(title: "Services")
@@ -59,25 +60,20 @@
 
         deinit { if let interfaceObserver { NotificationCenter.default.removeObserver(interfaceObserver) } }
 
-        /// Accueil (⌘1) joins the pages in the new interface and leaves them in the old one; Activité's key follows.
+        /// The pages of the interface in use, in the order of their keys: Accueil (⌘1) is in the new one only.
         func followInterface() {
             guard let menu = pagesMenu else { return }
             let on = isNewInterface()
-            guard on != (homeItem != nil) else { return }
-            if on {
-                let entry = pageItem(.home, newInterface: true)
-                menu.insertItem(entry, at: 0)
-                homeItem = entry
-            } else if let homeItem {
-                menu.removeItem(homeItem)
-                self.homeItem = nil
-            }
-            menu.items.first { $0.representedObject as? String == DashboardSection.overview.rawValue }?.keyEquivalent =
-                DashboardSection.overview.shortcutKey(newInterface: on) ?? ""
+            guard on != pagesAreNew else { return }
+            pagesAreNew = on
+            pageItems.forEach(menu.removeItem)
+            let pages: [DashboardSection] = on ? [.home, .history, .blocking, .ambiance, .overview] : [.overview, .history, .blocking, .ambiance]
+            pageItems = pages.map { pageItem($0, newInterface: on) }
+            for (index, entry) in pageItems.enumerated() { menu.insertItem(entry, at: index) }
         }
 
         private func pageItem(_ section: DashboardSection, newInterface: Bool) -> NSMenuItem {
-            let entry = item(section.simpleTitle, action: #selector(navigate(_:)), keyEquivalent: section.shortcutKey(newInterface: newInterface) ?? "")
+            let entry = item(GoalongPageName.of(section, newInterface: newInterface), action: #selector(navigate(_:)), keyEquivalent: section.shortcutKey(newInterface: newInterface) ?? "")
             entry.representedObject = section.rawValue
             return entry
         }
@@ -187,11 +183,7 @@
 
         private func viewMenu() -> NSMenu {
             let menu = NSMenu(title: "Présentation")
-            // One table (`sidebarShortcutKey`) for the menu and the sidebar tooltips: ⌘1 Activité … ⌘4 Ambiance.
-            for section in [DashboardSection.overview, .history, .blocking, .ambiance] {
-                guard section.sidebarShortcutKey != nil else { continue }
-                menu.addItem(pageItem(section, newInterface: false))
-            }
+            // One table (`shortcutKey`) for the menu and the sidebar tooltips: ⌘1 Activité … ⌘4 Ambiance.
             pagesMenu = menu
             followInterface()
             menu.addItem(.separator())

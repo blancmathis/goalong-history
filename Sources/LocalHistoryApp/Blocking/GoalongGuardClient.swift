@@ -63,7 +63,7 @@ enum GuardConsent {
 /// is remembered and nothing then reopens Goalong. Independent of `GuardConsent` (v2), which keeps its blocks.
 enum GuardContinuityConsent {
     static let title = "Goalong se relance s’il est forcé à quitter"
-    static let text = "Si Goalong est forcé à quitter, il se rouvre seul. Pour cela, Goalong ajoute un petit service d’arrière-plan. macOS l’annonce, et peut l’annoncer de nouveau après une mise à jour. « Quitter » dans Goalong l’arrête sans relance. Vous pouvez retirer ce service dans Garde-fous › Protection."
+    static var text: String { "Si Goalong est forcé à quitter, il se rouvre seul. Pour cela, Goalong ajoute un petit service d’arrière-plan. macOS l’annonce, et peut l’annoncer de nouveau après une mise à jour. « Quitter » dans Goalong l’arrête sans relance. Vous pouvez retirer ce service dans \(GoalongPageName.blocking) › Protection." }
     static let accept = "OK"
     static let decline = "Non merci"
 

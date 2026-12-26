@@ -21,7 +21,7 @@ struct SettingsSearchEntry: Identifiable, Hashable {
 
 enum SettingsSearchIndex {
     /// The labels below are the ones of the real controls (GoalongStorageSettings, SettingsPage, GoalongMotionSettings…).
-    static let entries: [SettingsSearchEntry] = [
+    static var entries: [SettingsSearchEntry] { [
         .init(id: "storage-retention", kind: .setting, path: ["Stockage", "Conservation"], title: "Modifier la durée de conservation",
               words: "conservation conserver garder durée historique effacer ancien jours mois", symbol: "internaldrive", pane: .storage),
         .init(id: "storage-erase", kind: .setting, path: ["Stockage", "Gestion des données"], title: "Effacer une partie de l’historique",
@@ -48,7 +48,7 @@ enum SettingsSearchIndex {
               words: "site compte goalong partager envoyer synchroniser quotidien fréquence", symbol: "arrow.up.circle", pane: .website),
         .init(id: "adv-version", kind: .setting, path: ["Avancé", "Version"], title: "Version et mise à jour",
               words: "version mise à jour build vérifier installer développeur diagnostic", symbol: "wrench.and.screwdriver", pane: .advanced),
-        .init(id: "jev", kind: .setting, path: ["Garde-fous", "Règles"], title: "Réglages de Jev",
+        .init(id: "jev", kind: .setting, path: [GoalongPageName.blocking, "Règles"], title: "Réglages de Jev",
               words: "jev surveillance temps réel clé api typesafe rappel distraction pause", symbol: "eye.circle", pane: nil),
         .init(id: "cmd-report", kind: .command, path: ["Aide"], title: "Signaler un problème…",
               words: "signaler problème bug aide support diagnostic envoyer", symbol: "stethoscope", pane: nil),
@@ -56,7 +56,7 @@ enum SettingsSearchIndex {
               words: "suspendre pause arrêter historique analyses envois sensible confidentiel", symbol: "pause.circle", pane: nil),
         .init(id: "cmd-welcome", kind: .command, path: ["Aide"], title: "Revoir le démarrage",
               words: "démarrage accueil présentation premiers pas tutoriel", symbol: "sparkles", pane: nil),
-    ]
+    ] }
 
     /// The entries whose control is on screen: « Nouvelle interface » is offered in the owner's build only.
     static func offered(newInterface: Bool = GoalongNewInterface.isOffered()) -> [SettingsSearchEntry] {

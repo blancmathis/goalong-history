@@ -195,7 +195,7 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Garde-fous").goalongPageTitle()
+                GoalongPageTitle(.blocking)
                 Text("Ce que Goalong bloque, quand, et ce qu’il faut pour l’arrêter.")
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -250,10 +250,10 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
             } else {
                 GoalongSection(title: "Listes") {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Les listes de sites et d’apps à bloquer viennent du module Garde-fous.")
+                        Text("Les listes de sites et d’apps à bloquer viennent du module \(GoalongPageName.blocking).")
                             .foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Activer Garde-fous") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
+                        Button("Activer \(GoalongPageName.blocking)") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
                             .buttonStyle(LHSecondaryButtonStyle())
                             .accessibilityIdentifier("module-enable-blocking")
                     }
@@ -294,7 +294,7 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     /// The empty list of rules: the rule of Jev stays under it, so it says « autre » (T-050 point 15).
     static let noRuleText = "Aucune autre règle. Partez d’un modèle, ou de « Nouvelle règle » : toujours, à des horaires, ou le temps d’une séance."
 
-    static let continuityOffText = "Goalong se relance s’il est forcé à quitter. Pour retirer ce service, activez Garde-fous."
+    static var continuityOffText: String { "Goalong se relance s’il est forcé à quitter. Pour retirer ce service, activez \(GoalongPageName.blocking)." }
     /// The member said « OK » to the reopening (installed Goalong only, never the gallery or a test).
     static var continuityRunsWithModuleOff: Bool {
         GoalongGuardGate.continuityAllowed && GuardContinuityConsent.isGiven(GuardConsent.standardDefaults)
@@ -315,7 +315,7 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
                         Text(Self.continuityOffText)
                             .foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
-                        Button("Activer Garde-fous") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
+                        Button("Activer \(GoalongPageName.blocking)") { GoalongModuleStore.shared.setEnabled(.blocking, true) }
                             .buttonStyle(LHSecondaryButtonStyle())
                             .accessibilityIdentifier("module-enable-blocking-guard")
                     }

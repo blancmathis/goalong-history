@@ -20,10 +20,9 @@ enum GoalongModule: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .blocking: return "Garde-fous"
-        case .concentration: return "Garde-fous"
-        case .ambiance: return "Ambiance"
-        case .braise: return "Écran rouge"
+        case .blocking, .concentration: return GoalongPageName.blocking
+        case .ambiance: return GoalongPageName.sounds
+        case .braise: return GoalongPageName.screen
         }
     }
 

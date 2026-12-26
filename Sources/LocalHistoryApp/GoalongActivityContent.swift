@@ -873,7 +873,7 @@ struct GoalongAnalyticsContent: View {
                                     }
                                 }.font(.system(size: 12)).accessibilityElement(children: .combine)
                             }
-                            Button("Examiner cette journée dans l’historique") { onHistoryDay(day.date) }
+                            Button("Examiner cette journée \(GoalongPageName.inHistory)") { onHistoryDay(day.date) }
                                 .buttonStyle(LHQuietButtonStyle()).disabled(payload.isPreview)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }.padding(.top, 10)
@@ -1246,7 +1246,7 @@ enum GoalongActivityEmptyCopy {
                 offersHistory: false)
         }
         return Copy(title: "Pas encore d’enregistrement",
-            message: "Choisissez une autre date ou consultez les sources dans l’historique. Une absence de données n’est pas une journée à zéro.")
+            message: "Choisissez une autre date ou consultez les sources \(GoalongPageName.inHistory). Une absence de données n’est pas une journée à zéro.")
     }
 
     /// Why nothing is written, after « tant que » (P-4: an unavailable storage cannot write, it refuses nothing).

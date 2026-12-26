@@ -172,7 +172,7 @@ struct HomeBlock: Identifiable, Equatable {
             guard !lists.isEmpty else { continue }
             seen.formUnion(held)
             let verb = block.lock == .locked ? "Verrouillé" : BlockingFormat.verb(lists)
-            let text = BlockingFormat.isOpenEnded(block.end) ? verb + " pendant votre travail"
+            let text = BlockingFormat.isOpenEnded(block.end) ? verb + " pendant ton travail"
                 : verb + " " + BlockingFormat.until(wallFrame(block.end), now: now, calendar: calendar)
             if let index = result.firstIndex(where: { $0.text == text }) {
                 result[index] = HomeBlock(lists: result[index].lists + lists, text: text)

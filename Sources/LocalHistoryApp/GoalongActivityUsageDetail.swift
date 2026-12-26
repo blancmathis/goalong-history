@@ -139,7 +139,7 @@ struct GoalongActivityUsageDetail: View {
                 Text(duration(seconds)).monospacedDigit()
             }
             if period.days.count == 1 { segmentRows(day) }
-            Button("Voir cette journée dans l’historique") { onHistoryDay(day.date) }
+            Button("Voir cette journée \(GoalongPageName.inHistory)") { onHistoryDay(day.date) }
                 .buttonStyle(LHQuietButtonStyle()).disabled(isPreview)
             Divider()
         }

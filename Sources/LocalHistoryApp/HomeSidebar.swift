@@ -160,8 +160,10 @@ struct HomeSidebar: View {
         let recording = consents.isEnabled(.localComputerHistory), target = statusTarget
         let storageNamed = GoalongAttentionBanner.currentStorageSlot(runtime: runtimeStore, localEnabled: recording,
             globallyPaused: globalPause.blocksActivity, section: navigationStore.selectedSection) == .storage
-        let title = runtimeStore.runtime.sidebarTitle(recordingEnabled: recording, globallyPaused: globalPause.blocksActivity,
+        let named = runtimeStore.runtime.sidebarTitle(recordingEnabled: recording, globallyPaused: globalPause.blocksActivity,
                                                       storageNamedByBanner: storageNamed)
+        // The same words as Accueil.
+        let title = named == "Enregistrement suspendu" ? "Enregistrement en pause" : named
         return Button(action: target.open) {
             HStack(spacing: 10) {
                 Circle().fill(recording && !globalPause.blocksActivity ? runtimeStore.runtime.displayTint : HomeTheme.faint)

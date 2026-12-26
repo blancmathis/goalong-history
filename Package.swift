@@ -27,6 +27,8 @@ let appExcludes: [String] = [
     "LocalOnlyCodexAppServerClient.swift",
     // T-c1 H: sources of the phone link's web page, joined into PhoneLinkWebAssets.swift by scripts/generate_phone_link_web.py.
     "PhoneLink/Web",
+    // T-portage: the logos of well-known sites, joined into SiteLogoAssets.swift by scripts/generate_site_logos.py.
+    "SiteLogos",
 ]
 let appSwiftSettings: [SwiftSetting] = [.define("GOALONG_UNIFIED_APP")]
 let appTestExcludes: [String] = [

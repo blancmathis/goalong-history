@@ -4,12 +4,13 @@ import LocalHistoryCore
 import SwiftUI
 
 /// « Accueil », the first page of the new interface: the time measured, the day, what to reduce, the longest uses.
-/// A block without real data is not drawn.
+/// The time and the activity keep their place without data; any other block without real data is not drawn.
 struct HomePage: View {
     let model: DashboardViewModel
     @ObservedObject private var runtimeStore: DashboardRuntimeState
     @ObservedObject private var navigationStore: DashboardNavigation
     @ObservedObject private var work = GoalongWorkStore.shared
+    @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @StateObject private var home: HomeModel
     @StateObject private var workStates = GoalongWorkStateModel()
     @State private var period: HomePeriod
@@ -63,6 +64,7 @@ struct HomePage: View {
                 await home.analytics.preloadOtherPeriods(day: request.day, count: request.count, verdicts: work.verdicts)
             }
         }
+        .taskWhenShown(id: "\(day)|\(isPausedByHand)") { await home.readPause(isPausedByHand) }
         .taskWhenShown(id: "\(day)|\(home.today?.sessionRuns == true)|\(runtimeStore.dashboardIsVisible)") { await home.readTomorrow() }
         .taskWhenShown(id: "\(day)|\(period.rawValue)|\(home.summary?.toClassify != nil)|\(work.revision)") {
             if home.summary?.toClassify != nil { workStates.load(day: day.start(), period: period.rawValue) }
@@ -104,6 +106,8 @@ struct HomePage: View {
                 HomeOttoLine(seconds: seconds, total: summary.parts.total, period: summary.period,
                              isReady: workStates.snapshot != nil, onClassify: classify)
             }
+            // « Tout suspendre » has its own banner above the page.
+            if isPausedByHand, !home.paused { HomePauseRow(text: home.pauseText, onResume: model.resumeRecording) }
             timeRow(layout)
             if home.today != nil || !home.blocks.isEmpty {
                 HomeTodayCard(today: home.today, tomorrow: home.tomorrow, blocks: home.blocks, refusal: home.refusal,
@@ -115,13 +119,22 @@ struct HomePage: View {
             if !home.limits.isEmpty {
                 HomeLimitsCard(values: home.limits, columns: layout.limitColumns) { model.selectSection(.blocking) }
             }
-            if let summary = home.summary, !home.paused {
-                HomeActivityCard(summary: summary, onOpen: openActivity)
-            }
+            HomeActivityCard(period: home.summary?.period ?? period, usage: home.paused ? [] : home.summary?.usage ?? [],
+                             message: activityMessage, onOpen: openActivity)
         }
         .frame(maxWidth: 1_280)
         .padding(.horizontal, layout.margin).padding(.top, layout.isNarrow ? 24 : 32).padding(.bottom, layout.isNarrow ? 36 : 48)
         .frame(maxWidth: .infinity)
+    }
+
+    private var isRecordingChosen: Bool { consents.isEnabled(.localComputerHistory) }
+    private var isPausedByHand: Bool {
+        isRecordingChosen && [.paused, .suppressed(.manualPause)].contains(runtimeStore.runtime.state)
+    }
+    private var activityMessage: String {
+        if home.summary == nil, home.readError == nil, !home.paused { return " " }
+        return isRecordingChosen && runtimeStore.runtime.state == .recording && !home.paused
+            ? "Rien pour l’instant. Ça se remplit tout seul pendant que tu travailles." : "Rien de mesuré sur cette période."
     }
 
     private var header: some View {

@@ -17,7 +17,7 @@ import UniformTypeIdentifiers
         } else {
             // UI-12A: the same off state as Blocage and Concentration, with its « Activer » button.
             VStack(alignment: .leading, spacing: 0) {
-                Text("Ambiance").goalongPageTitle()
+                GoalongPageTitle(.ambiance)
                     .padding(.horizontal, LHTheme.pageInset).padding(.top, 28)
                 GoalongModuleOffNote(module: .ambiance, text: "De la musique pour travailler ou souffler, téléchargée à la demande. Rien ne joue avant votre choix.")
             }
@@ -101,7 +101,7 @@ struct AmbiancePageContent: View {
         ScrollView {
             VStack(alignment: .leading, spacing: LHTheme.sectionSpacing) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Ambiance").goalongPageTitle()
+                    GoalongPageTitle(.ambiance)
                     Text("Une musique sans paroles qui ne se répète jamais, pour travailler ou souffler.")
                         .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 }
