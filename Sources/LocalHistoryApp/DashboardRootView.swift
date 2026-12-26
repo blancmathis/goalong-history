@@ -50,8 +50,9 @@
                         // R14a: each page visited stays alive, out of the window while hidden; coming back shows it as
                         // it was left, at once. No crossfade: it kept two pages laid out and drawn for 0.16 s.
                         DashboardKeptPages(key: key(navigationStore.selectedSection),
-                                           // Another device frees the pages of the former one.
-                                           scope: deviceStore.knownDeviceID ?? "",
+                                           // Another device frees the pages of the former one; the other interface frees
+                                           // the hidden ones, drawn with its title and corners.
+                                           scope: "\(deviceStore.knownDeviceID ?? "")|\(newInterface)",
                                            keep: navigationStore.selectedSection.keepsPage,
                                            // What `page` takes by value; the rest comes through `model`.
                                            inputs: inputs(navigationStore.selectedSection),

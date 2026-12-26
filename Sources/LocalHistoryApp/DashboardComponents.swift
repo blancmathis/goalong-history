@@ -87,8 +87,16 @@
 
     extension View {
         /// The one title of a page.
-        func goalongPageTitle() -> some View {
-            font(LHTheme.pageTitleFont).tracking(LHTheme.pageTitleTracking)
+        func goalongPageTitle() -> some View { modifier(GoalongPageTitleStyle()) }
+    }
+
+    private struct GoalongPageTitleStyle: ViewModifier {
+        /// Read so that the switch « Nouvelle interface » draws the title again.
+        @Environment(\.goalongNewLook) private var newLook
+
+        func body(content: Content) -> some View {
+            _ = newLook
+            return content.font(LHTheme.pageTitleFont).tracking(LHTheme.pageTitleTracking)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
         }

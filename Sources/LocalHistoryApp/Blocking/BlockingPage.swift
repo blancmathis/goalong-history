@@ -482,7 +482,7 @@ struct BlockingSessionThread: View {
                     // UI-16C (47): the brand lime with an ink ring in both themes. The adaptive accent turned olive
                     // in light and the point vanished into the ink fill: light and dark now draw the same thread.
                     Circle().fill(LHTheme.pageBackground)
-                        .overlay(Circle().fill(LHTheme.actionBackground)
+                        .overlay(Circle().fill(LHTheme.brandDot)
                             .overlay(Circle().strokeBorder(LHTheme.text, lineWidth: 1.5))
                             .padding(3))
                         .frame(width: 18, height: 18)

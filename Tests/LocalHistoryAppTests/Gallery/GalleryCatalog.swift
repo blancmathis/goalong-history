@@ -11,7 +11,7 @@ import SwiftUI
         entries += accountEntries + previewEntries + agentEntries + agendaEntries + activityDetailEntries
         entries += conversationEntries + supportRequestEntries + healthImportEntries
         entries += blocagesEntries + activityStateEntries + homeEntries
-        return entries
+        return entries + newLookEntries(of: entries)
     }
 
     /// Entries whose id starts with one of the comma-separated prefixes (`ONLY=`).

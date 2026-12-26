@@ -146,6 +146,8 @@ struct SettingsSearchResults: View {
             if let range = title.range(of: key, options: [.caseInsensitive, .diacriticInsensitive]),
                let start = AttributedString.Index(range.lowerBound, within: text), let end = AttributedString.Index(range.upperBound, within: text) {
                 text[start..<end].foregroundColor = LHTheme.accent
+                // There the accent is the ink of the title itself: a line shows the match.
+                if LHTheme.isNew { text[start..<end].underlineStyle = .single }
             }
         }
         return text

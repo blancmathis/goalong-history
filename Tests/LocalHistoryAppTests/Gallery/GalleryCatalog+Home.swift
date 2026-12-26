@@ -29,7 +29,7 @@ extension GalleryCatalog {
         }
         /// The other pages with the names and the menu of the new interface.
         func page(_ id: String, _ section: DashboardSection) -> GalleryEntry {
-            dashboard(id, section: section, themes: [.dark], fixture: .classified, prepare: { ctx in
+            dashboard(id, section: section, fixture: .classified, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
                 ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
@@ -37,7 +37,7 @@ extension GalleryCatalog {
         }
         return [
             page("accueil/page-activite", .overview), page("accueil/page-journal", .history),
-            page("accueil/page-blocage", .blocking), page("accueil/page-ecran", .braise),
+            page("accueil/page-blocage", .blocking), page("accueil/page-ecran", .braise), page("accueil/page-sons", .ambiance),
             home("accueil/semaine", .full, sizes: [.window, .minimum, .large]),
             home("accueil/semaine-entiere-900", .full, sizes: [.full(900)]),
             home("accueil/semaine-entiere-1080", .full, sizes: [.full(1_080)]),
@@ -67,6 +67,29 @@ extension GalleryCatalog {
                 ctx.cleanups.append { LaunchAtLoginManager.galleryState = nil; GoalongNewInterface.currentOverride = nil }
             }),
         ]
+    }
+
+    /// T-portage B0: pages, sheets, the menu bar panel and the covers not redone yet, in the colours of the new interface.
+    /// The same entries as elsewhere, under `accueil/habit-`.
+    static func newLookEntries(of entries: [GalleryEntry]) -> [GalleryEntry] {
+        let contrast = ["blocages/regles", "blocking-surfaces/voile-site"]
+        return ["activite/jour-realiste", "activite/7-jours", "historique/chronologie", "blocages/regles", "blocages/blocage-en-cours",
+                "blocages/depliants", "blocages/seance-en-cours", "blocages/editeur-maintenant", "blocages/mot-de-passe", "ambiance/lecture",
+                "braise/page", "settings/accueil", "mon-travail/classement-avec-donnees", "menubar/repos", "menubar/seance",
+                "blocking-surfaces/voile-site", "blocking-surfaces/gel-du-mac", "blocking-surfaces/couverture-code-saisie",
+                "blocking-surfaces/avis-app", "toast/exemple"].compactMap { id in
+            guard let old = entries.first(where: { $0.id == id }) else { return nil }
+            var entry = GalleryEntry("accueil/habit-" + id.replacingOccurrences(of: "/", with: "-"), sizes: old.sizes,
+                                     themes: contrast.contains(id) ? GalleryTheme.withContrast : GalleryTheme.standard, clock: old.clock,
+                                     dashboardWindow: old.dashboardWindow, pageBackground: old.pageBackground, note: old.note, ready: old.ready) { ctx in
+                ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                GoalongNewInterface.currentOverride = true
+                ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
+                return try old.view(ctx)
+            }
+            entry.section = old.section; entry.pane = old.pane
+            return entry
+        }
     }
 }
 

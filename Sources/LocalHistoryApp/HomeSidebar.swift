@@ -125,6 +125,7 @@ struct HomeSidebar: View {
             Rectangle().fill(HomeTheme.border).frame(height: 1).padding(.top, 4).padding(.bottom, 8)
             entry(.settings, compact: compact)
             Button {
+                GoalongNewInterface.follow(false)
                 stored = false
                 // Accueil exists only in the new interface: its place is Activité.
                 if navigationStore.selectedSection == .home { model.selectSection(.overview) }

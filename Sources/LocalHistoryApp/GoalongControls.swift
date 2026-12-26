@@ -494,7 +494,7 @@
                             // Locked (déc. 13): a padlock in the knob, the switch keeps its size and position. On the
                             // on knob (page colour) secondary ink ≥ 5:1; on the pale off knob a fixed dark ink ≥ 4.5:1.
                             Image(systemName: "lock.fill").font(.system(size: small ? 7 : 8, weight: .bold))
-                                .foregroundStyle(isOn ? LHTheme.secondaryText : Color(nsColor: LHTheme.rgb(0x4C5747)))
+                                .foregroundStyle(isOn ? LHTheme.secondaryText : LHTheme.switchLock)
                                 .accessibilityHidden(true)
                         }
                     }
@@ -1062,6 +1062,7 @@
                 .textFieldStyle(GoalongFieldStyle())
                 .environment(\.locale, GoalongUIFormat.locale)
                 .goalongMotion()
+                .modifier(GoalongLookFollower())
         }
     }
 

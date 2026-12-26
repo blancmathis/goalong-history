@@ -17,11 +17,37 @@ enum GoalongNewInterface {
 
     /// Tests and the gallery only: the interface seen by code that has no preferences at hand.
     nonisolated(unsafe) static var currentOverride: Bool?
-    /// For code outside a view: the names of the pages, the clock, the logos. Under XCTest it reads no preference (the
-    /// gallery forbids it) and stays the old interface unless a test asks.
+    /// For code outside a view: the colours (`LHTheme`), the names of the pages, the clock, the logos. A stored value,
+    /// never a preference read: a colour asks at each resolution. Under XCTest it follows no preference (the gallery
+    /// forbids it) and stays the old interface unless a test asks.
     static var current: Bool {
         if let currentOverride { return currentOverride }
-        return GoalongTestEnvironment.isXCTest ? false : isOn()
+        _ = following
+        return followed
+    }
+    /// Written on the main thread by the switch, read by the colours wherever SwiftUI resolves them.
+    nonisolated(unsafe) private static var followed = false
+    /// Reads the preference once, then after each change of the preferences.
+    private static let following: Void = {
+        guard !GoalongTestEnvironment.isXCTest else { return }
+        followed = isOn()
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in follow(isOn()) }
+    }()
+
+    /// The interface changed. The two switches call it before they store the choice, so the redraw that follows already
+    /// finds the new colours. SwiftUI redraws by itself (`goalongControls()`); a window's own ground is told here.
+    static func follow(_ on: Bool) {
+        guard on != followed else { return }
+        followed = on
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                for window in NSApplication.shared.windows where window.titlebarAppearsTransparent {
+                    let ground = window.backgroundColor
+                    window.backgroundColor = nil
+                    window.backgroundColor = ground
+                }
+            }
+        }
     }
 
     /// The switch exists in the owner's build only. Someone who already chose keeps it: never on without a way back.
@@ -72,6 +98,39 @@ extension DashboardSection {
     var homeMenuTooltip: String { shortcutKey(newInterface: true).map { "\(simpleTitle) (⌘\($0))" } ?? simpleTitle }
 }
 
+private struct GoalongNewLookKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// The interface the views under a root are drawn in: a view that reads it is drawn again when the switch turns.
+    var goalongNewLook: Bool {
+        get { self[GoalongNewLookKey.self] }
+        set { self[GoalongNewLookKey.self] = newValue }
+    }
+}
+
+/// Under a root (`goalongControls()`): the switch in Réglages repaints everything below at once, without a new page.
+///
+/// SwiftUI resolves a colour once and keeps it while the colour scheme and the contrast stay the same: a value of our own
+/// in the environment repaints nothing (measured, GoalongBrandThemeTests). So the contrast SwiftUI sees changes for one
+/// update, then comes back. `LHTheme` picks its tones from the Mac's setting, not from this value: the new colours are
+/// right from the first frame. The value is absolute, so a root inside another (a kept page, a sheet) agrees with it.
+struct GoalongLookFollower: ViewModifier {
+    @AppStorage(GoalongNewInterface.key) private var stored: Bool?
+    @State private var painted = GoalongNewInterface.current
+
+    func body(content: Content) -> some View {
+        _ = stored
+        let look = GoalongNewInterface.current, repaints = painted != look
+        return content
+            .environment(\.goalongNewLook, look)
+            .transformEnvironment(\._colorSchemeContrast) { contrast in
+                guard repaints else { return }
+                contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? .standard : .increased
+            }
+            .onChange(of: look) { look in DispatchQueue.main.async { painted = look } }
+    }
+}
+
 /// The switch itself, in the group « Affichage » of the Réglages home (GoalongMotionSettings).
 struct GoalongNewInterfaceSettings: View {
     @AppStorage(GoalongNewInterface.key) private var stored: Bool?
@@ -85,10 +144,10 @@ struct GoalongNewInterfaceSettings: View {
 
     var body: some View {
         Group {
-            Toggle("Nouvelle interface", isOn: Binding(get: { GoalongNewInterface.isOn(stored: stored) }, set: { stored = $0 }))
+            Toggle("Nouvelle interface", isOn: Binding(get: { GoalongNewInterface.isOn(stored: stored) }, set: { GoalongNewInterface.follow($0); stored = $0 }))
                 .toggleStyle(.goalongSwitch)
                 .accessibilityIdentifier("settings-new-interface")
-            Text("Une page Accueil et un nouveau menu. Vos données et les autres pages ne changent pas.")
+            Text("Une page Accueil, un nouveau menu et de nouvelles couleurs. Vos données ne changent pas.")
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
