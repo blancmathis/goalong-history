@@ -1,0 +1,177 @@
+#if os(macOS)
+import SwiftUI
+
+/// The day: what is on now and its one button, what is blocked, the other slots, tomorrow.
+struct HomeTodayCard: View {
+    let today: HomeToday?
+    let tomorrow: HomeTomorrow?
+    let blocks: [HomeBlock]
+    let refusal: String?
+    let onAction: (HomeToday.Now.Action) -> Void
+    let onFinish: (UUID) -> Void
+    let onReplan: () -> Void
+    let onPlan: () -> Void
+    let onTomorrow: () -> Void
+    let onBlocks: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Text("Aujourd’hui").homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if today?.canReplan == true {
+                    Button(action: onReplan) {
+                        HStack(spacing: 7) { HomeIcon(path: HomeIcons.replan, size: 13, stroke: 2); Text("Replanifier") }
+                    }
+                    .buttonStyle(HomeSecondaryButtonStyle()).help("Replace les créneaux qui restent dans le temps qui reste")
+                    .accessibilityIdentifier("home-replan")
+                }
+            }.frame(height: 29)
+            if let now = today?.now { nowBlock(now) } else { quiet }
+            if let today {
+                ForEach(today.slots) { slot in HomeLine(); row(slot) }
+                if !today.isEmpty, !today.sessionRuns { HomeLine(); addButton.frame(height: 43) }
+            }
+            if let tomorrow { HomeLine(); tomorrowRow(tomorrow) }
+        }
+        .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading).homeCard()
+        .accessibilityElement(children: .contain).accessibilityIdentifier("home-today")
+    }
+
+    private var addButton: some View {
+        Button(action: onPlan) {
+            HStack(spacing: 6) { HomeIcon(path: HomeIcons.plus, size: 11, stroke: 2.2); Text("Ajouter un créneau") }
+        }
+        .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("home-add-slot")
+    }
+
+    /// No slot now: an empty day says so and offers its button; else only the blocks and a refusal, if any.
+    @ViewBuilder private var quiet: some View {
+        let empty = today?.isEmpty == true
+        if empty || !blocks.isEmpty || refusal != nil {
+            VStack(alignment: .leading, spacing: 12) {
+                if empty {
+                    Text("Rien de prévu aujourd’hui").homeText(13, HomeTheme.soft)
+                    Button(action: onPlan) {
+                        HStack(spacing: 7) { HomeIcon(path: HomeIcons.plus, size: 12, stroke: 2.2); Text("Ajouter un créneau") }
+                    }
+                    .buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("home-add-slot")
+                }
+                if !blocks.isEmpty || refusal != nil { notices }
+            }
+            .padding(.top, 8).padding(.bottom, 14)
+        } else { Color.clear.frame(height: 10) }
+    }
+
+    private func nowBlock(_ now: HomeToday.Now) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: 8) {
+                circle(now.finishes, done: false, title: now.title).padding(.top, 5)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(now.heading).homeText(12, .semibold, HomeTheme.ink)
+                    Text(now.time).homeText(12, HomeTheme.soft).monospacedDigit()
+                    if let fraction = now.fraction { HomeBar(fraction: fraction).padding(.top, 10) }
+                    Text(now.remaining).homeText(12, HomeTheme.soft).monospacedDigit().padding(.top, 10)
+                    if let lock = now.lock { Text(lock).homeText(12, HomeTheme.muted).padding(.top, 2) }
+                }.lineLimit(1).accessibilityElement(children: .combine)
+            }.frame(width: 156, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .center, spacing: 10) {
+                    Text(now.title).homeText(20, .semibold, tracking: -0.5, HomeTheme.strong).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let project = now.project { chip(project) }
+                    if now.action != .stop {
+                        Button(action: onPlan) { HomeIcon(path: HomeIcons.pencil, size: 14) }
+                            .buttonStyle(HomeIconButtonStyle()).help("Modifier le plan du jour").accessibilityLabel("Modifier le plan du jour")
+                    }
+                }
+                if let note = now.note {
+                    Text("« \(note) »").homeText(13, HomeTheme.soft).lineLimit(3).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
+                }
+                mainButton(now.action).padding(.top, 16)
+                notices.padding(.top, 6)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, 12).padding(.bottom, 20)
+    }
+
+    private func mainButton(_ action: HomeToday.Now.Action) -> some View {
+        let label: String, icon: Path
+        switch action {
+        case .focus: label = "Se concentrer"; icon = HomeIcons.play
+        case .begin: label = "Commencer"; icon = HomeIcons.play
+        case .finish: label = "Terminer"; icon = HomeIcons.check
+        case .stop: label = "Arrêter"; icon = HomeIcons.stop
+        }
+        return Button { onAction(action) } label: {
+            HStack(spacing: 7) { HomeIcon(path: icon, size: 13, stroke: 2); Text(label) }
+        }
+        .buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("home-now-action")
+    }
+
+    /// What the engine refused, then the lists that block now, with their real end.
+    @ViewBuilder private var notices: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let refusal {
+                Text(refusal).homeText(12, HomeTheme.error).fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
+                    .accessibilityIdentifier("home-refusal")
+            }
+            ForEach(blocks.prefix(3)) { block in
+                Button(action: onBlocks) {
+                    HStack(spacing: 8) {
+                        BlockingIconCluster(lists: block.lists, size: 16, limit: 3, overflowFont: 11)
+                        Text(block.names).homeText(12, HomeTheme.active).lineLimit(1).truncationMode(.tail)
+                        Text(block.text).homeText(12, HomeTheme.muted).lineLimit(1).fixedSize()
+                        HomeIcon(path: HomeIcons.chevron, size: 12, stroke: 2).foregroundStyle(HomeTheme.muted)
+                    }.frame(height: 28)
+                }
+                .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(block.names) : \(block.text)").accessibilityAddTraits(.isButton)
+            }
+        }
+    }
+
+    private func row(_ slot: HomeToday.Slot) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                circle(slot.canFinish && today?.sessionRuns == false ? slot.id : nil, done: slot.state == .done, title: slot.title)
+                Text(slot.time ?? "").homeText(12, HomeTheme.soft).monospacedDigit().lineLimit(1)
+            }.frame(width: 156, alignment: .leading)
+            Text(slot.title).homeText(13, HomeTheme.active).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 0)
+            if let state = slot.stateText { Text(state).homeText(12, HomeTheme.muted) }
+        }
+        .frame(height: 40).accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private func circle(_ id: UUID?, done: Bool, title: String) -> some View {
+        if let id {
+            Button { onFinish(id) } label: { HomeTick(done: done).contentShape(Circle()) }
+                .buttonStyle(.plain).help("Marquer comme fait").accessibilityLabel("Marquer « \(title) » comme fait")
+        } else { HomeTick(done: done).accessibilityHidden(true) }
+    }
+
+    private func chip(_ name: String) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(HomeTheme.lime).frame(width: 8, height: 8)
+            Text(name).homeText(12, .medium, HomeTheme.body).lineLimit(1).truncationMode(.tail)
+        }
+        .padding(.horizontal, 9).frame(height: 23).background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(HomeTheme.chip))
+        .accessibilityElement(children: .ignore).accessibilityLabel("Projet \(name)")
+    }
+
+    private func tomorrowRow(_ value: HomeTomorrow) -> some View {
+        Button(action: onTomorrow) {
+            HStack(spacing: 12) {
+                Text("Demain").homeText(13, .medium, HomeTheme.ink)
+                Text(value.time.map { "\(value.title) à \($0)" } ?? value.title).homeText(13, HomeTheme.body).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
+                HomeIcon(path: HomeIcons.arrow, size: 12, stroke: 2).foregroundStyle(HomeTheme.muted)
+            }.frame(height: 40)
+        }
+        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).accessibilityIdentifier("home-tomorrow")
+    }
+}
+#endif

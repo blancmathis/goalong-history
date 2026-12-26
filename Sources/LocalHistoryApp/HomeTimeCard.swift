@@ -1,0 +1,222 @@
+#if os(macOS)
+import SwiftUI
+
+/// The time of the period: its total, how it splits, one tube per day (or per hour of today).
+struct HomeTimeCard: View {
+    /// Nil while the first read runs: the same card, its tubes empty.
+    let summary: HomeSummary?
+    let period: HomePeriod
+    let series: String?
+    let paused: Bool
+    let error: String?
+    var chartHeight: CGFloat = 238
+    let onOpen: (Date) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(total).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
+                    HStack(spacing: 6) {
+                        Text((summary?.period ?? period).caption).homeText(12, HomeTheme.muted)
+                        if let change = summary?.changeText {
+                            Text("·").homeText(12, HomeTheme.muted).accessibilityHidden(true)
+                            Text(change).homeText(12, HomeTheme.muted)
+                        }
+                    }.lineLimit(1)
+                }.accessibilityElement(children: .combine)
+                Spacer(minLength: 0)
+                if let series {
+                    HStack(spacing: 6) {
+                        Text("Série").homeText(12, HomeTheme.muted)
+                        Text(series).homeText(12, .semibold, HomeTheme.ink)
+                    }.frame(height: 24).accessibilityElement(children: .combine)
+                }
+            }
+            if let message {
+                Text(message).homeText(13, HomeTheme.soft).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            } else {
+                legend
+                HomeChart(summary: summary, period: period, height: chartHeight, onOpen: onOpen)
+            }
+        }
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).homeCard(shadow: true)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("home-time")
+    }
+
+    private var total: String {
+        guard let summary else { return " " }
+        return summary.isEmpty ? "Rien de mesuré pour l’instant" : GoalongAnalyticsFormatting.duration(summary.parts.total)
+    }
+    private var message: String? {
+        if let error { return error }
+        if paused { return "Tout l’enregistrement est suspendu : rien n’est lu pour l’instant." }
+        guard let summary, summary.isEmpty else { return nil }
+        return summary.incompleteText ?? "Goalong mesure vos apps et vos sites tout seul. Votre temps apparaîtra ici."
+    }
+
+    private var legend: some View {
+        HStack(spacing: 14) {
+            if let parts = summary?.parts {
+                if parts.work >= 60 { item(HomeTheme.lime, "Travail", parts.work) }
+                if parts.other >= 60 { item(HomeTheme.rest, "Hors travail", parts.other) }
+                if parts.unclassified >= 60 { item(HomeTheme.unclassified, "À classer", parts.unclassified) }
+            }
+            Spacer(minLength: 0)
+            if let text = summary?.incompleteText { Text(text).homeText(12, HomeTheme.muted).lineLimit(1) }
+        }
+        .frame(height: 24)
+    }
+    private func item(_ color: Color, _ name: String, _ seconds: TimeInterval) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(name).homeText(12, HomeTheme.muted)
+            Text(GoalongAnalyticsFormatting.duration(seconds)).homeText(12, .semibold, HomeTheme.ink).monospacedDigit()
+        }
+        .lineLimit(1).fixedSize().accessibilityElement(children: .combine)
+    }
+}
+
+/// The tubes, their scale and their labels.
+struct HomeChart: View {
+    let summary: HomeSummary?
+    let period: HomePeriod
+    let height: CGFloat
+    let onOpen: (Date) -> Void
+    @Environment(\.goalongReduceMotion) private var reduceMotion
+    @State private var grown = false
+    @State private var hovered: Date?
+
+    private var shown: HomePeriod { summary?.period ?? period }
+    private var gap: CGFloat { shown == .week ? 12 : shown == .today ? 4 : 2 }
+    private var width: CGFloat { shown == .month ? 8 : 14 }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let summary {
+                rule(summary.topLabel, y: 0)
+                rule(summary.halfLabel, y: height / 2)
+            }
+            HStack(alignment: .top, spacing: gap) {
+                if let summary {
+                    ForEach(summary.bars) { bar in column(bar, top: summary.top) }
+                } else {
+                    ForEach(0..<(period == .today ? 18 : period.rawValue), id: \.self) { _ in
+                        tube(nil, top: 1).frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .padding(.leading, 34)
+        }
+        .frame(minHeight: height + (shown == .week ? 41 : 25), alignment: .top)
+        .onAppearWhenShown {
+            guard !grown else { return }
+            if reduceMotion { grown = true } else { withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.65)) { grown = true } }
+        }
+    }
+
+    private func rule(_ label: String, y: CGFloat) -> some View {
+        HStack(spacing: 8) {
+            Text(label).homeText(10, HomeTheme.muted).lineLimit(1).fixedSize().frame(width: 26, alignment: .leading)
+            Path { path in path.move(to: .zero); path.addLine(to: CGPoint(x: 4_000, y: 0)) }
+                .stroke(HomeTheme.border, style: StrokeStyle(lineWidth: 1, dash: [3, 3])).frame(height: 1).clipped()
+        }
+        .frame(height: 12).offset(y: y - 6).accessibilityHidden(true)
+    }
+
+    private func column(_ bar: HomeSummary.Bar, top: TimeInterval) -> some View {
+        let hourly = shown == .today, inert = bar.measure == .none || bar.measure == .future
+        return Button { onOpen(bar.id) } label: {
+            VStack(spacing: 0) {
+                tube(bar, top: top)
+                    .overlay {
+                        if hovered == bar.id {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(HomeTheme.lineMark, lineWidth: 1).padding(-3)
+                        }
+                    }
+                Text(bar.label)
+                    .homeText(shown == .week ? 12 : 11, bar.isCurrent ? .semibold : shown == .week ? .medium : .regular,
+                              bar.isCurrent ? HomeTheme.strong : HomeTheme.muted)
+                    .fixedSize().frame(width: 1, height: 15).padding(.top, 10)
+                if shown == .week {
+                    Text(caption(bar)).homeText(11, bar.isCurrent ? HomeTheme.ink : HomeTheme.muted)
+                        .monospacedDigit().lineLimit(1).fixedSize().frame(width: 1, height: 14).padding(.top, 2)
+                }
+            }
+            .frame(maxWidth: .infinity).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(inert)
+        .overlay(alignment: .top) {
+            if hovered == bar.id, !inert {
+                HomeBarTip(bar: bar).fixedSize().alignmentGuide(.top) { $0[.bottom] + 8 }.allowsHitTesting(false)
+            }
+        }
+        .zIndex(hovered == bar.id ? 1 : 0)
+        .onHover { inside in hovered = inside ? bar.id : hovered == bar.id ? nil : hovered }
+        .accessibilityLabel(Self.spoken(bar)).accessibilityHidden(hourly && inert)
+        .accessibilityHint(inert ? "" : "Ouvre cette journée dans l’historique")
+    }
+
+    /// Bottom to top: work, other, still to classify. A day with a hole keeps its real time inside a dashed tube.
+    private func tube(_ bar: HomeSummary.Bar?, top: TimeInterval) -> some View {
+        let parts = bar?.parts ?? .init()
+        func length(_ seconds: TimeInterval) -> CGFloat { grown ? height * CGFloat(min(1, max(0, seconds / top))) : 0 }
+        return ZStack(alignment: .bottom) {
+            HomeTheme.track.opacity(bar?.measure == HomeSummary.Measure.none ? 0 : 1)
+            VStack(spacing: 0) {
+                HomeTheme.unclassified.frame(height: length(parts.unclassified))
+                HomeTheme.rest.frame(height: length(parts.other))
+                HomeTheme.lime.frame(height: length(parts.work))
+            }
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .overlay {
+            if bar?.measure == .incomplete || bar?.measure == HomeSummary.Measure.none {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .strokeBorder(HomeTheme.lineMark, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+        }
+    }
+
+    private func caption(_ bar: HomeSummary.Bar) -> String {
+        if bar.measure == .none { return "Non mesuré" }
+        // A hole is not a zero.
+        if bar.measure == .incomplete, bar.parts.total < 60 { return "Incomplet" }
+        return GoalongAnalyticsFormatting.duration(bar.parts.total)
+    }
+
+    static func spoken(_ bar: HomeSummary.Bar) -> String {
+        guard bar.measure != .none else { return "\(bar.fullLabel) : non mesuré" }
+        let duration = GoalongAnalyticsFormatting.duration
+        return "\(bar.fullLabel) : \(duration(bar.parts.total)), dont \(duration(bar.parts.work)) de travail"
+            + (bar.measure == .incomplete ? ". Mesure incomplète" : "")
+    }
+}
+
+private struct HomeBarTip: View {
+    let bar: HomeSummary.Bar
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(bar.fullLabel).homeText(12, .semibold, HomeTheme.ink)
+            if bar.parts.work >= 60 { row(HomeTheme.lime, "Travail", bar.parts.work) }
+            if bar.parts.other >= 60 { row(HomeTheme.rest, "Hors travail", bar.parts.other) }
+            if bar.parts.unclassified >= 60 { row(HomeTheme.unclassified, "À classer", bar.parts.unclassified) }
+            if bar.measure == .incomplete { Text("Mesure incomplète").homeText(11, HomeTheme.muted) }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(HomeTheme.card).shadow(color: HomeTheme.shadow, radius: 8, y: 4))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(HomeTheme.border, lineWidth: 1))
+        .accessibilityHidden(true)
+    }
+    private func row(_ color: Color, _ name: String, _ seconds: TimeInterval) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color).frame(width: 8, height: 8)
+            Text(name).homeText(12, HomeTheme.muted)
+            Spacer(minLength: 16)
+            Text(GoalongAnalyticsFormatting.duration(seconds)).homeText(12, .medium, HomeTheme.ink).monospacedDigit()
+        }
+    }
+}
+#endif

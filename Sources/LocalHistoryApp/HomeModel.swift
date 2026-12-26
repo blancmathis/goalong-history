@@ -1,0 +1,162 @@
+#if os(macOS)
+import AppKit
+import Combine
+import LocalHistoryCore
+import SwiftUI
+
+/// What Accueil shows. It owns a second analytics model (same reader as Activité, its own period) and turns the
+/// controllers of Concentration and Blocages into small values. It writes nothing by itself.
+@MainActor final class HomeModel: ObservableObject {
+    let analytics: GoalongAnalyticsModel
+    @Published private(set) var summary: HomeSummary?
+    @Published private(set) var paused = false
+    @Published private(set) var readError: String?
+    @Published private(set) var today: HomeToday?
+    @Published private(set) var tomorrow: HomeTomorrow?
+    @Published private(set) var commitments: [HomeCommitment] = []
+    @Published private(set) var series: String?
+    @Published private(set) var blocks: [HomeBlock] = []
+    @Published private(set) var limits: [HomeLimit] = []
+    /// A refusal of the engine, as it says it.
+    @Published private(set) var refusal: String?
+    /// Summaries being built (the gallery waits for them).
+    private(set) static var inFlight = 0
+
+    #if DEBUG
+    /// Test gallery only: the controllers and the plan store the page reads.
+    struct Gallery {
+        var concentration: ConcentrationController?
+        var blocking: BlockingController?
+        var store: FocusStore?
+    }
+    static var gallery: Gallery?
+    #endif
+
+    private var concentration: ConcentrationController?
+    private var blocking: BlockingController?
+    private var subscriptions = Set<AnyCancellable>()
+    private var concentrationChange: AnyCancellable?
+    private var blockingChange: AnyCancellable?
+    private var build = 0
+    private var tomorrowRead = 0
+
+    init(reader: GoalongAnalyticsReader) {
+        analytics = GoalongAnalyticsModel(reader: reader)
+        analytics.$payload.sink { [weak self] in self?.rebuild($0) }.store(in: &subscriptions)
+        analytics.$paused.removeDuplicates().sink { [weak self] in self?.paused = $0 }.store(in: &subscriptions)
+        analytics.$error.removeDuplicates().sink { [weak self] in self?.readError = $0 }.store(in: &subscriptions)
+        #if DEBUG
+        if let gallery = Self.gallery {
+            follow(concentration: gallery.concentration); follow(blocking: gallery.blocking)
+            return
+        }
+        #endif
+        ConcentrationRuntime.shared.$controller.sink { [weak self] in self?.follow(concentration: $0) }.store(in: &subscriptions)
+        BlockingRuntime.shared.$controller.sink { [weak self] in self?.follow(blocking: $0) }.store(in: &subscriptions)
+    }
+
+    // MARK: Measures
+
+    private func rebuild(_ payload: GoalongAnalyticsPayload?) {
+        build += 1
+        guard let payload else { return }
+        let id = build, now = GoalongToday.now
+        Self.inFlight += 1
+        Task { [weak self] in
+            let value = await Task.detached(priority: .userInitiated) { 
+                HomeSummary.make(payload.current, previous: payload.comparisonPending ? nil : payload.previous, now: now)
+            }.value
+            Self.inFlight -= 1
+            guard let self, id == self.build, self.summary != value else { return }
+            self.summary = value
+        }
+    }
+
+    // MARK: Plan, session, blocks
+
+    private func follow(concentration value: ConcentrationController?) {
+        concentration = value
+        // The change is published before it is made: read just after.
+        concentrationChange = value?.objectWillChange.debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshPlan() }
+        refreshPlan()
+    }
+    private func follow(blocking value: BlockingController?) {
+        blocking = value
+        blockingChange = value?.objectWillChange.debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshBlocks() }
+        refreshBlocks()
+    }
+
+    /// The minutes left move with the clock.
+    func tick() { refreshPlan(); refreshBlocks() }
+
+    private func refreshPlan() {
+        let now = GoalongToday.now
+        guard let controller = concentration else {
+            set(\.today, nil); set(\.commitments, []); set(\.series, nil); set(\.tomorrow, nil)
+            return
+        }
+        set(\.today, HomeToday.make(plan: controller.plan, session: controller.currentSession, phase: controller.phase,
+                                    lockedUntil: controller.lockedPhaseBlockEnd.map { blocking?.wallFrame($0) ?? $0 }, now: now))
+        let day = controller.todayCommitment, week = controller.weekCommitment
+        set(\.commitments, [day, week].compactMap { $0 }.map { HomeCommitment.make($0, now: now) })
+        set(\.series, HomeCommitment.series(today: day, week: week))
+    }
+
+    private func refreshBlocks() {
+        guard let controller = blocking else { set(\.blocks, []); set(\.limits, []); return }
+        let trusted = controller.now
+        set(\.blocks, HomeBlock.make(controller.activeBlocks, list: controller.list,
+                                     paused: { controller.pauseEnd(of: $0, at: trusted) != nil },
+                                     wallFrame: controller.wallFrame, now: GoalongToday.now))
+        set(\.limits, HomeLimit.make(controller.lists, usage: controller.todayUsage()))
+    }
+
+    private func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<HomeModel, Value>, _ value: Value) {
+        if self[keyPath: path] != value { self[keyPath: path] = value }
+    }
+
+    /// Tomorrow's plan is a file: read off the main thread.
+    func readTomorrow() async {
+        guard concentration != nil, let date = Calendar.current.date(byAdding: .day, value: 1, to: GoalongToday.now) else { return }
+        tomorrowRead += 1
+        let id = tomorrowRead, key = BlockingController.dayKey(date)
+        var store = FocusStore.standard
+        #if DEBUG
+        if let galleryStore = Self.gallery?.store { store = galleryStore }
+        #endif
+        let directory = store.directory
+        Self.inFlight += 1
+        let value = await Task.detached(priority: .utility) {
+            HomeTomorrow.make((try? FocusStore(directory: directory).plan(key)) ?? nil)
+        }.value
+        Self.inFlight -= 1
+        if id == tomorrowRead { set(\.tomorrow, value) }
+    }
+
+    // MARK: Actions
+
+    func perform(_ action: HomeToday.Now.Action) {
+        guard let controller = concentration else { return }
+        switch action {
+        case .focus(let id), .begin(let id): attempt { try controller.startAgendaSlot(id) }
+        case .finish(let id): attempt { try controller.finishAgendaSlot(id) }
+        case .stop:
+            guard JevStopGate.confirm(action: "Arrêter la séance", step: JevStopGate.focusStep()) else { return }
+            attempt { try controller.stopSession(surveillanceConfirmed: true) }
+        }
+    }
+    func finish(_ slot: UUID) { perform(.finish(slot)) }
+    func replan() {
+        guard let controller = concentration else { return }
+        attempt { try controller.reflowDayPlan() }
+    }
+    func openPlan() { concentration?.requestDayPlan() }
+
+    private func attempt(_ work: () throws -> Void) {
+        do { try work(); refusal = nil } catch { refusal = FocusUIError.message(error) }
+        tick()
+    }
+}
+#endif

@@ -1,21 +1,168 @@
 #if os(macOS)
+import AppKit
 import LocalHistoryCore
 import SwiftUI
 
-/// « Accueil », the first page of the new interface.
+/// « Accueil », the first page of the new interface: the time measured, the day, what to reduce, the longest uses.
+/// A block without real data is not drawn.
 struct HomePage: View {
     let model: DashboardViewModel
+    @ObservedObject private var runtimeStore: DashboardRuntimeState
+    @ObservedObject private var navigationStore: DashboardNavigation
+    @ObservedObject private var work = GoalongWorkStore.shared
+    @StateObject private var home: HomeModel
+    @StateObject private var workStates = GoalongWorkStateModel()
+    @State private var period: HomePeriod
+    @State private var day = GoalongCalendarDay(GoalongToday.now)
+    @State private var revision = 0
+    @State private var classifying = false
+    @State private var lastReadSeconds: TimeInterval = 0
+    @State private var lastAutomaticRefresh = Date.distantPast
+    private let refreshTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+
+    #if DEBUG
+    /// Test gallery only: the period the page opens on.
+    static var galleryPeriod: HomePeriod?
+    private static var firstPeriod: HomePeriod { galleryPeriod ?? .week }
+    #else
+    private static var firstPeriod: HomePeriod { .week }
+    #endif
+
+    init(model: DashboardViewModel) {
+        self.model = model
+        _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
+        _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
+        _home = StateObject(wrappedValue: HomeModel(reader: model.analyticsReader))
+        _period = State(initialValue: Self.firstPeriod)
+    }
+
+    private var request: GoalongAnalyticsLoadRequest {
+        GoalongAnalyticsLoadRequest(day: day.start(), count: period.rawValue, revision: revision, preview: false,
+                                    dashboardIsVisible: runtimeStore.dashboardIsVisible)
+    }
 
     var body: some View {
-        ScrollView {
-            HStack(alignment: .center) {
-                Text("Accueil").homeText(26, .medium, tracking: -0.6, HomeTheme.ink).accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 12)
-            }
-            .frame(maxWidth: 1_280).padding(.horizontal, 48).padding(.vertical, 32)
-            .frame(maxWidth: .infinity)
+        GeometryReader { area in
+            ScrollView { content(HomeLayout(width: area.size.width)) }
         }
         .background(HomeTheme.canvas)
+        .overlay(alignment: .top) {
+            if home.today?.sessionRuns == true { HomeTheme.limeBand.frame(height: 3).accessibilityHidden(true) }
+        }
+        .sheet(isPresented: $classifying) { GoalongWorkClarifySheet(states: workStates).goalongControls().goalongDismissOnOutsideClick() }
+        .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
+        .onAppearWhenShown { followDay(); home.tick() }
+        .taskWhenShown(id: request) {
+            let request = request
+            guard request.permitsLoading else { return }
+            let started = ProcessInfo.processInfo.systemUptime
+            await home.analytics.load(request, force: false, verdicts: work.verdicts)
+            lastReadSeconds = ProcessInfo.processInfo.systemUptime - started
+            if !Task.isCancelled { GoalongSwitchTiming.end(DashboardSection.home.rawValue, stage: "data", last: true) }
+            if !Task.isCancelled, home.analytics.error == nil, !home.analytics.paused {
+                await home.analytics.preloadOtherPeriods(day: request.day, count: request.count, verdicts: work.verdicts)
+            }
+        }
+        .taskWhenShown(id: "\(day)|\(home.today?.sessionRuns == true)|\(runtimeStore.dashboardIsVisible)") { await home.readTomorrow() }
+        .taskWhenShown(id: "\(day)|\(period.rawValue)|\(home.summary?.toClassify != nil)|\(work.revision)") {
+            if home.summary?.toClassify != nil { workStates.load(day: day.start(), period: period.rawValue) }
+        }
+        .onChange(of: work.verdicts) { _ in revision += 1 }
+        .onChange(of: runtimeStore.dashboardIsVisible) { visible in if visible { refresh() } }
+        .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
+            if navigationStore.selectedSection == .home { refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .goalongGlobalPauseDidChange)) { _ in revision += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if runtimeStore.dashboardIsVisible { refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in followDay() }
+        .onReceiveWhileShown(refreshTimer) { _ in
+            followDay()
+            home.tick()
+            guard runtimeStore.dashboardIsVisible, !home.analytics.busy,
+                  Date().throttleElapsed(since: lastAutomaticRefresh) >= max(30, lastReadSeconds * 10) else { return }
+            lastAutomaticRefresh = Date()
+            revision += 1
+        }
+        .onDisappear { classifying = false }
     }
+
+    private func refresh() { followDay(); home.tick(); revision += 1 }
+    /// The page is always about today.
+    private func followDay() {
+        let today = GoalongCalendarDay(GoalongToday.now)
+        if day != today { day = today }
+    }
+
+    // MARK: Blocks
+
+    private func content(_ layout: HomeLayout) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            header
+            if let summary = home.summary, let seconds = summary.toClassify, home.today?.sessionRuns != true, !home.paused {
+                HomeOttoLine(seconds: seconds, total: summary.parts.total, period: summary.period, onClassify: classify)
+            }
+            timeRow(layout)
+            if home.today != nil || !home.blocks.isEmpty {
+                HomeTodayCard(today: home.today, tomorrow: home.tomorrow, blocks: home.blocks, refusal: home.refusal,
+                              onAction: home.perform, onFinish: home.finish, onReplan: home.replan,
+                              onPlan: { home.openPlan(); model.selectSection(.concentration) },
+                              onTomorrow: { model.selectSection(.concentration) },
+                              onBlocks: { model.selectSection(.blocking) })
+            }
+            if !home.limits.isEmpty {
+                HomeLimitsCard(values: home.limits, columns: layout.limitColumns) { model.selectSection(.blocking) }
+            }
+            if let summary = home.summary, !home.paused {
+                HomeActivityCard(summary: summary) { model.selectSection(.overview) }
+            }
+        }
+        .frame(maxWidth: 1_280)
+        .padding(.horizontal, layout.margin).padding(.top, layout.isNarrow ? 24 : 32).padding(.bottom, layout.isNarrow ? 36 : 48)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text("Accueil").homeText(26, .medium, tracking: -0.6, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Text(HomeDate.text(day.start(), "EEE d MMM")).homeText(13, HomeTheme.muted).lineLimit(1)
+                .accessibilityLabel(HomeDate.text(day.start(), "EEEE d MMMM"))
+            HomePeriodPicker(period: $period)
+        }.frame(height: 31)
+    }
+
+    @ViewBuilder private func timeRow(_ layout: HomeLayout) -> some View {
+        let time = HomeTimeCard(summary: home.summary, period: period, series: home.series, paused: home.paused, error: home.readError,
+                                chartHeight: layout.isWide ? 238 : 136) { date in
+            model.selectDay(date)
+            model.selectSection(.history)
+        }
+        let commitments = HomeCommitmentsCard(values: home.commitments) { model.selectSection(.concentration) }
+        if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
+            HStack(alignment: .top, spacing: 20) { time; commitments.frame(width: 264) }.fixedSize(horizontal: false, vertical: true)
+        } else {
+            time.fixedSize(horizontal: false, vertical: true)
+            HomeCommitmentsCard(values: home.commitments, spread: true) { model.selectSection(.concentration) }
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The questions of the existing classification; without a question (all of it waits for the next pass), Activité.
+    private func classify() {
+        if workStates.snapshot?.questions.isEmpty == false { classifying = true } else { model.selectSection(.overview) }
+    }
+}
+
+/// The widths of the mock-up, read from the page (the window less its menu).
+struct HomeLayout: Equatable {
+    let width: CGFloat
+    /// Window up to 1 080 pt.
+    var isNarrow: Bool { width <= 840 }
+    /// Window from 1 240 pt: tall chart, commitments at its right.
+    var isWide: Bool { width >= 1_000 }
+    var margin: CGFloat { isNarrow ? 28 : 48 }
+    var limitColumns: Int { width < 780 ? 1 : 3 }
 }
 #endif

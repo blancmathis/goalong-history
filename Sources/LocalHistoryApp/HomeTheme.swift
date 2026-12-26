@@ -76,6 +76,7 @@ extension View {
         font(.system(size: size, weight: weight)).kerning(tracking).foregroundStyle(color)
     }
 
+    func homeText(_ size: CGFloat, _ color: Color) -> some View { homeText(size, .regular, tracking: 0, color) }
     /// A card: ground, 1 pt border, radius 10. Only the summary card has the soft shadow.
     func homeCard(shadow: Bool = false) -> some View {
         background(
