@@ -8,17 +8,17 @@ import SwiftUI
 extension GalleryCatalog {
     static var journalEntries: [GalleryEntry] {
         func journal(_ id: String, section: DashboardSection = .history, widths: [Int] = [1_240], windows: [GallerySize] = [], themes: [GalleryTheme] = GalleryTheme.standard,
-                     fixture: GalleryFixtureHome.Kind = .classified, day offset: Int = 0, period: Int = 1, hook: JournalDayPage.Gallery? = nil,
+                     fixture: GalleryFixtureHome.Kind = .classified, day offset: Int = 0, period: Int = 1, hook: JournalDayPage.Gallery? = nil, trends: JournalTrendsPage.Gallery? = nil,
                      paused: Bool = false, manuallyPaused: Bool = false, environment: ((inout GalleryEnvironment) -> Void)? = nil,
                      note: String? = nil, prepare: (@MainActor () throws -> Void)? = nil) -> [GalleryEntry] {
             // A whole page has one image per id: its width is in the id, except 1 240.
             let full = widths.map { (id: $0 == 1_240 ? id : "\(id)-\($0)", sizes: [GallerySize.full(CGFloat($0))]) }
             return (full + (windows.isEmpty ? [] : [(id: id, sizes: windows)])).map { one in dashboard(one.id, section: section, sizes: one.sizes, themes: themes, environment: environment, paused: paused, manuallyPaused: manuallyPaused,
-                      fixture: fixture, period: period, note: note, reached: { JournalDayModel.inFlight == 0 }, prepare: { ctx in
+                      fixture: fixture, period: period, note: note, reached: { JournalDayModel.inFlight == 0 && JournalTrendsModel.inFlight == 0 }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
-                JournalDayPage.gallery = hook
-                ctx.cleanups.append { JournalDayPage.gallery = nil; GoalongNewInterface.currentOverride = nil }
+                JournalDayPage.gallery = hook; JournalTrendsPage.gallery = trends
+                ctx.cleanups.append { JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; GoalongNewInterface.currentOverride = nil }
                 try prepare?()
             }, configure: { model, _ in
                 if offset != 0 { model.selectDay(GalleryClock.at(0, 0, dayOffset: offset)) }
@@ -46,9 +46,9 @@ extension GalleryCatalog {
             journal("journal/chargement", widths: [900, 1_240], hook: .init(loading: true)),
             journal("journal/erreur", hook: .init(error: "Cette journée n’a pas pu être lue.")),
             journal("journal/jour-incomplet", day: -1, prepare: { try full(); try GalleryHomeFixtures.damageDay(offset: 1) }),
-            journal("journal/tendances", section: .overview, widths: [900, 1_240, 1_720], period: 7),
-            journal("journal/tendances-vide", section: .overview, fixture: .recordingOn),
-        ].joined())
+        ].joined()) + trendEntries(journal: { id, widths, themes, fixture, hook, paused, manual, note, prepare in
+            journal(id, section: .overview, widths: widths, themes: themes, fixture: fixture, trends: hook, paused: paused, manuallyPaused: manual, note: note, prepare: prepare)
+        })
     }
 }
 

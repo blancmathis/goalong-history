@@ -130,6 +130,8 @@
             switch section {
             case .home:
                 HomePage(model: model)
+            case .overview where GoalongNewInterface.current, .analytics where GoalongNewInterface.current:
+                JournalTrendsSection(model: model, navigation: $activityNavigation, analytics: activity)
             case .overview, .analytics:
                 GoalongAnalyticsPage(model: model, navigation: $activityNavigation, analytics: activity)
             case .history where GoalongNewInterface.current:
