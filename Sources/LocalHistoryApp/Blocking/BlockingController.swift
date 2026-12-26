@@ -1573,7 +1573,7 @@ import LocalHistoryQueryCLI
         guard over.contains(where: { ($0.breakEnds[listID] ?? .distantPast) > now }),
               let holder = over.filter({ ($0.breakEnds[listID] ?? .distantPast) <= now })
                 .max(by: { ($0.lock.strength, $0.end) < ($1.lock.strength, $1.end) }) else { return nil }
-        return tu("Votre pause est en cours, mais \(holderName(holder, listID: listID)) bloque encore.")
+        return tu(holderName(holder, listID: listID)) { "Votre pause est en cours, mais \($0) bloque encore." }
     }
 
     private func holderName(_ block: BlockingActiveBlock, listID: UUID) -> String {

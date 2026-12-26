@@ -85,6 +85,8 @@ struct RedScreenState: Equatable {
         guard reportedGuard != .until(until, lock: lock) else { return }
         reportedGuard = .until(until, lock: lock); guardSink?(until, lock)
     }
+    /// No level was ever chosen on this Mac.
+    var neverSetIntensity: Bool { defaults.object(forKey: Self.intensityKey) == nil }
     /// The first explicit use builds the controller; later calls return it.
     @discardableResult func ensureController() -> BraiseController? {
         if let controller { return controller }
@@ -284,7 +286,7 @@ struct RedScreenState: Equatable {
                                     MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
                   id.signature == BraiseShortcut.signature, id.id == 1 else { return OSStatus(eventNotHandledErr) }
             let owner = Unmanaged<BraiseShortcut>.fromOpaque(data).takeUnretainedValue()
-            DispatchQueue.main.async { [weak owner] in owner?.controller.emergencyOff() }; return noErr
+            DispatchQueue.main.async { [weak owner] in owner?.controller.shortcutPressed() }; return noErr
         }, 1, &type, context, &handler)
         guard installed == noErr else { return }
         let id = EventHotKeyID(signature: Self.signature, id: 1)

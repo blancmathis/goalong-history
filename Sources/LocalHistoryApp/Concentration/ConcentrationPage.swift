@@ -437,7 +437,7 @@ struct FocusComposerDraft: Equatable {
             controller.refresh()  // a new day replaces the plan before the link is checked
             try controller.startSession(intent: intent, mode: draft.mode, planItemId: controller.openPlanItemID(draft.planItemId), blockListIds: ids,
                                         blockDuringBreaks: draft.kind == .pomodoro && draft.blockDuringBreaks,
-                                        lock: draft.lock && draft.canLock && !ids.isEmpty)
+                                        lock: draft.lock && draft.canLock && !ids.isEmpty, ambiance: SoundsWithSessions.isOn)
             draft.remember()
             draft.intent = ""; draft.planItemId = nil
         } catch {
@@ -950,7 +950,7 @@ struct FocusThreadModel: Equatable {
     }
 
     private func reviewLine(_ review: FocusReview) -> String {
-        if let first = review.tomorrowFirst, !first.isEmpty { return tu("Bilan fait. Demain, vous commencez par « \(first) ».") }
+        if let first = review.tomorrowFirst, !first.isEmpty { return tu(first) { "Bilan fait. Demain, vous commencez par « \($0) »." } }
         return "Bilan du jour fait."
     }
 

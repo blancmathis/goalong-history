@@ -1012,7 +1012,7 @@ struct BlockingLockExplainer: View {
         case .free: return tu("Vous pouvez arrêter à tout moment.")
         case .typing: return tu("Pour arrêter, recopiez un texte de 120 caractères.")
         case .password:
-            return tu("Pour arrêter, il faut \(passwordName.map { "le mot de passe « \($0) »" } ?? "le mot de passe de blocage"). Confiez-le à un proche.")
+            return tu(passwordName ?? "") { "Pour arrêter, il faut \(passwordName == nil ? "le mot de passe de blocage" : "le mot de passe « \($0) »"). Confiez-le à un proche." }
         case .locked: return "Goalong ne propose aucun moyen d’arrêter avant la fin."
         }
     }

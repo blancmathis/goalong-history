@@ -1,5 +1,6 @@
 #if os(macOS)
 import Ambiance
+import AppleScreenTime
 import XCTest
 import LocalHistoryQueryCLI
 @testable import LocalHistoryApp
@@ -625,6 +626,28 @@ extension ConcentrationControllerTests {
         var mode = FocusMode(); mode.kind = .pomodoro; mode.workMinutes = 5
         try controller.startSession(intent: "Code", mode: mode, ambiance: true)
         XCTAssertEqual(spy.actions.first, "work")
+    }
+}
+
+extension ConcentrationControllerTests {
+    /// « Lancer avec les séances »: off, a session makes no sound; on, the sound starts with the work and stops at the break.
+    @MainActor func testThePlannedItemFollowsTheChoiceOfTheSoundsPage() throws {
+        defer {
+            GoalongNewInterface.currentOverride = nil
+            GoalongDefaults.standard.removeObject(forKey: SoundsWithSessions.key)
+        }
+        GoalongNewInterface.currentOverride = true
+        for on in [false, true] {
+            GoalongDefaults.standard.set(on, forKey: SoundsWithSessions.key)
+            let s = store(); try quiet(s); var now = Date(timeIntervalSince1970: 1791201600)
+            let audio = AudioSpy(), c = try ConcentrationController(store: s, clock: { now }, audio: audio)
+            let item = try c.addPlanItem(title: "Écrire", day: c.plan.day)
+            var mode = FocusMode(); mode.kind = .pomodoro; mode.workMinutes = 5
+            try c.startPlannedItem(item.id, mode: mode)
+            XCTAssertEqual(audio.actions.contains("work"), on)
+            now = now.addingTimeInterval(300); c.refresh()
+            XCTAssertEqual(audio.actions.contains("break"), on)
+        }
     }
 }
 

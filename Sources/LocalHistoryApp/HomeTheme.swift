@@ -53,6 +53,12 @@ enum HomeTheme {
         static let rest = HomeTone(0xD8D8D8, 0x4D4D4D, high: (0x8A8A8A, 0x9A9A9A))
         static let unclassified = HomeTone(0xA6A6A6, 0x858585, high: (0x5A5A5A, 0xCFCFCF))
         static let error = HomeTone(0xC9443E, 0xF08880, high: (0x9C1F1A, 0xFFB3AD))
+        /// Time for the body and for rest: the sounds of « Détente ».
+        static let health = HomeTone(0x8FCBF2, 0x74B9EA, high: (0x2F7DB3, 0x8FCBF2))
+        /// The empty part of a slider.
+        static let sliderTrack = HomeTone(0xE4E4E4, 0x3A3A3A, high: (0x8A8A8A, 0x9A9A9A))
+        /// The still wave of a sound.
+        static let wave = HomeTone(0xC8C8C8, 0x5A5A5A, high: (0x6A6A6A, 0xA8A8A8))
     }
 
     // Grounds
@@ -91,6 +97,9 @@ enum HomeTheme {
     static let track = Tone.track.color
     static let rest = Tone.rest.color
     static let unclassified = Tone.unclassified.color
+    static let health = Tone.health.color
+    static let sliderTrack = Tone.sliderTrack.color
+    static let wave = Tone.wave.color
     static let brand = Color(nsColor: LHTheme.rgb(0xD3F35F))
     static let onBrand = Color(nsColor: LHTheme.rgb(0x111111))
 

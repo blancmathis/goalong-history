@@ -422,7 +422,7 @@
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Mémoriser les détails futurs du site")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text(parent.map { tu("Exclu par la règle « \($0) » : modifiez-la dans Réglages.") }
+                            Text(parent.map { name in tu(name) { "Exclu par la règle « \($0) » : modifiez-la dans Réglages." } }
                                 ?? tu("Désactivez pour ne garder désormais qu’une période privée pour ce domaine."))
                                 .font(.system(size: 12))
                                 .foregroundStyle(LHTheme.secondaryText)

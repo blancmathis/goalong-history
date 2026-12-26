@@ -98,7 +98,7 @@ import LocalHistoryCore
         NSApplication.shared.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = action
-        alert.informativeText = tu("Une plage « \(BlockLock.password.title) » de cette règle est en cours. Entrez \(passwordWords(key)) pour l’arrêter, puis la règle change.")
+        alert.informativeText = tu(passwordWords(key)) { "Une plage « \(BlockLock.password.title) » de cette règle est en cours. Entrez \($0) pour l’arrêter, puis la règle change." }
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         alert.accessoryView = BlockingPasswordHelp.accessory(field)
         alert.addButton(withTitle: "Continuer")
@@ -137,7 +137,7 @@ import LocalHistoryCore
             return false
         case .typing:
             text = grant.newChallenge()
-            alert.informativeText = tu("Cette règle est « \(BlockLock.typing.title) ». Recopiez ce texte pour l’affaiblir :\n\n\(text)")
+            alert.informativeText = tu("Cette règle est « \(BlockLock.typing.title) ». Recopiez ce texte pour l’affaiblir :") + "\n\n\(text)"
             field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         case .password:
             alert.informativeText = tu("Cette règle est « \(BlockLock.password.title) ». Entrez le mot de passe de blocage pour l’affaiblir.")
@@ -167,7 +167,7 @@ import LocalHistoryCore
         NSApplication.shared.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = action
-        alert.informativeText = tu("Cette règle est « \(BlockLock.password.title) ». Entrez \(passwordWords(key)) pour l’affaiblir.")
+        alert.informativeText = tu(passwordWords(key)) { "Cette règle est « \(BlockLock.password.title) ». Entrez \($0) pour l’affaiblir." }
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         alert.accessoryView = BlockingPasswordHelp.accessory(field)
         alert.addButton(withTitle: "Continuer")

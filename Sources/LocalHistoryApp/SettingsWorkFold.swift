@@ -308,7 +308,10 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
                 Button("Allumer Blocage") { GoalongModuleStore.shared.setEnabled(.blocking, true) }.buttonStyle(HomeSecondaryButtonStyle())
             }
         case .redSafety:
-            if let braise { BraisePageContent(controller: braise, showsTitle: false, part: .safety) } else { BlocagesRedOff() }
+            if let braise {
+                if GoalongNewInterface.current { ScreenFilterRow(controller: braise); HomeLine() }
+                BraisePageContent(controller: braise, showsTitle: false, part: .safety)
+            } else { BlocagesRedOff() }
         case .start, .jev, .review: EmptyView()
         }
     }

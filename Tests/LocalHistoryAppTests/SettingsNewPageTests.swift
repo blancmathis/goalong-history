@@ -37,11 +37,12 @@ import XCTest
         ("Définition du travail", ["définition", "classement"], .definition, "SettingsNewSheets", "GoalongWorkPage(model: model, placement: .settings)"),
         ("Comprendre mon travail", ["comprendre mon travail"], .definition, "SettingsNewSheets", "profileStudio.show"),
         ("Modules", ["modules"], .modules, "SettingsNewSheets", "GoalongModulesSettings("),
-        ("Sons", ["sons", "musique"], .sounds, "SettingsNewRows", "modules.setEnabled(.ambiance"),
+        ("Sons", ["sons", "musique"], .sounds, "SettingsNewRows", "modules.setEnabled(module, value)"),
         ("Consignes du bilan", ["consignes"], .guidance, "SettingsNewSheets", "SettingsGuidanceSheet("),
         ("Animations", ["animations"], .motion, "SettingsNewRows", "settings-animations"),
         ("Nouvelle interface", ["nouvelle interface", "ancienne interface"], .newInterface, "SettingsNewRows", "GoalongNewInterface.follow"),
-        ("Clavier", ["rétroéclairage", "lumière du clavier"], .keyboard, "SettingsNewSheets", "KeyboardBacklightSettings()"),
+        ("Écran et clavier", ["rétroéclairage", "lumière du clavier", "clavier", "luminosité", "rouge"], .screen, "SettingsNewRows", "selectSection(.braise)"),
+        ("Filtre de l’écran rouge", ["luminosité du filtre"], .redSafety, "SettingsWorkFold", "ScreenFilterRow(controller:"),
         ("Fichier signé", ["fichier signé"], .signedFile, "SettingsNewRows", "selectSection(.share)"),
         ("Apple Santé", ["santé"], .health, "SettingsNewSheets", "GoalongHealthImportSheet()"),
         ("Fichier du jour", ["fichier du jour"], .dayFile, "SettingsNewRows", "revealTodayJSON"),
@@ -54,6 +55,7 @@ import XCTest
         ("Recherche automatique", ["mise à jour automatique"], .automaticUpdates, "SettingsNewRows", "setAutomaticallyChecksForUpdates"),
         ("Conservation", ["conservation", "conserver"], .retention, "SettingsNewSheets", "HistoryRetentionSettingsSheet("),
         ("Effacer", ["effacer", "supprimer historique"], .storage, "SettingsNewSheets", "model.deleteDetails(since:"),
+        ("Sons téléchargés", ["sons téléchargés", "supprimer sons", "micro"], .soundFiles, "SettingsNewRows", "controller?.remove"),
         ("Revoir le démarrage", ["revoir le démarrage", "premier lancement"], .welcome, "SettingsNewRows", "showWelcome = true"),
         ("Ouvrir à la connexion", ["connexion", "démarrage"], .login, "SettingsNewRows", "login.setUserPreference"),
         ("Arrière-plan", ["arrière-plan"], .background, "SettingsNewRows", "settings-background"),
@@ -88,11 +90,36 @@ import XCTest
         for fold in SettingsFold.allCases { XCTAssertFalse(fold.rows.isEmpty, fold.rawValue) }
         XCTAssertEqual(SettingsFold.allCases.count, 7)
         // Each line is on the page, and found by its own name.
-        let page = try ["SettingsNewPage", "SettingsNewRows", "SettingsWorkFold"].map(source).joined()
+        let page = try ["SettingsNewPage", "SettingsNewRows", "SettingsWorkFold", "ExtraPages"].map(source).joined()
         for row in SettingsRow.allCases {
             XCTAssertTrue(page.contains(".\(row.rawValue)"), row.rawValue)
             XCTAssertTrue(SettingsRow.search(row.title, in: rows)?.contains(row) == true, row.title)
         }
+    }
+
+    // MARK: Pages en plus
+
+    func testOneListMakesTheLinesAndTheMenu() throws {
+        XCTAssertEqual(SettingsFold.extras.rows, ExtraPage.all.map(\.row), "a line of the list, a case of SettingsRow")
+        XCTAssertEqual(Set(ExtraPage.all.map(\.section)).count, ExtraPage.all.count)
+        for page in ExtraPage.all { XCTAssertFalse(page.title.isEmpty || page.text.isEmpty || page.words.isEmpty, page.id) }
+        let all = ExtraPage.all.map(\.section)
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance]).last, all)
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance], choices: ["goalong.page.screen": false]).last, [.ambiance])
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false]), [[.home, .blocking, .history]], "no empty group")
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false], showing: .braise).last, [.braise], "the open page stays")
+    }
+
+    func testTakingEcranOutOfTheMenuWritesItsChoiceAlone() throws {
+        let suite = "extra-pages-" + UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let page = try XCTUnwrap(ExtraPage.of(.screen)), store = ExtraPageStore(defaults: defaults)
+        XCTAssertTrue(page.isInMenu(modules: [], choices: store.choices), "in the menu at first")
+        store.set("goalong.page.screen", false)
+        XCTAssertFalse(page.isInMenu(modules: [.braise], choices: store.choices))
+        XCTAssertEqual(defaults.persistentDomain(forName: suite)?.keys.sorted(), ["goalong.page.screen"], "neither a module nor a rule")
+        XCTAssertEqual(ExtraPageStore(defaults: defaults).choices, ["goalong.page.screen": false], "kept after a relaunch")
+        XCTAssertTrue(SettingsRow.screen.worksWithUnreadableConfig); XCTAssertFalse(SettingsRow.sounds.worksWithUnreadableConfig)
     }
 
     func testAllTheFormerSearchEntriesStillFindSomething() {
@@ -220,14 +247,23 @@ import XCTest
         ] { XCTAssertEqual(tu(old), new) }
     }
 
+    /// A name given by the member is never rewritten, in either interface.
+    func testNamesKeepTheirWords() {
+        let name = "Vos projets difficiles, choisissez : Difficile"
+        XCTAssertEqual(tu(name) { "Entrez le mot de passe « \($0) »." }, "Entrez le mot de passe « \(name) ».")
+        GoalongNewInterface.currentOverride = true
+        XCTAssertEqual(tu(name) { "Entrez le mot de passe « \($0) »." }, "Entre le mot de passe « \(name) ».")
+        XCTAssertEqual(BlockingFormat.quotaGaugeLine(name: "Votre liste", secondsLeft: 0, quotaMinutes: 60, earnedMinutes: 0), "Votre liste : tes \(BlockingFormat.duration(minutes: 60)) du jour sont passées")
+    }
+
     /// Every sentence of the files the sheets show goes through `tu(…)`, and no « vous » is left after it.
     func testNoSentenceOfTheSheetsKeepsTheOldVoice() throws {
         let files = ["Blocages/BlockRuleEditor", "Blocages/BlocagesPage", "Blocages/SessionModeChoice", "Blocking/BlockingController", "Blocking/BlockingPage", "Blocking/BlockingPasswordViews", "Braise/BraisePage",
                      "ChatGPT/ChatGPTAccountConnectionCard", "Concentration/ConcentrationPage", "Concentration/ConcentrationDayView", "Concentration/ConcentrationCommitmentViews", "GoalongAnalysisSelectionSheet",
                      "GoalongApplicationsSettings", "GoalongChatGPTSettings", "GoalongHealthImportSheet", "GoalongModulesSettings", "GoalongRetentionSheet", "GoalongSiteAnalysisSheet", "GoalongWebsiteConnectionCard",
                      "GoalongWebsiteSettings", "GoalongWorkPage", "HistoryRetentionSettings", "JevMonitoringPage", "PermissionExperience", "RecordingChoicesView", "SourceActivation", "SupportDiagnosticsView", "SupportRequest",
-                     "VisibleContextControl", "SettingsKit", "SettingsNewModel", "SettingsNewPage", "SettingsNewRows", "SettingsNewSheets", "SettingsWorkFold"]
-        let literal = try NSRegularExpression(pattern: #"(tu\()?"((?:[^"\\\n]|\\\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\\.)*)""#)
+                     "VisibleContextControl", "Screen/ScreenPage", "Screen/ScreenRules", "Screen/ScreenRuleSheet", "ExtraPages", "SettingsKit", "SettingsNewModel", "SettingsNewPage", "SettingsNewRows", "SettingsNewSheets", "SettingsWorkFold"]
+        let literal = try NSRegularExpression(pattern: #"(tu\((?:[^()]|\([^()]*\))*\) \{ |tu\()?"((?:[^"\\\n]|\\\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\\.)*)""#)
         let old = try NSRegularExpression(pattern: #"\b(?:[Vv]ous|[Vv]otre|[Vv]os|(?!(?:[Cc]hez|[Aa]ssez|[Rr]endez)\b)\p{L}{2,}ez)\b|Difficile"#)
         func has(_ text: String) -> Bool { old.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
         for file in files {

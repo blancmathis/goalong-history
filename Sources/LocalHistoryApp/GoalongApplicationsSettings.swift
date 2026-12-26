@@ -210,7 +210,7 @@ enum GoalongKnownApplications {
                                 Toggle("Autoriser \(domain)", isOn: Binding(get: { !domainExcluded(domain) }, set: { setDomain(domain, enabled: $0) }))
                                     .labelsHidden().toggleStyle(.goalongSwitchOnly).controlSize(.small)
                                     .disabled(parent != nil)
-                                    .help(parent.map { tu("Pour autoriser ce site, retirez d’abord la règle « \($0) » : elle autoriserait aussi ses autres sous-domaines.") } ?? "")
+                                    .help(parent.map { name in tu(name) { "Pour autoriser ce site, retirez d’abord la règle « \($0) » : elle autoriserait aussi ses autres sous-domaines." } } ?? "")
                             }.padding(.horizontal, LHTheme.cardInset).frame(minHeight: 44)
                             if domain != domains.last { GoalongRowDivider(inset: LHTheme.cardInset + 36) }
                         }
@@ -298,7 +298,7 @@ enum GoalongKnownApplications {
     private func setDomain(_ domain: String, enabled: Bool) {
         if enabled {
             if let parent = parentRule(for: domain) {
-                notice = tu("Ce site est exclu par la règle « \(parent) ». Retirez cette règle pour l’autoriser.")
+                notice = tu(parent) { "Ce site est exclu par la règle « \($0) ». Retirez cette règle pour l’autoriser." }
                 return
             }
             if exclusions.update({ $0.domains.removeAll { $0 == domain } }) { model.setDomainCaptureEnabled(true, host: domain) }

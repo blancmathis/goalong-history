@@ -33,7 +33,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         var text: String {
             (["\(requester) demande de modifier la liste « \(listName) ».", lines.map { "• " + $0 }.joined(separator: "\n"),
               "Plus faible : " + weaker,
-              tu("Entrez \(passwordWords) pour accepter. « Refuser » ne change rien.")]).joined(separator: "\n\n")
+              tu(passwordWords) { "Entrez \($0) pour accepter. « Refuser » ne change rien." }]).joined(separator: "\n\n")
         }
     }
     private enum Outcome { case applied(Data), failed(GoalongFocusError) }

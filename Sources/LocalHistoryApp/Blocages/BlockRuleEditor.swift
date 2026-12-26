@@ -97,6 +97,11 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     var onPrepareRed: () -> Void
     /// « En cours » from the sheet of a running rule (new interface).
     var onOpenLive: (() -> Void)?
+    /// The sheet opened from « Écran »: three actions, no list (`ScreenRuleSheet`). Nil = Blocage.
+    @State var screen: ScreenRuleEdit?
+    let initialScreen: ScreenRuleEdit?
+    /// The keyboard's rule to keep, nil to remove it. It is not in the two engines: the page writes it.
+    var onKeyboard: (KeyboardBacklightLimit?) -> Void
     var onClose: () -> Void
     /// Where « Enregistrer pour plus tard » and « Relancer » keep the sessions; renders give their own.
     let preparedStore: PreparedSessionStore
@@ -146,7 +151,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
          now: Date? = nil, trigger: Trigger? = nil, draft startDraft: BlockRuleDraft? = nil, maxHeight: CGFloat? = nil, sessionDraft: FocusComposerDraft? = nil,
          preparedStore: PreparedSessionStore = .shared, sessionMode startMode: SessionMode? = nil, onOpenRecording: @escaping () -> Void = {},
          onOpenWork: @escaping () -> Void = {}, onPrepareRed: @escaping () -> Void = {}, onOpenLive: (() -> Void)? = nil,
-         edits startEdits: BlocageListEdits = .init(), fold: Fold? = nil, onClose: @escaping () -> Void) {
+         edits startEdits: BlocageListEdits = .init(), fold: Fold? = nil,
+         screen: ScreenRuleEdit? = nil, onKeyboard: @escaping (KeyboardBacklightLimit?) -> Void = { _ in }, onClose: @escaping () -> Void) {
         self.subject = subject
         self.blocking = blocking
         self.braise = braise
@@ -157,6 +163,9 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         self.onOpenWork = onOpenWork
         self.onPrepareRed = onPrepareRed
         self.onOpenLive = onOpenLive
+        self.onKeyboard = onKeyboard
+        initialScreen = screen
+        _screen = State(initialValue: screen)
         _edits = State(initialValue: startEdits)
         _openFold = State(initialValue: fold)
         self.onClose = onClose
@@ -492,12 +501,13 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             if rule == nil, next == .session, draft.surveillance == nil { draft.surveillance = Self.sessionSurveillance }
         }
         .onDisappear { braise?.endPreview() }
-        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) || edits != .init() || creatingList }, onCancel: close)
+        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) || edits != .init() || creatingList || screen != initialScreen }, onCancel: close)
         .alert(savedPrepared == nil ? "Supprimer cette règle ?" : "Supprimer cette séance ?", isPresented: $confirmingDelete) {
             Button("Supprimer", role: .destructive) { delete() }
             Button("Annuler", role: .cancel) {}
         } message: {
-            Text(savedPrepared == nil ? "Les listes restent. Seules leurs plages à ces heures sont retirées." : "Les listes et les règles restent.")
+            Text(screen?.deleteMessage
+                 ?? (savedPrepared == nil ? "Les listes restent. Seules leurs plages à ces heures sont retirées." : "Les listes et les règles restent."))
         }
         .alert("Enregistrer la séance", isPresented: $naming) {
             TextField("Nom", text: $name).accessibilityIdentifier("block-rule-session-name")
@@ -1393,6 +1403,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     /// Both engines check before either writes (`BlockRulePlan.apply`); a refusal leaves the sheet open.
     func save() {
+        if let screen, screen.action == .keyboard { onKeyboard(keyboardLimit(screen)); close(); return }
         let consent = showsConsent
         // The action, the limit and the reason of the new sheet go into the lists, in the same change.
         let writes = edits.merged(into: BlockRulePlan.writes(ruleDraft, replacing: rule, lists: lists, red: braise?.ranges),
@@ -1408,6 +1419,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     private func delete() {
         if let saved = savedPrepared { preparedStore.delete(saved.id); close(); return }
+        if screen?.keyboard != nil { onKeyboard(nil); close(); return }
         guard let rule else { return }
         let writes = BlockRulePlan.writes(nil, replacing: rule, lists: lists, red: braise?.ranges)
         if let refusal = BlockRulePlan.apply(writes, blocking: blocking, braise: braise, surveillance: .shared) {
@@ -1500,6 +1512,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                                    planItemId: focus.openPlanItemID(mode.planItemId), blockListIds: ids,
                                    blockDuringBreaks: mode.kind == .pomodoro && mode.blockDuringBreaks,
                                    lock: stopLevel == .locked && mode.canLock && !ids.isEmpty,
+                                   ambiance: SoundsWithSessions.isOn,
                                    pause: ids.isEmpty ? nil : draft.pause)
             sessionDraft.remember()
             if let id = focus.currentSession?.id { markSession(.focus, id: id) }

@@ -21,6 +21,8 @@ struct RedScreenProgram: Codable, Equatable {
         var brightness: Double? = nil
         /// T-060 L2b: the password of a « Mot de passe » hold, nil = the global one. Absent in older files.
         var passwordProfileID: UUID? = nil
+        /// The brightness is a ceiling (new interface). Absent = the exact level, as in older files.
+        var limit: Bool? = nil
     }
     /// The slider moved above the ranges in progress: their red is this strong until `until` (end of those ranges).
     struct Raise: Codable, Equatable {

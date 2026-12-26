@@ -1,6 +1,7 @@
 #if os(macOS)
 import Foundation
 import SwiftUI
+import Ambiance
 @testable import LocalHistoryApp
 @testable import LocalHistoryCore
 
@@ -22,6 +23,8 @@ extension GalleryCatalog {
                     ctx.cleanups.append { GoalongModuleStore.shared.setEnabled(.ambiance, wasOn) }
                 }
                 if damage { try GalleryHomeFixtures.damageDay(offset: 1) }
+                SoundsWithSessions.gallery = false
+                ctx.cleanups.append { SoundsWithSessions.gallery = nil }
                 HomeModel.gallery = try GalleryHomeFixtures.make(state)
                 HomePage.galleryPeriod = period
                 ctx.cleanups.append { HomeModel.gallery = nil; HomePage.galleryPeriod = nil; GoalongNewInterface.currentOverride = nil }
@@ -33,6 +36,10 @@ extension GalleryCatalog {
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
                 ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
+            }, configure: { model, ctx in
+                // « Sons » reads the last sound: from the image's own preferences, never this Mac's.
+                guard section == .ambiance else { return }
+                model.ambianceModule = AmbianceModule(settings: AmbianceSettings(defaults: ctx.defaults), supportDirectory: { FileManager.default.temporaryDirectory })
             })
         }
         return [

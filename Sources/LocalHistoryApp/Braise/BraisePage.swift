@@ -512,7 +512,7 @@ private struct RedScreenChallenge: Identifiable {
     /// T-060 L2b: the ranges in progress name their password when it is a profile.
     private var prompt: String {
         if stop == nil, controller.passwordKeys.count == 1, let key = controller.passwordKeys.first ?? nil, let name = RuleStopGrant.profileName(key) {
-            return tu("Entrez le mot de passe « \(name) ». La commande demandée s’applique ensuite.")
+            return tu(name) { "Entrez le mot de passe « \($0) ». La commande demandée s’applique ensuite." }
         }
         return tu("Entrez le mot de passe de blocage. La commande demandée s’applique ensuite.")
     }

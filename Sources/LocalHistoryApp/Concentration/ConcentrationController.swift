@@ -1217,7 +1217,8 @@ extension ConcentrationController {
     func startPlannedItem(_ id: UUID, mode: FocusMode? = nil, slotID: UUID? = nil) throws {
         guard let item = plan.items.first(where: { $0.id == id && $0.status == .open }) else { throw FocusFailure.notFound }
         // The agenda supplies the next transition. An explicit Pomodoro/timer remains available unchanged.
-        try startSession(intent: item.title, mode: mode ?? FocusMode(minutes: nil), planItemId: id, planSlotId: slotID)
+        try startSession(intent: item.title, mode: mode ?? FocusMode(minutes: nil), planItemId: id,
+                         ambiance: SoundsWithSessions.isOn, planSlotId: slotID)
     }
     func startAgendaSlot(_ id: UUID) throws {
         guard currentSession == nil else { throw FocusFailure.invalidArgument }

@@ -151,7 +151,7 @@ struct BlockedSiteVeil: View {
     var detail: String {
         switch presentation.reason {
         case .site: return "Bloqué par la liste « \(presentation.listName) »."
-        case .quotaUsed(_, let minutes): return tu("Vous avez utilisé votre temps du jour : \(BlockingFormat.duration(minutes: minutes)) (liste « \(presentation.listName) »).")
+        case .quotaUsed(_, let minutes): return tu(presentation.listName) { "Vous avez utilisé votre temps du jour : \(BlockingFormat.duration(minutes: minutes)) (liste « \($0) »)." }
         case .unsupportedBrowser(let name): return "\(name) n’est pas pris en charge : Goalong ne lit pas l’adresse dans ce navigateur. Pendant un blocage de sites, ses fenêtres restent masquées. Safari, Chrome, Edge, Brave, Arc et Aside sont pris en charge."
         }
     }

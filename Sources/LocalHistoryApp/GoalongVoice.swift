@@ -6,7 +6,17 @@ import Foundation
 /// on screen. For texts of the app only, never for what the member wrote nor for what is sent or stored.
 func tu(_ text: String) -> String { GoalongNewInterface.current ? GoalongVoice.informal(text) : text }
 
+/// The same with a name the member gave (a list, a password, a task, a site): the name is put back as it was written.
+/// « Vos projets » never becomes « Tes projets ».
+func tu(_ name: String, _ text: (String) -> String) -> String {
+    guard GoalongNewInterface.current else { return text(name) }
+    return GoalongVoice.informal(text(GoalongVoice.token)).replacingOccurrences(of: GoalongVoice.token, with: name)
+}
+
 enum GoalongVoice {
+    /// Stands for a name while the sentence changes voice: a private character, in no text of the app.
+    static let token = "\u{E000}"
+
     /// Groups of words that a word by word reading gets wrong. Read first, in this order.
     static let phrases: [(String, String)] = [
         ("travaillez-vous", "travailles-tu"), ("Travaillez-vous", "Travailles-tu"), ("voulez-vous", "veux-tu"), ("Voulez-vous", "Veux-tu"),

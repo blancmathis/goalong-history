@@ -51,7 +51,7 @@ enum BlockingFormat {
     /// The whole gauge sentence, shown and read alike: « Réseaux : 24 min restantes sur 60 min. Pause gagnée… ».
     static func quotaGaugeLine(name: String, secondsLeft left: TimeInterval, quotaMinutes: Int, earnedMinutes earned: Int) -> String {
         (left > 0 ? "\(name) : \(quotaLeft(seconds: left, totalMinutes: quotaMinutes + earned))"
-                  : tu("\(name) : vos \(duration(minutes: quotaMinutes + earned)) du jour sont passées"))
+                  : tu(name) { "\($0) : vos \(duration(minutes: quotaMinutes + earned)) du jour sont passées" })
             + (earned > 0 ? ". \(earnedBreak(minutes: earned))" : "")
     }
 

@@ -6,6 +6,8 @@ import Foundation
     public let settings: AmbianceSettings
     private let supportDirectory: () -> URL
     private var storage: AmbianceController?
+    /// Called with each controller this module creates. It creates none.
+    public var onController: ((AmbianceController) -> Void)?
     public init(settings: AmbianceSettings = AmbianceSettings(), supportDirectory: @escaping () -> URL) {
         self.settings = settings; self.supportDirectory = supportDirectory
     }
@@ -14,7 +16,11 @@ import Foundation
             storage?.shutdown(); storage = nil
             return nil
         }
-        if storage == nil { storage = AmbianceController(settings: settings, supportDirectory: supportDirectory()) }
+        if storage == nil {
+            let created = AmbianceController(settings: settings, supportDirectory: supportDirectory())
+            storage = created
+            onController?(created)
+        }
         return storage
     }
     public func setEnabled(_ enabled: Bool) {

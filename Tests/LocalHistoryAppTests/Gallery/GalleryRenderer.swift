@@ -116,6 +116,7 @@ struct GalleryImage {
         _ = PhoneLinkRuntime.shared
         _ = JevMonitoringPreferences.shared
         _ = GoalongModuleStore.shared
+        _ = ExtraPageStore.shared
         // Built by `BlocagesPageContent.init` (Distractions, Programme, Activité…): `launched(defaults:)` reads
         // `GoalongDefaults.standard` once (T-050 B1).
         _ = JevSurveillanceStore.shared

@@ -91,8 +91,6 @@ import SwiftUI
         case .work(let part):
             SettingsWorkSheet(part: part, maxHeight: maxHeight, onRecording: { leave { model.openRecordingSettings() } }, onWork: { open(.definition) }, onClose: onClose)
         case .guidance: SettingsGuidanceSheet(onClose: onClose)
-        case .keyboard:
-            SettingsSheetFrame(title: SettingsRow.keyboard.title, width: 480, maxHeight: maxHeight, onClose: onClose) { KeyboardBacklightSettings() }
         case .export: SettingsExportSheet(onClose: onClose)
         case .health: GoalongHealthImportSheet()
         case .permissions:

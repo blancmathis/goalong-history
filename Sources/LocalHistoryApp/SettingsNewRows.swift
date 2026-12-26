@@ -1,4 +1,5 @@
 #if os(macOS)
+import Ambiance
 import AppKit
 import LocalHistoryCore
 import SwiftUI
@@ -24,27 +25,39 @@ import SwiftUI
 @MainActor struct SettingsExtrasFold: View {
     let context: SettingsFoldContext
     @ObservedObject private var modules = GoalongModuleStore.shared
+    @ObservedObject private var store = ExtraPageStore.shared
 
     var body: some View {
-        let filter = context.filter, on = modules.isEnabled(.ambiance)
-        SettingsFoldCard(title: SettingsFold.extras.title, summary: SettingsSummary(strong: "\(on ? 2 : 1) sur 2", "dans le menu", separator: " "),
+        let filter = context.filter, pages = ExtraPage.all
+        SettingsFoldCard(title: SettingsFold.extras.title,
+                         summary: SettingsSummary(strong: "\(pages.filter(isInMenu).count) sur \(pages.count)", "dans le menu", separator: " "),
                          open: context.open(.extras), id: "extras") {
-            if filter.shows(.sounds) {
-                SettingsFoldRow(title: SettingsRow.sounds.title, detail: "Musique et sons continus, à la main ou avec tes séances de concentration.",
-                                icon: HomeIcons.sounds, first: filter.first(.sounds, true)) {
-                    SettingsSwitch(SettingsRow.sounds.title, isOn: Binding(get: { on }, set: { value in
-                        modules.setEnabled(.ambiance, value)
-                        context.model.ambianceModule.setEnabled(value)
-                    }), id: "settings-module-ambiance").disabled(context.inert(.sounds))
-                }
-            }
-            if filter.shows(.screen) {
-                SettingsFoldRow(title: SettingsRow.screen.title, detail: "Lumière rouge, luminosité et rétroéclairage, à la main ou par une règle.",
-                                icon: HomeIcons.screen, first: filter.first(.screen)) {
-                    Text("Toujours dans le menu").homeText(12, HomeTheme.muted)
+            ForEach(pages.filter { filter.shows($0.row) }) { page in
+                SettingsFoldRow(title: page.title, detail: page.text, links: links(page), icon: page.section.homeMenuIcon,
+                                first: filter.first(page.row, page.id == pages.first?.id)) {
+                    SettingsSwitch(page.title, isOn: Binding(get: { isInMenu(page) }, set: { set(page, $0) }), id: "settings-page-\(page.id)")
+                        .disabled(context.inert(page.row))
                 }
             }
         }
+    }
+
+    private func isInMenu(_ page: ExtraPage) -> Bool { page.isInMenu(modules: modules.enabled, choices: store.choices) }
+
+    private func set(_ page: ExtraPage, _ value: Bool) {
+        switch page.choice {
+        case .module(let module):
+            modules.setEnabled(module, value)
+            if module == .ambiance { context.model.ambianceModule.setEnabled(value) }
+        case .key(let key, _): store.set(key, value)
+        }
+    }
+
+    /// Out of the menu, « Écran » still opens from here: a rule that runs stays within reach.
+    private func links(_ page: ExtraPage) -> [SettingsLink] {
+        guard page.row == .screen else { return [] }
+        return [SettingsLink("Ouvrir la page →", id: "settings-screen-open") { context.model.selectSection(.braise) },
+                SettingsLink("Filtre et secours…", id: "settings-screen-safety") { context.sheet(.work(.redSafety)) }]
     }
 }
 
@@ -320,7 +333,6 @@ enum SettingsIdle {
     let context: SettingsFoldContext
     @AppStorage(GoalongMotionPreference.offKey) private var motionOff = false
     @AppStorage(GoalongNewInterface.key) private var newInterface: Bool?
-    @AppStorage(KeyboardBacklightLimit.enabledKey) private var keyboard = false
     @Environment(\.accessibilityReduceMotion) private var system
 
     var body: some View {
@@ -339,12 +351,6 @@ enum SettingsIdle {
                 SettingsFoldRow(title: SettingsRow.newInterface.title, detail: "Éteins-la pour revenir à l’ancienne. Tes données ne changent pas.", first: filter.first(.newInterface)) {
                     SettingsSwitch(SettingsRow.newInterface.title, isOn: Binding(get: { GoalongNewInterface.isOn(stored: newInterface) },
                                                                                  set: { GoalongNewInterface.follow($0); newInterface = $0 }), id: "settings-new-interface")
-                }
-            }
-            if filter.shows(.keyboard) {
-                SettingsFoldRow(title: SettingsRow.keyboard.title, detail: "Un maximum pour l’éclairage des touches, tout le temps ou à certaines heures.",
-                                links: [SettingsLink("Régler…", id: "settings-keyboard-open") { context.sheet(.keyboard) }], first: filter.first(.keyboard)) {
-                    SettingsSwitch(SettingsRow.keyboard.title, isOn: $keyboard, id: "settings-keyboard-backlight")
                 }
             }
         }
@@ -432,6 +438,7 @@ enum SettingsIdle {
             }
             if filter.shows(.retention) { SettingsRetentionRow(context: context) }
             if filter.shows(.storage) { SettingsStorageRow(context: context) }
+            if filter.shows(.soundFiles) { SettingsSoundFilesRow(context: context) }
             if filter.shows(.welcome) {
                 SettingsFoldRow(title: SettingsRow.welcome.title, detail: "Revoir la prise en main. Ton historique reste.", first: filter.first(.welcome)) {
                     Button("Recommencer") { navigationStore.showWelcome = true }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-welcome")
@@ -582,6 +589,47 @@ enum SettingsIdle {
             Button("Effacer l’historique…") { context.sheet(.deletion) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-erase")
         }
         .disabled(context.inert(.storage))
+    }
+}
+
+/// The sounds that came down, and the three promises of the module.
+@MainActor private struct SettingsSoundFilesRow: View {
+    let context: SettingsFoldContext
+    @ObservedObject private var modules = GoalongModuleStore.shared
+
+    var body: some View {
+        ObservedOptional(object: modules.isEnabled(.ambiance) ? context.model.ambianceModule.controller : nil) { controller in
+            SettingsSoundFiles(packs: controller?.packs, first: context.filter.first(.soundFiles)) { controller?.remove($0) }
+        }
+    }
+}
+
+struct SettingsSoundFiles: View {
+    /// Nil while the sounds are off: what is on this Mac is not read.
+    let packs: [AmbiancePackState]?
+    var first = false
+    let remove: (String) -> Void
+    static let promises = "Rien ne joue sans toi. Goalong n’enregistre pas le micro. Les sons sont téléchargés à la demande."
+
+    var body: some View {
+        let kept = AmbiancePageContent.keptPacks(packs ?? [])
+        let failure = kept.compactMap { pack -> String? in if case .failed(let message) = pack.status { return tu(message) } else { return nil } }.first
+        SettingsFoldRow(title: SettingsRow.soundFiles.title, detail: (packs != nil && kept.isEmpty ? "Aucun son sur ce Mac. " : "") + Self.promises,
+                        warning: failure, first: first) {
+            if !kept.isEmpty {
+                VStack(alignment: .trailing, spacing: 8) {
+                    ForEach(kept) { pack in
+                        HStack(spacing: 12) {
+                            Text("\(pack.title), \(pack.status == .installed ? AmbiancePageContent.megabytes(pack.bytes) : "incomplet")")
+                                .homeText(12, HomeTheme.muted).monospacedDigit().lineLimit(1)
+                            Button("Supprimer") { remove(pack.id) }.buttonStyle(HomeSecondaryButtonStyle())
+                                .accessibilityLabel("Supprimer \(pack.title)").accessibilityIdentifier("settings-remove-sounds-\(pack.id)")
+                        }
+                    }
+                }
+                .fixedSize()
+            }
+        }
     }
 }
 

@@ -34,7 +34,7 @@ extension BlockRuleEditor {
             }
         } else {
             VStack(spacing: 0) {
-                BlocageSheetHeader(title: readsOnly ? "Règle" : rule == nil ? "Nouvelle règle" : "Modifier la règle", onClose: close)
+                BlocageSheetHeader(title: readsOnly ? "Règle" : rule == nil && screen?.keyboard == nil ? "Nouvelle règle" : "Modifier la règle", onClose: close)
                     .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 16)
                 GoalongSheetScroll(cap: cap) {
                     VStack(alignment: .leading, spacing: 16) {
@@ -61,13 +61,17 @@ extension BlockRuleEditor {
 
     @ViewBuilder private func lockedPart(now: Date) -> some View {
         if let rule {
-            Text(BlocageWords.phrase(rule, lists: lists)).homeText(14, .medium, HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
+            Text(screen == nil ? BlocageWords.phrase(rule, lists: lists) : ScreenWords.phrase(rule, lists: lists)).homeText(14, .medium, HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
             BlocageFoldFrame {
-                if let reason = BlocageWords.reason(rule, lists: lists) {
-                    BlocageFoldRow(title: "Pourquoi", value: reason, id: "reason")
-                    HomeLine()
+                if screen != nil {
+                    BlocageFoldRow(title: "Pour l’arrêter", value: BlocageWords.level(rule.lock), locked: true, id: "stop")
+                } else {
+                    if let reason = BlocageWords.reason(rule, lists: lists) {
+                        BlocageFoldRow(title: "Pourquoi", value: reason, id: "reason")
+                        HomeLine()
+                    }
+                    BlocageFoldRow(title: "Pauses", value: Self.pauseTitle(rule.pause), id: "pauses")
                 }
-                BlocageFoldRow(title: "Pauses", value: Self.pauseTitle(rule.pause), id: "pauses")
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "lock").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
@@ -95,9 +99,11 @@ extension BlockRuleEditor {
     // MARK: The sentence
 
     @ViewBuilder private func formPart(now: Date) -> some View {
-        phraseBox
-        if case .new = subject { startsRow }
-        folds
+        if let screen { screenForm(screen) } else {
+            phraseBox
+            if case .new = subject { startsRow }
+            folds
+        }
         if let note = othersNote(now: now) { BlocageHelp(note).accessibilityIdentifier("block-rule-others") }
         if let rule, rule.lock != .free, rule.runsNow {
             BlocageHelp("Cette règle est en cours et protégée. Un changement qui l’affaiblit est refusé jusqu’à sa fin.")
@@ -148,11 +154,7 @@ extension BlockRuleEditor {
                 listMenu
                 if shownAction == .limit { limitMenu }
                 if shownAction == .slowDown { waitMenu }
-                BlocageMenu(title: trigger == .always ? "tout le temps" : "à heures fixes", label: "Moment") {
-                    Button("à heures fixes") { setMoment(.schedule) }
-                    Button("tout le temps") { setMoment(.always) }
-                }
-                .accessibilityIdentifier("block-rule-when")
+                momentMenu
             }
             if trigger == .schedule { hoursRow }
             if edits.quota != nil, otherQuota { quotaStepper }
@@ -219,20 +221,32 @@ extension BlockRuleEditor {
         .frame(height: 33)
     }
 
+    var momentMenu: some View {
+        BlocageMenu(title: trigger == .always ? "tout le temps" : "à heures fixes", label: "Moment") {
+            Button("à heures fixes") { setMoment(.schedule) }
+            Button("tout le temps") { setMoment(.always) }
+        }
+        .accessibilityIdentifier("block-rule-when")
+    }
+
     private func setMoment(_ next: Trigger) {
         guard next != trigger else { return }
         trigger = next
         // « Toujours » is stored as every day, 00:00 → 24:00: the hours start from a working day.
         if next == .schedule, draft.startMinute == 0, draft.endMinute == 1_440 {
-            draft.weekdays = Set(1...5); draft.startMinute = 9 * 60; draft.endMinute = 18 * 60
+            if screen == nil { draft.weekdays = Set(1...5); draft.startMinute = 9 * 60; draft.endMinute = 18 * 60 }
+            else { draft.weekdays = Set(1...7); draft.startMinute = 21 * 60 + 30; draft.endMinute = 7 * 60 }
         }
         if next == .always { unreadableFields = [] }
     }
 
-    private var hoursRow: some View {
+    var hoursRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                HStack(spacing: 0) {
+                if screen?.action == .keyboard {
+                    // The keyboard's range has no days: it is every day.
+                    Text("tous les jours").homeText(13, HomeTheme.muted)
+                } else { HStack(spacing: 0) {
                     ForEach(1...7, id: \.self) { day in
                         let on = draft.weekdays.contains(day)
                         Button { if on { draft.weekdays.remove(day) } else { draft.weekdays.insert(day) } } label: {
@@ -244,7 +258,7 @@ extension BlockRuleEditor {
                         .buttonStyle(.plain).accessibilityLabel(BlockingFormat.weekdayShort[day - 1])
                         .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("block-rule-day-\(day)")
                     }
-                }
+                } }
                 HStack(spacing: 8) {
                     Text("de").homeText(13, HomeTheme.muted)
                     hour("Début", minute: $draft.startMinute)
@@ -289,7 +303,7 @@ extension BlockRuleEditor {
 
     // MARK: Rows that open
 
-    private func toggle(_ fold: Fold) -> () -> Void { { openFold = openFold == fold ? nil : fold } }
+    func toggle(_ fold: Fold) -> () -> Void { { openFold = openFold == fold ? nil : fold } }
 
     private var folds: some View {
         BlocageFoldFrame {
@@ -384,7 +398,7 @@ extension BlockRuleEditor {
 
     // MARK: Stop
 
-    private var stopRow: some View {
+    var stopRow: some View {
         BlocageFoldRow(title: "Pour l’arrêter", value: BlocageWords.level(stopLevel, passwordName: chosenPasswordName), locked: stopLevel == .locked,
                        open: openFold == .stop, toggle: toggle(.stop), id: "stop") {
             HStack(spacing: 6) {
@@ -466,13 +480,14 @@ extension BlockRuleEditor {
 
     /// Why « Enregistrer la règle » is grey, in the words of this sheet. Nil = the engines may judge it.
     var sheetProblem: String? {
-        if draft.listIDs.isEmpty, !draft.hasRedPart, draft.surveillance == nil { return "Choisis une liste." }
+        if screen == nil, draft.listIDs.isEmpty, !draft.hasRedPart, draft.surveillance == nil { return "Choisis une liste." }
         if trigger == .schedule {
             if draft.weekdays.isEmpty { return "Choisis au moins un jour." }
             if !unreadableFields.isEmpty { return "Écris l’heure comme 09:00." }
             if draft.startMinute == draft.endMinute { return "Choisis deux heures différentes." }
             if hoursAlwaysLocked { return "Tous les jours, toute la journée : \(Self.alwaysLockedHelp.prefix(1).lowercased() + Self.alwaysLockedHelp.dropFirst())" }
         }
+        if screen?.action == .keyboard { return nil }
         if stopLevel == .password, draft.passwordProfileID == nil, blocking?.hasPassword != true { return "Choisis d’abord un mot de passe." }
         return ruleProblem
     }
@@ -480,7 +495,7 @@ extension BlockRuleEditor {
     private var blocageFooter: some View {
         VStack(alignment: .trailing, spacing: 10) {
             // With « Supprimer » and « Arrêter… » in the row, the reason of a grey button has its own line.
-            if rule != nil, !readsOnly { problemText }
+            if rule != nil || screen?.keyboard != nil, !readsOnly { problemText }
             footerButtons
         }
         .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 18)
@@ -506,9 +521,16 @@ extension BlockRuleEditor {
                     case .off: Button("Allumer") { stopRequest = .turnOn(rule) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-turn-on")
                     case .hidden: EmptyView()
                     }
+                } else if let keyboard = screen?.keyboard {
+                    Button("Supprimer") { confirmingDelete = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-delete")
+                    Button(keyboard.enabled ? "Arrêter" : "Allumer") {
+                        var next = keyboard; next.enabled.toggle()
+                        onKeyboard(next); close()
+                    }
+                    .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-turn-\(keyboard.enabled ? "off" : "on")")
                 }
                 Spacer(minLength: 0)
-                if rule == nil { problemText }
+                if rule == nil, screen?.keyboard == nil { problemText }
                 Button("Annuler", action: close).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("block-rule-cancel")
                 Button("Enregistrer la règle") { save() }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)

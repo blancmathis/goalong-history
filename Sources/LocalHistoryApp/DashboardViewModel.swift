@@ -229,9 +229,12 @@ import AppleScreenTime
         private var trustObserver: NSObjectProtocol?
         let agentActivityRuntime: AgentActivityRuntime
         /// The gate is lazy; constructing the dashboard does not create an audio module.
-        @MainActor lazy var ambianceModule = AmbianceModule(
-            supportDirectory: { AppPaths.applicationSupportDirectory }
-        )
+        @MainActor lazy var ambianceModule: AmbianceModule = {
+            let module = AmbianceModule(supportDirectory: { AppPaths.applicationSupportDirectory })
+            // Whatever starts a sound (page, menu Goalong, session), the small player of the menu shows it.
+            module.onController = { SoundsDeck.shared.follow($0) }
+            return module
+        }()
 
         /// The date of `selectedDay`. A time zone change moves `selectedDay` to this date's new midnight.
         private var selectedCalendarDay: GoalongCalendarDay

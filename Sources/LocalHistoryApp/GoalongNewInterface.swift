@@ -72,10 +72,10 @@ extension DashboardSection {
     /// their page, at their place: Accueil · Calendrier · Objectifs · Habitudes · Blocage · Journal | Entraînement · Sons ·
     /// Écran · Bonnes pratiques | Sources · Together. Réglages sits alone at the bottom. Tendances has no entry: it is a
     /// tab of Journal (Accueil, « Toute l’activité », and ⌘5 lead to it).
-    static func homeMenuGroups(modules: Set<GoalongModule>, showing: DashboardSection? = nil) -> [[DashboardSection]] {
+    static func homeMenuGroups(modules: Set<GoalongModule>, choices: [String: Bool] = [:], showing: DashboardSection? = nil) -> [[DashboardSection]] {
         // Same rule as the sidebar (R-73): the open page of a module turned off keeps its entry until the user leaves it.
-        let sounds: [DashboardSection] = modules.contains(.ambiance) || showing == .ambiance ? [.ambiance] : []
-        return [[.home, .blocking, .history], sounds + [.braise]]
+        let extras = ExtraPage.all.filter { $0.section == showing || $0.isInMenu(modules: modules, choices: choices) }.map(\.section)
+        return [[.home, .blocking, .history], extras].filter { !$0.isEmpty }
     }
 
     /// The menu entry lit for a page. « Écran » is a part of the page « Blocage » with its own entry here; « Tendances »

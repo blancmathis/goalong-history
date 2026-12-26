@@ -114,6 +114,72 @@ struct HomeBar: View {
     }
 }
 
+/// A slider of the mock-up: a thin track, full in ink, and a round white knob. Arrow keys move it by one step.
+struct HomeSlider: View {
+    @Binding var value: Double
+    var range: ClosedRange<Double> = 0...1
+    /// One step of the arrow keys and of VoiceOver; the pointer rounds to it when `snaps`.
+    var step: Double = 0.05
+    var snaps = false
+    let label: String
+    let spoken: String
+    var id: String = ""
+    @Environment(\.isEnabled) private var isEnabled
+    @FocusState private var focused: Bool
+    private static let knob: CGFloat = 14
+
+    private var fraction: CGFloat {
+        let size = range.upperBound - range.lowerBound
+        return size > 0 ? CGFloat((min(range.upperBound, max(range.lowerBound, value)) - range.lowerBound) / size) : 0
+    }
+
+    var body: some View {
+        GeometryReader { area in
+            let run = max(1, area.size.width - Self.knob), x = run * fraction
+            ZStack(alignment: .leading) {
+                Capsule().fill(HomeTheme.sliderTrack).frame(height: 4)
+                Capsule().fill(HomeTheme.ink).frame(width: x + Self.knob / 2, height: 4)
+                Circle().fill(Color.white).overlay(Circle().strokeBorder(HomeTheme.lineStrong, lineWidth: 1))
+                    .shadow(color: .black.opacity(0.14), radius: 1.5, y: 1).frame(width: Self.knob, height: Self.knob)
+                    .overlay(Circle().strokeBorder(focused ? LHTheme.accent : .clear, lineWidth: 2).padding(-3))
+                    .offset(x: x)
+            }
+            .frame(height: area.size.height).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { move in
+                guard isEnabled else { return }
+                set(range.lowerBound + Double(min(1, max(0, (move.location.x - Self.knob / 2) / run))) * (range.upperBound - range.lowerBound),
+                    rounding: snaps)
+            })
+        }
+        .frame(height: 20).opacity(isEnabled ? 1 : 0.45)
+        .focusable(isEnabled).focused($focused)
+        .onMoveCommand { direction in
+            switch direction {
+            case .left, .down: move(-1)
+            case .right, .up: move(1)
+            @unknown default: break
+            }
+        }
+        .accessibilityElement().accessibilityLabel(label).accessibilityValue(spoken)
+        .accessibilityAdjustableAction { direction in
+            guard isEnabled else { return }
+            switch direction {
+            case .increment: move(1)
+            case .decrement: move(-1)
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier(id)
+    }
+
+    private func move(_ count: Double) { set(value + count * step, rounding: true) }
+    private func set(_ next: Double, rounding: Bool) {
+        let rounded = rounding ? (next / step).rounded() * step : next
+        let wanted = min(range.upperBound, max(range.lowerBound, rounded))
+        if abs(wanted - value) > 0.0001 { value = wanted }
+    }
+}
+
 /// The circle in front of a slot: empty, or lime with its tick.
 struct HomeTick: View {
     let done: Bool

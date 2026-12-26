@@ -33,6 +33,8 @@ struct HomeSidebar: View {
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @ObservedObject private var modules = GoalongModuleStore.shared
     @ObservedObject private var ambianceDownload = AmbianceDownloadSignal.shared
+    @ObservedObject private var sounds = SoundsDeck.shared
+    @ObservedObject private var pages = ExtraPageStore.shared
     @AppStorage(GoalongNewInterface.key) private var stored: Bool?
     @State private var globalPause = GoalongGlobalPause.load()
 
@@ -56,6 +58,10 @@ struct HomeSidebar: View {
                     ScrollView(.vertical, showsIndicators: false) { entries(compact: compact) }
                 }
                 Spacer(minLength: 12)
+                if let now = sounds.now, modules.isEnabled(.ambiance), selection != .ambiance {
+                    SoundsMiniPlayer(now: now, compact: compact, toggle: { sounds.toggle() }, open: { model.selectSection(.ambiance) })
+                        .padding(.bottom, 12)
+                }
                 foot(compact: compact)
             }
             .padding(.top, 20).padding(.bottom, 18).padding(.horizontal, 14)
@@ -70,7 +76,7 @@ struct HomeSidebar: View {
     }
 
     private func entries(compact: Bool) -> some View {
-        let groups = DashboardSection.homeMenuGroups(modules: modules.enabled, showing: navigationStore.selectedSection)
+        let groups = DashboardSection.homeMenuGroups(modules: modules.enabled, choices: pages.choices, showing: navigationStore.selectedSection)
         return VStack(alignment: .leading, spacing: 0) {
             brand(compact: compact)
             ForEach(Array(groups.enumerated()), id: \.offset) { index, group in

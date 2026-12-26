@@ -86,6 +86,9 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     private let bootID: () -> String
     private let calendar: Calendar
     private let runsTimers: Bool
+    /// New interface (« Limite de luminosité »): a free lock and a free range are a ceiling, a darker screen stays darker.
+    /// A protection stamped `limit` is one too; every other protected brightness keeps its exact level until its end.
+    private let limitsBrightness: () -> Bool
     private let globalPasswordAvailable: @MainActor () -> Bool
     private let checkGlobalPassword: @MainActor (String) -> BlockingPasswordResult
     private let profileAvailable: @MainActor (UUID) -> Bool
@@ -105,6 +108,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
          clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent,
          continuous: @escaping () -> Double = BlockingClock.continuous, boot: @escaping () -> String = BlockingClock.bootID,
          brightness: DisplayBrightnessDriving = NoDisplayBrightness(),
+         limitsBrightness: @escaping () -> Bool = { GoalongNewInterface.current },
          hasPassword: @escaping @MainActor () -> Bool = { BlockingRuntime.shared.controller?.hasPassword ?? false },
          verifyPassword: @escaping @MainActor (String) -> BlockingPasswordResult = {
              BlockingRuntime.shared.controller?.verifyRedScreenPassword($0)
@@ -117,6 +121,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
          }) throws {
         self.store = store; self.gamma = gamma; self.runsTimers = runsTimers
         self.clock = clock; self.calendar = calendar; self.continuous = continuous; self.bootID = boot
+        self.limitsBrightness = limitsBrightness
         self.globalPasswordAvailable = hasPassword; self.checkGlobalPassword = verifyPassword
         self.profileAvailable = profileAvailable; self.checkProfilePassword = verifyProfilePassword
         self.brightnessDriver = brightness; self.enforcer = BrightnessEnforcer(driver: brightness, runsTimer: runsTimers)
@@ -250,6 +255,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             for range in ranges.program.ranges where range.startMinute == 0 && range.endMinute == 1_440 { ranges.disabled.insert(range.id) }
             ranges.fullDayPaused = true; changed = true
         }
+        // The new interface has its own switch for the lock: it stays what it is, on or off, at every start.
+        guard !limitsBrightness() else { return changed }
         // Only a lock that was never protected moves: a protected one (even past its wall end, the continuous clock
         // decides) stays in « En cours » with its stop, and moves at a later launch once it is free.
         if let lock = ranges.brightnessLock, lock.effectiveLock == .free || lock.end == nil,
@@ -266,6 +273,17 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     /// ⌃⌥⌘R, « Rétablir les couleurs ».
     @discardableResult func emergencyOff() -> RedScreenGuardResult { guardWeakening(.emergency) }
     @discardableResult func pause() -> RedScreenGuardResult { guardWeakening(.pause) }
+    /// ⌃⌥⌘R. New interface: the colors come back at once and the red starts again 15 minutes later. A protected range
+    /// refuses it as before.
+    @discardableResult func shortcutPressed() -> RedScreenGuardResult {
+        guard limitsBrightness() else { return emergencyOff() }
+        refreshWindows(clock())
+        // Nothing to pause: the colors are only put back.
+        guard preferences.mode == .on || !windows.isEmpty else { gamma.restore(); evaluate(); return .applied }
+        let result = guardWeakening(.pause)
+        if result == .applied { gamma.restore(); saveNow() }
+        return result
+    }
     func resume() { update { $0.pauseUntil = nil } }
     /// The intensity command (CLI). During a range, below the range's intensity is a weakening; at or above it the range is
     /// strengthened until its end.
@@ -301,6 +319,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         switch action {
         case .intensity(let value): relevant = relevant.filter { $0.intensity > value + 0.0001 }
         case .pause: relevant = relevant.filter(\.isProtected)
+        // New interface: the red switch does not stop a free rule that only limits the brightness.
+        case .manualOff where limitsBrightness(): relevant = relevant.filter { $0.isProtected || $0.intensity > 0 }
         default: break
         }
         if let strong = RedScreenRules.strongest(relevant) {
@@ -470,7 +490,9 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             if let target, level > target + BrightnessLockRules.tolerance {
                 notices.append("La luminosité est bloquée à \(GoalongUIFormat.percent(target * 100)) : l’aperçu ne monte pas plus haut.")
             }
-            shownBrightness = min(target ?? level, level)
+            // A ceiling never brightens the screen, so its preview does not either.
+            let before = limitsBrightness() ? previewBrightnessBefore?.values.max() ?? 1 : 1
+            shownBrightness = min(target ?? level, level, before)
         }
         let notice = notices.isEmpty ? nil : notices.joined(separator: " ")
         if previewNotice != notice { previewNotice = notice }
@@ -535,8 +557,20 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         }
         if brightnessNotice != notice { brightnessNotice = notice }
         if notice != nil { objectWillChange.send(); return .applied }
+        let old = lock.level
         lock.level = wanted
-        return (try? setBrightnessLock(lock)) ?? .applied
+        let result = (try? setBrightnessLock(lock)) ?? .applied
+        if limitsBrightness(), result == .applied, wanted > old, preview?.brightness == nil { followLimit(from: old) }
+        return result
+    }
+
+    /// The ceiling went up: a screen that was held at the old one follows it, a darker one stays where it is.
+    private func followLimit(from old: Double) {
+        guard let target = brightnessTarget, target > old else { return }
+        for display in brightnessDisplays where display.controllable {
+            guard let level = brightnessDriver.brightness(of: display.id), abs(level - old) <= 0.02 else { continue }
+            _ = brightnessDriver.setBrightness(target, of: display.id)
+        }
     }
 
     /// The page's stop of a protected brightness lock: text or password, then the waiting change (or the protection ends).
@@ -668,7 +702,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         ranges.holds[id] = RedScreenProgram.Hold(end: end, lock: lock, intensity: min(1, max(0, intensity.isFinite ? intensity : 1)),
                                                  deadline: continuous() + length, boot: bootID(),
                                                  brightness: brightness.map(BrightnessLockRules.clamp),
-                                                 passwordProfileID: lock == .password ? passwordProfileID : nil)
+                                                 passwordProfileID: lock == .password ? passwordProfileID : nil,
+                                                 limit: limitsBrightness() ? true : nil)
         errorMessage = nil; saveRangesNow(); evaluate()
         return id
     }
@@ -843,7 +878,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         for window in windows where window.isProtected {
             let held = value.holds[window.rangeID]
             var merged = held ?? RedScreenProgram.Hold(end: window.end, lock: window.lock, intensity: window.intensity, brightness: window.brightness,
-                                                       passwordProfileID: window.passwordProfileID)
+                                                       passwordProfileID: window.passwordProfileID, limit: limitsBrightness() ? true : nil)
             // A held « Mot de passe » keeps its password; a window that hardens to it brings its own.
             if window.lock == .password, merged.lock != .password { merged.passwordProfileID = window.passwordProfileID }
             merged.lock = [window.lock, merged.lock].max { $0.strength < $1.strength }!
@@ -904,6 +939,11 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         var active: Bool { manual || rangeIntensity != nil }
         var intensity: Double
     }
+    /// Whether the held brightness is a ceiling. A protected one that began before the new interface stays exact.
+    func brightnessIsLimit(_ value: RedScreenProgram, shown: [RedScreenWindow]) -> Bool {
+        limitsBrightness() && brightnessProtection == nil
+            && !shown.contains { $0.isProtected && $0.brightness != nil && value.holds[$0.rangeID]?.limit != true }
+    }
     func verdict(_ value: RedScreenProgram, windows: [RedScreenWindow], at now: Date) -> Verdict {
         let paused = preferences.pauseUntil.map { $0 > now } ?? false
         let manual = preferences.mode == .on && !paused
@@ -956,7 +996,12 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         active = verdict.active
         appliedIntensity = verdict.intensity
         let screen = previewed(target: target)
-        enforcer.update(target: screen.brightness, displays: brightnessDisplays.filter(\.controllable).map(\.id))
+        let ceiling = preview?.brightness == nil && brightnessIsLimit(ranges, shown: verdict.shown)
+        if ceiling, let target = screen.brightness, let before = previewBrightnessBefore {
+            // The preview may have darkened a screen that the ceiling leaves alone.
+            for (id, level) in before { _ = brightnessDriver.setBrightness(min(level, target), of: id) }
+        }
+        enforcer.update(target: screen.brightness, displays: brightnessDisplays.filter(\.controllable).map(\.id), ceiling: ceiling)
         if screen.brightness == nil, preview?.brightness == nil, let before = previewBrightnessBefore {
             // Nothing holds the screens after the preview: they go back to where they were.
             for (id, level) in before { _ = brightnessDriver.setBrightness(level, of: id) }
@@ -1050,7 +1095,10 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         for (center, token) in observers { center.removeObserver(token) }; observers = []
         dropPreview()
         if let before = previewBrightnessBefore {
-            for (id, level) in before { _ = brightnessDriver.setBrightness(brightnessTarget ?? level, of: id) }
+            let ceiling = brightnessIsLimit(ranges, shown: windows)
+            for (id, level) in before {
+                _ = brightnessDriver.setBrightness(brightnessTarget.map { ceiling ? min($0, level) : $0 } ?? level, of: id)
+            }
             previewBrightnessBefore = nil; store.savePreviewBrightness(nil)
         }
         enforcer.stop(); saveNow(); gamma.restore(); active = false; gamma.onError = nil; gamma.onDisplays = nil; stateChanged = nil

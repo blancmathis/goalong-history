@@ -336,10 +336,10 @@ extension Notification.Name {
         guard let name = GoalongWorkClassification.cleanTask(new), name != old else { return nil }
         if name.localizedCaseInsensitiveCompare(old) != .orderedSame {
             guard let committed = committedTasks() else {
-                return tu("Les engagements Concentration n’ont pas pu être lus : l’un d’eux suit peut-être « \(old) » par son nom. Réessayez plus tard ; si le message revient, supprimez les données Concentration (Réglages › Modules) ; cela efface aussi les engagements, leurs enjeux et les séances. Renommez ensuite la tâche.")
+                return tu(old) { "Les engagements Concentration n’ont pas pu être lus : l’un d’eux suit peut-être « \($0) » par son nom. Réessayez plus tard ; si le message revient, supprimez les données Concentration (Réglages › Modules) ; cela efface aussi les engagements, leurs enjeux et les séances. Renommez ensuite la tâche." }
             }
             if committed.contains(where: { $0.localizedCaseInsensitiveCompare(old) == .orderedSame }) {
-                return tu("« \(old) » a un engagement Concentration en cours, qui suit la tâche par son nom. Renommez-la une fois l’engagement réglé.")
+                return tu(old) { "« \($0) » a un engagement Concentration en cours, qui suit la tâche par son nom. Renommez-la une fois l’engagement réglé." }
             }
         }
         for (key, entry) in document.entries where entry.task?.localizedCaseInsensitiveCompare(old) == .orderedSame { document.entries[key]?.task = name }

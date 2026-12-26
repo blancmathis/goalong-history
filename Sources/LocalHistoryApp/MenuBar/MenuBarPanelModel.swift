@@ -481,7 +481,7 @@ import LocalHistoryCore
         }
         do {
             if let id = dayAction?.itemID { try controller.startPlannedItem(id, mode: mode) }
-            else { try controller.startSession(intent: "Concentration", mode: mode) }
+            else { try controller.startSession(intent: "Concentration", mode: mode, ambiance: SoundsWithSessions.isOn) }
         }
         catch { controller.error = String(describing: error); onOpenSection(.concentration) }
         refreshFocus()

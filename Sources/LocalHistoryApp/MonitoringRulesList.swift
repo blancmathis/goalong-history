@@ -238,7 +238,7 @@
                     return MonitoringState(
                         enabled: false,
                         editable: false,
-                        help: tu("Exclu par la règle « \(parent) » : modifiez-la dans Réglages.")
+                        help: tu(parent) { "Exclu par la règle « \($0) » : modifiez-la dans Réglages." }
                     )
                 }
                 return MonitoringState(

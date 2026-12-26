@@ -140,7 +140,7 @@ import LocalHistoryCore
             alert.runModal()
             return false
         case .typing(let text):
-            alert.informativeText = tu("Une surveillance « \(BlockLock.typing.title) » est en cours. Recopiez ce texte pour continuer :\n\n\(text)")
+            alert.informativeText = tu("Une surveillance « \(BlockLock.typing.title) » est en cours. Recopiez ce texte pour continuer :") + "\n\n\(text)"
             field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
         case .password:
             alert.informativeText = tu("Une surveillance « \(BlockLock.password.title) » est en cours. Entrez le mot de passe de blocage pour continuer.")

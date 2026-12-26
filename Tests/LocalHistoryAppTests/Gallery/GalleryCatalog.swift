@@ -11,7 +11,7 @@ import SwiftUI
         entries += accountEntries + previewEntries + agentEntries + agendaEntries + activityDetailEntries
         entries += conversationEntries + supportRequestEntries + healthImportEntries
         entries += blocagesEntries + activityStateEntries + homeEntries + blocageNewEntries + journalEntries
-        entries += settingsNewEntries
+        entries += settingsNewEntries + screenEntries + soundEntries
         return entries + newLookEntries(of: entries)
     }
 

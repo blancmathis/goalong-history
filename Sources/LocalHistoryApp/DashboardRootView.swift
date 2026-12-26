@@ -137,7 +137,7 @@
             case .history:
                 UnifiedHistoryPage(model: model)
             case .braise where GoalongNewInterface.current:
-                BraisePage()
+                ScreenPage()
             case .concentration, .distractions, .blocking, .braise, .monitoring:
                 BlocagesPage(model: model)
             case .activity:
@@ -168,7 +168,7 @@
                 PhoneLinkPage()
                     .safeAreaInset(edge: .top, spacing: 0) { secondaryReturnBar }
             case .ambiance:
-                AmbiancePage(model: model)
+                if GoalongNewInterface.current { SoundsPage(model: model) } else { AmbiancePage(model: model) }
             case .settings, .work:
                 SettingsPage(model: model)
             }

@@ -31,22 +31,23 @@ enum SettingsRow: String, CaseIterable {
     case recording, typing, windowTitles, browserURLs, exclusions, idle, sources, details, privacy
     case together, chatGPT, jev
     case definition, start, plan, commitments, past, surveillance, words, level, browsers, passwords, redSafety, modules
-    case guidance, motion, newInterface, keyboard
+    case guidance, motion, newInterface
     case exportActivity, signedFile, health, dayFile, dataFolder
-    case permissions, updates, automaticUpdates, retention, storage, welcome, login, background, account
+    case permissions, updates, automaticUpdates, retention, storage, soundFiles, welcome, login, background, account
     case phone
 
     /// Nil = always on the page: « Apparence » and « Téléphone ».
     var fold: SettingsFold? {
         switch self {
         case .appearance, .phone: return nil
-        case .sounds, .screen: return .extras
         case .recording, .typing, .windowTitles, .browserURLs, .exclusions, .idle, .sources, .details, .privacy: return .records
         case .together, .chatGPT, .jev: return .leaves
         case .definition, .start, .plan, .commitments, .past, .surveillance, .words, .level, .browsers, .passwords, .redSafety, .modules: return .work
-        case .guidance, .motion, .newInterface, .keyboard: return .comfort
+        case .guidance, .motion, .newInterface: return .comfort
         case .exportActivity, .signedFile, .health, .dayFile, .dataFolder: return .data
-        case .permissions, .updates, .automaticUpdates, .retention, .storage, .welcome, .login, .background, .account: return .mac
+        case .permissions, .updates, .automaticUpdates, .retention, .storage, .soundFiles, .welcome, .login, .background, .account: return .mac
+        // « Pages en plus » : the lines of `ExtraPage.all`.
+        default: return .extras
         }
     }
 
@@ -62,8 +63,6 @@ enum SettingsRow: String, CaseIterable {
     var title: String {
         switch self {
         case .appearance: return "Apparence"
-        case .sounds: return "Sons"
-        case .screen: return "Écran"
         case .recording: return "Enregistrement"
         case .typing: return "Activité au clavier"
         case .windowTitles: return "Titres des fenêtres"
@@ -83,7 +82,6 @@ enum SettingsRow: String, CaseIterable {
         case .guidance: return "Tes consignes"
         case .motion: return "Animations"
         case .newInterface: return "Nouvelle interface"
-        case .keyboard: return "Lumière du clavier"
         case .exportActivity: return "Exporter l’activité"
         case .signedFile: return "Fichier signé"
         case .health: return "Apple Santé"
@@ -94,11 +92,13 @@ enum SettingsRow: String, CaseIterable {
         case .automaticUpdates: return "Rechercher automatiquement"
         case .retention: return "Conserver l’historique"
         case .storage: return "Stockage sur ce Mac"
+        case .soundFiles: return "Sons téléchargés"
         case .welcome: return "Premier lancement"
         case .login: return "Ouvrir à la connexion"
         case .background: return "Garder Goalong actif en arrière-plan"
         case .account: return "Compte et outils"
         case .phone: return "Téléphone"
+        default: return ExtraPage.of(self)?.title ?? ""
         }
     }
 
@@ -106,8 +106,6 @@ enum SettingsRow: String, CaseIterable {
     var words: String {
         switch self {
         case .appearance: return "thème clair sombre nuit mode couleurs affichage comme le mac système"
-        case .sounds: return "module musique ambiance son page menu"
-        case .screen: return "module lumière rouge luminosité rétroéclairage filtre braise page menu"
         case .recording: return "enregistrer mon activité suivi tout suspendre reprendre réparer pause arrêter éteindre activer activité sensible confidentiel historique"
         case .typing: return "frappe clavier rythme touches texte"
         case .windowTitles: return "titre fenêtre document fichier"
@@ -130,12 +128,11 @@ enum SettingsRow: String, CaseIterable {
         case .level: return "protection garde service relance fermeture forcée contournable difficulté désinstaller"
         case .browsers: return "safari chrome arc firefox navigateur sites bloqués"
         case .passwords: return "mot de passe changer supprimer choisir verrou"
-        case .redSafety: return "écran rouge secours raccourci urgence ouverture de session"
+        case .redSafety: return "écran rouge secours raccourci urgence ouverture de session filtre luminosité du filtre"
         case .modules: return "module modules allumer éteindre désactiver garde-fous guide de la journée coach supprimer données des séances"
         case .guidance: return "consignes bilan personnaliser prompt ton omettre écrire agent"
         case .motion: return "mouvement réduire transitions affichage"
         case .newInterface: return "ancienne interface revenir accueil menu affichage"
-        case .keyboard: return "clavier luminosité rétroéclairage maximum touches heures nuit plages horaires"
         case .exportActivity: return "export exporter csv tableur excel numbers totaux apps sites"
         case .signedFile: return "export signature signé vérifiable partager preuve transmettre"
         case .health: return "santé sommeil importer récupération"
@@ -146,19 +143,22 @@ enum SettingsRow: String, CaseIterable {
         case .automaticUpdates: return "mise à jour automatique vérification"
         case .retention: return "conservation modifier garder durée mois ancien effacer automatiquement supprimer preuves type de donnée"
         case .storage: return "espace disque libre partie effacer supprimer vider historique mémoire place taille"
+        case .soundFiles: return "musique son ambiance paquet télécharger supprimer effacer espace disque place taille orchestre textures micro"
         case .welcome: return "revoir le démarrage prise en main présentation premiers pas tutoriel recommencer accueil"
         case .login: return "démarrage démarrer ouvrir goalong ouverture de session login automatique"
         case .background: return "arrière-plan quitter fermer fenêtre actif interruption"
         case .account: return "mon compte relier déconnecter signaler un problème bug aide support rapport cli terminal agents commandes diagnostics preuves journaux heure du problème fichier de configuration json mode développeur outils avancé"
         case .phone: return "iphone android mobile jumeler appairer"
+        default: return ExtraPage.of(self)?.words ?? ""
         }
     }
 
     /// While config.json is unreadable, nothing may be saved over it: these lines never write it.
     var worksWithUnreadableConfig: Bool {
         switch self {
-        case .appearance, .phone, .recording, .jev, .motion, .newInterface, .keyboard, .updates, .login, .background, .account: return true
+        case .appearance, .phone, .recording, .jev, .motion, .newInterface, .updates, .soundFiles, .login, .background, .account: return true
         case .modules: return false
+        case _ where fold == .extras: if case .key? = ExtraPage.of(self)?.choice { return true } else { return false }
         default: return fold == .work
         }
     }
@@ -201,7 +201,7 @@ enum SettingsSheet: Identifiable, Equatable {
     case pause, exclusions, sources, details, privacy
     case together, chatGPT, analysis(tab: Int), shareReport, siteRequest
     case definition, modules, work(SettingsWorkPart)
-    case guidance, keyboard
+    case guidance
     case export, health
     case permissions, access, keep(days: Int), retentionByType, deletion, account, tools
 

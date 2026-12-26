@@ -56,7 +56,7 @@ extension GalleryCatalog {
         let sheets: [(String, SettingsSheet, CGFloat)] = [
             ("pause", .pause, 440), ("exclusions", .exclusions, 620), ("sources", .sources, 560), ("details", .details, 520), ("confidentialite", .privacy, 480),
             ("together", .together, 620), ("chatgpt", .chatGPT, 620), ("definition", .definition, 760), ("modules", .modules, 620), ("consignes", .guidance, 440),
-            ("clavier", .keyboard, 480), ("export", .export, 440), ("autorisations", .permissions, 560), ("trois-mois", .keep(days: 90), 440), ("effacer", .deletion, 440),
+            ("export", .export, 440), ("autorisations", .permissions, 560), ("trois-mois", .keep(days: 90), 440), ("effacer", .deletion, 440),
             ("compte", .account, 560), ("outils", .tools, 560), ("demande-du-site", .siteRequest, 700),
         ]
         entries += sheets.map { id, sheet, width in
