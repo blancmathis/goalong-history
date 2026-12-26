@@ -11,6 +11,8 @@ struct HomePage: View {
     @ObservedObject private var navigationStore: DashboardNavigation
     @ObservedObject private var work = GoalongWorkStore.shared
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
+    @ObservedObject private var habits = HabitsCenter.current
+    @State private var scoreIsOpen = false
     @StateObject private var home: HomeModel
     @StateObject private var workStates = GoalongWorkStateModel()
     @State private var period: HomePeriod
@@ -51,8 +53,9 @@ struct HomePage: View {
             if home.today?.sessionRuns == true { HomeTheme.limeBand.frame(height: 3).accessibilityHidden(true) }
         }
         .sheet(isPresented: $classifying) { GoalongWorkClarifySheet(states: workStates).goalongControls().goalongDismissOnOutsideClick() }
+        .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
         .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
-        .onAppearWhenShown { followDay(); home.tick() }
+        .onAppearWhenShown { followDay(); home.tick(); habits.refresh() }
         .taskWhenShown(id: request) {
             let request = request
             guard request.permitsLoading else { return }
@@ -69,7 +72,7 @@ struct HomePage: View {
         .taskWhenShown(id: "\(day)|\(period.rawValue)|\(home.summary?.toClassify != nil)|\(work.revision)") {
             if home.summary?.toClassify != nil { workStates.load(day: day.start(), period: period.rawValue) }
         }
-        .onChange(of: work.verdicts) { _ in revision += 1 }
+        .onChange(of: work.verdicts) { _ in revision += 1; habits.refresh() }
         .onChange(of: runtimeStore.dashboardIsVisible) { visible in if visible { refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
             if navigationStore.selectedSection == .home { refresh() }
@@ -85,12 +88,13 @@ struct HomePage: View {
             guard runtimeStore.dashboardIsVisible, !home.analytics.busy,
                   Date().throttleElapsed(since: lastAutomaticRefresh) >= max(30, lastReadSeconds * 10) else { return }
             lastAutomaticRefresh = Date()
+            habits.refresh()
             revision += 1
         }
-        .onDisappear { classifying = false }
+        .onDisappear { classifying = false; scoreIsOpen = false }
     }
 
-    private func refresh() { followDay(); home.tick(); revision += 1 }
+    private func refresh() { followDay(); home.tick(); habits.refresh(); revision += 1 }
     /// The page is always about today.
     private func followDay() {
         let today = GoalongCalendarDay(GoalongToday.now)
@@ -114,8 +118,9 @@ struct HomePage: View {
                               onAction: home.perform, onFinish: home.finish, onReplan: home.replan,
                               onPlan: { home.openPlan(); model.selectSection(.concentration) },
                               onTomorrow: { model.openWorkFold(.plan) },
-                              onBlocks: { model.selectSection(.blocking) })
-            }
+                              onBlocks: { model.selectSection(.blocking) },
+                              pills: habitPills(layout))
+            } else if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
             if !home.limits.isEmpty {
                 HomeLimitsCard(values: home.limits, columns: layout.limitColumns) { model.selectSection(.blocking) }
             }
@@ -148,19 +153,36 @@ struct HomePage: View {
     }
 
     @ViewBuilder private func timeRow(_ layout: HomeLayout) -> some View {
-        let time = HomeTimeCard(summary: home.summary, period: period, series: home.series, paused: home.paused, error: home.readError,
+        let hasHabits = !habits.habits.isEmpty, days = habits.digest.series
+        let score = habits.digest.value(period)
+        // With habits, the series and the score are theirs, and their card takes the place of the commitments.
+        let series = hasHabits ? (days > 0 ? FrenchCount.count(days, "jour", "jours") : nil) : home.series
+        let time = HomeTimeCard(summary: home.summary, period: period, series: series,
+                                score: hasHabits ? HomeScoreRow(value: score, period: period) { scoreIsOpen = true } : nil, paused: home.paused, error: home.readError,
                                 chartHeight: layout.isWide ? 150 : 136) { date in
             model.selectDay(date)
             model.selectSection(.history)
         }
         let commitments = HomeCommitmentsCard(values: home.commitments) { model.openWorkFold(.commitments) }
-        if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
+        if hasHabits {
+            if layout.isWide {
+                HStack(alignment: .top, spacing: 20) {
+                    time
+                    HomeHabitsCard(center: habits) { model.selectSection(.habits) }.frame(width: 264)
+                }.fixedSize(horizontal: false, vertical: true)
+            } else { time.fixedSize(horizontal: false, vertical: true) }
+        } else if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
             HStack(alignment: .top, spacing: 20) { time; commitments.frame(width: 264) }.fixedSize(horizontal: false, vertical: true)
         } else {
             time.fixedSize(horizontal: false, vertical: true)
             HomeCommitmentsCard(values: home.commitments, spread: true) { model.openWorkFold(.commitments) }
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// Under 1 240 pt the habits have no card: the ones of today are a line of the card « Aujourd’hui ».
+    private func habitPills(_ layout: HomeLayout) -> HomeHabitPills? {
+        layout.isWide || HomeHabitPills.shown(habits.rules).isEmpty ? nil : HomeHabitPills(center: habits) { model.selectSection(.habits) }
     }
 
     /// The questions of the existing classification; without a question (all of it waits for the next pass), Activité.

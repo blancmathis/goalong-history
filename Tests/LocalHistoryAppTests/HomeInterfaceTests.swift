@@ -171,13 +171,13 @@ import XCTest
 
     func testTheMenuListsOnlyPagesThatExist() {
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance]),
-                       [[.home, .blocking, .history], [.ambiance, .braise]])
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: []), [[.home, .blocking, .history], [.braise]])
+                       [[.home, .habits, .blocking, .history], [.ambiance, .braise]])
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: []), [[.home, .habits, .blocking, .history], [.braise]])
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], showing: .ambiance).last, [.ambiance, .braise],
                        "the open page of a module turned off keeps its entry")
         use(newInterface: true)
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance]).flatMap { $0 }.map(\.simpleTitle),
-                       ["Accueil", "Blocage", "Journal", "Sons", "Écran"])
+                       ["Accueil", "Habitudes", "Blocage", "Journal", "Sons", "Écran"])
     }
 
     func testEcranRougeLightsItsOwnEntry() {

@@ -1,0 +1,230 @@
+#if os(macOS)
+import Combine
+import Foundation
+import LocalHistoryCore
+
+/// The habits of the person: the file, what Goalong measured for them, and the figures of Accueil. One for the whole app.
+@MainActor final class HabitsCenter: ObservableObject {
+    /// What Accueil shows; made once per change, not at each redraw.
+    struct Digest: Equatable {
+        var done = 0, due = 0
+        var today: HabitScore?
+        var week: Int?
+        var month: Int?
+        var series = 0
+
+        func value(_ period: HomePeriod) -> Int? { period == .today ? today?.total : period == .week ? week : month }
+    }
+    /// What one day gives to the measured habits; nil where Goalong saw nothing.
+    struct Reading: Equatable, Sendable {
+        var work: HabitMeasures.Amount?
+        var sessions: HabitMeasures.Amount?
+    }
+    typealias Reader = @Sendable (HabitDay, GoalongWorkVerdicts) async -> Reading
+
+    static let shared = HabitsCenter(store: .standard(folder: "Habits", name: "habits"), reader: HabitsCenter.measured)
+    /// Read by every view: the gallery puts its own here.
+    static var current: HabitsCenter {
+        #if DEBUG
+        if let gallery { return gallery }
+        #endif
+        return shared
+    }
+    #if DEBUG
+    static var gallery: HabitsCenter?
+    #endif
+
+    /// 30 little squares of the editor, and the 28 days of the score.
+    nonisolated static let window = 35
+
+    @Published private(set) var rules: HabitRules
+    @Published private(set) var digest = Digest()
+    /// The file was damaged, or cannot be written: said at the top of the page.
+    @Published private(set) var notice: String?
+    @Published var undo: PageUndo?
+    /// True while the file belongs to a later version, or could not be read: nothing is written.
+    private(set) var isReadOnly = false
+
+    var book: HabitBook { rules.book }
+    var habits: [Habit] { rules.book.habits }
+    struct GoalChoice: Identifiable, Equatable { let id: UUID; let name: String }
+    /// The goals a habit can serve; empty, the row « Utile pour » is not drawn.
+    @Published var goalChoices: [GoalChoice] = []
+    /// The goals of the side « Santé » (the page Objectifs tells them).
+    var healthGoals: Set<UUID> = [] { didSet { if healthGoals != oldValue { publish(book: book) } } }
+
+    private let store: PageFileStore<HabitBook>
+    private let reader: Reader?
+    private let clock: () -> Date
+    private var measures: HabitMeasures
+    private var readings: [HabitDay: Reading] = [:]
+    private var verdicts: GoalongWorkVerdicts?
+    private var reading: Task<Void, Never>?
+    private var again = false
+
+    init(store: PageFileStore<HabitBook>, reader: Reader? = nil, measures: HabitMeasures = HabitMeasures(),
+         clock: @escaping () -> Date = { GoalongToday.now }) {
+        self.store = store; self.reader = reader; self.clock = clock; self.measures = measures
+        var book = HabitBook()
+        do {
+            let loaded = try store.load()
+            book = loaded.book
+            switch loaded.origin {
+            case .file, .none: break
+            case .previous: notice = "Le fichier de tes habitudes était abîmé. Voici la copie d’avant ; l’autre est gardée à côté."
+            case .lost: notice = "Le fichier de tes habitudes était abîmé. Il est gardé à côté, et la page repart de zéro."
+            }
+        } catch {
+            isReadOnly = true
+            notice = error as? PageFileStore<HabitBook>.Failure == .newer
+                ? "Tes habitudes ont été écrites par une version plus récente de Goalong. Mets Goalong à jour pour les voir."
+                : "Goalong n’a pas pu lire tes habitudes. Le fichier n’a pas été touché."
+        }
+        rules = HabitRules(book: book, measures: measures, today: HabitDay(clock()))
+        publish(book: book)
+    }
+
+    func isHealth(_ habit: Habit) -> Bool { !habit.goalIDs.isEmpty && habit.goalIDs.allSatisfy(healthGoals.contains) }
+
+    private func publish(book: HabitBook) {
+        let next = HabitRules(book: book, measures: measures, today: HabitDay(clock()))
+        rules = next
+        var value = Digest()
+        (value.done, value.due) = next.day
+        value.today = next.score(next.today, isHealth: isHealth)
+        value.week = next.mean(days: 7, isHealth: isHealth)
+        value.month = next.mean(days: 28, isHealth: isHealth)
+        value.series = next.series
+        if digest != value { digest = value }
+    }
+
+    // MARK: Writing
+
+    /// False: nothing was saved, and the page says it.
+    @discardableResult func change(_ edit: (inout HabitBook) -> Void) -> Bool {
+        guard !isReadOnly else { return false }
+        var next = book
+        edit(&next)
+        guard next != book else { return true }
+        do { try store.save(next) } catch {
+            notice = "Goalong n’a pas pu enregistrer ce changement. Rien n’a été perdu ; réessaie."
+            return false
+        }
+        if notice?.hasPrefix("Goalong n’a pas pu enregistrer") == true { notice = nil }
+        publish(book: next)
+        refresh()
+        return true
+    }
+
+    /// A new habit, or a changed one. A new target starts today: the days before keep the old one.
+    @discardableResult func save(_ habit: Habit) -> Bool {
+        change { book in
+            if let index = book.habits.firstIndex(where: { $0.id == habit.id }) { book.habits[index] = habit } else { book.habits.append(habit) }
+        }
+    }
+
+    func toggle(_ id: UUID) {
+        let today = HabitDay(clock())
+        guard let habit = habits.first(where: { $0.id == id }), habit.kind == .simple else { return }
+        change { $0.set(id, on: today, done: !$0.ticks(id).contains(today)) }
+    }
+
+    func delete(_ id: UUID) {
+        guard let index = habits.firstIndex(where: { $0.id == id }) else { return }
+        let habit = habits[index], checks = book.checks[id.uuidString]
+        guard change({ book in
+            book.habits.remove(at: index)
+            book.checks[id.uuidString] = nil
+            book.refused[id.uuidString] = nil
+        }) else { return }
+        undo = PageUndo(text: "« \(habit.name) » : supprimée.") { [weak self] in
+            self?.change { book in
+                guard !book.habits.contains(where: { $0.id == id }) else { return }
+                book.habits.insert(habit, at: min(index, book.habits.count))
+                book.checks[id.uuidString] = checks
+            }
+        }
+    }
+
+    func refuseAdvice(_ id: UUID) {
+        let today = HabitDay(clock())
+        change { $0.refused[id.uuidString] = today }
+    }
+    func lower(_ id: UUID, to minutes: Int) {
+        let today = HabitDay(clock())
+        change { book in
+            guard let index = book.habits.firstIndex(where: { $0.id == id }) else { return }
+            var target = book.habits[index].target
+            target.minutes = minutes; target.from = today
+            book.habits[index].aim(target)
+        }
+    }
+
+    /// A habit that is ticked, every day. The same name twice is one habit.
+    func createSimple(name: String, moment: String) -> Bool {
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
+        guard !name.isEmpty, !isReadOnly else { return false }
+        if habits.contains(where: { $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) { return true }
+        return save(.simple(name, anchor: String(moment.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)), from: HabitDay(clock())))
+    }
+
+    // MARK: Measures
+
+    /// Days being read (the gallery waits for them).
+    private(set) static var inFlight = 0
+
+    /// The minutes move with the clock, the day changes at midnight. Reads today again; a finished day only once.
+    func refresh(force: Bool = false) {
+        let today = HabitDay(clock())
+        if rules.today != today { readings = [:]; publish(book: book) }
+        if force { readings = [:] }
+        guard let reader, habits.contains(where: { $0.kind != .simple }) else { return }
+        guard reading == nil else { again = again || force; return }
+        let work = GoalongWorkStore.shared, verdicts = work.verdicts
+        if self.verdicts != verdicts { readings = [:]; self.verdicts = verdicts }
+        guard !GoalongGlobalPause.load().blocksActivity else { return }
+        let hasDefinition = work.definition.hasWorkCriteria, first = today - (Self.window - 1)
+        let missing = (0..<Self.window).map { today - $0 }.filter { $0 == today || readings[$0] == nil }
+        Self.inFlight += 1
+        reading = Task { [weak self] in
+            for day in missing {
+                let value = await reader(day, verdicts)
+                guard let self else { break }
+                self.readings[day] = value
+            }
+            Self.inFlight -= 1
+            guard let self else { return }
+            self.reading = nil
+            var next = HabitMeasures(first: first, isLoaded: true)
+            for (day, value) in self.readings where day >= first { next.work[day] = value.work; next.sessions[day] = value.sessions }
+            next.needsDefinition = !hasDefinition && !next.work.values.contains { $0.value > 0 }
+            if next != self.measures { self.measures = next; self.publish(book: self.book) }
+            if self.again { self.again = false; self.refresh(force: true) }
+        }
+    }
+
+    /// The real reading: the same day as Accueil and Tendances, and the sessions of Concentration.
+    private static let measured: Reader = { day, verdicts in
+        let start = day.start()
+        guard let value = try? await GoalongAnalyticsReader.shared.focusDay(start, verdicts: verdicts) else { return Reading() }
+        return await Task.detached(priority: .utility) {
+            reading(value, sessions: try? FocusStore.standard.sessions(day.key), now: GoalongToday.now)
+        }.value
+    }
+
+    /// Not measured: no reading of that day, or a day with neither activity nor pause. Then no session is not « zero ».
+    nonisolated static func reading(_ day: GoalongLocalAnalytics.Day, sessions: [FocusSession]?, now: Date) -> Reading {
+        let isMeasured = day.state == .ready && (day.activeSeconds > 0 || day.seconds(.idle) > 0)
+        var value = Reading()
+        if isMeasured {
+            let unseen = day.segments.filter { !FocusCommitmentRules.isKnown($0) }.reduce(0) { $0 + $1.seconds }
+            value.work = .init(value: (day.seconds(.work) / 60).rounded(.down), unseen: (unseen / 60).rounded(.up))
+        }
+        if let sessions {
+            let count = sessions.filter { FocusMeasurement.unionSeconds(FocusMeasurement.workIntervals($0, until: now)) >= 900 }.count
+            if count > 0 || isMeasured { value.sessions = .init(value: Double(count)) }
+        }
+        return value
+    }
+}
+#endif

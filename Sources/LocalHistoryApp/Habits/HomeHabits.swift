@@ -1,0 +1,254 @@
+#if os(macOS)
+import SwiftUI
+
+/// Right of the time card of Accueil: the habits of today, each with its week.
+struct HomeHabitsCard: View {
+    @ObservedObject var center: HabitsCenter
+    let onOpen: () -> Void
+    /// A few habits keep their place at the top; a full card shows as many as it can and leads to the page.
+    static let shown = 8
+
+    var body: some View {
+        let rules = center.rules, digest = center.digest, values = center.habits.prefix(Self.shown)
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: onOpen) {
+                HStack(spacing: 6) {
+                    Text("Habitudes").homeText(14, .semibold, tracking: -0.1, HomeTheme.ink)
+                    Spacer(minLength: 0)
+                    if digest.due > 0 {
+                        Text("\(digest.done) sur \(digest.due) aujourd’hui").homeText(12, HomeTheme.muted).monospacedDigit().lineLimit(1)
+                    }
+                    HomeIcon(path: HomeIcons.chevron, size: 14, stroke: 2).foregroundStyle(HomeTheme.muted)
+                }.frame(height: 20)
+            }
+            .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityAddTraits(.isHeader)
+            .accessibilityHint("Ouvre Habitudes").accessibilityIdentifier("home-habits-open")
+            .padding(.bottom, 10)
+            VStack(alignment: .leading, spacing: values.count <= 5 ? 12 : 4) { ForEach(values) { row($0, rules) } }
+            if center.habits.count > Self.shown {
+                Button("Tout voir (\(center.habits.count))", action: onOpen).buttonStyle(HomeLinkButtonStyle()).padding(.top, 6)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 18).padding(.horizontal, 20).padding(.bottom, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).homeCard()
+        .accessibilityElement(children: .contain).accessibilityIdentifier("home-habits")
+    }
+
+    private func row(_ habit: Habit, _ rules: HabitRules) -> some View {
+        let tone = center.tone(habit)
+        return HStack(alignment: .top, spacing: 10) {
+            HabitCheckButton(habit: habit, rules: rules, tone: tone, size: 16) { center.toggle(habit.id) }.padding(.top, 1)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(habit.name).homeText(13, .medium, HomeTheme.active).lineLimit(2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if let note = Self.note(habit, rules) {
+                        Text(note.replacingOccurrences(of: " par semaine", with: " par\nsemaine")).homeText(12, HomeTheme.muted).monospacedDigit()
+                            .lineLimit(2).multilineTextAlignment(.trailing).layoutPriority(1).accessibilityLabel(note)
+                    }
+                }
+                HStack(spacing: 3) { ForEach(rules.today.week, id: \.self) { HabitDash(mark: rules.mark(habit, $0), tone: tone) } }
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 6).accessibilityElement(children: .contain)
+    }
+
+    /// « 5 h 25 / 6 h », « 11 / 12 par semaine », « ou 2 min ».
+    static func note(_ habit: Habit, _ rules: HabitRules) -> String? {
+        switch habit.kind {
+        case .simple: return habit.mini.isEmpty ? nil : "ou \(habit.mini)"
+        case .time:
+            guard rules.measures.isLoaded else { return nil }
+            if rules.measures.needsDefinition { return "À classer" }
+            guard rules.isDue(habit, rules.today) else { return "Repos" }
+            let aim = HabitText.minutes(rules.aim(habit, rules.today))
+            return "\(rules.measures.amount(.time, rules.today).map { HabitText.minutes($0.value) } ?? "–") / \(aim)"
+        case .count:
+            guard rules.measures.isLoaded else { return nil }
+            if habit.target.per == .day {
+                return "\(rules.measures.amount(.count, rules.today).map { HabitText.number($0.value) } ?? "–") / \(habit.target.times ?? 0)"
+            }
+            guard let total = rules.week(habit, of: rules.today) else { return "– / \(habit.target.times ?? 0) par semaine" }
+            return "\(HabitText.number(total.got)) / \(HabitText.number(total.aim)) par semaine"
+        }
+    }
+}
+
+/// One day of the week as a dash.
+private struct HabitDash: View {
+    let mark: HabitMark
+    let tone: Color
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 2, style: .continuous)
+        ZStack(alignment: .leading) {
+            switch mark {
+            case .done: shape.fill(tone)
+            case .part(let share):
+                shape.fill(HomeTheme.track)
+                GeometryReader { area in tone.frame(width: area.size.width * min(1, share)) }.clipShape(shape)
+            case .missed: shape.fill(HomeTheme.rest)
+            case .open: shape.strokeBorder(tone, lineWidth: 1.5)
+            case .ahead, .rest, .unmeasured: shape.fill(HomeTheme.track)
+            }
+        }
+        .frame(maxWidth: .infinity).frame(height: 5)
+    }
+}
+
+/// In a window under 1 240 pt: one line of pills in the card « Aujourd’hui ».
+struct HomeHabitPills: View {
+    @ObservedObject var center: HabitsCenter
+    let onOpen: () -> Void
+
+    /// The counts per week have no place in one day.
+    static func shown(_ rules: HabitRules) -> [Habit] { rules.book.habits.filter { $0.kind != .count && rules.isDue($0, rules.today) } }
+
+    var body: some View {
+        let rules = center.rules
+        HStack(alignment: .top, spacing: 14) {
+            Button(action: onOpen) { Text("Habitudes").homeText(13, .medium, HomeTheme.ink).frame(height: 26) }
+                .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityHint("Ouvre Habitudes")
+            BlockingFlow(spacing: 8) {
+                ForEach(Self.shown(rules)) { habit in pill(habit, rules) }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 9).accessibilityElement(children: .contain).accessibilityIdentifier("home-habit-pills")
+    }
+
+    private func pill(_ habit: Habit, _ rules: HabitRules) -> some View {
+        let state = rules.circle(habit), tone = center.tone(habit)
+        return Button { if habit.kind == .simple { center.toggle(habit.id) } else { onOpen() } } label: {
+            HStack(spacing: 6) {
+                HabitCircle(fraction: state.fraction, done: state.done, tone: tone, size: 14, quiet: state.quiet)
+                Text(habit.name).homeText(12, HomeTheme.active).lineLimit(1)
+            }
+            .padding(.leading, 7).padding(.trailing, 10).padding(.vertical, 5).frame(height: 26)
+            .overlay(Capsule().strokeBorder(HomeTheme.border, lineWidth: 1)).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).accessibilityLabel(habit.name).accessibilityValue(state.done ? "Fait aujourd’hui" : "Pas encore fait aujourd’hui")
+        .accessibilityHint(habit.kind == .simple ? "Coche ou décoche" : "Ouvre Habitudes")
+    }
+}
+
+// MARK: - Score
+
+/// At the top of the time card: « 81 /100 ———— Ta semaine → ».
+struct HomeScoreRow: View {
+    let value: Int?
+    let period: HomePeriod
+    let onOpen: () -> Void
+
+    static func title(_ period: HomePeriod) -> String {
+        switch period {
+        case .today: return "Ta journée"
+        case .week: return "Ta semaine"
+        case .month: return "Ton mois"
+        }
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 8) {
+                Circle().fill(HomeTheme.lime).frame(width: 10, height: 10)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(value.map(String.init) ?? "–").homeText(24, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
+                    Text("/100").homeText(14, HomeTheme.muted)
+                }.fixedSize()
+                HomeBar(fraction: Double(value ?? 0) / 100, height: 6).padding(.leading, 8)
+                HStack(spacing: 5) {
+                    Text(Self.title(period))
+                    HomeIcon(path: HomeIcons.arrow, size: 11, stroke: 2.2)
+                }
+                .homeText(12, HomeTheme.muted).fixedSize().frame(width: 100, alignment: .leading).padding(.leading, 8)
+            }.frame(height: 29)
+        }
+        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).frame(maxWidth: 560)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .accessibilityLabel("\(Self.title(period)) : \(value.map { "\($0) sur 100" } ?? "pas encore de score")")
+        .accessibilityHint("Ouvre le détail du score").accessibilityIdentifier("home-score")
+    }
+}
+
+/// Where the score comes from: its lines for today, its days for a week or a month.
+struct HomeScoreSheet: View {
+    @ObservedObject var center: HabitsCenter
+    let period: HomePeriod
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            BlocageSheetHeader(title: HomeScoreRow.title(period), onClose: onClose).padding(.horizontal, 24).padding(.top, 22)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(value.map(String.init) ?? "–").homeText(40, .semibold, tracking: -1.2, HomeTheme.strong).monospacedDigit()
+                Text(period == .today ? "/100 jusqu’ici" : "/100 en moyenne").homeText(14, HomeTheme.muted)
+            }
+            .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 12).accessibilityElement(children: .combine)
+            GoalongSheetScroll(cap: 400) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if period == .today { lines } else { days }
+                }
+                .padding(.horizontal, 24)
+            }
+            Text(foot).homeText(12, HomeTheme.muted).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 22)
+        }
+        .frame(width: 520).background(HomeTheme.card)
+        .goalongDismissOnOutsideClick(onCancel: onClose)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("home-score-sheet")
+    }
+
+    private var value: Int? { center.digest.value(period) }
+    private var foot: String {
+        if period == .today {
+            return "Il repart de 0 chaque matin. Un jour que Goalong n’a pas mesuré ne compte pas."
+                + (center.habits.contains(where: center.isHealth) ? " La santé est un bonus : elle n’enlève jamais de points." : "")
+        }
+        return value == nil ? "Le premier score vient après une journée finie avec une habitude prévue."
+            : "La journée comptera une fois finie. Un jour sans habitude prévue, ou non mesuré, est laissé de côté."
+    }
+
+    @ViewBuilder private var lines: some View {
+        if let score = center.digest.today {
+            ForEach(Array(score.lines.enumerated()), id: \.element.id) { index, line in
+                if index > 0 { HomeLine() }
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(line.name).homeText(13, .medium, HomeTheme.active).lineLimit(1)
+                        if let measure = line.measure { Text(measure).homeText(12, HomeTheme.muted).monospacedDigit() }
+                    }
+                    Spacer(minLength: 12)
+                    HomeBar(fraction: Double(line.got) / Double(max(1, line.of)), height: 6).frame(width: 120)
+                    HStack(spacing: 0) {
+                        Text("\(line.got)").homeText(13, .semibold, HomeTheme.ink)
+                        Text(" sur \(line.of)").homeText(13, HomeTheme.muted)
+                    }.monospacedDigit().frame(width: 72, alignment: .trailing)
+                }
+                .frame(height: 48).accessibilityElement(children: .combine)
+            }
+        } else { Text("Rien à compter aujourd’hui.").homeText(13, HomeTheme.soft).padding(.vertical, 12) }
+    }
+
+    private var days: some View {
+        let rules = center.rules
+        return ForEach(0..<period.rawValue, id: \.self) { offset in
+            let day = rules.today - offset, score = offset == 0 ? center.digest.today : rules.score(day, isHealth: center.isHealth)
+            if offset > 0 { HomeLine() }
+            HStack(spacing: 12) {
+                Text(offset == 0 ? "Aujourd’hui" : day.text("EEE d MMM")).homeText(13, HomeTheme.active)
+                Spacer(minLength: 12)
+                if let score {
+                    HomeBar(fraction: Double(score.total) / 100, height: 6).frame(width: 120).opacity(offset == 0 ? 0.55 : 1)
+                    HStack(spacing: 4) {
+                        Text("\(score.total)").homeText(13, .semibold, HomeTheme.ink).monospacedDigit()
+                        if offset == 0 { Text("jusqu’ici").homeText(13, HomeTheme.muted) }
+                    }.frame(width: 90, alignment: .trailing)
+                } else { Text("–").homeText(13, HomeTheme.muted).frame(width: 90, alignment: .trailing).accessibilityLabel("Pas de score") }
+            }
+            .frame(height: 43).accessibilityElement(children: .combine)
+        }
+    }
+}
+#endif

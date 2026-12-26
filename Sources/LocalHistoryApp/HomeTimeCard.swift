@@ -7,6 +7,8 @@ struct HomeTimeCard: View {
     let summary: HomeSummary?
     let period: HomePeriod
     let series: String?
+    /// With habits: the score takes the left, the total goes to the right.
+    var score: HomeScoreRow?
     let paused: Bool
     let error: String?
     var chartHeight: CGFloat = 238
@@ -38,18 +40,21 @@ struct HomeTimeCard: View {
     private func card(_ summary: HomeSummary?, total: String, note: String?) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
+                if let score { score; Spacer(minLength: 0) }
+                VStack(alignment: score == nil ? .leading : .trailing, spacing: 2) {
                     Text(total).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
                         .accessibilityLabel(total == "–" ? "Aucun total" : total)
                     HStack(spacing: 6) {
-                        Text((summary?.period ?? period).caption).homeText(12, HomeTheme.muted)
+                        // Beside the score, « 34 min de plus qu’hier » says the day by itself.
+                        let alone = score != nil && period == .today && summary?.changeText != nil
+                        if !alone { Text((summary?.period ?? period).caption).homeText(12, HomeTheme.muted) }
                         if let change = summary?.changeText {
-                            Text("·").homeText(12, HomeTheme.muted).accessibilityHidden(true)
+                            if !alone { Text("·").homeText(12, HomeTheme.muted).accessibilityHidden(true) }
                             Text(change).homeText(12, HomeTheme.muted)
                         }
                     }.lineLimit(1)
-                }.accessibilityElement(children: .combine)
-                Spacer(minLength: 0)
+                }.accessibilityElement(children: .combine).layoutPriority(score == nil ? 0 : 1)
+                if score == nil { Spacer(minLength: 0) }
             }
             legend(summary)
             HomeChart(summary: summary, period: period, height: chartHeight, onOpen: onOpen)
@@ -78,6 +83,7 @@ struct HomeTimeCard: View {
                     Text("Série").homeText(12, HomeTheme.muted)
                     Text(series).homeText(12, .semibold, HomeTheme.ink)
                 }.lineLimit(1).fixedSize().padding(.leading, 4).accessibilityElement(children: .combine)
+                    .help(score == nil ? "" : "Une journée compte quand tu fais au moins une habitude prévue ce jour-là.")
             }
         }
         .frame(height: 24)

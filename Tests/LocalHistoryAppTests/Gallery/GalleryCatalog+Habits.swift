@@ -1,0 +1,118 @@
+#if os(macOS)
+import Foundation
+import SwiftUI
+@testable import LocalHistoryApp
+@testable import LocalHistoryCore
+
+/// T-portage C3: the page « Habitudes », its sheet, and what the habits change on « Accueil ».
+extension GalleryCatalog {
+    static var habitsEntries: [GalleryEntry] {
+        func use(_ state: GalleryHabits.State, _ ctx: GalleryContext) throws {
+            HabitsCenter.gallery = try GalleryHabits.center(state)
+            ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+            GoalongNewInterface.currentOverride = true
+            ctx.cleanups.append { HabitsCenter.gallery = nil; HabitsPage.galleryAdding = false; GoalongNewInterface.currentOverride = nil }
+        }
+        func page(_ id: String, _ state: GalleryHabits.State, sizes: [GallerySize] = [.full(1_240)], themes: [GalleryTheme] = GalleryTheme.standard,
+                  adding: Bool = false, note: String? = nil) -> GalleryEntry {
+            dashboard(id, section: .habits, sizes: sizes, themes: themes, note: note, prepare: { ctx in
+                try use(state, ctx)
+                HabitsPage.galleryAdding = adding
+            })
+        }
+        func home(_ id: String, _ state: GalleryHabits.State, sizes: [GallerySize], period: HomePeriod = .week, note: String? = nil) -> GalleryEntry {
+            dashboard(id, section: .home, sizes: sizes, fixture: .classified, note: note, reached: { HomeModel.inFlight == 0 }, prepare: { ctx in
+                try use(state, ctx)
+                HomeModel.gallery = try GalleryHomeFixtures.make(.full)
+                HomePage.galleryPeriod = period
+                ctx.cleanups.append { HomeModel.gallery = nil; HomePage.galleryPeriod = nil }
+            })
+        }
+        func sheet(_ id: String, note: String? = nil, _ draft: @escaping @MainActor (HabitsCenter) -> HabitDraft) -> GalleryEntry {
+            panel(id, width: 480, clock: .injected, note: note) { ctx in
+                try use(.full, ctx)
+                let center = HabitsCenter.current
+                return AnyView(HabitEditor(draft: draft(center), center: center) {})
+            }
+        }
+        return [
+            page("habitudes/semaine-900", .full, sizes: [.full(900)]),
+            page("habitudes/semaine", .full),
+            page("habitudes/semaine-1720", .full, sizes: [.full(1_720)]),
+            page("habitudes/semaine-contraste", .full, themes: GalleryTheme.withContrast),
+            page("habitudes/vide-900", .empty, sizes: [.full(900)]),
+            page("habitudes/vide", .empty),
+            page("habitudes/vide-1720", .empty, sizes: [.full(1_720)]),
+            page("habitudes/nouvelle", .full, adding: true),
+            page("habitudes/non-mesure", .paused, note: "Enregistrement en pause : Travail et Séances sont neutres, jamais ratés."),
+            page("habitudes/conseil", .advice, note: "Deux jours manqués de suite : un but à la portée."),
+            page("habitudes/sans-definition", .undefined, note: "Aucune définition du travail : « À classer », jamais zéro."),
+            page("habitudes/fichier-abime", .damaged),
+            sheet("habitudes/fiche-simple") { HabitDraft($0.habits[3]) },
+            sheet("habitudes/fiche-duree") { HabitDraft($0.habits[0]) },
+            sheet("habitudes/fiche-nombre") { HabitDraft($0.habits[1]) },
+            sheet("habitudes/fiche-nouvelle") { _ in HabitDraft(new: "") },
+            home("habitudes/accueil-semaine-900", .full, sizes: [.full(900)]),
+            home("habitudes/accueil-semaine", .full, sizes: [.full(1_240)]),
+            home("habitudes/accueil-semaine-1720", .full, sizes: [.full(1_720)]),
+            home("habitudes/accueil-aujourdhui", .full, sizes: [.full(1_240)], period: .today),
+            home("habitudes/accueil-non-mesure", .paused, sizes: [.full(1_240)], note: "Pas de score de travail : « – », jamais zéro."),
+            panel("habitudes/score-semaine", width: 520, clock: .injected) { ctx in
+                try use(.full, ctx)
+                return AnyView(HomeScoreSheet(center: .current, period: .week) {})
+            },
+            panel("habitudes/score-journee", width: 520, clock: .injected) { ctx in
+                try use(.full, ctx)
+                return AnyView(HomeScoreSheet(center: .current, period: .today) {})
+            },
+        ]
+    }
+}
+
+/// The week of the mock-up, at the gallery's own Friday, written through the page's own functions.
+@MainActor enum GalleryHabits {
+    enum State { case full, empty, paused, advice, undefined, damaged }
+
+    static func center(_ state: State) throws -> HabitsCenter {
+        let support = AppPaths.applicationSupportDirectory
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        // The store follows no symbolic link: the HOME under `/tmp` goes through `realpath`.
+        let real = realpath(support.path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) }
+        let directory = URL(fileURLWithPath: real ?? support.path, isDirectory: true).appendingPathComponent("gallery-habits", isDirectory: true)
+        if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        let store = PageFileStore<HabitBook>(directory: directory, name: "habits")
+        let today = HabitDay(GalleryClock.now, calendar: GalleryClock.calendar), monday = today.monday
+        var book = HabitBook(), measures = HabitMeasures(first: today - 34, isLoaded: true)
+        if state != .empty {
+            var work = Habit.time("Travail", minutes: 360, days: Habit.workDays, from: today - 60)
+            if state == .advice { work = Habit.time("Travail", minutes: 480, days: Habit.workDays, from: today - 60) }
+            let sessions = Habit.count("Séances de concentration", times: 12, per: .week, from: today - 40)
+            let run = Habit.simple("Course 8 km", anchor: "Avant le petit-déjeuner", days: Habit.workDays, from: today - 25)
+            var stretch = Habit.simple("Étirements", anchor: "Après ma course", from: today - 11)
+            stretch.mini = "2 min"
+            var paragraph = Habit.simple("Écrire un paragraphe", anchor: "Après le café", from: today - 20)
+            paragraph.mini = "50 mots"
+            book.habits = [work, sessions, run, stretch, paragraph]
+            for offset in [25, 24, 23, 22, 21, 18, 17, 15, 14, 11, 10, 9, 8, 7] { book.set(run.id, on: today - offset, done: true) }
+            for offset in [0, 1, 2, 4] { book.set(run.id, on: monday + offset, done: true) }
+            for offset in [11, 10, 9, 6, 5, 4, 2, 1] { book.set(stretch.id, on: today - offset, done: true) }
+            for offset in 1...20 where offset != 13 { book.set(paragraph.id, on: today - offset, done: true) }
+            let minutes: [Int: Double] = [0: 371, 1: 384, 2: 301, 3: 46, 4: 325]
+            for offset in 0..<35 {
+                let day = today - offset
+                measures.work[day] = .init(value: day >= monday ? minutes[day - monday] ?? 0 : day.weekday > 5 ? 0 : Double(300 + (offset * 37) % 110))
+                measures.sessions[day] = .init(value: day >= monday ? [3, 4, 2, 0, 2][min(4, day - monday)] : Double(offset % 3))
+            }
+        }
+        if state == .paused { measures.work = [:]; measures.sessions = [:] }
+        if state == .undefined { measures.needsDefinition = true }
+        if state == .damaged {
+            try store.save(book)
+            book.habits[0].name = "Travail profond"
+            try store.save(book)
+            try Data("{\"version\":1,".utf8).write(to: directory.appendingPathComponent("habits.json"))
+        } else if state != .empty { try store.save(book) }
+        return HabitsCenter(store: store, measures: measures, clock: { GalleryClock.now })
+    }
+}
+#endif
