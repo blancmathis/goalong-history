@@ -26,6 +26,9 @@ import AppKit
     @State private var scrollSerial = 0
     @State private var showingDeveloperProjects = false
     @StateObject private var system = GoalongSystemSourcesModel()
+    /// New interface: the fold « Travail et concentration » and the sheet it shows.
+    @State private var workOpen = false
+    @State private var workSheet: SettingsWorkPart?
     @State private var pendingPrivate = false
     @State private var pendingUnredacted = false
     private var pane: SettingsPane {
@@ -69,6 +72,10 @@ import AppKit
     private func open(_ entry: SettingsSearchEntry) {
         switch entry.id {
         case "jev": model.selectSection(.monitoring); return
+        case let id where id.hasPrefix("work-"):
+            search = ""
+            openWork(SettingsWorkRequest(part: SettingsWorkPart(rawValue: String(id.dropFirst(5)))))
+            return
         case "cmd-report": SupportRequestController.shared.present(); return
         case "cmd-welcome": navigationStore.showWelcome = true; return
         default: break
@@ -78,6 +85,17 @@ import AppKit
         guard let id = Self.target(of: entry) else { return }
         scrollSerial += 1
         scrollRequest = (id, scrollSerial)
+    }
+
+    private func openWork(_ request: SettingsWorkRequest) {
+        search = ""; pane = .home; workOpen = true; workSheet = request.part
+    }
+
+    /// A link to the fold, taken once, whether this page was already kept or not.
+    private func takeWorkRequest() {
+        guard let request = navigationStore.workRequest else { return }
+        navigationStore.workRequest = nil
+        openWork(request)
     }
 
     private func reveal(_ id: String, with proxy: ScrollViewProxy, serial: Int) async {
@@ -129,6 +147,10 @@ import AppKit
                 }
             }
         }
+        .onAppearWhenShown { takeWorkRequest() }
+        .onReceive(navigationStore.sectionRequests) { section in
+            if section == .settings { DispatchQueue.main.async { takeWorkRequest() } }
+        }
         .background(LHTheme.pageBackground)
         .background(Button("") { pane = .home; searchFocusToken += 1 }.keyboardShortcut("f", modifiers: .command)
             .opacity(0).accessibilityHidden(true).allowsHitTesting(false))
@@ -151,6 +173,10 @@ import AppKit
             // While searching, the controls and commands that match come first (SettingsSearchIndex); the sections follow.
             if search.isEmpty { GoalongDataStatus(model: model) }
             else { SettingsSearchResults(query: search, onOpen: open) }
+            if search.isEmpty, GoalongNewInterface.current {
+                SettingsWorkFold(open: $workOpen, sheet: $workSheet, onDefinition: { pane = .work }, onModules: { pane = .modules },
+                                 onBlocking: { model.selectSection(.blocking) }, onRecording: { model.openRecordingSettings() })
+            }
             LHCard(padding: 0) {
                 VStack(spacing: 0) {
                     ForEach(visiblePanes, id: \.self) { item in
@@ -400,12 +426,14 @@ import AppKit
     /// While a query is typed the index results carry Jev, the startup and the display rows.
     private var searchIsHidden: Bool { !search.isEmpty }
     private var visiblePanes: [SettingsPane] {
-        SettingsPane.matches(search)
+        let panes = SettingsPane.matches(search)
+        // New interface: the definition of work is the first row of « Travail et concentration ».
+        return search.isEmpty && GoalongNewInterface.current ? panes.filter { $0 != .work } : panes
     }
     /// Jev's settings are in its rule, on the page « Blocages »: this row opens that rule.
     private var jevLink: some View {
         GoalongSettingsLink(title: "Jev", value: consents.isEnabled(.jevMonitoring) ? "Activé" : "Désactivé",
-                            symbol: "eye.circle", detail: "Une règle de la page \(GoalongPageName.blocking)") { model.selectSection(.monitoring) }
+                            symbol: "eye.circle", detail: GoalongPageName.choose("Une règle de la page \(GoalongPageName.blocking)", "Dans « \(SettingsWorkFold.title) »")) { model.selectSection(.monitoring) }
     }
     /// The value column holds a state only (UI-12B, 20); descriptions go under the title (`detail`).
     private func summary(_ item: SettingsPane) -> String {

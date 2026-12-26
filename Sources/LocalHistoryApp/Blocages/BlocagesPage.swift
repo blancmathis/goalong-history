@@ -47,15 +47,39 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     }
 
     var body: some View {
-        BlocagesPageContent(blocking: blocking.controller, braise: braise.controller,
-                            focus: modules.isEnabled(.concentration) ? focus.controller : nil,
-                            target: BlocagesTarget(navigationStore.selectedSection), request: requests,
-                            onOpenRecording: { model.openRecordingSettings() },
-                            onOpenWork: { model.selectSection(.work) },
-                            onRuleClosed: { model.blockRuleEditorClosed() })
+        page
             .onReceive(navigationStore.sectionRequests) { section in
                 if BlocagesTarget(section) != .top { requests += 1 }
             }
+    }
+
+    @ViewBuilder private var page: some View {
+        let focusController = modules.isEnabled(.concentration) ? focus.controller : nil
+        if GoalongNewInterface.current {
+            BlocagePageNew(blocking: blocking.controller, braise: braise.controller, focus: focusController,
+                           target: BlocagesTarget(navigationStore.selectedSection), request: requests,
+                           concentrationFailed: modules.isEnabled(.concentration) && focus.controller == nil && focus.error != nil,
+                           measurementError: focus.measurementError,
+                           todayUsage: { await Self.todayUsage(model) },
+                           onOpenRecording: { model.openRecordingSettings() }, onOpenWork: { model.selectSection(.work) },
+                           onOpenScreen: { model.selectSection(.braise) }, onOpenSettings: { model.openWorkFold($0) })
+        } else {
+            BlocagesPageContent(blocking: blocking.controller, braise: braise.controller, focus: focusController,
+                                target: BlocagesTarget(navigationStore.selectedSection), request: requests,
+                                onOpenRecording: { model.openRecordingSettings() },
+                                onOpenWork: { model.selectSection(.work) },
+                                onRuleClosed: { model.blockRuleEditorClosed() })
+        }
+    }
+
+    /// The apps and the sites of today, longest first: what a new list proposes. Read only when a list sheet opens.
+    private static func todayUsage(_ model: DashboardViewModel) async -> [GoalongActivityUsageItem] {
+        let analytics = GoalongAnalyticsModel(reader: model.analyticsReader)
+        await analytics.load(GoalongAnalyticsLoadRequest(day: Calendar.current.startOfDay(for: GoalongToday.now), count: 1, preview: false,
+                                                         dashboardIsVisible: true),
+                             force: false, verdicts: GoalongWorkStore.shared.verdicts)
+        guard let current = analytics.payload?.current else { return [] }
+        return await Task.detached(priority: .userInitiated) { GoalongActivityProjection.usage(current, grouping: .sites) }.value
     }
 }
 
@@ -361,7 +385,7 @@ struct BlocagesFoldView<Content: View>: View {
 
 /// What runs now: the work session, the blocks and what is planned, the red screen and a held brightness.
 /// Each keeps its own stop path, the one of its engine.
-@MainActor private struct BlocagesLive: View {
+@MainActor struct BlocagesLive: View {
     let blocking: BlockingController?
     let braise: BraiseController?
     let focus: ConcentrationController?
@@ -583,6 +607,7 @@ struct BlocagesFoldView<Content: View>: View {
 /// The four starts of a rule (A1): each opens the editor already filled; nothing is saved before « Enregistrer ».
 @MainActor struct BlockRuleTemplatesRow: View {
     let lists: [BlockList]
+    var sessionsOnly = false
     let onPick: (BlockRulePreset) -> Void
 
     var body: some View {
@@ -595,7 +620,7 @@ struct BlocagesFoldView<Content: View>: View {
     }
 
     private var buttons: some View {
-        ForEach(BlockRulePreset.templates(lists: lists), id: \.id) { preset in
+        ForEach(BlockRulePreset.templates(lists: lists).filter { !sessionsOnly || $0.trigger == .session }, id: \.id) { preset in
             Button(preset.title) { onPick(preset) }
                 .buttonStyle(LHSecondaryButtonStyle())
                 .accessibilityIdentifier("blocages-template-\(preset.id)")
@@ -861,7 +886,10 @@ private struct BlocagesRuleRow: View {
 @MainActor struct BlocagesRedOff: View {
     @ObservedObject private var runtime = BraiseRuntime.shared
     /// T-050 point 13: the manual red is in the menu Goalong, the ranges are rules; nothing turns it on « ici ».
-    static let text = "Écran rouge éteint. Il s’allume dans une règle (« Nouvelle règle », bloc « Écran rouge ») ou depuis le menu Goalong."
+    static var text: String {
+        GoalongPageName.choose("Écran rouge éteint. Il s’allume dans une règle (« Nouvelle règle », bloc « Écran rouge ») ou depuis le menu Goalong.",
+                               "Écran rouge éteint. Il s’allume sur la page Écran ou depuis le menu Goalong.")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

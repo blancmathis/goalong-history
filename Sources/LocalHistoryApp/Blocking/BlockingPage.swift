@@ -1057,10 +1057,31 @@ struct BlockingLockExplainer: View {
 
 @MainActor struct BlockingProtectionDetails: View {
     @ObservedObject var controller: BlockingController
+    /// New interface: Réglages › Travail et concentration shows the passwords apart from the rest.
+    enum Part { case all, level, passwords }
+    var part: Part = .all
     @State private var passwordPurpose: BlockingPasswordSheet.Purpose?
     @Environment(\.goalongSectionTitleHidden) private var titleHidden
 
     var body: some View {
+        Group {
+            if part == .passwords {
+                VStack(alignment: .leading, spacing: 0) {
+                    passwordRow
+                    BlockingPasswordProfileRows(controller: controller, purpose: $passwordPurpose)
+                }
+            } else { details }
+        }
+        .font(.system(size: 13))
+        .sheet(isPresented: Binding(get: { passwordPurpose != nil }, set: { if !$0 { passwordPurpose = nil } })) {
+            if let purpose = passwordPurpose {
+                BlockingPasswordSheet(controller: controller, purpose: purpose) { passwordPurpose = nil }
+                    .goalongControls()
+            }
+        }
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !titleHidden { Text("Protection").font(LHTheme.cardTitleFont) }
             VStack(spacing: 0) {
@@ -1077,9 +1098,11 @@ struct BlockingLockExplainer: View {
                     browsersRow
                 }
                 GoalongRowDivider()
-                passwordRow
-                BlockingPasswordProfileRows(controller: controller, purpose: $passwordPurpose)
-                GoalongRowDivider()
+                if part == .all {
+                    passwordRow
+                    BlockingPasswordProfileRows(controller: controller, purpose: $passwordPurpose)
+                    GoalongRowDivider()
+                }
                 statusRow(symbol: "shield.lefthalf.filled", title: "Niveau",
                           ok: Self.levelIsSettled(controller.protection),
                           value: Self.levelLabel(controller.protection))
@@ -1129,13 +1152,6 @@ struct BlockingLockExplainer: View {
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).padding(.top, 10)
             }
             .accessibilityIdentifier("blocking-limits")
-        }
-        .font(.system(size: 13))
-        .sheet(isPresented: Binding(get: { passwordPurpose != nil }, set: { if !$0 { passwordPurpose = nil } })) {
-            if let purpose = passwordPurpose {
-                BlockingPasswordSheet(controller: controller, purpose: purpose) { passwordPurpose = nil }
-                    .goalongControls()
-            }
         }
     }
 

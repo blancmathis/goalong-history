@@ -113,7 +113,7 @@ struct HomePage: View {
                 HomeTodayCard(today: home.today, tomorrow: home.tomorrow, blocks: home.blocks, refusal: home.refusal,
                               onAction: home.perform, onFinish: home.finish, onReplan: home.replan,
                               onPlan: { home.openPlan(); model.selectSection(.concentration) },
-                              onTomorrow: { model.selectSection(.concentration) },
+                              onTomorrow: { model.openWorkFold(.plan) },
                               onBlocks: { model.selectSection(.blocking) })
             }
             if !home.limits.isEmpty {
@@ -153,12 +153,12 @@ struct HomePage: View {
             model.selectDay(date)
             model.selectSection(.history)
         }
-        let commitments = HomeCommitmentsCard(values: home.commitments) { model.selectSection(.concentration) }
+        let commitments = HomeCommitmentsCard(values: home.commitments) { model.openWorkFold(.commitments) }
         if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
             HStack(alignment: .top, spacing: 20) { time; commitments.frame(width: 264) }.fixedSize(horizontal: false, vertical: true)
         } else {
             time.fixedSize(horizontal: false, vertical: true)
-            HomeCommitmentsCard(values: home.commitments, spread: true) { model.selectSection(.concentration) }
+            HomeCommitmentsCard(values: home.commitments, spread: true) { model.openWorkFold(.commitments) }
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

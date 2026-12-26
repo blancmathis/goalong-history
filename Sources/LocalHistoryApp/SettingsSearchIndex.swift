@@ -21,7 +21,27 @@ struct SettingsSearchEntry: Identifiable, Hashable {
 
 enum SettingsSearchIndex {
     /// The labels below are the ones of the real controls (GoalongStorageSettings, SettingsPage, GoalongMotionSettings…).
-    static var entries: [SettingsSearchEntry] { [
+    static var entries: [SettingsSearchEntry] { base + (GoalongNewInterface.current ? workEntries : []) }
+
+    /// What the page « Blocage » of the new interface no longer shows (`SettingsWorkFold`): one entry per sheet.
+    private static var workEntries: [SettingsSearchEntry] {
+        func entry(_ part: SettingsWorkPart, _ group: String, _ words: String, _ symbol: String) -> SettingsSearchEntry {
+            .init(id: "work-\(part.rawValue)", kind: .setting, path: ["Réglages", SettingsWorkFold.title, group], title: part.title, words: words, symbol: symbol, pane: nil)
+        }
+        return [
+            entry(.start, "Séances", "séance pomodoro concentration démarrer lancer minuteur blocage ponctuel tout le mac", "play"),
+            entry(.plan, "Séances", "plan du jour journée guidée agenda actions rappels matin soir concentration", "list.bullet"),
+            entry(.commitments, "Séances", "limites engagements jokers heures semaine fin de journée série", "flag"),
+            entry(.past, "Séances", "séances préparées passées relancer historique bilan", "clock"),
+            entry(.review, "Séances", "bilan soir revue journée", "moon"),
+            entry(.words, "Surveillance", "mots distraction exemples jev", "text.bubble"),
+            entry(.level, "Protection", "protection niveau garde service navigateurs contournable relance fermeture forcée", "shield"),
+            entry(.passwords, "Protection", "mot de passe blocage changer supprimer renommer", "key"),
+            entry(.redSafety, "Protection", "écran rouge secours raccourci urgence", "sun.horizon"),
+        ]
+    }
+
+    private static var base: [SettingsSearchEntry] { [
         .init(id: "storage-retention", kind: .setting, path: ["Stockage", "Conservation"], title: "Modifier la durée de conservation",
               words: "conservation conserver garder durée historique effacer ancien jours mois", symbol: "internaldrive", pane: .storage),
         .init(id: "storage-erase", kind: .setting, path: ["Stockage", "Gestion des données"], title: "Effacer une partie de l’historique",
@@ -48,7 +68,7 @@ enum SettingsSearchIndex {
               words: "site compte goalong partager envoyer synchroniser quotidien fréquence", symbol: "arrow.up.circle", pane: .website),
         .init(id: "adv-version", kind: .setting, path: ["Avancé", "Version"], title: "Version et mise à jour",
               words: "version mise à jour build vérifier installer développeur diagnostic", symbol: "wrench.and.screwdriver", pane: .advanced),
-        .init(id: "jev", kind: .setting, path: [GoalongPageName.blocking, "Règles"], title: "Réglages de Jev",
+        .init(id: "jev", kind: .setting, path: GoalongNewInterface.current ? ["Réglages", SettingsWorkFold.title, "Surveillance"] : [GoalongPageName.blocking, "Règles"], title: "Réglages de Jev",
               words: "jev surveillance temps réel clé api typesafe rappel distraction pause", symbol: "eye.circle", pane: nil),
         .init(id: "cmd-report", kind: .command, path: ["Aide"], title: "Signaler un problème…",
               words: "signaler problème bug aide support diagnostic envoyer", symbol: "stethoscope", pane: nil),

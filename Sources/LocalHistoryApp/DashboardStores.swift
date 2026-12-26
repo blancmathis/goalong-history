@@ -70,6 +70,8 @@
         let dayKeys = PassthroughSubject<DashboardKeyCommand, Never>()
         /// ⌘F on a page whose search field is not drawn until it is asked for (Journal, new interface).
         let searchRequests = PassthroughSubject<DashboardSection, Never>()
+        /// The part of Réglages › Travail et concentration asked by a link (new interface); the Settings page takes it once.
+        var workRequest: SettingsWorkRequest?
         /// R14b: writing the shown value again publishes nothing.
         var selectedSection: DashboardSection {
             get { storedSelectedSection }

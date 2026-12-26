@@ -1085,65 +1085,29 @@ struct FocusThreadModel: Equatable {
     static let title = "Réglages des séances"
     @ObservedObject var controller: ConcentrationController
     @Binding var open: Bool
+    /// New interface: Réglages › Travail et concentration shows the reminders and the limits apart.
+    enum Part { case all, reminders, limits }
+    var part: Part = .all
     @State private var daily = ""
     @State private var weekly = ""
     @State private var end = ""
     @State private var limitError: String?
 
     var body: some View {
+        switch part {
+        case .all: whole
+        case .reminders: remindersCard
+        case .limits:
+            VStack(alignment: .leading, spacing: 20) { limitsPart; jokersPart }.onAppearWhenShown(perform: load)
+        }
+    }
+
+    private var whole: some View {
         GoalongDisclosureGroup(isExpanded: $open) {
             VStack(alignment: .leading, spacing: 20) {
-                LHCard(padding: 0) {
-                    VStack(spacing: 0) {
-                        switchRow("Détecter la concentration",
-                                  detail: "Hors séance, le statut passe à « concentré » après 16 minutes actives sur les 20 dernières, sans l’étiquette « hors travail ».",
-                                  isOn: setting(\.detectionEnabled))
-                        GoalongRowDivider(inset: LHTheme.cardInset)
-                        switchRow("Son au changement de phase", detail: nil, isOn: setting(\.phaseSound))
-                        GoalongRowDivider(inset: LHTheme.cardInset)
-                        promptRow("Plan du matin", detail: "À la première activité après cette heure, si le plan est vide.",
-                                  isOn: setting(\.morningPrompt), minute: setting(\.morningMinute))
-                        GoalongRowDivider(inset: LHTheme.cardInset)
-                        promptRow("Bilan du soir", detail: "À cette heure, si le bilan n’est pas fait. La fin de journée la remplace.",
-                                  isOn: setting(\.eveningPrompt), minute: setting(\.eveningMinute))
-                    }
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Limites").font(.system(size: 13, weight: .semibold)).foregroundStyle(LHTheme.secondaryText)
-                        .accessibilityAddTraits(.isHeader)
-                    LHCard(padding: 0) {
-                        VStack(spacing: 0) {
-                            limitRow("Travail par jour", detail: nil, text: $daily, placeholder: "Aucune limite", width: 104)
-                            GoalongRowDivider(inset: LHTheme.cardInset)
-                            limitRow("Travail par semaine",
-                                     detail: "Au-delà d’environ 50 h par semaine, la production par heure baisse.",
-                                     text: $weekly, placeholder: "Aucune limite", width: 104)
-                            GoalongRowDivider(inset: LHTheme.cardInset)
-                            endRow
-                        }
-                    }
-                    if let limitError {
-                        Text(limitError).font(.system(size: 12)).foregroundStyle(LHTheme.warning)
-                    }
-                    Text("Sans valeur, pas de limite. Goalong prévient une fois, sans jamais bloquer le travail. Le travail compté suit votre définition du travail ; sans définition, Goalong compte tout le temps actif.")
-                        .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Engagements").font(.system(size: 13, weight: .semibold)).foregroundStyle(LHTheme.secondaryText)
-                        .accessibilityAddTraits(.isHeader)
-                    LHCard(padding: 0) {
-                        HStack(alignment: .center, spacing: 12) {
-                            labels("Jokers par mois", "Un joker garde la série et lève l’enjeu d’une période non tenue.")
-                            Spacer(minLength: 12)
-                            Stepper(value: joker(\.day), in: 0...5) { Text("Jour : \(controller.settings.jokerSettings.day)").monospacedDigit() }
-                                .fixedSize()
-                            Stepper(value: joker(\.week), in: 0...2) { Text("Semaine : \(controller.settings.jokerSettings.week)").monospacedDigit() }
-                                .fixedSize()
-                        }
-                        .padding(.horizontal, LHTheme.cardInset).padding(.vertical, 10).frame(minHeight: 52)
-                    }
-                }
+                remindersCard
+                limitsPart
+                jokersPart
                 GoalongNote("Tout se pilote aussi avec la commande goalong : séances, plan, bilan, engagements et suivi. Voir la page Terminal.",
                             symbol: "terminal")
             }
@@ -1154,6 +1118,66 @@ struct FocusThreadModel: Equatable {
         }
         .onAppearWhenShown(perform: load)
         .accessibilityIdentifier("concentration-settings")
+    }
+
+    private var remindersCard: some View {
+        LHCard(padding: 0) {
+            VStack(spacing: 0) {
+                switchRow("Détecter la concentration",
+                          detail: "Hors séance, le statut passe à « concentré » après 16 minutes actives sur les 20 dernières, sans l’étiquette « hors travail ».",
+                          isOn: setting(\.detectionEnabled))
+                GoalongRowDivider(inset: LHTheme.cardInset)
+                switchRow("Son au changement de phase", detail: nil, isOn: setting(\.phaseSound))
+                GoalongRowDivider(inset: LHTheme.cardInset)
+                promptRow("Plan du matin", detail: "À la première activité après cette heure, si le plan est vide.",
+                          isOn: setting(\.morningPrompt), minute: setting(\.morningMinute))
+                GoalongRowDivider(inset: LHTheme.cardInset)
+                promptRow("Bilan du soir", detail: "À cette heure, si le bilan n’est pas fait. La fin de journée la remplace.",
+                          isOn: setting(\.eveningPrompt), minute: setting(\.eveningMinute))
+            }
+        }
+    }
+
+    private var limitsPart: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Limites").font(.system(size: 13, weight: .semibold)).foregroundStyle(LHTheme.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+            LHCard(padding: 0) {
+                VStack(spacing: 0) {
+                    limitRow("Travail par jour", detail: nil, text: $daily, placeholder: "Aucune limite", width: 104)
+                    GoalongRowDivider(inset: LHTheme.cardInset)
+                    limitRow("Travail par semaine",
+                             detail: "Au-delà d’environ 50 h par semaine, la production par heure baisse.",
+                             text: $weekly, placeholder: "Aucune limite", width: 104)
+                    GoalongRowDivider(inset: LHTheme.cardInset)
+                    endRow
+                }
+            }
+            if let limitError {
+                Text(limitError).font(.system(size: 12)).foregroundStyle(LHTheme.warning)
+            }
+            Text("Sans valeur, pas de limite. Goalong prévient une fois, sans jamais bloquer le travail. Le travail compté suit votre définition du travail ; sans définition, Goalong compte tout le temps actif.")
+                .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var jokersPart: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Engagements").font(.system(size: 13, weight: .semibold)).foregroundStyle(LHTheme.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+            LHCard(padding: 0) {
+                HStack(alignment: .center, spacing: 12) {
+                    labels("Jokers par mois", "Un joker garde la série et lève l’enjeu d’une période non tenue.")
+                    Spacer(minLength: 12)
+                    Stepper(value: joker(\.day), in: 0...5) { Text("Jour : \(controller.settings.jokerSettings.day)").monospacedDigit() }
+                        .fixedSize()
+                    Stepper(value: joker(\.week), in: 0...2) { Text("Semaine : \(controller.settings.jokerSettings.week)").monospacedDigit() }
+                        .fixedSize()
+                }
+                .padding(.horizontal, LHTheme.cardInset).padding(.vertical, 10).frame(minHeight: 52)
+            }
+        }
     }
 
     private func load() {

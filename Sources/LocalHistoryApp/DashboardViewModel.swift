@@ -566,6 +566,7 @@ import AppleScreenTime
             }
             // « Accueil » has no page in the old interface.
             if section == .home, !newInterface { selectSection(.overview); return }
+            if newInterface, let request = workRequest(for: section) { openWorkFold(request.part); return }
             let previousSection = selectedSection
             if section.isSecondary {
                 // Re-selecting the same secondary page (e.g. reopening the window) keeps its origin.
@@ -590,6 +591,32 @@ import AppleScreenTime
                     forceFullDiscovery: false,
                     analyzeSelectedDay: true
                 )
+            }
+        }
+
+        /// New interface: what the page « Blocage » no longer shows is in Réglages › Travail et concentration.
+        func openWorkFold(_ part: SettingsWorkPart? = nil) {
+            navigationStore.workRequest = SettingsWorkRequest(part: part)
+            openSettingsPane(.home)
+        }
+
+        /// Where an old address leads in the new interface. Nil = the page « Blocage »: a running session, an error or a
+        /// prepared session to start is shown there.
+        private func workRequest(for section: DashboardSection) -> SettingsWorkRequest? {
+            switch section {
+            case .monitoring: return SettingsWorkRequest(part: .jev)
+            case .distractions: return SettingsWorkRequest(part: .words)
+            case .concentration:
+                return MainActor.assumeIsolated {
+                    let controller = ConcentrationRuntime.shared.controller
+                    if let kind = controller?.requestedEditor {
+                        controller?.dismissEditor()
+                        return SettingsWorkRequest(part: kind == .evening ? .review : .plan)
+                    }
+                    let shown = controller?.currentSession != nil || controller?.error != nil || PreparedSessionStore.shared.request != nil
+                    return shown ? nil : SettingsWorkRequest(part: nil)
+                }
+            default: return nil
             }
         }
 

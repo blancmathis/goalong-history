@@ -95,16 +95,18 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     var onOpenRecording: () -> Void
     var onOpenWork: () -> Void
     var onPrepareRed: () -> Void
+    /// « En cours » from the sheet of a running rule (new interface).
+    var onOpenLive: (() -> Void)?
     var onClose: () -> Void
     /// Where « Enregistrer pour plus tard » and « Relancer » keep the sessions; renders give their own.
     let preparedStore: PreparedSessionStore
     @State private var sessionMode: SessionMode
 
-    @State private var trigger: Trigger
-    @State private var draft: BlockRuleDraft
-    @State private var refusal: String?
-    @State private var unreadableFields: Set<String> = []
-    @State private var confirmingDelete = false
+    @State var trigger: Trigger
+    @State var draft: BlockRuleDraft
+    @State var refusal: String?
+    @State var unreadableFields: Set<String> = []
+    @State var confirmingDelete = false
     // Séance
     @State private var sessionDraft: FocusComposerDraft
     /// « Pendant »: a length in minutes. « Autre… » opens the precise input; the four shortcuts leave it closed.
@@ -114,16 +116,26 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     @State private var freezeMode: BlockFreeze.Mode = .shield
     @State private var kept: [BlockAppRule] = []
     @State private var picking = false
-    @State private var settingPassword = false
+    @State var settingPassword = false
     @State private var confirmingLock = false
     @State private var confirmingFreeze = false
     @State private var confirmingFocusLock = false
     @State private var confirmingJev = false
     // Séance préparée (T-050 B2)
     @State private var naming = false
+    // New interface (`BlocageRuleSheet`)
+    @State var edits = BlocageListEdits()
+    @State var openFold: Fold?
+    @State var creatingList = false
+    @State var hardening = false
+    @State var otherQuota = false
+    @State var otherPause = false
+    @State var creatingPassword = false
+    @State var knownPasswords: Set<UUID> = []
+    @State var stopRequest: BlocageRuleStops.Request?
     @State private var name = ""
     /// The window as it opened: a click outside asks first once it differs.
-    private let initial: Snapshot
+    let initial: Snapshot
     @Environment(\.openJevSettings) private var openJevSettings
     /// The plan the open alert promises: a click on it keeps this end (R5-regressions-01).
     @State private var pending: BlockingNowPlan?
@@ -133,7 +145,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     init(subject: Subject, blocking: BlockingController?, braise: BraiseController?, focus: ConcentrationController?,
          now: Date? = nil, trigger: Trigger? = nil, draft startDraft: BlockRuleDraft? = nil, maxHeight: CGFloat? = nil, sessionDraft: FocusComposerDraft? = nil,
          preparedStore: PreparedSessionStore = .shared, sessionMode startMode: SessionMode? = nil, onOpenRecording: @escaping () -> Void = {},
-         onOpenWork: @escaping () -> Void = {}, onPrepareRed: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
+         onOpenWork: @escaping () -> Void = {}, onPrepareRed: @escaping () -> Void = {}, onOpenLive: (() -> Void)? = nil,
+         edits startEdits: BlocageListEdits = .init(), fold: Fold? = nil, onClose: @escaping () -> Void) {
         self.subject = subject
         self.blocking = blocking
         self.braise = braise
@@ -143,12 +156,20 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         self.onOpenRecording = onOpenRecording
         self.onOpenWork = onOpenWork
         self.onPrepareRed = onPrepareRed
+        self.onOpenLive = onOpenLive
+        _edits = State(initialValue: startEdits)
+        _openFold = State(initialValue: fold)
         self.onClose = onClose
         self.preparedStore = preparedStore
         // Nil = the remembered session draft (the app). A render gives a fixed one: it reads no preference.
         var first = Trigger.schedule, composer = sessionDraft, rule = BlockRuleDraft()
         switch subject {
-        case .new: break
+        case .new:
+            // The sheet of the new interface opens on 9:00–18:00 and the first list, like the mock-up. Nothing is written before « Enregistrer ».
+            if GoalongNewInterface.current {
+                rule.endMinute = 18 * 60
+                if (trigger ?? first) != .session, let list = blocking?.lists.first(where: { $0.mode == .block }) { rule.listIDs = [list.id] }
+            }
         case .session(let value):
             first = .session; composer = value
             rule.listIDs = value.blockListIds
@@ -209,7 +230,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         return store.error == nil && store.document.sessionDefault ? store.document.sessionSettings : nil
     }
 
-    private var rule: BlockRule? {
+    var rule: BlockRule? {
         if case .rule(let rule) = subject { return rule }
         return nil
     }
@@ -292,7 +313,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         return value
     }
 
-    private var cap: CGFloat { maxHeight ?? min(680, (NSScreen.main?.visibleFrame.height ?? 900) * 0.75) }
+    var cap: CGFloat { maxHeight ?? min(680, (NSScreen.main?.visibleFrame.height ?? 900) * 0.75) }
 
     // MARK: Engines
 
@@ -307,7 +328,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         Binding(get: { sessionMode }, set: { sessionMode = $0; if $0 == .block { sessionDraft.kind = .free } })
     }
     private var freezing: Bool { trigger == .session && wholeMac && !usesFocus }
-    private var lists: [BlockList] { blocking?.lists ?? [] }
+    var lists: [BlockList] { blocking?.lists ?? [] }
     private var chosenIDs: [UUID] { lists.map(\.id).filter(draft.listIDs.contains) }
 
     /// Why the « Bloquer » block is greyed for this « Quand ». Nil = it works.
@@ -369,7 +390,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         return ruleDraft.problem
     }
 
-    private var showsConsent: Bool {
+    var showsConsent: Bool {
         trigger != .session
             && RedScreenRangeEditor.showsConsent(lock: stopLevel, needed: BlockingRuntime.shared.guardNeedsConsent)
     }
@@ -417,6 +438,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             ObservedOptional(object: blocking) { _ in
                 ObservedOptional(object: braise) { _ in
                     ObservedOptional(object: focus) { _ in
+                        if usesBlocageSheet { blocageBody(now: now) } else {
                         VStack(spacing: 0) {
                             GoalongSheetScroll(cap: cap) {
                                 VStack(alignment: .leading, spacing: 16) {
@@ -430,6 +452,12 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                                                 minutes = length; otherDuration = !Self.shortcuts.contains(length)
                                             }
                                             if preset.trigger == .session { sessionDraft.kind = .free }
+                                        }
+                                    } else if GoalongNewInterface.current, case .session = subject {
+                                        // New interface: the rules have their own sheet, so only the sessions are left here.
+                                        BlockRuleTemplatesRow(lists: lists, sessionsOnly: true) { preset in
+                                            trigger = .session; draft = preset.draft; sessionDraft.kind = .free
+                                            if let length = preset.minutes { minutes = length; otherDuration = !Self.shortcuts.contains(length) }
                                         }
                                     }
                                     box("Quand", id: "when") { whenBox(now: now) }
@@ -450,20 +478,21 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                             sentence(now: now)
                             footer(now: now)
                         }
+                        }
                     }
                 }
             }
         }
         .font(.system(size: 13))
-        .frame(width: Self.width)
-        .background(LHTheme.pageBackground)
+        .frame(width: usesBlocageSheet ? Self.sheetWidth : Self.width)
+        .background(usesBlocageSheet ? HomeTheme.card : LHTheme.pageBackground)
         .foregroundStyle(LHTheme.text)
         .onChange(of: trigger) { next in
             refusal = nil; braise?.endPreview()
             if rule == nil, next == .session, draft.surveillance == nil { draft.surveillance = Self.sessionSurveillance }
         }
         .onDisappear { braise?.endPreview() }
-        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) }, onCancel: close)
+        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) || edits != .init() || creatingList }, onCancel: close)
         .alert(savedPrepared == nil ? "Supprimer cette règle ?" : "Supprimer cette séance ?", isPresented: $confirmingDelete) {
             Button("Supprimer", role: .destructive) { delete() }
             Button("Annuler", role: .cancel) {}
@@ -557,7 +586,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         }
     }
 
-    private var moduleOff: some View {
+    var moduleOff: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Les listes de sites et d’apps viennent du module \(GoalongPageName.blocking).").foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -819,7 +848,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         JevSurveillanceStore.shared.document.sessionSettings
     }
 
-    private var jevReady: Bool {
+    var jevReady: Bool {
         JevActivationAvailability(hasKey: JevMonitor.shared.hasKey,
                                   localHistoryEnabled: GoalongCapabilityConsentStore.shared.isEnabled(.localComputerHistory)).isReady
     }
@@ -838,7 +867,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         return consented ? .on(defaults) : .askConsent
     }
 
-    private func setSurveillance(_ on: Bool) {
+    func setSurveillance(_ on: Bool) {
         switch Self.surveillanceStep(on, consented: GoalongCapabilityConsentStore.shared.isEnabled(.jevMonitoring),
                                      defaults: Self.defaultSurveillance) {
         case .off: draft.surveillance = nil
@@ -854,7 +883,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         return JevEffectStrength.allCases.first { $0.intensities == levels }
     }
 
-    @ViewBuilder private var surveillancePart: some View {
+    @ViewBuilder var surveillancePart: some View {
         let consented = GoalongCapabilityConsentStore.shared.isEnabled(.jevMonitoring)
         let blocked = !consented && !jevReady && draft.surveillance == nil
         VStack(alignment: .leading, spacing: 8) {
@@ -958,7 +987,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         trigger == .session ? BraiseController.minimumHoldIntensity...1 : 0.05...1
     }
 
-    @ViewBuilder private var redPart: some View {
+    @ViewBuilder var redPart: some View {
         let reason = screenUnavailable
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Teinte rouge", isOn: Binding(get: { reason == nil && draft.red }, set: { draft.red = $0 }))
@@ -982,7 +1011,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         }
     }
 
-    @ViewBuilder private var brightnessPart: some View {
+    @ViewBuilder var brightnessPart: some View {
         let reason = screenUnavailable ?? (braise?.canControlBrightness == false && draft.brightness == nil
             ? "Aucun écran de ce Mac ne peut être réglé par Goalong." : nil)
         VStack(alignment: .leading, spacing: 8) {
@@ -1059,14 +1088,14 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     }
 
     /// The rule runs under a protected stop: its pauses can only go down (« Durcir seulement »).
-    private var pausesHardenOnly: Bool {
+    var pausesHardenOnly: Bool {
         guard let rule else { return false }
         if rule.lock != .free, case .running = rule.state { return true }
         return rule.lists.contains { blocking?.isStricterOnly($0.id) == true }
     }
 
     /// Whether `next` may replace the opening pause now.
-    private func pauseAllows(_ next: PausePolicy?) -> Bool {
+    func pauseAllows(_ next: PausePolicy?) -> Bool {
         guard pausesHardenOnly else { return true }
         var simulated = draft
         simulated.setPause(next)
@@ -1113,7 +1142,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         }
     }
 
-    @ViewBuilder private func pauseSettings(_ pause: PausePolicy) -> some View {
+    @ViewBuilder func pauseSettings(_ pause: PausePolicy) -> some View {
         let budgetRange = pauseCap(\.optionalBudget, PausePolicy.budgetRange)
         HStack(spacing: 14) {
             Stepper(value: pauseBinding(\.budgetMinutes, fallback: 10), in: budgetRange, step: pause.budgetMinutes < 10 ? 1 : 5) {
@@ -1189,7 +1218,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     // MARK: Notes and footer
 
     /// The named password profile the rule uses (L2); nil = the default password.
-    private var chosenPasswordName: String? {
+    var chosenPasswordName: String? {
         guard stopLevel == .password, let id = draft.passwordProfileID else { return nil }
         return blocking?.passwordProfileName(id)
     }
@@ -1328,7 +1357,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         }
     }
 
-    private func close() {
+    func close() {
         braise?.endPreview()
         onClose()
     }
@@ -1363,9 +1392,11 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     }
 
     /// Both engines check before either writes (`BlockRulePlan.apply`); a refusal leaves the sheet open.
-    private func save() {
+    func save() {
         let consent = showsConsent
-        let writes = BlockRulePlan.writes(ruleDraft, replacing: rule, lists: lists, red: braise?.ranges)
+        // The action, the limit and the reason of the new sheet go into the lists, in the same change.
+        let writes = edits.merged(into: BlockRulePlan.writes(ruleDraft, replacing: rule, lists: lists, red: braise?.ranges),
+                                  lists: lists, selected: ruleDraft.listIDs)
         if let refusal = BlockRulePlan.apply(writes, blocking: blocking, braise: braise, surveillance: .shared) {
             self.refusal = refusal
             return
