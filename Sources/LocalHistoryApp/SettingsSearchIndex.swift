@@ -58,8 +58,13 @@ enum SettingsSearchIndex {
               words: "démarrage accueil présentation premiers pas tutoriel", symbol: "sparkles", pane: nil),
     ]
 
+    /// The entries whose control is on screen: « Nouvelle interface » is offered in the owner's build only.
+    static func offered(newInterface: Bool = GoalongNewInterface.isOffered()) -> [SettingsSearchEntry] {
+        newInterface ? entries : entries.filter { $0.id != "home-interface" }
+    }
+
     /// A word of 7 letters or more matches by its first 6 (« conservation » finds « conserver »). Every word must match.
-    static func search(_ raw: String, in entries: [SettingsSearchEntry] = entries) -> [SettingsSearchEntry] {
+    static func search(_ raw: String, in entries: [SettingsSearchEntry] = offered()) -> [SettingsSearchEntry] {
         let tokens = raw.split(whereSeparator: \.isWhitespace).map(String.init).filter { !$0.isEmpty }
         guard !tokens.isEmpty else { return [] }
         func stem(_ t: String) -> String { t.count >= 7 ? String(t.prefix(6)) : t }
@@ -81,7 +86,7 @@ enum SettingsSearchIndex {
 /// Results under the persistent search field: one row per control, its path, and where it leads.
 struct SettingsSearchResults: View {
     let query: String
-    var entries: [SettingsSearchEntry] = SettingsSearchIndex.entries
+    var entries: [SettingsSearchEntry] = SettingsSearchIndex.offered()
     var onOpen: (SettingsSearchEntry) -> Void = { _ in }
 
     var body: some View {

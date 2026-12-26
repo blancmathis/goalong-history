@@ -12,13 +12,32 @@ struct HomeTimeCard: View {
     var chartHeight: CGFloat = 238
     let onOpen: (Date) -> Void
 
+    /// Paused or unreadable: a sentence in the place of the figures. After a good read of the same period: under them.
+    enum Notice: Equatable { case replaces(String), under(String) }
+    static func notice(_ summary: HomeSummary?, period: HomePeriod, paused: Bool, error: String?) -> Notice? {
+        if let error {
+            guard let summary, summary.period == period else { return .replaces(error) }
+            return summary.isEmpty ? .replaces("Actualisation impossible. Goalong réessaie tout seul.")
+                : .under("Actualisation impossible. Ces chiffres sont ceux de la dernière lecture ; Goalong réessaie tout seul.")
+        }
+        return paused ? .replaces("Tout l’enregistrement est suspendu : rien n’est lu pour l’instant.") : nil
+    }
+
     var body: some View {
+        switch Self.notice(summary, period: period, paused: paused, error: error) {
+        case .replaces(let text): card(nil, text, showsTotal: false)
+        case .under(let text): card(summary, nil, under: text)
+        case nil: card(summary, summary.flatMap(Self.empty))
+        }
+    }
+
+    /// Without a figure to show, no total and no hole where it would be.
+    private func card(_ summary: HomeSummary?, _ message: String?, under: String? = nil, showsTotal: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
-                    // Paused or unreadable: no total, and no hole where it would be.
-                    if summary != nil || message == nil {
-                        Text(total).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
+                    if showsTotal {
+                        Text(Self.total(summary)).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
                     }
                     HStack(spacing: 6) {
                         Text((summary?.period ?? period).caption).homeText(12, HomeTheme.muted)
@@ -40,26 +59,25 @@ struct HomeTimeCard: View {
                 Text(message).homeText(13, HomeTheme.soft).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             } else {
-                legend
+                legend(summary)
                 HomeChart(summary: summary, period: period, height: chartHeight, onOpen: onOpen)
+                if let under { Text(under).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true) }
             }
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).homeCard(shadow: true)
         .accessibilityElement(children: .contain).accessibilityIdentifier("home-time")
     }
 
-    private var total: String {
+    private static func total(_ summary: HomeSummary?) -> String {
         guard let summary else { return " " }
         return summary.isEmpty ? "Rien de mesuré pour l’instant" : GoalongAnalyticsFormatting.duration(summary.parts.total)
     }
-    private var message: String? {
-        if let error { return error }
-        if paused { return "Tout l’enregistrement est suspendu : rien n’est lu pour l’instant." }
-        guard let summary, summary.isEmpty else { return nil }
+    private static func empty(_ summary: HomeSummary) -> String? {
+        guard summary.isEmpty else { return nil }
         return summary.incompleteText ?? "Goalong mesure vos apps et vos sites tout seul. Votre temps apparaîtra ici."
     }
 
-    private var legend: some View {
+    private func legend(_ summary: HomeSummary?) -> some View {
         HStack(spacing: 14) {
             if let parts = summary?.parts {
                 if parts.work >= 60 { item(HomeTheme.lime, "Travail", parts.work) }

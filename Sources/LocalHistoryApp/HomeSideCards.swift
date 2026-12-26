@@ -157,6 +157,8 @@ struct HomeOttoLine: View {
     let seconds: TimeInterval
     let total: TimeInterval
     let period: HomePeriod
+    /// False while the questions are being read: the click would not know where to go.
+    let isReady: Bool
     let onClassify: () -> Void
     private var share: String {
         "C’est " + GoalongUIFormat.number(Int((seconds / max(1, total) * 100).rounded())) + " % de votre temps mesuré. Travail ou pas ?"
@@ -171,7 +173,8 @@ struct HomeOttoLine: View {
                 Text(share).homeText(14, HomeTheme.body)
             }.fixedSize(horizontal: false, vertical: true).accessibilityElement(children: .combine)
             Spacer(minLength: 0)
-            Button("Classer", action: onClassify).buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("home-classify")
+            Button("Classer", action: onClassify).buttonStyle(HomeSecondaryButtonStyle(tall: true)).disabled(!isReady)
+                .accessibilityIdentifier("home-classify")
         }
         .padding(.top, 12).padding(.bottom, 10)
         .accessibilityElement(children: .contain).accessibilityIdentifier("home-otto")

@@ -35,10 +35,42 @@ import XCTest
 
     func testTheSettingIsFoundBySearch() {
         for query in ["nouvelle interface", "ancienne", "accueil", "Interface"] {
-            XCTAssertTrue(SettingsSearchIndex.search(query).contains { $0.id == "home-interface" }, query)
+            XCTAssertTrue(SettingsSearchIndex.search(query, in: SettingsSearchIndex.offered(newInterface: true)).contains { $0.id == "home-interface" }, query)
+            XCTAssertFalse(SettingsSearchIndex.search(query, in: SettingsSearchIndex.offered(newInterface: false)).contains { $0.id == "home-interface" }, query)
         }
-        XCTAssertTrue(GoalongNewInterfaceSettings.matches("interface"))
-        XCTAssertFalse(GoalongNewInterfaceSettings.matches("clavier"))
+        XCTAssertEqual(SettingsSearchIndex.offered(newInterface: false).count, SettingsSearchIndex.entries.count - 1)
+        XCTAssertTrue(GoalongNewInterfaceSettings.matches("interface", offered: true))
+        XCTAssertFalse(GoalongNewInterfaceSettings.matches("interface", offered: false))
+        XCTAssertFalse(GoalongNewInterfaceSettings.matches("clavier", offered: true))
+    }
+
+    func testAReleaseDoesNotOfferTheSetting() {
+        let store = defaults()
+        XCTAssertTrue(GoalongNewInterface.isOffered(in: store, perso: true))
+        XCTAssertFalse(GoalongNewInterface.isOffered(in: store, perso: false))
+        store.set(true, forKey: GoalongNewInterface.key)
+        XCTAssertTrue(GoalongNewInterface.isOffered(in: store, perso: false), "already chosen: the way back stays")
+    }
+
+    // MARK: Refusals
+
+    func testTheEngineSpeaksOnAccueil() throws {
+        let reader = try model(on: true).analyticsReader
+        let gallery = try GalleryHomeFixtures.make(.plain)
+        HomeModel.gallery = gallery
+        addTeardownBlock { @MainActor in HomeModel.gallery = nil; gallery.blocking?.shutdown() }
+        let focus = try XCTUnwrap(gallery.concentration), home = HomeModel(reader: reader)
+        XCTAssertNil(home.refusal)
+        focus.error = FocusFailure.storageFailed.rawValue; home.tick()
+        XCTAssertEqual(home.refusal, FocusUIError.message(FocusFailure.storageFailed), "a plan not saved is said here too")
+        focus.error = nil; home.tick()
+        XCTAssertNil(home.refusal)
+        // 09:41: the slot of 09:15 – 10:45 would end after the fixed one of 11:00.
+        let slots = try XCTUnwrap(focus.plan.agenda?.slots).filter { $0.itemID != nil }
+        home.perform(.focus(slots[0].id)); focus.error = nil; home.tick()
+        XCTAssertEqual(home.refusal?.hasPrefix("Ce créneau ne tient plus"), true, "the answer to a click stays")
+        try focus.startAgendaSlot(slots[1].id); focus.error = nil; home.tick()
+        XCTAssertNil(home.refusal, "it goes with a new session")
     }
 
     // MARK: Pages

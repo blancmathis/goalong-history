@@ -17,7 +17,7 @@ import SwiftUI
     @Published private(set) var series: String?
     @Published private(set) var blocks: [HomeBlock] = []
     @Published private(set) var limits: [HomeLimit] = []
-    /// A refusal of the engine, as it says it.
+    /// A refusal of the engine, or its own error (a plan not saved, a plan not read), as it says it.
     @Published private(set) var refusal: String?
     /// Summaries being built (the gallery waits for them).
     private(set) static var inFlight = 0
@@ -37,6 +37,9 @@ import SwiftUI
     private var subscriptions = Set<AnyCancellable>()
     private var concentrationChange: AnyCancellable?
     private var blockingChange: AnyCancellable?
+    /// The answer to the last click here; it goes with the session it was about.
+    private var refused: String?
+    private var session: UUID?
     private var build = 0
     private var tomorrowRead = 0
 
@@ -59,8 +62,12 @@ import SwiftUI
 
     private func rebuild(_ payload: GoalongAnalyticsPayload?) {
         build += 1
-        guard let payload else { return }
         let id = build, now = GoalongToday.now
+        guard let payload else {
+            // The figures stay while the next period is read, never under another date (midnight, then no new read).
+            if summary?.isAbout(now) == false { summary = nil }
+            return
+        }
         Self.inFlight += 1
         Task { [weak self] in
             let value = await Task.detached(priority: .userInitiated) { 
@@ -95,8 +102,11 @@ import SwiftUI
         let now = GoalongToday.now
         guard let controller = concentration else {
             set(\.today, nil); set(\.commitments, []); set(\.series, nil); set(\.tomorrow, nil)
+            refused = nil; session = nil; set(\.refusal, nil)
             return
         }
+        if session != controller.currentSession?.id { session = controller.currentSession?.id; refused = nil }
+        set(\.refusal, refused ?? controller.error.map(FocusUIError.message(raw:)))
         set(\.today, HomeToday.make(plan: controller.plan, session: controller.currentSession, phase: controller.phase,
                                     lockedUntil: controller.lockedPhaseBlockEnd.map { blocking?.wallFrame($0) ?? $0 }, now: now))
         let day = controller.todayCommitment, week = controller.weekCommitment
@@ -106,11 +116,14 @@ import SwiftUI
 
     private func refreshBlocks() {
         guard let controller = blocking else { set(\.blocks, []); set(\.limits, []); return }
-        let trusted = controller.now
+        let trusted = controller.now, usage = controller.todayUsage()
         set(\.blocks, HomeBlock.make(controller.activeBlocks, list: controller.list,
-                                     paused: { controller.pauseEnd(of: $0, at: trusted) != nil },
+                                     paused: { id in
+                                         controller.pauseEnd(of: id, at: trusted) != nil
+                                             || controller.list(id).map { HomeBlock.graceOpens($0, usage: usage, at: trusted) } == true
+                                     },
                                      wallFrame: controller.wallFrame, now: GoalongToday.now))
-        set(\.limits, HomeLimit.make(controller.lists, usage: controller.todayUsage()))
+        set(\.limits, HomeLimit.make(controller.lists, usage: usage))
     }
 
     private func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<HomeModel, Value>, _ value: Value) {
@@ -140,7 +153,8 @@ import SwiftUI
     func perform(_ action: HomeToday.Now.Action) {
         guard let controller = concentration else { return }
         switch action {
-        case .focus(let id), .begin(let id): attempt { try controller.startAgendaSlot(id) }
+        case .focus(let id), .begin(let id):
+            attempt(invalid: "Ce créneau ne tient plus avant la suite du plan. Ajustez le plan, puis réessayez.") { try controller.startAgendaSlot(id) }
         case .finish(let id): attempt { try controller.finishAgendaSlot(id) }
         case .stop:
             guard JevStopGate.confirm(action: "Arrêter la séance", step: JevStopGate.focusStep()) else { return }
@@ -154,8 +168,11 @@ import SwiftUI
     }
     func openPlan() { concentration?.requestDayPlan() }
 
-    private func attempt(_ work: () throws -> Void) {
-        do { try work(); refusal = nil } catch { refusal = FocusUIError.message(error) }
+    /// `invalid`: what a refused start means here (started late, a slot no longer fits before a fixed one).
+    private func attempt(invalid: String? = nil, _ work: () throws -> Void) {
+        do { try work(); refused = nil } catch {
+            refused = (error as? FocusFailure) == .invalidArgument ? invalid ?? FocusUIError.message(error) : FocusUIError.message(error)
+        }
         tick()
     }
 }

@@ -75,6 +75,10 @@ struct HomeToday: Equatable {
     static func left(_ seconds: TimeInterval) -> String {
         "Encore " + GoalongUIFormat.timerLength(max(0, seconds))
     }
+    /// Past its end, a slot or a session has no time left: it says when it should have ended.
+    private static func remaining(until end: Date, _ hour: String, now: Date) -> String {
+        end > now ? left(end.timeIntervalSince(now)) : "Fin prévue à " + hour
+    }
 
     private static func slot(_ slot: FocusAgendaSlot, plan: FocusPlan, now date: Date) -> Now? {
         guard !slot.state.isFinished, let zone = plan.agenda?.timeZoneID,
@@ -85,7 +89,7 @@ struct HomeToday: Equatable {
         return Now(heading: "Maintenant", time: range(slot.startMinute, slot.endMinute), title: slot.title,
                    project: FocusDayUI.clean(item?.project), note: FocusDayUI.instructions(slot.instructions),
                    fraction: min(1, max(0, date.timeIntervalSince(start) / end.timeIntervalSince(start))),
-                   remaining: left(end.timeIntervalSince(date)), action: action, finishes: slot.id, lock: nil)
+                   remaining: remaining(until: end, GoalongUIFormat.time(minuteOfDay: slot.endMinute), now: date), action: action, finishes: slot.id, lock: nil)
     }
 
     private static func session(_ session: FocusSession, phase: FocusPhase?, project: String?, lockedUntil: Date?,
@@ -98,7 +102,7 @@ struct HomeToday: Equatable {
                    time: end.map { "\(GoalongUIFormat.time(start)) – \(GoalongUIFormat.time($0))" } ?? "Depuis \(GoalongUIFormat.time(start))",
                    title: session.intent, project: FocusDayUI.clean(project), note: nil,
                    fraction: length > 0 ? min(1, max(0, date.timeIntervalSince(start) / length)) : nil,
-                   remaining: end.map { left($0.timeIntervalSince(date)) } ?? "Sans fin prévue",
+                   remaining: end.map { remaining(until: $0, GoalongUIFormat.time($0), now: date) } ?? "Sans fin prévue",
                    action: .stop, finishes: nil,
                    lock: lockedUntil.map { "Verrouillée " + BlockingFormat.until($0, now: date, calendar: calendar) })
     }
@@ -149,6 +153,12 @@ struct HomeBlock: Identifiable, Equatable {
     let text: String
     var id: String { text }
     var names: String { lists.map(\.name).joined(separator: ", ") }
+
+    /// The grace of a used-up daily time opens the whole list, unless it opens some sites only.
+    static func graceOpens(_ list: BlockList, usage: BlockDayUsage, at date: Date) -> Bool {
+        BlockingRules.effectiveQuotaSeconds(list, usage: usage) != nil && BlockingRules.graceRunning(list, usage: usage, at: date)
+            && list.softLimit?.graceSites.isEmpty != false
+    }
 
     static func make(_ blocks: [BlockingActiveBlock], list: (UUID) -> BlockList?, paused: (UUID) -> Bool,
                      wallFrame: (Date) -> Date, now: Date, calendar: Calendar = .current) -> [HomeBlock] {

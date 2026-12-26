@@ -40,6 +40,7 @@ extension View {
 /// The switch itself, on the Réglages home.
 struct GoalongMotionSettings: View {
     @AppStorage(GoalongMotionPreference.offKey) private var off = false
+    @AppStorage(GoalongNewInterface.key) private var newInterface: Bool?
     @Environment(\.accessibilityReduceMotion) private var system
 
     static func matches(_ raw: String) -> Bool {
@@ -51,8 +52,10 @@ struct GoalongMotionSettings: View {
 
     var body: some View {
         GoalongSettingsGroup(title: "Affichage") {
-            GoalongNewInterfaceSettings()
-            GoalongRowDivider(inset: 0)
+            if GoalongNewInterface.isOffered(stored: newInterface) {
+                GoalongNewInterfaceSettings()
+                GoalongRowDivider(inset: 0)
+            }
             Toggle("Animations", isOn: Binding(get: { !off }, set: { off = !$0 }))
                 .toggleStyle(.goalongSwitch)
                 .accessibilityIdentifier("settings-animations")

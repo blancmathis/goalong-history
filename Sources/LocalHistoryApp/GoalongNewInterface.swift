@@ -15,6 +15,12 @@ enum GoalongNewInterface {
         isOn(stored: defaults.object(forKey: key) as? Bool, perso: perso)
     }
 
+    /// The switch exists in the owner's build only. Someone who already chose keeps it: never on without a way back.
+    static func isOffered(stored: Bool?, perso: Bool = PersoBuildInfo.current != nil) -> Bool { perso || stored != nil }
+    static func isOffered(in defaults: UserDefaults = GoalongDefaults.standard, perso: Bool = PersoBuildInfo.current != nil) -> Bool {
+        isOffered(stored: defaults.object(forKey: key) as? Bool, perso: perso)
+    }
+
     /// The page the app opens on when nothing else is asked.
     static func startSection(on: Bool) -> DashboardSection { on ? .home : .overview }
 
@@ -57,9 +63,9 @@ extension DashboardSection {
 struct GoalongNewInterfaceSettings: View {
     @AppStorage(GoalongNewInterface.key) private var stored: Bool?
 
-    static func matches(_ raw: String) -> Bool {
+    static func matches(_ raw: String, offered: Bool = GoalongNewInterface.isOffered()) -> Bool {
         let query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return false }
+        guard offered, !query.isEmpty else { return false }
         return "nouvelle interface accueil menu affichage".localizedStandardContains(query)
             || query.split(whereSeparator: \.isWhitespace).contains { $0.count >= 4 && "nouvelle interface accueil".localizedStandardContains(String($0)) }
     }

@@ -31,7 +31,7 @@ import XCTest
 
     func testEveryEntryAnswersToItsOwnTitle() {
         for entry in SettingsSearchIndex.entries {
-            XCTAssertTrue(SettingsSearchIndex.search(entry.title).contains(entry), entry.id)
+            XCTAssertTrue(SettingsSearchIndex.search(entry.title, in: SettingsSearchIndex.entries).contains(entry), entry.id)
         }
         XCTAssertEqual(Set(SettingsSearchIndex.entries.map(\.id)).count, SettingsSearchIndex.entries.count)
     }

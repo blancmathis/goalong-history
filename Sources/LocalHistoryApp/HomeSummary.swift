@@ -71,6 +71,8 @@ struct HomeSummary: Equatable, Sendable {
     }
 
     let period: HomePeriod
+    /// The last day read.
+    let day: Date
     let parts: Parts
     let bars: [Bar]
     /// Seconds at the top of the chart.
@@ -86,6 +88,8 @@ struct HomeSummary: Equatable, Sendable {
     let usage: [Usage]
 
     var isEmpty: Bool { parts.total <= 0 }
+    /// False once the day has changed: these figures are yesterday’s.
+    func isAbout(_ now: Date, calendar: Calendar = .current) -> Bool { calendar.isDate(day, inSameDayAs: now) }
     var incompleteText: String? {
         guard !incompleteDays.isEmpty else { return nil }
         if period == .today { return "Mesure incomplète" }
@@ -130,7 +134,7 @@ struct HomeSummary: Equatable, Sendable {
             .sorted { $0.seconds == $1.seconds ? $0.id < $1.id : $0.seconds > $1.seconds }
         let longest = items.first?.seconds ?? 0
         return HomeSummary(
-            period: period, parts: parts, bars: bars, top: scale.top, topLabel: scale.topLabel, halfLabel: scale.halfLabel,
+            period: period, day: days.last?.date ?? now, parts: parts, bars: bars, top: scale.top, topLabel: scale.topLabel, halfLabel: scale.halfLabel,
             change: previous.flatMap { change(current, $0, now: now, calendar: calendar) },
             incompleteDays: days.filter { $0.state == .incomplete }.map { shortDay($0.date, now: now, calendar: calendar) },
             toClassify: needsClassifying(parts) ? parts.unclassified : nil,

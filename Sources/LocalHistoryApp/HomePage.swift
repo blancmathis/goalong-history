@@ -101,7 +101,8 @@ struct HomePage: View {
         VStack(alignment: .leading, spacing: 20) {
             header
             if let summary = home.summary, let seconds = summary.toClassify, home.today?.sessionRuns != true, !home.paused {
-                HomeOttoLine(seconds: seconds, total: summary.parts.total, period: summary.period, onClassify: classify)
+                HomeOttoLine(seconds: seconds, total: summary.parts.total, period: summary.period,
+                             isReady: workStates.snapshot != nil, onClassify: classify)
             }
             timeRow(layout)
             if home.today != nil || !home.blocks.isEmpty {
@@ -115,7 +116,7 @@ struct HomePage: View {
                 HomeLimitsCard(values: home.limits, columns: layout.limitColumns) { model.selectSection(.blocking) }
             }
             if let summary = home.summary, !home.paused {
-                HomeActivityCard(summary: summary) { model.selectSection(.overview) }
+                HomeActivityCard(summary: summary, onOpen: openActivity)
             }
         }
         .frame(maxWidth: 1_280)
@@ -151,7 +152,12 @@ struct HomePage: View {
 
     /// The questions of the existing classification; without a question (all of it waits for the next pass), Activité.
     private func classify() {
-        if workStates.snapshot?.questions.isEmpty == false { classifying = true } else { model.selectSection(.overview) }
+        if workStates.snapshot?.questions.isEmpty == false { classifying = true } else { openActivity() }
+    }
+    /// Activité opens on the day these figures are about, not on the last day looked at.
+    private func openActivity() {
+        model.selectDay(day.start())
+        model.selectSection(.overview)
     }
 }
 

@@ -98,6 +98,25 @@ final class HomePageDigestTests: XCTestCase {
         XCTAssertEqual(value.usage.first?.share, 1)
     }
 
+    func testTheFiguresOfYesterdayAreNotTodays() {
+        let value = summary([day(0, [(8, 60, .work)])], now: at(12))
+        XCTAssertTrue(value.isAbout(at(23), calendar: calendar)); XCTAssertFalse(value.isAbout(at(0, 1, day: 1), calendar: calendar))
+    }
+
+    func testAFailedReadKeepsTheFiguresOfItsOwnPeriodOnly() {
+        let read = summary([day(0, [(8, 60, .work)])], now: at(12)), empty = summary([day(0, [])], now: at(12))
+        func notice(_ value: HomeSummary?, _ period: HomePeriod = .today, paused: Bool = false, error: String? = "Illisible.") -> HomeTimeCard.Notice? {
+            HomeTimeCard.notice(value, period: period, paused: paused, error: error)
+        }
+        XCTAssertNil(notice(read, error: nil))
+        guard case .under = notice(read) else { return XCTFail("the figures stay, the failure is under them") }
+        XCTAssertEqual(notice(read, .week), .replaces("Illisible."), "the figures of another period do not stay")
+        XCTAssertEqual(notice(nil), .replaces("Illisible."))
+        for value in [notice(empty), notice(read, paused: true, error: nil)] {
+            guard case .replaces = value else { return XCTFail("no total over nothing read") }
+        }
+    }
+
     // MARK: Today
 
     private func plan(_ slots: [FocusAgendaSlot], items: [FocusPlanItem] = []) -> FocusPlan {
@@ -123,6 +142,15 @@ final class HomePageDigestTests: XCTestCase {
         XCTAssertNil(pause.now?.project); XCTAssertNil(pause.now?.note)
         let between = make(plan([done, later]), now: at(11))
         XCTAssertNil(between.now); XCTAssertEqual(between.slots.count, 2)
+    }
+
+    func testPastItsEndNothingIsLeft() {
+        let late = FocusAgendaSlot(title: "Écran", startMinute: 540, endMinute: 600, state: .active)
+        XCTAssertEqual(make(plan([late]), now: at(10, 20)).now?.remaining, "Fin prévue à 10:00")
+        var session = FocusSession(intent: "Écran", planItemId: nil, mode: FocusMode(), startedAt: at(9))
+        session.plannedEndAt = at(10)
+        XCTAssertEqual(make(plan([]), session: session, now: at(10, 20)).now?.remaining, "Fin prévue à 10:00")
+        XCTAssertEqual(make(plan([]), session: session, now: at(9, 50)).now?.remaining, "Encore 10 min")
     }
 
     func testAnEmptyDayAndAPlanWithoutHours() {
@@ -188,6 +216,19 @@ final class HomePageDigestTests: XCTestCase {
         XCTAssertEqual(make([session, locked]).map(\.text), ["Bloqué jusqu’à 12:00", "Verrouillé jusqu’à 18:00"])
         XCTAssertEqual(make([session, locked]).map(\.names), ["C", "A"], "each list once, with its latest end")
         XCTAssertTrue(make([]).isEmpty)
+    }
+
+    func testAGraceOpensTheWholeListOrItsSites() {
+        let whole = BlockList(name: "Vidéo", quotaMinutesPerDay: 30, softLimit: BlockSoftLimit(graceMinutes: 10))
+        let some = BlockList(name: "Vidéo", quotaMinutesPerDay: 30, softLimit: BlockSoftLimit(graceMinutes: 10, graceSites: [BlockSiteRule(pattern: "youtube.com")]))
+        for (list, opens) in [(whole, true), (some, false)] {
+            var usage = BlockDayUsage(day: "2026-10-23")
+            usage.quotaSecondsUsed[list.id] = 30 * 60
+            XCTAssertFalse(HomeBlock.graceOpens(list, usage: usage, at: at(10)), "no grace taken")
+            usage.graceStarts = [list.id: at(10)]
+            XCTAssertEqual(HomeBlock.graceOpens(list, usage: usage, at: at(10, 5)), opens)
+            XCTAssertFalse(HomeBlock.graceOpens(list, usage: usage, at: at(10, 11)), "the grace is over")
+        }
     }
 
     func testLimitsNeedAQuota() {

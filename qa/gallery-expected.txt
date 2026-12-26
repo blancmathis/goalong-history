@@ -3295,4 +3295,3 @@ telephone/code-et-appareil-   # T-c1 J : groupe « Page web (iPhone) » : adress
 
 # T-portage : nouvelle interface (réglage éteint hors build perso ; aucune autre image ne change).
 accueil/   # T-portage : nouvelle page Accueil et son menu
-settings/accueil   # T-portage : interrupteur « Nouvelle interface » dans « Affichage »

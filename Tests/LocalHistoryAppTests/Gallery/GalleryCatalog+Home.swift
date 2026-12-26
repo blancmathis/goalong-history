@@ -37,6 +37,13 @@ extension GalleryCatalog {
             home("accueil/vide", .empty, sizes: [.full(1_240)], fixture: .recordingOn, note: "Premier matin : rien de mesuré, rien de prévu."),
             home("accueil/modules-coupes", .off, sizes: [.full(1_240)], note: "Concentration et Blocages coupés."),
             home("accueil/suspendu", .plain, paused: true),
+            dashboard("accueil/reglages", section: .settings, pane: .home, sizes: [.full(1_240)],
+                      note: "« Nouvelle interface » : proposée dans le build de Mathis, ou à qui a déjà choisi.",
+                      prepare: { ctx in
+                ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                LaunchAtLoginManager.galleryState = .enabled
+                ctx.cleanups.append { LaunchAtLoginManager.galleryState = nil }
+            }),
         ]
     }
 }
