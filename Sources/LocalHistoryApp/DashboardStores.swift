@@ -122,7 +122,8 @@
             case .home: return "Retour à l’accueil"
             case .history: return GoalongPageName.choose("Retour à l’historique", "Retour au Journal")
             case .monitoring: return "Retour à Jev"
-            case .blocking, .concentration, .distractions, .braise: return GoalongPageName.choose("Retour aux blocages", "Retour au blocage")
+            case .braise: return GoalongPageName.choose("Retour aux blocages", "Retour à l’écran")
+            case .blocking, .concentration, .distractions: return GoalongPageName.choose("Retour aux blocages", "Retour au blocage")
             case .ambiance: return GoalongPageName.choose("Retour à Ambiance", "Retour aux sons")
             // Same wording as the return inside Activity's own detail views (UI-13B).
             default: return "Retour à l’activité"

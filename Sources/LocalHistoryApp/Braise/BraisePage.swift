@@ -65,12 +65,14 @@ struct RedScreenRangeDraft: Identifiable, Equatable {
     /// The whole page, or one part of it set in the page « Blocages »: `live` (what is on now, with its stops),
     /// `safety` (shortcut, login, privacy). The manual red lives in the menu bar (T-050 point 10).
     /// `listener` shows nothing: it opens the stop sheet a command asks for (menu, shortcut, a switch of `manual`).
-    /// One listener per window: two would open two sheets for one stop.
+    /// One listener per window: two would open two sheets for one stop. « Blocage » and « Écran » are both kept in the new
+    /// interface: only the page in the window listens (`keptPageGate`); the other one asks when it is shown.
     enum Part { case page, live, safety, listener }
 
     @ObservedObject var controller: BraiseController
     var showsTitle = true
     var part: Part = .page
+    @Environment(\.keptPageGate) private var gate
     @State private var editing: RedScreenRangeDraft?
     @State private var challenge: String?
     @State private var askingPassword = false
@@ -175,8 +177,8 @@ struct RedScreenRangeDraft: Identifiable, Equatable {
                                    stop: { controller.stopBrightnessLock(password: $0) },
                                    cancel: { controller.cancelBrightnessStop() }) { askingBrightnessPassword = false }.goalongControls()
         }
-        .onChange(of: controller.pendingStop) { if listens, $0 != nil { beginStop() } }
-        .onChange(of: controller.pendingBrightness) { if listens, $0 != nil { beginBrightnessStop() } }
+        .onChange(of: controller.pendingStop) { if listens, gate.isOpen, $0 != nil { beginStop() } }
+        .onChange(of: controller.pendingBrightness) { if listens, gate.isOpen, $0 != nil { beginBrightnessStop() } }
         .onAppearWhenShown {
             guard listens else { return }
             if controller.pendingStop != nil { beginStop() }

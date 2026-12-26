@@ -133,6 +133,8 @@
                 GoalongAnalyticsPage(model: model, navigation: $activityNavigation, analytics: activity)
             case .history:
                 UnifiedHistoryPage(model: model)
+            case .braise where GoalongNewInterface.current:
+                BraisePage()
             case .concentration, .distractions, .blocking, .braise, .monitoring:
                 BlocagesPage(model: model)
             case .activity:
@@ -522,6 +524,7 @@
             case .home: return .home
             case .overview, .analytics, .chatGPTRecap, .share:
                 return .overview
+            case .braise where GoalongNewInterface.current: return .braise
             case .concentration, .distractions, .blocking, .braise, .monitoring: return .blocking
             case .ambiance:
                 return .ambiance

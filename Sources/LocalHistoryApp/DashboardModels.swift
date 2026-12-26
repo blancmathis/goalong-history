@@ -34,6 +34,8 @@
             case .overview, .analytics: return "activity"
             // One page « Blocages » draws Concentration, Distractions, Garde-fous, Écran rouge and the Jev rule
             // (spec-blocages-20261110).
+            // In the new interface « Écran » has its own entry, so its own page.
+            case .braise where GoalongNewInterface.current: return "braise"
             case .concentration, .distractions, .blocking, .braise, .monitoring: return "blocages"
             // « Définition du travail » is a pane of Réglages: `.work` is an alias, never a page.
             case .settings, .work: return "settings"

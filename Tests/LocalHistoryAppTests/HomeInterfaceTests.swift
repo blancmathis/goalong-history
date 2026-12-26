@@ -187,6 +187,21 @@ import XCTest
         XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .overview, highlighted: .overview), .home, "Activité is reached from Accueil")
     }
 
+    /// The entry « Écran » opens the page « Écran », not « Blocage », and the window reopens on it.
+    func testEcranHasItsOwnPageInTheNewInterfaceOnly() throws {
+        let blocage: [DashboardSection] = [.blocking, .concentration, .distractions, .monitoring]
+        use(newInterface: false)
+        XCTAssertEqual(DashboardSection.braise.keptPage, "blocages"); XCTAssertEqual(DashboardSection.braise.sidebarParent, .blocking)
+        use(newInterface: true)
+        XCTAssertEqual(DashboardSection.braise.keptPage, "braise"); XCTAssertEqual(DashboardSection.braise.sidebarParent, .braise)
+        XCTAssertTrue(DashboardSection.braise.keepsPage)
+        XCTAssertTrue(blocage.allSatisfy { $0.keptPage == "blocages" && $0.sidebarParent == .blocking })
+        let model = try model(on: true)
+        model.selectSection(.braise)
+        XCTAssertEqual(model.navigationStore.highlightedSidebarSection, .braise)
+        XCTAssertEqual(model.lastMainSection(ambianceAvailable: false), .braise)
+    }
+
     func testTheMenuIsNarrowOnlyInTheSmallestWindow() {
         XCTAssertEqual(HomeShellLayout.menuWidth(window: 900), 64)
         XCTAssertEqual(HomeShellLayout.menuWidth(window: 901), 240)
