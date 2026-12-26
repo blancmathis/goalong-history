@@ -26,6 +26,12 @@
             "support.apple.com",
         ]
 
+        /// Bonnes pratiques: the public record of a study, and nothing else on that site: no search, no parameter.
+        private static func isStudy(_ url: URL, host: String) -> Bool {
+            host == "pubmed.ncbi.nlm.nih.gov" && url.query == nil && url.fragment == nil
+                && url.absoluteString.range(of: "^https://[^/]+/[0-9]{1,9}/$", options: .regularExpression) != nil
+        }
+
         @discardableResult
         static func open(_ url: URL, purpose: GoalongWorkspaceOpenPurpose) -> Bool {
             guard permits(url, purpose: purpose) else { return false }
@@ -77,7 +83,7 @@
             case .updatePage:
                 return host == "github.com"
             case .documentation:
-                return reviewedDocumentationHosts.contains(host)
+                return reviewedDocumentationHosts.contains(host) || isStudy(url, host: host)
             case .localFile, .systemSettings, .goalongWebsite, .plannedContext:
                 return false
             }

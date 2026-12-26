@@ -61,6 +61,11 @@ retrying. Review the implementation in
 Goalong may also open a reviewed HTTPS documentation or account-login URL after an explicit user
 action. It does not perform that HTTP request itself.
 
+In « Bonnes pratiques », a click on a study opens its public PubMed record in the browser. The only
+address accepted is `https://pubmed.ncbi.nlm.nih.gov/<number>/`, without a query or a fragment. The
+numbers are compiled in the app; nothing about the member is in the address, and nothing opens
+without the click.
+
 ### Ambiance packs — explicit download
 
 The optional Ambiance module defaults to off. Its compiled catalog pins the HTTPS

@@ -14,6 +14,8 @@
         case distractions
         case ambiance
         case braise
+        /// T-portage C5: « Bonnes pratiques », only in the new interface.
+        case practices
         case analytics
         case activity
         case screenTime
@@ -48,7 +50,7 @@
         var keepsPage: Bool {
             switch self {
             case .home, .overview, .analytics, .work, .history, .concentration, .distractions, .blocking, .braise, .settings, .monitoring,
-                 .ambiance, .screenTime: return true
+                 .ambiance, .screenTime, .practices: return true
             default: return false
             }
         }
@@ -61,6 +63,7 @@
             case .home: return "Accueil"
             case .work: return "Définition du travail"
             case .overview, .analytics, .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
+            case .practices: return "Bonnes pratiques"
             case .monitoring: return "Jev"
             case .concentration: return "Concentration"
             case .distractions: return "Distractions"
@@ -89,6 +92,7 @@
             case .distractions: return "hand.raised.slash"
             case .ambiance: return "waveform"
             case .braise: return "sun.horizon"
+            case .practices: return "book"
             case .activity: return "clock.arrow.circlepath"
             case .screenTime: return "macbook.and.iphone"
             case .agentActivity: return "cpu"
@@ -112,7 +116,7 @@
         var isSecondary: Bool {
             switch self {
             case .screenTime, .agentActivity, .chatGPTRecap, .share, .privacy, .cli, .phone: return true
-            case .home, .overview, .work, .history, .monitoring, .blocking, .concentration, .distractions, .ambiance, .braise, .analytics, .activity, .settings: return false
+            case .home, .overview, .work, .history, .monitoring, .blocking, .concentration, .distractions, .ambiance, .braise, .analytics, .activity, .settings, .practices: return false
             }
         }
 

@@ -10,6 +10,7 @@ enum HomeIcons {
     static let history = HomePathData.path("M8 3v18M11.5 8h5M11.5 12h4", rect: CGRect(x: 4, y: 3, width: 16, height: 18))
     static let sounds = HomePathData.path("M4 10v4M8 6.5v11M12 3.5v17M16 7.5v9M20 10v4")
     static let screen = HomePathData.path("M9 20h6M12 16.5V20", rect: CGRect(x: 3, y: 4.5, width: 18, height: 12))
+    static let practices = HomePathData.path("M12 6.5C10.5 5.2 8.5 4.5 5 4.5v13c3.5 0 5.5.7 7 2 1.5-1.3 3.5-2 7-2v-13c-3.5 0-5.5.7-7 2zM12 6.5v13")
     static let settings = HomePathData.path("M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z")
     static let replan = HomePathData.path("M20 11a8 8 0 1 0-2 6M20 4v7h-7")
     static let chevron = HomePathData.path("M9 6l6 6-6 6")

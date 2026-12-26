@@ -89,7 +89,7 @@
             }
             // Accueil belongs to the new interface: switched off while it is shown, the page is Activité.
             .onChange(of: newInterface) { on in
-                if !on, navigationStore.selectedSection == .home { model.selectSection(.overview) }
+                if !on, navigationStore.selectedSection == .home || navigationStore.selectedSection.isPracticeOrTraining { model.selectSection(.overview) }
             }
             .background(GoalongProfileShareHost(host: model.profileStudio))
             .background(LHTheme.pageBackground)
@@ -169,6 +169,8 @@
                     .safeAreaInset(edge: .top, spacing: 0) { secondaryReturnBar }
             case .ambiance:
                 AmbiancePage(model: model)
+            case .practices:
+                PracticesPage(select: { [weak model] in model?.selectSection($0) })
             case .settings, .work:
                 SettingsPage(model: model)
             }
@@ -506,6 +508,7 @@
             case .home: return "Accueil"
             case .work: return "Définition du travail"
             case .overview, .analytics, .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
+            case .practices: return "Bonnes pratiques"
             case .monitoring: return "Jev"
             case .concentration: return "Concentration"
             case .distractions: return "Distractions"
@@ -524,6 +527,7 @@
         var sidebarParent: DashboardSection {
             switch self {
             case .home: return .home
+            case .practices: return .practices
             case .overview, .analytics, .chatGPTRecap, .share:
                 return .overview
             case .braise where GoalongNewInterface.current: return .braise

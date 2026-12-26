@@ -128,7 +128,7 @@ struct HomeSidebar: View {
                 GoalongNewInterface.follow(false)
                 stored = false
                 // Accueil exists only in the new interface: its place is Activité.
-                if navigationStore.selectedSection == .home { model.selectSection(.overview) }
+                if navigationStore.selectedSection == .home || navigationStore.selectedSection.isPracticeOrTraining { model.selectSection(.overview) }
             } label: {
                 if compact {
                     HomeIcon(path: HomeIcons.back, size: 14).foregroundStyle(HomeTheme.muted)
@@ -216,6 +216,7 @@ extension DashboardSection {
         case .blocking: return HomeIcons.blocking
         case .ambiance: return HomeIcons.sounds
         case .braise: return HomeIcons.screen
+        case .practices: return HomeIcons.practices
         case .settings: return HomeIcons.settings
         default: return HomeIcons.activity
         }
