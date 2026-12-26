@@ -31,6 +31,9 @@ extension GalleryCatalog {
             journal("journal/jour-passe-contraste", themes: [.lightContrast, .darkContrast], day: -1, prepare: full),
             journal("journal/fenetre", widths: [], windows: [.window, .minimum], day: -1, prepare: full),
             journal("journal/bloc-ouvert", widths: [900, 1_240], day: -1, hook: .init(opensLongest: true), prepare: full),
+            journal("journal/compte-pour", widths: [], windows: [.window, .minimum], day: -1, hook: .init(counts: 1), prepare: full),
+            journal("journal/compte-pour-bas", widths: [], windows: [.window], day: -1, hook: .init(counts: 3), prepare: full),
+            journal("journal/a-verifier", widths: [900, 1_240], hook: .init(checks: true), note: "Notes et Mail ne sont pas classés.", prepare: GalleryJournalFixtures.forgetNotes),
             journal("journal/calendrier", widths: [], windows: [.window, .minimum], day: -1, hook: .init(calendar: true), prepare: full),
             journal("journal/recherche", widths: [900, 1_240], day: -1, hook: .init(query: "Discord"), prepare: full),
             journal("journal/recherche-rien", day: -1, hook: .init(query: "Spotify"), prepare: full),
@@ -82,6 +85,13 @@ extension GalleryCatalog {
             .window(notes, 1), .window(mail, 1.5), .window(review, 1),
             .window(code("Architecture.md", "RFC d’architecture"), 40),
         ]
+    }
+
+    /// Two applications of today without an answer.
+    static func forgetNotes() {
+        for (label, _, _) in GalleryFixtureHome.verdicts where ["Notes", "Mail"].contains(label.application) {
+            GoalongWorkStore.shared.correct(key: label.key, label: label, verdict: nil, task: nil, day: "2026-10-23")
+        }
     }
 
     static func writeFullDay() throws {
