@@ -154,7 +154,7 @@ struct HomeSidebar: View {
             return ("Ouvrir Réglages › Permissions", { model.openSettingsPane(.permissions) })
         }
         if runtime.storageFailure != nil { return ("Ouvrir Réglages › Stockage", { model.openSettingsPane(.storage) }) }
-        return ("Ouvrir Activité", { model.selectSection(.overview) })
+        return ("Ouvrir \(GoalongPageName.trends)", { model.selectSection(.overview) })
     }
 
     private func status(compact: Bool) -> some View {

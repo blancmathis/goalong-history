@@ -19,8 +19,33 @@ struct GoalongActivityHeader: View {
     var onPlan: (() -> Void)? = nil
     var onRecap: (() -> Void)? = nil
     var endOfDayHint: String? = nil
+    /// New interface: the tabs of « Journal » over this page, and the margin they share with « Jour ».
+    var onTab: ((JournalTab) -> Void)? = nil
+    var margin: CGFloat = LHTheme.pageInset
 
     var body: some View {
+        if GoalongNewInterface.current, let onTab { journal(onTab) } else { classic }
+    }
+
+    /// Journal › Tendances: the common header, then the same controls.
+    private func journal(_ onTab: @escaping (JournalTab) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            JournalHeader(tab: .trends, isNarrow: false, onSelect: onTab) {
+                EmptyView()
+            } trailing: {
+                JournalIconButton(path: HomeIcons.share, help: (isPreview ? "Aperçu fictif : rien à partager" : shareReason) ?? "Partager ce jour", action: onShare)
+                    .disabled(isPreview || shareReason != nil).accessibilityIdentifier("journal-share")
+            }
+            VStack(alignment: .leading, spacing: 16) { controls }
+        }
+        .frame(maxWidth: JournalMetrics.pageWidth, alignment: .leading)
+        .padding(.horizontal, margin).padding(.top, margin < 48 ? 24 : 32).padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
+        .background(LHTheme.pageBackground)
+        .accessibilityIdentifier("activity-header")
+    }
+
+    private var classic: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .firstTextBaseline, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -31,6 +56,14 @@ struct GoalongActivityHeader: View {
                 Spacer(minLength: 8)
                 actions
             }
+            controls
+        }
+        .padding(.horizontal, LHTheme.pageInset).padding(.top, 28).padding(.bottom, 16)
+        .background(LHTheme.pageBackground)
+        .accessibilityIdentifier("activity-header")
+    }
+
+    @ViewBuilder private var controls: some View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     period
@@ -51,10 +84,6 @@ struct GoalongActivityHeader: View {
                 }.buttonStyle(LHQuietButtonStyle()).font(.system(size: 13))
                     .accessibilityIdentifier("activity-return-period")
             }
-        }
-        .padding(.horizontal, LHTheme.pageInset).padding(.top, 28).padding(.bottom, 16)
-        .background(LHTheme.pageBackground)
-        .accessibilityIdentifier("activity-header")
     }
 
     private var period: some View {

@@ -156,7 +156,7 @@ struct GoalongActivityUsageDetail: View {
                 }.foregroundStyle(LHTheme.secondaryText).accessibilityElement(children: .combine)
             }
             if daySessions.count > 50 {
-                Text("50 séances affichées. L’historique contient le détail complet.").foregroundStyle(LHTheme.secondaryText)
+                Text("50 séances affichées. \(GoalongPageName.choose("L’historique", "L’onglet Jour")) contient le détail complet.").foregroundStyle(LHTheme.secondaryText)
             }
         }
     }

@@ -184,7 +184,7 @@ import XCTest
         XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .braise, highlighted: .blocking), .braise)
         XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .concentration, highlighted: .blocking), .blocking)
         XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .home, highlighted: .home), .home)
-        XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .overview, highlighted: .overview), .home, "Activité is reached from Accueil")
+        XCTAssertEqual(DashboardSection.homeMenuSelection(selected: .overview, highlighted: .overview), .history, "Tendances is a tab of Journal")
     }
 
     /// The entry « Écran » opens the page « Écran », not « Blocage », and the window reopens on it.
@@ -226,7 +226,7 @@ import XCTest
         func titles() -> [String] {
             controller.mainMenu.items.first { $0.submenu?.title == "Présentation" }?.submenu?.items.prefix { !$0.isSeparatorItem }.map(\.title) ?? []
         }
-        XCTAssertEqual(titles(), ["Accueil", "Journal", "Blocage", "Sons", "Activité"])
+        XCTAssertEqual(titles(), ["Accueil", "Journal", "Blocage", "Sons", "Tendances"])
         on = false; opened = []
         controller.followInterface()
         press("1", "2", "3", "4", "5")

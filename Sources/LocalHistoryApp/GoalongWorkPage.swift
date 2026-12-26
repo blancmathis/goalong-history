@@ -203,7 +203,7 @@ import SwiftUI
         case .notConnected:
             if case .checking = runtime.connectionState { return "Vérification de ChatGPT…" }
             return "ChatGPT non connecté"
-        case .historyOff: return "Historique désactivé"
+        case .historyOff: return GoalongPageName.choose("Historique désactivé", "Enregistrement désactivé")
         case .paused: return "En pause"
         case .noDefinition: return "Définition manquante"
         }
@@ -670,7 +670,7 @@ private struct GoalongWorkSheetWindow: NSViewRepresentable {
                                 .foregroundStyle(LHTheme.secondaryText).lineLimit(2)
                         }
                     }
-                    Text("La même définition sert à Activité et à Jev.")
+                    Text(GoalongPageName.choose("La même définition sert à Activité et à Jev.", "La même définition sert au Journal et à Jev."))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 }
                 Spacer(minLength: 8)

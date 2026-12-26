@@ -513,7 +513,7 @@ enum GoalongWorkUsageText {
         let answers = work.answers
         GoalongSettingsGroup(title: "Vos réponses") {
             if answers.isEmpty {
-                Text("Aucune réponse pour l’instant. Quand le classement automatique ne sait pas, « À préciser » dans Activité vous pose la question.")
+                Text("Aucune réponse pour l’instant. Quand le classement automatique ne sait pas, « À préciser » dans \(GoalongPageName.trends) vous pose la question.")
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Vos réponses priment toujours sur le classement automatique : la plus précise gagne (contexte, puis site, puis app).")

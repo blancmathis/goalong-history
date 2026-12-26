@@ -219,13 +219,17 @@
         /// Lot 2a (4): ⌘F. Only while the dashboard window is the key one and no sheet is open.
         var canFocusSearch: Bool {
             guard isWindowLoaded, let window, window.isKeyWindow, window.attachedSheet == nil else { return false }
-            return !DashboardKeyboard.searchFields(in: window).isEmpty
+            return opensOwnSearch || !DashboardKeyboard.searchFields(in: window).isEmpty
         }
 
         func focusSearch() {
             guard isWindowLoaded, let window, window.isKeyWindow else { return }
-            DashboardKeyboard.focusSearchField(in: window)
+            if DashboardKeyboard.focusSearchField(in: window) { return }
+            if opensOwnSearch { viewModel.navigationStore.searchRequests.send(viewModel.navigationStore.selectedSection) }
         }
+
+        /// Journal draws its search field when the loupe or ⌘F asks for it.
+        private var opensOwnSearch: Bool { GoalongNewInterface.current && viewModel.navigationStore.selectedSection == .history }
 
         func show(section requested: DashboardSection? = nil) {
             let section = requested ?? resumeSection()

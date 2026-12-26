@@ -255,7 +255,7 @@ struct GoalongScreenTimePage: View {
                         Text(!search.isEmpty ? "Aucun résultat" : filter == .websites ? "Aucun détail de site fourni par Apple" : "Aucune application disponible")
                             .font(.system(size: 14, weight: .medium))
                         Text(!search.isEmpty ? "Essayez un autre nom." : filter == .websites
-                            ? "Les sites observés par Goalong sont disponibles dans Activité. Ils ne sont pas présentés ici comme des données Apple."
+                            ? "Les sites observés par Goalong sont disponibles dans \(GoalongPageName.trends). Ils ne sont pas présentés ici comme des données Apple."
                             : "Les données manquantes ne sont pas remplacées par votre historique local.")
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         if filter == .websites && search.isEmpty {

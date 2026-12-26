@@ -47,14 +47,19 @@ struct GoalongAttentionBanner: View {
             globallyPaused: globallyPaused, section: section)
         let storageProblem = runtimeStore.runtime.storageFailure != nil || runtimeStore.freeDiskBytes.map(StorageHealth.isLow) == true
         if storageProblem, slot == .recordingCause { return .recordingCause }
-        if slot == .storage, let kind = runtimeStore.runtime.storageFailure { return .storage(kind) }
-        if slot == .storage, let free = runtimeStore.freeDiskBytes, StorageHealth.isLow(free) { return .lowSpace(free) }
+        let namedByJournal = section == .history && GoalongNewInterface.current
+        if slot == .storage, let kind = runtimeStore.runtime.storageFailure, !namedByJournal { return .storage(kind) }
+        if slot == .storage, let free = runtimeStore.freeDiskBytes, StorageHealth.isLow(free),
+           !(namedByJournal && runtimeStore.runtime.storageFailure != nil) { return .lowSpace(free) }
         if let updatedFrom { return .updated(from: updatedFrom, to: currentVersion) }
         return nil
     }
 
     /// Activité (also the landing page) shows its own recording notice (GoalongAnalyticsPage).
-    static let pagesWithRecordingNotice: Set<DashboardSection> = [.overview, .analytics]
+    /// The Journal of the new interface too, for the recording and for the storage (JournalDayPage).
+    static var pagesWithRecordingNotice: Set<DashboardSection> {
+        GoalongNewInterface.current ? [.overview, .analytics, .history] : [.overview, .analytics]
+    }
 
     enum StorageSlot: Equatable { case storage, recordingCause, none }
 

@@ -132,6 +132,8 @@
                 HomePage(model: model)
             case .overview, .analytics:
                 GoalongAnalyticsPage(model: model, navigation: $activityNavigation, analytics: activity)
+            case .history where GoalongNewInterface.current:
+                JournalDayPage(model: model)
             case .history:
                 UnifiedHistoryPage(model: model)
             case .braise where GoalongNewInterface.current:
@@ -502,16 +504,15 @@
         var simpleTitle: String {
             switch self {
             case .home: return "Accueil"
-            case .overview, .analytics: return "Activité"
             case .work: return "Définition du travail"
-            case .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
+            case .overview, .analytics, .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
             case .monitoring: return "Jev"
             case .concentration: return "Concentration"
             case .distractions: return "Distractions"
             case .activity: return "Enregistrement"
             case .screenTime: return "Temps d’écran"
             case .agentActivity: return "Conversations IA"
-            case .chatGPTRecap: return "Activité"
+            case .chatGPTRecap: return GoalongPageName.of(.overview)
             case .share: return "Partager"
             case .privacy: return "Confidentialité"
             case .cli: return "Terminal"

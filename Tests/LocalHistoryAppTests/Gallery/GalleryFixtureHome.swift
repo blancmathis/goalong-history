@@ -215,7 +215,7 @@ import Foundation
     }
 
     /// One journal per day, then read back with the domain decoder: an empty or unreadable fixture fails the entry.
-    private static func write(_ events: [HistoryEvent], day: Date) throws {
+    static func write(_ events: [HistoryEvent], day: Date) throws {
         let directory = AppPaths.eventsDirectory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])

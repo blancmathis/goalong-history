@@ -59,10 +59,8 @@
         var title: String {
             switch self {
             case .home: return "Accueil"
-            case .overview: return "Activité"
-            case .analytics: return "Activité"
             case .work: return "Définition du travail"
-            case .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
+            case .overview, .analytics, .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
             case .monitoring: return "Jev"
             case .concentration: return "Concentration"
             case .distractions: return "Distractions"

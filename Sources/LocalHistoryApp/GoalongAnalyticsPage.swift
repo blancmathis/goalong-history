@@ -37,6 +37,7 @@ struct GoalongAnalyticsPage: View {
     @State private var shownSystem: (day: Date, value: GoalongSystemSourcesDay)?
     /// T-054: counts the switches of period, for the thread trace (GoalongThread.swift).
     @State private var traceCounter = GoalongTraceCounter()
+    @State private var pageWidth: CGFloat = 1_000
     @State private var editingNote = false
     @State private var importingHealth = false
     @State private var focusMinutes = 25
@@ -95,6 +96,8 @@ struct GoalongAnalyticsPage: View {
         guard let payload = analytics.payload, selection.matches(payload, preview: false) else { return nil }
         return payload.current.observedSeconds > 0 ? nil : "Rien à partager ce jour-là"
     }
+    /// Same columns as « Jour » in the new interface; the page's own margin otherwise.
+    private var journalMargin: CGFloat { GoalongNewInterface.current ? HomeLayout(width: pageWidth).margin : LHTheme.pageInset }
     private var selection: GoalongActivityNavigation { previewActive ? previewNavigation : navigation }
     private var selectionID: String { "\(selection.day.timeIntervalSince1970)|\(selection.period)|\(previewActive)" }
     private var loadRequest: GoalongAnalyticsLoadRequest {
@@ -129,8 +132,8 @@ struct GoalongAnalyticsPage: View {
                     // T-057 M1: the plan and the recap one click away; « Bilan » leads once today's plan is over.
                     onPlan: previewActive || planController == nil ? nil : { openDayPlan() },
                     onRecap: previewActive ? nil : { openRecap(selection.day) },
-                    endOfDayHint: endOfDayHint)
-                Rectangle().fill(LHTheme.separator).frame(height: 1)
+                    endOfDayHint: endOfDayHint, onTab: { model.selectSection($0.section) }, margin: journalMargin)
+                if !GoalongNewInterface.current { Rectangle().fill(LHTheme.separator).frame(height: 1) }
             }
             ScrollViewReader { scroller in
                 ScrollView {
@@ -159,7 +162,7 @@ struct GoalongAnalyticsPage: View {
                         }
                         if detail != nil && !showsContent {
                             // While reading or after an error, a named view still offers its way back.
-                            Button { detail = nil } label: { Label("Retour à l’activité", systemImage: "chevron.left") }
+                            Button { detail = nil } label: { Label(GoalongPageName.returnToActivity, systemImage: "chevron.left") }
                                 .buttonStyle(LHQuietButtonStyle()).font(.system(size: 13))
                         }
                         if let payload = analytics.payload, selection.matches(payload, preview: previewActive) {
@@ -232,11 +235,11 @@ struct GoalongAnalyticsPage: View {
                             }
                         }
                     }
-                    .frame(maxWidth: LHTheme.pageWidth, alignment: .leading)
+                    .frame(maxWidth: GoalongNewInterface.current ? JournalMetrics.pageWidth : LHTheme.pageWidth, alignment: .leading)
                     // UI-9 (8): a named view starts 28 pt under the header, like other pages, not 56 pt: the
                     // top anchor above already adds one spacing of 24 pt. The summary starts 40 pt under the rule, not 48 (UI-14, écran 13/17).
-                    .padding(.horizontal, LHTheme.pageInset).padding(.top, detail == nil ? 16 : 4).padding(.bottom, LHTheme.pageBottomInset)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.horizontal, journalMargin).padding(.top, detail == nil ? 16 : 4).padding(.bottom, LHTheme.pageBottomInset)
+                    .frame(maxWidth: .infinity, alignment: GoalongNewInterface.current ? .top : .topLeading)
                 }
                 .onChange(of: detail) { shown in
                     // A named view opens at its top; the summary comes back where its links are.
@@ -247,6 +250,8 @@ struct GoalongAnalyticsPage: View {
             }
         }
         .background(LHTheme.pageBackground)
+        .background { if GoalongNewInterface.current { GeometryReader { area in Color.clear.preference(key: JournalWidth.self, value: area.size.width) } } }
+        .onPreferenceChange(JournalWidth.self) { width in if width > 0, pageWidth != width { pageWidth = width } }
         .sheet(item: $reviewRequest) { request in GoalongWorkReviewSheet(request: request).goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $showingWork) { GoalongWorkSheet(model: model).goalongControls()
             .goalongDismissOnOutsideClick(isDirty: { JevWorkContextControls.hasUnsavedDefinition },

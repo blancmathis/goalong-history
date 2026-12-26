@@ -272,9 +272,14 @@ import AppKit
             }.font(.system(size: 13))
             GoalongSettingsGroup(title: "Autres sources, facultatives") {
                 SourceActivationToggle(capability: .appleScreenTime) { Text("Temps d’écran Apple") }
+                // The Journal of the new interface holds no other source: they open from here.
+                if GoalongNewInterface.current {
+                    Button("Ouvrir Temps d’écran Apple…") { model.selectSection(.screenTime) }.buttonStyle(LHSecondaryButtonStyle())
+                        .accessibilityIdentifier("settings-open-screen-time")
+                }
                 Divider()
                 SourceActivationToggle(capability: .aiConversations) { Text("Conversations locales") }
-                Button("Choisir les dossiers de conversations…") { model.selectSection(.agentActivity) }.buttonStyle(LHSecondaryButtonStyle())
+                Button(GoalongPageName.choose("Choisir les dossiers de conversations…", "Voir les conversations et leurs dossiers…")) { model.selectSection(.agentActivity) }.buttonStyle(LHSecondaryButtonStyle())
                 Divider()
                 SourceActivationToggle(capability: .developerActivity) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -348,6 +353,13 @@ import AppKit
             // UI-15A (58): the developer mode first, the pane's subject in view; it is two lines high,
             // so « Installer la version… » stays in view without scrolling (UI-9, 54).
             GoalongDeveloperSettings()
+            if GoalongNewInterface.current {
+                GoalongSettingsGroup(title: "Fichier du jour") {
+                    Text("Goalong écrit chaque journée dans un fichier lisible, gardé sur ce Mac.").font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    Button("Ouvrir le journal d’origine", action: model.revealTodayJSON).buttonStyle(LHSecondaryButtonStyle())
+                        .accessibilityIdentifier("settings-open-day-file")
+                }
+            }
             searchTarget("adv-updates") { GoalongSettingsGroup(title: "Mises à jour") {
                 GoalongUpdateStatusRow()
                 // T-057: perso builds only, folded: the bounded history of `make perso` hand-offs.

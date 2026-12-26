@@ -82,7 +82,7 @@ struct GoalongDetailHeader: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: onBack) { Label("Retour à l’activité", systemImage: "chevron.left") }
+            Button(action: onBack) { Label(GoalongPageName.returnToActivity, systemImage: "chevron.left") }
                 .buttonStyle(LHQuietButtonStyle()).font(.system(size: 13))
                 .help(backHelp)
                 .accessibilityIdentifier("activity-detail-back")
@@ -444,7 +444,7 @@ struct GoalongAnalyticsContent: View {
     @ViewBuilder private var coverage: some View {
         let restored = current.days.filter { $0.observedSeconds > 0 && !$0.hasDetailedSource }.count
         if current.incompleteDays > 0 {
-            GoalongNote("\(FrenchCount.count(current.incompleteDays, "jour illisible ou incomplet, exclu", "jours illisibles ou incomplets, exclus")) des totaux. Actualisez ou consultez l’historique.",
+            GoalongNote("\(FrenchCount.count(current.incompleteDays, "jour illisible ou incomplet, exclu", "jours illisibles ou incomplets, exclus")) des totaux. \(GoalongPageName.choose("Actualisez ou consultez l’historique.", "Actualisez ou ouvrez l’onglet Jour."))",
                         tone: .warning)
         } else if restored > 0 {
             GoalongNote(isDay ? "Détail effacé après la durée de conservation. Cette journée est relue depuis son résumé : durées, apps et sites, sans titres de fenêtre."
@@ -1048,7 +1048,7 @@ struct GoalongAnalyticsContent: View {
                         .accessibilityIdentifier("activity-retry-read")
                 }
                 if copy.offersHistory {
-                    Button("Consulter l’historique", action: onHistory).buttonStyle(LHSecondaryButtonStyle()).disabled(payload.isPreview)
+                    Button(GoalongPageName.choose("Consulter l’historique", "Voir la journée"), action: onHistory).buttonStyle(LHSecondaryButtonStyle()).disabled(payload.isPreview)
                 }
             }
             if copy.showsObservationCount && current.eventCount > 0 {

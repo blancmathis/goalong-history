@@ -41,14 +41,15 @@ final class Lot3aDayAndStateTests: XCTestCase {
         }
     }
 
-    // 18: Activité and Réglages draw the same width.
+    // 18: Activité and Réglages draw the same width (« Nouvelle interface » gives Activité the width of Journal).
     func testActivityAndSettingsShareThePageWidth() throws {
         XCTAssertEqual(LHTheme.pageWidth, 1080)
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources/LocalHistoryApp")
         for file in ["SettingsPage.swift", "GoalongAnalyticsPage.swift"] {
             let source = try String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8)
-            XCTAssertTrue(source.contains("maxWidth: LHTheme.pageWidth"), "\(file) uses the shared page width")
+            XCTAssertNotNil(source.range(of: #"maxWidth: (GoalongNewInterface\.current \? JournalMetrics\.pageWidth : )?LHTheme\.pageWidth"#, options: .regularExpression),
+                            "\(file) uses the shared page width")
         }
     }
 

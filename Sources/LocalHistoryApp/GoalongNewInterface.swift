@@ -69,23 +69,23 @@ enum GoalongNewInterface {
 extension DashboardSection {
     /// The entries of the new menu, in the order of the mock-up. An entry is a page that exists. The others come with
     /// their page, at their place: Accueil · Calendrier · Objectifs · Habitudes · Blocage · Journal | Entraînement · Sons ·
-    /// Écran · Bonnes pratiques | Sources · Together. Réglages sits alone at the bottom. Activité has no entry: Accueil
-    /// leads to it (« Toute l’activité »), and ⌘5.
+    /// Écran · Bonnes pratiques | Sources · Together. Réglages sits alone at the bottom. Tendances has no entry: it is a
+    /// tab of Journal (Accueil, « Toute l’activité », and ⌘5 lead to it).
     static func homeMenuGroups(modules: Set<GoalongModule>, showing: DashboardSection? = nil) -> [[DashboardSection]] {
         // Same rule as the sidebar (R-73): the open page of a module turned off keeps its entry until the user leaves it.
         let sounds: [DashboardSection] = modules.contains(.ambiance) || showing == .ambiance ? [.ambiance] : []
         return [[.home, .blocking, .history], sounds + [.braise]]
     }
 
-    /// The menu entry lit for a page. « Écran » is a part of the page « Blocage » with its own entry here; Activité and
-    /// the pages opened from it belong to Accueil.
+    /// The menu entry lit for a page. « Écran » is a part of the page « Blocage » with its own entry here; « Tendances »
+    /// (`.overview`) and the pages opened from it are the second tab of « Journal ».
     static func homeMenuSelection(selected: DashboardSection, highlighted: DashboardSection) -> DashboardSection {
         if selected == .braise { return .braise }
-        return highlighted == .overview ? .home : highlighted
+        return highlighted == .overview ? .history : highlighted
     }
 
     /// ⌘1 opens Accueil; the other pages keep the key the member knows (⌘2 Journal, ⌘3 Blocage, ⌘4 Sons), and
-    /// Activité takes the next free one.
+    /// Journal › Tendances takes the next free one.
     func shortcutKey(newInterface: Bool) -> String? {
         guard newInterface else { return sidebarShortcutKey }
         switch self {

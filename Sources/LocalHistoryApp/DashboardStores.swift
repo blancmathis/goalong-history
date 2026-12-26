@@ -68,6 +68,8 @@
         let sectionRequests = PassthroughSubject<DashboardSection, Never>()
         /// Lot 2a (2): ←, → and T on Activité; the page that owns its own period reads them.
         let dayKeys = PassthroughSubject<DashboardKeyCommand, Never>()
+        /// ⌘F on a page whose search field is not drawn until it is asked for (Journal, new interface).
+        let searchRequests = PassthroughSubject<DashboardSection, Never>()
         /// R14b: writing the shown value again publishes nothing.
         var selectedSection: DashboardSection {
             get { storedSelectedSection }
@@ -126,7 +128,7 @@
             case .blocking, .concentration, .distractions: return GoalongPageName.choose("Retour aux blocages", "Retour au blocage")
             case .ambiance: return GoalongPageName.choose("Retour à Ambiance", "Retour aux sons")
             // Same wording as the return inside Activity's own detail views (UI-13B).
-            default: return "Retour à l’activité"
+            default: return GoalongPageName.returnToActivity
             }
         }
 

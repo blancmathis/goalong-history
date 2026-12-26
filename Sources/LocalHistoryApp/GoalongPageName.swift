@@ -8,6 +8,8 @@ import SwiftUI
 enum GoalongPageName {
     static func of(_ section: DashboardSection, newInterface: Bool = GoalongNewInterface.current) -> String {
         switch section {
+        // Journal › Tendances: the second tab of the page « Journal ».
+        case .overview, .analytics: return newInterface ? "Tendances" : "Activité"
         case .history: return newInterface ? "Journal" : "Historique"
         case .blocking: return newInterface ? "Blocage" : "Garde-fous"
         case .ambiance: return newInterface ? "Sons" : "Ambiance"
@@ -22,6 +24,9 @@ enum GoalongPageName {
 
     /// A sentence that carries the name with its article (« l’historique », « le Journal »).
     static func choose(_ old: String, _ new: String) -> String { GoalongNewInterface.current ? new : old }
+    static var returnToActivity: String { choose("Retour à l’activité", "Retour aux tendances") }
+    /// « Activité », then « Journal › Tendances »: where a sentence sends the member.
+    static var trends: String { choose("Activité", "Journal › Tendances") }
     static var inHistory: String { choose("dans l’historique", "dans le Journal") }
 
     /// A text written outside the app target (LocalHistoryCore) with the old name in it.

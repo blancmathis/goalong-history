@@ -318,7 +318,7 @@ enum FocusCommitmentRules {
     /// commitment keeps its contexts (D-154a). Nil commitments: they cannot be read, so it warns anyway.
     static func reclassifyWarning(_ commitments: [FocusCommitment]?, at now: Date, calendar: Calendar = .current) -> String? {
         openWorkWarning(commitments, at: now, calendar: calendar,
-                        effect: "Les jours non reclassés (chacun l’est à son ouverture dans Activité) ne comptent pas comme travail.")
+                        effect: "Les jours non reclassés (chacun l’est à son ouverture dans \(GoalongPageName.trends)) ne comptent pas comme travail.")
     }
     /// Nil commitments: unreadable, so it says so instead of claiming an open one (review #164).
     private static func openWorkWarning(_ commitments: [FocusCommitment]?, at now: Date, calendar: Calendar, effect: String) -> String? {
@@ -337,7 +337,7 @@ enum FocusCommitmentRules {
     /// so an open « travail » commitment counts that time as unclassified meanwhile (T-045 H5-03).
     static func definitionChangeWarning(_ commitments: [FocusCommitment]?, at now: Date, calendar: Calendar = .current) -> String? {
         openWorkWarning(commitments, at: now, calendar: calendar,
-                        effect: "Avec une nouvelle définition, les jours passés sont reclassés un par un, à leur ouverture dans Activité. D’ici là, ils ne comptent pas comme travail.")
+                        effect: "Avec une nouvelle définition, les jours passés sont reclassés un par un, à leur ouverture dans \(GoalongPageName.trends). D’ici là, ils ne comptent pas comme travail.")
     }
     /// Time Goalong saw, or saw the Mac was not in use (asleep, locked, before the first or after the last record).
     static func isKnown(_ s: GoalongLocalAnalytics.Segment) -> Bool {

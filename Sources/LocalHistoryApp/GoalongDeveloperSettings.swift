@@ -11,7 +11,7 @@ enum GoalongDeveloperPreferences {
 }
 
 struct GoalongDeveloperSettings: View {
-    static let activeText = "Mode développeur actif : l’aperçu est dans Activité."
+    static var activeText: String { "Mode développeur actif : l’aperçu est dans \(GoalongPageName.trends)." }
     @AppStorage(GoalongDeveloperPreferences.enabledKey) private var enabled = false
 
     var body: some View {
@@ -20,7 +20,7 @@ struct GoalongDeveloperSettings: View {
                 .toggleStyle(.goalongSwitch)
                 .accessibilityIdentifier("settings-developer-mode")
             // UI-53: one sentence; the switch already shows its state.
-            Text("Ajoute dans Activité un aperçu avec des données fictives, sans toucher à votre historique ni rien envoyer.")
+            Text("Ajoute dans \(GoalongPageName.trends) un aperçu avec des données fictives, sans toucher à votre historique ni rien envoyer.")
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             // UI-15A (58): while it is on, one line confirms it and says where to look.

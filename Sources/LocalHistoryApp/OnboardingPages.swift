@@ -118,7 +118,7 @@
                 }
                 // Warn here, not only on the last step: with every source off, Activité stays empty.
                 if ![GoalongCapability.localComputerHistory, .appleScreenTime, .aiConversations].contains(where: { consents.isEnabled($0) }) {
-                    GoalongNote("Sans source, l’écran Activité restera vide.", symbol: "exclamationmark.circle")
+                    GoalongNote(GoalongPageName.choose("Sans source, l’écran Activité restera vide.", "Sans source, le Journal restera vide."), symbol: "exclamationmark.circle")
                         .accessibilityIdentifier("onboarding-no-source-note")
                 }
             }
@@ -159,10 +159,10 @@
                                          paused: pauseRevision >= 0 && GoalongGlobalPause.load().blocksActivity,
                                          permissionMissing: !GoalongAccessibilityTrust.isTrusted)).goalongPageTitle()
                     Text(pauseRevision >= 0 && GoalongGlobalPause.load().blocksActivity
-                         ? "Tout l’enregistrement est suspendu : rien n’est enregistré pour l’instant. Reprenez l’enregistrement pour que votre fil apparaisse dans Activité."
+                         ? "Tout l’enregistrement est suspendu : rien n’est enregistré pour l’instant. Reprenez l’enregistrement pour que votre fil apparaisse \(GoalongPageName.choose("dans Activité", "dans le Journal"))."
                          : consents.isEnabled(.localComputerHistory)
-                         ? "Votre fil apparaîtra dans Activité dès les premières minutes d’utilisation de ce Mac."
-                         : "L’enregistrement local est désactivé : rien n’apparaîtra dans Activité. Vous pourrez l’activer dans Réglages › Enregistrement.")
+                         ? "Votre fil apparaîtra \(GoalongPageName.choose("dans Activité", "dans le Journal")) dès les premières minutes d’utilisation de ce Mac."
+                         : "L’enregistrement local est désactivé : rien n’apparaîtra \(GoalongPageName.choose("dans Activité", "dans le Journal")). Vous pourrez l’activer dans Réglages › Enregistrement.")
                         .font(.system(size: 14)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
