@@ -13,11 +13,12 @@ extension GalleryCatalog {
             RoutinePlayer.gallery = RoutinePlayer(uptime: { 0 }, flashes: 0, sound: { _, _ in })
             HabitsCenter.gallery = try GalleryHabits.center(state == .empty ? .empty : .full)
             RoundsCenter.gallery = try GalleryRounds.center(.none)
+            MomentNoticeCenter.gallery = try GalleryRoutines.notices(now: now)
             ctx.defaults.set(true, forKey: GoalongNewInterface.key)
             GoalongNewInterface.currentOverride = true
             ctx.cleanups.append {
                 MomentStage.shared.close()
-                RoutinesCenter.gallery = nil; CheckinCenter.gallery = nil; RoutinePlayer.gallery = nil; HabitsCenter.gallery = nil; RoundsCenter.gallery = nil
+                RoutinesCenter.gallery = nil; CheckinCenter.gallery = nil; RoutinePlayer.gallery = nil; HabitsCenter.gallery = nil; RoundsCenter.gallery = nil; MomentNoticeCenter.gallery = nil
                 GoalongNewInterface.currentOverride = nil
             }
         }
@@ -83,6 +84,13 @@ extension GalleryCatalog {
                 return AnyView(RoutineSheetView(sheet: kind(.current), center: .current) {})
             }
         }
+        func banner(_ id: String, _ title: String, _ detail: String, canWait: Bool = true, themes: [GalleryTheme] = GalleryTheme.standard) -> GalleryEntry {
+            panel("routines/" + id, width: MomentNoticeBanner.size.width + 40, themes: themes, clock: .injected) { ctx in
+                try use(.full, ctx)
+                let notice = MomentNotice(what: .questions(.morning), day: RoutinesCenter.current.rules.today, due: GalleryClock.now, title: title, detail: detail)
+                return AnyView(MomentNoticeBanner(notice: notice, canWait: canWait) { _ in }.padding(20).background(HomeTheme.canvas))
+            }
+        }
         var calendar: CalendarModel?
         return [
             page("page", .full), page("page-900", .full, sizes: [.full(900)]), page("page-1720", .full, sizes: [.full(1_720)]),
@@ -101,6 +109,7 @@ extension GalleryCatalog {
             play("joue-notes", .evening, 0, left: 262, lines: ["Appeler Léa", "Payer la facture du train"]),
             play("joue-demain", .evening, 1), play("joue-questions", .evening, 2), play("joue-respirer", .evening, 4, left: 160),
             play("joue-premiere", .morning, 6), play("joue-fin", .evening, 6, ends: true),
+            banner("banniere", "Routine du matin", "7 étapes · 13 min", themes: GalleryTheme.withContrast), banner("banniere-fin", "Questions du matin", "3 questions", canWait: false),
             home("accueil-matin", at: GalleryClock.now), home("accueil-soir", at: GalleryClock.at(21, 30)), home("accueil-soir-900", at: GalleryClock.at(21, 30), size: 900),
             bar("barre-matin", at: GalleryClock.at(7, 20)), bar("barre-soir", at: GalleryClock.now), bar("barre-soir-etapes", at: GalleryClock.now, room: .routine),
             bar("barre-matin-etapes", at: GalleryClock.at(7, 20), room: .routine),
@@ -159,6 +168,11 @@ extension GalleryCatalog {
             try store.save(book)
         }
         return RoutinesCenter(store: store, clock: { now })
+    }
+    static func notices(now: Date) throws -> MomentNoticeCenter {
+        let center = MomentNoticeCenter(store: .init(directory: try folder("gallery-notices"), name: "notices"), clock: { now }, isOn: { true })
+        center.set(CheckinKind.evening.rawValue, notifies: false)
+        return center
     }
     static func checkin(_ state: State, now: Date) throws -> CheckinCenter {
         let store = PageFileStore<CheckinBook>(directory: try folder("gallery-checkin"), name: "checkin")

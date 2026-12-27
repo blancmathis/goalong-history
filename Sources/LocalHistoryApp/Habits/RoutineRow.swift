@@ -236,6 +236,7 @@ struct CheckinQuestionsCard: View {
     @ObservedObject var routines: RoutinesCenter
     let onAsk: (CheckinKind) -> Void
     let onAnswers: () -> Void
+    @ObservedObject private var notices = MomentNoticeCenter.current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -268,6 +269,8 @@ struct CheckinQuestionsCard: View {
                 }.frame(height: 45)
             }
             .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityHint("Ouvre les questions").accessibilityIdentifier("checkin-open-\(kind.rawValue)")
+            // In a routine, its own setting says it.
+            if !paused, !notices.isReadOnly, !routines.routines.contains(where: { $0.asks(kind) }) { MomentNoticeBell(id: kind.rawValue, title: kind.title, center: notices) }
             Button(paused ? "Reprendre" : "Pause") { center.pause(kind, !paused) }.buttonStyle(HomeLinkButtonStyle())
                 .accessibilityLabel("\(paused ? "Reprendre" : "Mettre en pause") : \(kind.title)").accessibilityIdentifier("checkin-pause-\(kind.rawValue)")
             Button("Réponses →", action: onAnswers).buttonStyle(HomeLinkButtonStyle()).accessibilityLabel("Réponses : \(kind.title)")

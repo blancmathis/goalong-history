@@ -60,13 +60,20 @@ struct RoutineEditor: View {
     @State private var limitIsRight = true
     @State private var tried = false
     @State private var refused = false
+    @ObservedObject private var notices: MomentNoticeCenter
+    /// « Me prévenir à l’heure », kept beside the routines.
+    @State private var notifies: Bool
 
     init(routine: Routine?, center: RoutinesCenter, onClose: @escaping () -> Void) {
         existing = routine; self.center = center; self.onClose = onClose
+        let notices = MomentNoticeCenter.current
+        self.notices = notices
+        _notifies = State(initialValue: routine.map { notices.notifies($0.id.uuidString) } ?? true)
         first = routine.map { RoutineBlockSection.current($0, lists: RoutineBlockLinks.current.lists()) } ?? Routine(name: "", minute: 18 * 60 + 30, days: Habit.everyDay, steps: [], created: center.rules.today)
         _draft = State(initialValue: first)
     }
 
+    private var wasNotifying: Bool { existing.map { notices.notifies($0.id.uuidString) } ?? true }
     private var name: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var problem: String? {
         if name.isEmpty { return "Donne un nom à ta routine." }
@@ -76,7 +83,7 @@ struct RoutineEditor: View {
     }
 
     var body: some View {
-        RoutineSheetFrame(title: existing.map { RoutineText.title($0) } ?? "Nouvelle routine", id: "routine-editor", isDirty: draft != first, onClose: onClose) {
+        RoutineSheetFrame(title: existing.map { RoutineText.title($0) } ?? "Nouvelle routine", id: "routine-editor", isDirty: draft != first || notifies != wasNotifying, onClose: onClose) {
             if existing == nil, !center.templates.isEmpty {
                 RoutineLabelled(title: "Prêt à l’emploi") {
                     HStack(spacing: 8) {
@@ -106,6 +113,7 @@ struct RoutineEditor: View {
             RoutineLabelled(title: "Entre deux étapes") {
                 HStack(spacing: 8) { cue(.chime, "Son doux"); cue(.voice, "Voix"); cue(.none, "Rien") }
             }
+            if !notices.isReadOnly { MomentNoticeSwitch(isOn: $notifies, help: MomentNoticeSwitch.help(draft)) }
             RoutineBlockSection(draft: $draft, center: center, hourIsRight: $limitIsRight, onClose: onClose)
             if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
             if tried, let problem { BlocageHelp(problem, error: true).accessibilityIdentifier("routine-problem") }
@@ -149,7 +157,8 @@ struct RoutineEditor: View {
         guard problem == nil else { return }
         var value = draft
         value.name = name
-        refused = !center.save(value)
+        // The setting first: refused, the routine is not saved, and the sheet stays.
+        refused = !(notifies == wasNotifying || notices.set(value.id.uuidString, notifies: notifies)) || !center.save(value)
         guard !refused else { return }
         if existing == nil { center.unfolded = value.id }
         onClose()

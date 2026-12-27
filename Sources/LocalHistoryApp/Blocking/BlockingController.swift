@@ -25,6 +25,8 @@ import LocalHistoryQueryCLI
     @Published private(set) var passwordProfiles: [BlockPasswordProfileSummary] = []
     @Published private(set) var quitRequiresPassword = false
     @Published private(set) var freeze: BlockFreeze?
+    /// A screen of Blocage is up now: nothing else comes over it.
+    var showsScreen: Bool { freeze != nil || backend?.showsScreen == true }
     @Published private(set) var nextProgramStart: (listID: UUID, date: Date)?
     @Published private(set) var siteBlockingAvailable = true
     @Published private(set) var browsers: [BlockingBrowserSupport] = []
