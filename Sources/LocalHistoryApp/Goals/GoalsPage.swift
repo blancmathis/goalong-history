@@ -1,0 +1,320 @@
+#if os(macOS)
+import Combine
+import SwiftUI
+
+/// « Objectifs »: every goal with what serves it, what Otto would put first, and the lists with a time a day.
+struct GoalsPage: View {
+    let model: DashboardViewModel
+    @ObservedObject private var navigationStore: DashboardNavigation
+    @ObservedObject private var runtimeStore: DashboardRuntimeState
+    @ObservedObject private var center: GoalsCenter
+    @ObservedObject private var habits: HabitsCenter
+    @StateObject private var limits = GoalsLimits()
+    @State private var adding = false
+    @State private var why = false
+    @State private var showsPaused = true
+    @State private var showsFinished = false
+    @State private var full: Set<UUID> = []
+    @State private var sheet: GoalSheet?
+    /// The menu « Ajouter un sous-objectif » opens the page of the goal with its field.
+    @State private var addingUnder: UUID?
+    private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+    #if DEBUG
+    static var gallerySentence: String?
+    static var galleryOpens: ((GoalsCenter) -> UUID?)?
+    #endif
+
+    init(model: DashboardViewModel) {
+        self.model = model
+        _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
+        _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
+        let center = GoalsCenter.current
+        _center = ObservedObject(wrappedValue: center)
+        _habits = ObservedObject(wrappedValue: HabitsCenter.current)
+        #if DEBUG
+        _adding = State(initialValue: Self.gallerySentence != nil)
+        if let opens = Self.galleryOpens { center.opened = opens(center) }
+        #endif
+    }
+
+    /// A goal deleted meanwhile leads back to the list.
+    private var opened: Goal? { center.book.goal(center.opened).flatMap { $0.status == .dropped ? nil : $0 } }
+
+    var body: some View {
+        GeometryReader { area in
+            let narrow = area.size.width <= 840, margin: CGFloat = narrow ? 24 : 48
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let goal = opened {
+                        GoalDetail(goal: goal, center: center, habits: habits, narrow: narrow, addsChild: addingUnder == goal.id,
+                                   onSheet: { sheet = $0 }, onClassify: { model.openSettingsPane(.work) },
+                                   onChild: { addingUnder = $0; center.open($0) }).id(goal.id)
+                    } else { list(narrow: narrow) }
+                }
+                .frame(maxWidth: 1_024)
+                .padding(.horizontal, margin).padding(.top, narrow ? 24 : 32).padding(.bottom, narrow ? 36 : 48)
+                .frame(maxWidth: .infinity)
+            }
+            // Another goal starts at its top, not where the last page was left.
+            .id(opened?.id)
+        }
+        .background(HomeTheme.canvas)
+        .overlay(alignment: .bottom) { PageUndoBar(undo: $center.undo) }
+        .sheet(item: $sheet) { value in
+            GoalSheetView(sheet: value, center: center) { sheet = nil }.goalongControls()
+        }
+        .onAppearWhenShown { center.refresh(); limits.refresh(); habits.refresh() }
+        .onReceiveWhileShown(timer) { _ in if runtimeStore.dashboardIsVisible { center.refresh(); limits.refresh() } }
+        .onChange(of: runtimeStore.dashboardIsVisible) { if $0 { center.refresh(); limits.refresh() } }
+        .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
+            if navigationStore.selectedSection == .goals { center.refresh(); limits.refresh() }
+        }
+        .onChange(of: center.opened) { if $0 != addingUnder { addingUnder = nil } }
+        .onDisappear { sheet = nil }
+        .accessibilityIdentifier("goals-page")
+    }
+
+    // MARK: The list
+
+    @ViewBuilder private func list(narrow: Bool) -> some View {
+        let rules = center.rules, tops = rules.sorted(rules.tops)
+        header(isEmpty: center.book.goals.isEmpty || tops.isEmpty)
+        if let notice = center.notice { PageNotice(text: notice) }
+        if !center.isReadOnly {
+            if let first = rules.first { otto(first, rules, narrow: narrow) }
+            if adding || tops.isEmpty {
+                GoalAdd(center: center, takesFocus: !tops.isEmpty, sentence: startSentence) { adding = false }
+                    .padding(.horizontal, 24).padding(.vertical, 20).homeCard(shadow: true)
+            }
+            if tops.isEmpty, limits.values.isEmpty, rules.drawer(.paused).isEmpty, rules.drawer(.finished).isEmpty {
+                Text("Tes objectifs s’affichent ici. Écris le premier ci-dessus, avec tes mots.")
+                    .homeText(13, HomeTheme.soft).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 24).padding(.vertical, 22).homeCard().accessibilityIdentifier("goals-empty")
+            }
+            let sides = GoalSide.allCases.filter { side in tops.contains { $0.side == side } }
+            ForEach(sides, id: \.self) { side in
+                if sides.count > 1 { head(side.title, side.tone) }
+                ForEach(tops.filter { $0.side == side }) { goal in card(goal, rules, narrow: narrow) }
+            }
+        }
+        if !limits.values.isEmpty {
+            head("Réduire", HomeTheme.rest)
+            GoalLimitsCard(values: limits.values, narrow: narrow) { model.selectSection(.blocking) }
+        }
+        if !center.isReadOnly { drawers(rules) }
+    }
+
+    private var startSentence: String {
+        #if DEBUG
+        return Self.gallerySentence ?? ""
+        #else
+        return ""
+        #endif
+    }
+
+    private func header(isEmpty: Bool) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text("Objectifs").homeText(26, .medium, tracking: -0.6, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if !isEmpty, !center.isReadOnly {
+                Button { adding.toggle() } label: {
+                    HStack(spacing: 7) {
+                        HomeIcon(path: adding ? HomeIcons.close : HomeIcons.plus, size: 12, stroke: 2.2)
+                        Text(adding ? "Fermer" : "Nouvel objectif")
+                    }
+                }
+                .buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("goals-new")
+            }
+        }.frame(height: 34)
+    }
+
+    private func head(_ title: String, _ tone: Color) -> some View {
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(tone).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(title).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+        }.frame(height: 17).padding(.top, 8).padding(.bottom, -4)
+    }
+
+    private func otto(_ goal: Goal, _ rules: GoalRules, narrow: Bool) -> some View {
+        HStack(alignment: .center, spacing: 20) {
+            HomeOtto(width: narrow ? 44 : 61).foregroundStyle(HomeTheme.ink)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Mets d’abord ton énergie sur « \(goal.title) ».").homeText(16, .medium, tracking: -0.2, HomeTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                if why {
+                    Text(GoalText.why(goal, rules)).homeText(13, HomeTheme.body).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("goals-why-text")
+                } else {
+                    Button("Pourquoi ?") { why = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("goals-why")
+                }
+            }
+            Spacer(minLength: 0)
+            if let plan = GoalsLinks.plan {
+                Button("Prévoir") { plan(goal.title) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("goals-plan")
+            }
+            Button("Pas maintenant") { center.quiet() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("goals-quiet")
+        }
+        .frame(minHeight: 60).accessibilityElement(children: .contain).accessibilityIdentifier("goals-otto")
+    }
+
+    // MARK: Cards
+
+    private struct Line: Identifiable {
+        let goal: Goal, level: Int
+        /// Set: the line « Tout voir (n) » of this goal instead.
+        var more: Int?
+        var id: String { goal.id.uuidString + (more == nil ? "" : "-more") }
+    }
+
+    /// The goal, then everything under it. Over eight under one goal, seven and « Tout voir ».
+    private func lines(_ goal: Goal, _ rules: GoalRules, level: Int = 0) -> [Line] {
+        let children = rules.children(goal.id), isCut = children.count > 8 && !full.contains(goal.id)
+        return [Line(goal: goal, level: level)] + children.prefix(isCut ? 7 : children.count).flatMap { lines($0, rules, level: level + 1) }
+            + (isCut ? [Line(goal: goal, level: level + 1, more: children.count)] : [])
+    }
+
+    private func card(_ goal: Goal, _ rules: GoalRules, narrow: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(lines(goal, rules)) { line in
+                let indent = max(0, line.level - 1)
+                if let more = line.more {
+                    Button("Tout voir (\(more))") { full.insert(line.goal.id) }.buttonStyle(HomeLinkButtonStyle())
+                        .padding(.leading, CGFloat(indent) * 24).frame(height: 36)
+                } else {
+                    GoalRow(goal: line.goal, rules: rules, indent: indent, isTop: line.level == 0, narrow: narrow, onOpen: { center.open(line.goal.id) },
+                            menu: GoalMenu(goal: line.goal, center: center, onChild: { addingUnder = line.goal.id; center.open(line.goal.id) },
+                                           onMove: { sheet = .move(line.goal.id) }, onEdit: { sheet = .edit(line.goal.id) }))
+                    if center.asking == line.goal.id {
+                        GoalAsk(goal: line.goal, center: center) { center.asking = nil }
+                            .padding(.leading, CGFloat(indent) * 24).padding(.top, 2).padding(.bottom, 12)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 20)
+        .frame(maxWidth: .infinity, alignment: .leading).homeCard(shadow: true)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("goals-card-\(goal.id.uuidString)")
+    }
+
+    // MARK: Drawers
+
+    @ViewBuilder private func drawers(_ rules: GoalRules) -> some View {
+        let paused = rules.drawer(.paused), finished = rules.drawer(.finished)
+        if !paused.isEmpty {
+            drawer("En pause · \(paused.count)", isOpen: $showsPaused, id: "goals-paused") {
+                ForEach(paused) { goal in
+                    HStack(spacing: 12) {
+                        Text(goal.title).homeText(13, .medium, HomeTheme.active).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Button("Reprendre") { center.resume(goal.id) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityLabel("Reprendre « \(goal.title) »")
+                        GoalMenuButton(menu: menu(goal))
+                    }.frame(height: 40)
+                }
+            }
+        }
+        if !finished.isEmpty {
+            drawer("Terminé · \(finished.count)", isOpen: $showsFinished, id: "goals-finished") {
+                ForEach(finished) { goal in GoalFinishedRow(goal: goal, rules: rules) { center.open(goal.id) } }
+            }
+        }
+    }
+    private func menu(_ goal: Goal) -> GoalMenu { GoalMenu(goal: goal, center: center, onChild: {}, onMove: {}, onEdit: { sheet = .edit(goal.id) }) }
+
+    private func drawer(_ title: String, isOpen: Binding<Bool>, id: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { isOpen.wrappedValue.toggle() } label: {
+                HStack(spacing: 8) {
+                    HomeIcon(path: HomeIcons.chevron, size: 12, stroke: 2).rotationEffect(.degrees(isOpen.wrappedValue ? 90 : 0))
+                    Text(title).homeText(12, HomeTheme.muted)
+                }.foregroundStyle(HomeTheme.muted).frame(height: 23)
+            }
+            .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityLabel(title)
+            .accessibilityValue(isOpen.wrappedValue ? "Ouvert" : "Fermé").accessibilityIdentifier(id)
+            if isOpen.wrappedValue { VStack(alignment: .leading, spacing: 0) { content() }.padding(.leading, 20) }
+        }
+    }
+}
+
+/// A finished goal: its tick, its name, its day.
+struct GoalFinishedRow: View {
+    let goal: Goal
+    let rules: GoalRules
+    let onOpen: () -> Void
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: 12) {
+                HabitCircle(fraction: 1, done: true, tone: rules.side(goal).tone, size: 18)
+                Text(goal.title).homeText(13, .medium, HomeTheme.active).lineLimit(1)
+                Spacer(minLength: 0)
+                if let day = goal.closed { Text(GoalText.day(day, today: rules.today)).homeText(12, HomeTheme.muted) }
+            }.frame(height: 40)
+        }
+        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .accessibilityLabel(goal.title).accessibilityValue(goal.closed.map { "Terminé le \(GoalText.day($0, today: rules.today))" } ?? "Terminé")
+    }
+}
+
+// MARK: - Réduire
+
+/// The lists of Blocage with a time a day. Read only: the limit itself is changed in Blocage.
+@MainActor final class GoalsLimits: ObservableObject {
+    @Published private(set) var values: [HomeLimit] = []
+    private var controller: BlockingController?
+    private var subscription: AnyCancellable?, change: AnyCancellable?
+
+    init() {
+        #if DEBUG
+        if let gallery = HomeModel.gallery { follow(gallery.blocking); return }
+        #endif
+        subscription = BlockingRuntime.shared.$controller.sink { [weak self] in self?.follow($0) }
+    }
+    private func follow(_ value: BlockingController?) {
+        controller = value
+        // The change is published before it is made: read just after.
+        change = value?.objectWillChange.debounce(for: .milliseconds(50), scheduler: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }
+        refresh()
+    }
+    func refresh() {
+        let next = controller.map { HomeLimit.make($0.lists, usage: $0.todayUsage()) } ?? []
+        if next != values { values = next }
+    }
+}
+
+struct GoalLimitsCard: View {
+    let values: [HomeLimit]
+    let narrow: Bool
+    let onOpen: () -> Void
+
+    /// « Encore 34 min », « 5 min de trop ».
+    static func rest(_ value: HomeLimit) -> String {
+        let minutes = Int((value.limit / 60).rounded(.down)) - Int((value.used / 60).rounded(.down))
+        return minutes > 0 ? "Encore \(HabitText.minutes(Double(minutes)))" : minutes == 0 ? "Temps écoulé" : "\(HabitText.minutes(Double(-minutes))) de trop"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(values) { value in
+                Button(action: onOpen) {
+                    HStack(spacing: 12) {
+                        HStack(spacing: 10) {
+                            HomeListIcon(list: value.list)
+                            Text(value.list.name).homeText(14, .medium, HomeTheme.ink).lineLimit(1).truncationMode(.tail)
+                        }
+                        Spacer(minLength: 0)
+                        HomeBar(fraction: value.fraction, color: value.isOver ? HomeTheme.muted : HomeTheme.rest, height: 6).frame(width: 84)
+                        HabitFigure(got: value.usedText, of: value.limitText).frame(width: 112, alignment: .trailing)
+                        Text(Self.rest(value)).homeText(13, HomeTheme.muted).lineLimit(1).frame(width: narrow ? 110 : 136, alignment: .leading)
+                        if !narrow { Color.clear.frame(width: 106, height: 1) }
+                    }
+                    .monospacedDigit().padding(.trailing, narrow ? 0 : 28).frame(height: 44)
+                }
+                .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+                .accessibilityLabel(value.list.name).accessibilityValue("\(value.usedText) sur \(value.limitText) aujourd’hui, \(Self.rest(value))")
+                .accessibilityHint("Ouvre Blocage")
+            }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 20)
+        .frame(maxWidth: .infinity).homeCard(shadow: true)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("goals-limits")
+    }
+}
+#endif

@@ -75,13 +75,13 @@ extension DashboardSection {
     static func homeMenuGroups(modules: Set<GoalongModule>, choices: [String: Bool] = [:], showing: DashboardSection? = nil) -> [[DashboardSection]] {
         // Same rule as the sidebar (R-73): the open page of a module turned off keeps its entry until the user leaves it.
         let extras = ExtraPage.all.filter { $0.section == showing || $0.isInMenu(modules: modules, choices: choices) }.map(\.section)
-        return [[.home, .calendar, .habits, .blocking, .history], extras, [.sources]].filter { !$0.isEmpty }
+        return [[.home, .calendar, .goals, .habits, .blocking, .history], extras, [.sources]].filter { !$0.isEmpty }
     }
 
     /// The pages the old interface does not have: their place there is Activité.
     var isNewInterfaceOnly: Bool {
         switch self {
-        case .home, .calendar, .habits, .practices, .sources: return true
+        case .home, .calendar, .goals, .habits, .practices, .sources: return true
         default: return false
         }
     }

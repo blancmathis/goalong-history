@@ -1,0 +1,174 @@
+#if os(macOS)
+import SwiftUI
+
+enum GoalSheet: Identifiable {
+    case move(UUID), edit(UUID), habit(HabitDraft)
+    var id: String {
+        switch self {
+        case .move(let id): return "move-\(id)"
+        case .edit(let id): return "edit-\(id)"
+        case .habit(let draft): return "habit-\(draft.id)"
+        }
+    }
+}
+
+struct GoalSheetView: View {
+    let sheet: GoalSheet
+    let center: GoalsCenter
+    let onClose: () -> Void
+    var body: some View {
+        switch sheet {
+        case .move(let id): if let goal = center.book.goal(id) { GoalMoveSheet(goal: goal, center: center, onClose: onClose) }
+        case .edit(let id): if let goal = center.book.goal(id) { GoalEditSheet(goal: goal, center: center, onClose: onClose) }
+        case .habit(let draft): HabitEditor(draft: draft, center: .current, onClose: onClose)
+        }
+    }
+}
+
+/// « Déplacer « X » »: under which goal.
+struct GoalMoveSheet: View {
+    let goal: Goal
+    let center: GoalsCenter
+    let onClose: () -> Void
+
+    var body: some View {
+        let rules = center.rules, current = rules.parent(goal)?.id
+        VStack(alignment: .leading, spacing: 0) {
+            BlocageSheetHeader(title: "Déplacer « \(goal.title) »", onClose: onClose).padding(.horizontal, 24).padding(.top, 22)
+            Text("C’est utile pour quel objectif ?").homeText(13, HomeTheme.soft).padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 12)
+            GoalongSheetScroll(cap: 360) {
+                VStack(spacing: 0) {
+                    row("Aucun autre objectif", nil, isCurrent: current == nil)
+                    ForEach(rules.places(for: goal.id)) { place in
+                        HomeLine()
+                        row(place.title, place.id, isCurrent: current == place.id)
+                    }
+                }.padding(.horizontal, 24).padding(.bottom, 20)
+            }
+        }
+        .frame(width: 440).background(HomeTheme.card)
+        .goalongDismissOnOutsideClick(onCancel: onClose)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("goal-move-sheet")
+    }
+
+    private func row(_ title: String, _ id: UUID?, isCurrent: Bool) -> some View {
+        Button { center.move(goal.id, under: id); onClose() } label: {
+            HStack(spacing: 12) {
+                Text(title).homeText(13, .medium, isCurrent ? HomeTheme.muted : HomeTheme.ink).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
+                if isCurrent { Text("Maintenant").homeText(12, HomeTheme.muted) }
+            }.frame(height: 42)
+        }
+        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 10)).disabled(isCurrent)
+        .accessibilityLabel(title).accessibilityValue(isCurrent ? "Maintenant" : "")
+    }
+}
+
+/// « Modifier l’objectif »: its words, its end, what is counted.
+struct GoalEditSheet: View {
+    let goal: Goal
+    let center: GoalsCenter
+    let onClose: () -> Void
+    @State private var title: String
+    @State private var kind: Goal.Kind
+    @State private var hasDate: Bool
+    @State private var date: Date
+    @State private var name: String
+    @State private var unit: String
+    @State private var target: String
+    @State private var problem: String?
+    static let units = ["€", "%", "min"]
+
+    init(goal: Goal, center: GoalsCenter, onClose: @escaping () -> Void) {
+        self.goal = goal; self.center = center; self.onClose = onClose
+        _title = State(initialValue: goal.title); _kind = State(initialValue: goal.kind); _hasDate = State(initialValue: goal.due != nil)
+        _date = State(initialValue: (goal.due ?? GoalPhrase.after(center.today, months: 6)).start())
+        _name = State(initialValue: goal.measure?.name ?? ""); _unit = State(initialValue: goal.measure?.unit ?? "")
+        _target = State(initialValue: goal.measure?.target.map { GoalEditSheet.typed($0, goal.measure?.unit ?? "") } ?? "")
+    }
+    /// A target as one would type it: every figure of it, never rounded for the eye.
+    static func typed(_ value: Double, _ unit: String) -> String {
+        if unit == "min" { return HabitText.minutes(value) }
+        return value == value.rounded() ? "\(Int(value))" : "\(value)".replacingOccurrences(of: ".", with: ",")
+    }
+
+    private var isDirty: Bool {
+        title != goal.title || kind != goal.kind || hasDate != (goal.due != nil) || (hasDate && goal.due.map { HabitDay(date) != $0 } == true)
+            || name != (goal.measure?.name ?? "") || unit != (goal.measure?.unit ?? "") || target != (goal.measure?.target.map { Self.typed($0, goal.measure?.unit ?? "") } ?? "")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            BlocageSheetHeader(title: "Modifier l’objectif", onClose: onClose).padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
+            VStack(alignment: .leading, spacing: 18) {
+                labelled("Objectif") { BlocageField(label: "Objectif", placeholder: "Lire 12 livres", text: $title).accessibilityIdentifier("goal-edit-title") }
+                GoalSegment(label: "Type d’objectif", values: Goal.Kind.allCases.map { ($0, $0.title) }, selected: kind, id: "goal-edit-kind") { kind = $0 }
+                if kind == .finish {
+                    labelled("Échéance") {
+                        HStack(spacing: 12) {
+                            BlocageChip(title: "Pas encore de date", selected: !hasDate) { hasDate = false }
+                            BlocageChip(title: "Le", selected: hasDate) { hasDate = true }.accessibilityLabel("À une date")
+                            if hasDate {
+                                DatePicker("Échéance", selection: $date, displayedComponents: .date).labelsHidden().goalongDateField().accessibilityLabel("Échéance")
+                                    .accessibilityIdentifier("goal-edit-date")
+                            }
+                        }
+                    }
+                }
+                labelled("Ce que tu comptes") {
+                    BlocageField(label: "Ce que tu comptes", placeholder: "Livres lus cette année", text: $name).accessibilityIdentifier("goal-edit-name")
+                }
+                HStack(alignment: .top, spacing: 12) {
+                    labelled(kind == .finish ? "But" : "But (si tu en as un)") { BlocageField(label: "But", placeholder: "12", text: $target).accessibilityIdentifier("goal-edit-target") }
+                    labelled("Unité") {
+                        HStack(spacing: 6) {
+                            BlocageField(label: "Unité", placeholder: "livres", text: $unit).accessibilityIdentifier("goal-edit-unit")
+                            ForEach(Self.units, id: \.self) { value in BlocageChip(title: value, selected: unit == value, height: 34) { unit = value } }
+                        }
+                    }
+                }
+                if let problem { BlocageHelp(problem, error: true).accessibilityIdentifier("goal-edit-problem") }
+            }
+            .padding(.horizontal, 24).padding(.bottom, 20)
+            HomeLine()
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
+                Button("Enregistrer", action: save).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("goal-edit-save")
+            }.padding(.horizontal, 24).padding(.vertical, 16)
+        }
+        .frame(width: 480).background(HomeTheme.card)
+        .goalongDismissOnOutsideClick(isDirty: { isDirty }, onCancel: onClose)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("goal-edit-sheet")
+    }
+
+    private func labelled(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).homeText(12, .medium, HomeTheme.soft).accessibilityHidden(true)
+            content()
+        }
+    }
+
+    private func save() {
+        var next = goal
+        let unit = String(unit.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)), typed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        next.title = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Goal.nameLimit))
+        guard !next.title.isEmpty else { problem = "Écris l’objectif avec tes mots."; return }
+        next.kind = kind
+        next.due = kind == .finish && hasDate ? HabitDay(date) : nil
+        // A date behind is kept when it is not touched: the goal is late, and says it.
+        if let due = next.due, due != goal.due, due <= center.today { problem = "Choisis une date après aujourd’hui."; return }
+        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Goal.nameLimit))
+        if typed.isEmpty, unit.isEmpty, name.isEmpty { next.measure = nil } else {
+            var measure = goal.measure ?? Goal.Measure()
+            measure.name = name; measure.unit = unit
+            if typed.isEmpty { measure.target = nil } else {
+                guard let value = GoalPhrase.value(typed, unit: unit) else { problem = "Écris le but en chiffres, par exemple « 12 »."; return }
+                measure.target = value
+            }
+            next.measure = measure
+        }
+        if center.save(next) { onClose() } else { problem = "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie." }
+    }
+}
+#endif

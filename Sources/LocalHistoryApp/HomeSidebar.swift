@@ -105,7 +105,11 @@ struct HomeSidebar: View {
     private func entry(_ section: DashboardSection, compact: Bool) -> some View {
         let selected = selection == section
         let pill = section.sidebarPill(ambianceDownloading: ambianceDownload.downloading && modules.enabled.contains(.ambiance))
-        return Button { model.selectSection(section) } label: {
+        return Button {
+            // « Objectifs » while a goal is open: back to the list.
+            if section == .goals, navigationStore.selectedSection == .goals { GoalsCenter.current.open(nil) }
+            model.selectSection(section)
+        } label: {
             HStack(spacing: 10) {
                 HomeIcon(path: section.homeMenuIcon)
                 if !compact {
@@ -219,6 +223,7 @@ extension DashboardSection {
         switch self {
         case .home: return HomeIcons.home
         case .habits: return HomeIcons.habits
+        case .goals: return HomeIcons.goals
         case .calendar: return HomeIcons.calendar
         case .sources: return HomeIcons.sources
         case .history: return HomeIcons.history

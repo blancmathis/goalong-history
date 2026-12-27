@@ -56,7 +56,8 @@ struct HabitsPage: View {
         .sheet(item: $editing) { draft in
             HabitEditor(draft: draft, center: center) { editing = nil }.goalongControls()
         }
-        .onAppearWhenShown { center.refresh() }
+        // The goals tell the habits their names and their sides: read even when the window reopens here.
+        .onAppearWhenShown { _ = GoalsCenter.current; center.refresh() }
         .onReceiveWhileShown(timer) { _ in if runtimeStore.dashboardIsVisible { center.refresh() } }
         .onChange(of: work.verdicts) { _ in center.refresh() }
         .onChange(of: runtimeStore.dashboardIsVisible) { if $0 { center.refresh() } }
@@ -111,52 +112,14 @@ struct HabitsPage: View {
             }.frame(height: 24).padding(.bottom, 10)
             ForEach(Array(center.habits.enumerated()), id: \.element.id) { index, habit in
                 if index > 0 { HomeLine() }
-                row(habit, rules, narrow: narrow)
+                HabitRow(habit: habit, center: center, narrow: narrow, note: center.goalNote(habit), onOpen: { editing = HabitDraft(habit) },
+                         onClassify: { model.openSettingsPane(.work) })
                 if let advice, advice.habit.id == habit.id { adviceRow(advice.habit, advice.minutes) }
             }
         }
         .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading).homeCard(shadow: true)
         .accessibilityElement(children: .contain).accessibilityIdentifier("habits-list")
-    }
-
-    private func row(_ habit: Habit, _ rules: HabitRules, narrow: Bool) -> some View {
-        let tone = center.tone(habit)
-        return HStack(spacing: 0) {
-            HabitCheckButton(habit: habit, rules: rules, tone: tone) { center.toggle(habit.id) }
-            Button { editing = HabitDraft(habit) } label: {
-                HStack(spacing: narrow ? 14 : 20) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(habit.name).homeText(13, .medium, HomeTheme.active).lineLimit(1).truncationMode(.tail)
-                        Text(detail(habit, rules)).homeText(12, HomeTheme.muted).lineLimit(1).truncationMode(.tail)
-                    }
-                    Spacer(minLength: 0)
-                    HabitWeek(habit: habit, rules: rules, tone: tone)
-                    figure(habit, rules).frame(width: narrow ? 104 : 124, alignment: .trailing)
-                }
-                .padding(.leading, 18).frame(height: 63)
-            }
-            .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6))
-            .accessibilityHint("Ouvre l’habitude").accessibilityIdentifier("habit-row-\(habit.id.uuidString)")
-        }
-        .frame(height: 63)
-    }
-
-    private func detail(_ habit: Habit, _ rules: HabitRules) -> String {
-        guard habit.kind != .simple, rules.measures.isLoaded else { return HabitText.detail(habit) }
-        if habit.kind == .time, rules.measures.needsDefinition { return "Dis à Goalong ce qui est ton travail : il pourra le compter." }
-        return rules.week(habit, of: rules.today) == nil ? "\(HabitText.detail(habit)) · rien de mesuré cette semaine" : HabitText.detail(habit)
-    }
-
-    @ViewBuilder private func figure(_ habit: Habit, _ rules: HabitRules) -> some View {
-        if habit.kind == .time, rules.measures.needsDefinition {
-            // Nested in the row on purpose: « À classer » leads to the only thing that can change it.
-            Button("À classer") { model.openSettingsPane(.work) }.buttonStyle(HomeSecondaryButtonStyle())
-                .accessibilityIdentifier("habit-classify")
-        } else if let total = rules.week(habit, of: rules.today) {
-            let text = HabitText.figures(habit, total)
-            HabitFigure(got: text.got, of: text.of)
-        } else { Text("–").homeText(14, HomeTheme.muted).accessibilityLabel("Rien de mesuré") }
     }
 
     private func adviceRow(_ habit: Habit, _ minutes: Int) -> some View {
@@ -183,5 +146,10 @@ enum FrenchCountWords {
 
 extension HabitsCenter {
     func tone(_ habit: Habit) -> Color { (isHealth(habit) ? GoalSide.health : .time).tone }
+    /// « pour « Lancer la v2 » »: the goals it serves.
+    func goalNote(_ habit: Habit) -> String? {
+        let names = goalChoices.filter { habit.goalIDs.contains($0.id) }.map { "« \($0.name) »" }
+        return names.isEmpty ? nil : "pour \(names.joined(separator: ", "))"
+    }
 }
 #endif

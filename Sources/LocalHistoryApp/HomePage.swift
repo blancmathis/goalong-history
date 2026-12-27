@@ -12,6 +12,7 @@ struct HomePage: View {
     @ObservedObject private var work = GoalongWorkStore.shared
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @ObservedObject private var habits = HabitsCenter.current
+    @ObservedObject private var goals = GoalsCenter.current
     @State private var scoreIsOpen = false
     @StateObject private var home: HomeModel
     @StateObject private var workStates = GoalongWorkStateModel()
@@ -55,7 +56,7 @@ struct HomePage: View {
         .sheet(isPresented: $classifying) { GoalongWorkClarifySheet(states: workStates).goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
         .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
-        .onAppearWhenShown { followDay(); home.tick(); habits.refresh() }
+        .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh() }
         .taskWhenShown(id: request) {
             let request = request
             guard request.permitsLoading else { return }
@@ -94,11 +95,11 @@ struct HomePage: View {
         .onDisappear { classifying = false; scoreIsOpen = false }
     }
 
-    private func refresh() { followDay(); home.tick(); habits.refresh(); revision += 1 }
+    private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); revision += 1 }
     /// The page is always about today.
     private func followDay() {
         let today = GoalongCalendarDay(GoalongToday.now)
-        if day != today { day = today }
+        if day != today { day = today; goals.refresh() }
     }
 
     // MARK: Blocks
@@ -121,7 +122,10 @@ struct HomePage: View {
                               onBlocks: { model.selectSection(.blocking) },
                               pills: habitPills(layout))
             } else if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
-            if !home.limits.isEmpty {
+            if !goals.rules.tops.isEmpty {
+                HomeGoalsCard(center: goals, period: period, limits: home.limits, limitColumns: layout.limitColumns,
+                              onOpen: { goals.open($0); model.selectSection(.goals) }, onLimits: { model.selectSection(.blocking) })
+            } else if !home.limits.isEmpty {
                 HomeLimitsCard(values: home.limits, columns: layout.limitColumns) { model.selectSection(.blocking) }
             }
             HomeActivityCard(period: home.summary?.period ?? period, usage: home.paused ? [] : home.summary?.usage ?? [],

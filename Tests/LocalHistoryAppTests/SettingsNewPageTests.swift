@@ -108,7 +108,7 @@ import XCTest
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance])[1], all)
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance], choices: ["goalong.page.screen": false])[1], [.ambiance, .practices])
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false, "goalong.page.practices": false]),
-                       [[.home, .calendar, .habits, .blocking, .history], [.sources]], "no empty group")
+                       [[.home, .calendar, .goals, .habits, .blocking, .history], [.sources]], "no empty group")
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false], showing: .braise)[1], [.braise, .practices], "the open page stays")
     }
 

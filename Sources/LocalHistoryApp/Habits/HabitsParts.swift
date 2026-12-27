@@ -4,8 +4,7 @@ import SwiftUI
 /// The two sides of the goals: lime for the time given to them, blue for health.
 enum GoalSide: String, Codable, CaseIterable {
     case time, health
-    private static let blue = HomeTone(0x8FCBF2, 0x74B9EA, high: (0x2F86BE, 0x9AD2F7)).color
-    var tone: Color { self == .health ? Self.blue : HomeTheme.lime }
+    var tone: Color { self == .health ? HomeTheme.health : HomeTheme.lime }
     var title: String { self == .health ? "Santé" : "Temps d’objectif" }
 }
 

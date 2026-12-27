@@ -134,10 +134,12 @@
                 JournalTrendsSection(model: model, navigation: $activityNavigation, analytics: activity)
             case .habits:
                 HabitsPage(model: model)
+            case .goals:
+                GoalsPage(model: model)
             case .calendar:
-                CalendarPage(model: model)
+                CalendarPage(model: model, links: .pages { [weak model] in model?.selectSection($0) })
             case .sources:
-                SourcesPage(model: model)
+                SourcesPage(model: model, links: .pages { [weak model] in model?.selectSection($0) })
             case .overview, .analytics:
                 GoalongAnalyticsPage(model: model, navigation: $activityNavigation, analytics: activity)
             case .history where GoalongNewInterface.current:
@@ -515,6 +517,7 @@
             switch self {
             case .home: return "Accueil"
             case .habits: return "Habitudes"
+            case .goals: return "Objectifs"
             case .calendar: return "Calendrier"
             case .sources: return "Sources"
             case .work: return "Définition du travail"
@@ -539,6 +542,7 @@
             switch self {
             case .home: return .home
             case .habits: return .habits
+            case .goals: return .goals
             case .calendar: return .calendar
             case .sources: return .sources
             case .practices: return .practices

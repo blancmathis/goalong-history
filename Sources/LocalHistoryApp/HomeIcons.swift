@@ -32,6 +32,7 @@ enum HomeIcons {
     /// « Rien n’est mesuré ».
     static let eyeOff = HomePathData.path("M3 4l18 16M10 6.2A9.5 9.5 0 0 1 21 12a15 15 0 0 1-2.6 3.3M6.5 7.8A14 14 0 0 0 3 12c1.7 3.3 5 6 9 6a9 9 0 0 0 3.6-.75")
     static let habits = HomePathData.path("M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3")
+    static let goals = HomePathData.path("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18zM12 8a4 4 0 1 0 0 8a4 4 0 1 0 0 -8z")
     static let check = HomePathData.path("M5 12.5l4.5 4.5L19 7.5")
     /// Otto, the ∞ mark. Its box is −30 −17 60 34, stroke 6.
     static let otto = HomePathData.path("M0 0C0.6 -1.01 1.2 -2.02 1.84 -2.86C5.47 -7.6 10.95 -10.56 16 -10.56C22.5 -10.56 26 -6 26 0C26 6 22.5 10.56 16 10.56C10.95 10.56 5.47 7.6 1.84 2.86C1.2 2.02 0.6 1.01 0 0C-0.6 -1.01 -1.2 -2.02 -1.84 -2.86C-5.47 -7.6 -10.95 -10.56 -16 -10.56C-22.5 -10.56 -26 -6 -26 0C-26 6 -22.5 10.56 -16 10.56C-10.95 10.56 -5.47 7.6 -1.84 2.86C-1.2 2.02 -0.6 1.01 0 0Z")

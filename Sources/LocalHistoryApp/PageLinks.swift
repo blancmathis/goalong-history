@@ -11,7 +11,20 @@ extension PracticesLinks {
         links.removeHabit = { HabitsLinks.remove(nom: $0) }
         links.showHabit = { _ in select(.habits) }
         links.openHabits = { select(.habits) }
+        links.openGoals = { GoalsCenter.current.open(nil); select(.goals) }
         return links
+    }
+}
+
+extension CalendarLinks {
+    @MainActor static func pages(_ select: @escaping (DashboardSection) -> Void) -> CalendarLinks {
+        CalendarLinks(openGoal: { GoalsLinks.show($0, select) })
+    }
+}
+
+extension SourcesLinks {
+    @MainActor static func pages(_ select: @escaping (DashboardSection) -> Void) -> SourcesLinks {
+        SourcesLinks(openGoal: { GoalsLinks.show($0, select) })
     }
 }
 #endif

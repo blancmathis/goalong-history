@@ -52,9 +52,15 @@ struct HomeCommitmentsCard: View {
 struct HomeLimitsCard: View {
     let values: [HomeLimit]
     let columns: Int
+    /// Inside the card « Objectifs »: no ground of its own.
+    var bare = false
     let onOpen: () -> Void
 
     var body: some View {
+        if bare { content } else { content.padding(.horizontal, 24).padding(.vertical, 20).homeCard() }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 6) {
                 Text("Réduire").homeText(14, .semibold, tracking: -0.1, HomeTheme.ink)
@@ -64,8 +70,7 @@ struct HomeLimitsCard: View {
                 ForEach(values) { tile($0) }
             }
         }
-        .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 20)
-        .frame(maxWidth: .infinity, alignment: .leading).homeCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain).accessibilityIdentifier("home-limits")
     }
 

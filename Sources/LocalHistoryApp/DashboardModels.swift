@@ -7,6 +7,8 @@
         case home
         /// T-portage C3: « Habitudes », only in the new interface too.
         case habits
+        /// T-portage C3: « Objectifs », only in the new interface too.
+        case goals
         /// T-portage C4: « Calendrier », only in the new interface.
         case calendar
         /// T-portage C4: « Sources », only in the new interface.
@@ -55,7 +57,7 @@
         /// T-052 (6): Ambiance and Temps d’écran Apple are the two exceptions: scroll, filter and search survive a visit elsewhere.
         var keepsPage: Bool {
             switch self {
-            case .habits: return true
+            case .habits, .goals: return true
             case .home, .overview, .analytics, .work, .history, .concentration, .distractions, .blocking, .braise, .settings, .monitoring,
                  .ambiance, .screenTime, .calendar, .sources, .practices: return true
             default: return false
@@ -69,6 +71,7 @@
             switch self {
             case .home: return "Accueil"
             case .habits: return "Habitudes"
+            case .goals: return "Objectifs"
             case .calendar: return "Calendrier"
             case .sources: return "Sources"
             case .work: return "Définition du travail"
@@ -93,6 +96,7 @@
             switch self {
             case .home: return "house"
             case .habits: return "repeat"
+            case .goals: return "target"
             case .calendar: return "calendar"
             case .sources: return "point.3.connected.trianglepath.dotted"
             case .overview: return "sun.max"
@@ -130,7 +134,7 @@
             switch self {
             case .calendar, .sources: return false
             case .screenTime, .agentActivity, .chatGPTRecap, .share, .privacy, .cli, .phone: return true
-            case .habits, .practices: return false
+            case .habits, .goals, .practices: return false
             case .home, .overview, .work, .history, .monitoring, .blocking, .concentration, .distractions, .ambiance, .braise, .analytics, .activity, .settings: return false
             }
         }
