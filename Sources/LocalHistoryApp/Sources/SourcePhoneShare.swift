@@ -30,6 +30,11 @@ struct SourceShareLines: View {
     }
 }
 
+/// Said wherever the full app is offered: it reads, and it acts.
+struct SourceShareActs: View {
+    var body: some View { Text(tu(PhoneLinkShare.acts)).homeText(12, HomeTheme.muted).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }
+}
+
 struct SourceShareNever: View {
     var body: some View { Text(tu(PhoneLinkShare.never)).homeText(12, HomeTheme.muted).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }
 }
@@ -50,6 +55,7 @@ struct SourceShareNever: View {
                     .buttonStyle(HomeLinkButtonStyle()).help(PhoneLinkShare.stopHelp).accessibilityIdentifier("source-share-stop")
             } else {
                 Text(tu(PhoneLinkShare.offer)).homeText(13, HomeTheme.body).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                SourceShareActs()
                 SourceShareNever()
                 Button(PhoneLinkShare.allow(device.name)) { problem.note(phones.setSharing(PhoneLinkSharing(allowedAt: GoalongToday.now), for: device.id), phones) }
                     .buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("source-share-allow")

@@ -345,6 +345,7 @@ struct PhoneLinkPage: View {
         Right(symbol: "pause.circle", text: "Une pause de 5 ou 15 min, ou « Arrêter cette fois », sur une plage « Mot de passe » : avec votre mot de passe, mêmes essais et mêmes attentes que l’écran de blocage. Jamais sur une plage « Verrouillé »."),
         Right(symbol: "arrow.up.circle", text: "Il envoie son temps d’écran du jour, qui compte dans les quotas communs."),
         Right(symbol: "iphone", text: "L’app complète, seulement si vous l’autorisez : agenda, objectifs, habitudes, journal, réponses et notes. La santé, seulement si vous l’allumez."),
+        Right(symbol: "hand.tap", text: PhoneLinkShare.acts),
         Right(symbol: "lock", text: PhoneLinkShare.never),
     ]
 

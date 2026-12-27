@@ -19,6 +19,8 @@ struct PhoneLinkShare: Identifiable {
     static let always = "Plan, agenda, objectifs, habitudes, blocages"
     static let offer = "L’app complète reçoit aussi votre plan, votre agenda, vos objectifs, vos habitudes, votre journal, vos réponses et vos notes. La santé reste coupée."
     static let simple = "Votre journée en résumé, vos limites, vos listes et votre plan du jour."
+    /// The actions of the v2 (`PhoneLinkActions`): allowing the app also lets the phone change things on this Mac.
+    static let acts = "Le téléphone peut aussi agir : plan, objectifs, habitudes, journal, réponses, notes, séances et blocages. Il n’ouvre jamais une liste verrouillée."
     static let never = "Ne sort jamais : titres de fenêtres, adresses de pages, texte tapé ou lu, captures, conversations avec l’IA, liens et consignes du plan, comptes, chemins de fichiers, clés, preuves, mots de passe en clair."
     static let browser = "Un navigateur garde la page simple : il protège sa clé moins bien qu’une app."
     static let stopHelp = "Le téléphone efface ses copies. Il garde la page simple et ses blocages."
@@ -108,6 +110,7 @@ private struct PhoneLinkShareNote: View {
                     .help(PhoneLinkShare.stopHelp).accessibilityLabel("Ne plus partager avec \(device.name)").accessibilityIdentifier("phone-link-share-stop")
             } else {
                 PhoneLinkShareNote(PhoneLinkShare.offer)
+                PhoneLinkShareNote(PhoneLinkShare.acts)
                 PhoneLinkShareNote(PhoneLinkShare.never)
                 Button(PhoneLinkShare.allow(device.name)) { problem.note(phones.setSharing(PhoneLinkSharing(allowedAt: GoalongToday.now), for: device.id), phones) }
                     .buttonStyle(LHSecondaryButtonStyle()).accessibilityIdentifier("phone-link-share-allow")
@@ -128,6 +131,7 @@ private struct PhoneLinkShareNote: View {
             Text("Ce qui partira vers le téléphone").font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
             PhoneLinkShareNote("Toujours : " + PhoneLinkShare.always.lowercased() + ".")
             PhoneLinkShareSwitches(sharing: $sharing, id: "phone-link-pair-share")
+            PhoneLinkShareNote(PhoneLinkShare.acts)
             PhoneLinkShareNote(PhoneLinkShare.never)
             PhoneLinkShareNote(PhoneLinkShare.browser)
             Button("Relier un téléphone") { phones.startPairing(sharing: PhoneLinkSharing(allowedAt: GoalongToday.now, journal: sharing.journal, checkins: sharing.checkins, health: sharing.health)) }

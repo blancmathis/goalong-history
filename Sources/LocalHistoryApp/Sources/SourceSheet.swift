@@ -347,7 +347,10 @@ struct SourceReads: View {
     private var choice: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(device == .android ? "Ce qui partira vers le téléphone" : "Ce qui partira vers l’\(device.rawValue)").homeText(14, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
-            if device == .android { SourceShareLines(sharing: $sharing, id: "source-pair-share") } else {
+            if device == .android {
+                SourceShareLines(sharing: $sharing, id: "source-pair-share")
+                SourceShareActs()
+            } else {
                 Text(tu(PhoneLinkShare.simple)).homeText(13, HomeTheme.body).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 Text(PhoneLinkShare.browser).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true)
             }

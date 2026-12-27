@@ -233,7 +233,7 @@ import XCTest
 
     func testTheWordsFollowTheInterface() {
         GoalongNewInterface.currentOverride = true
-        for text in [PhoneLinkShare.offer, PhoneLinkShare.simple, PhoneLinkShare.never, PhoneLinkPage.subtitle, PhoneLinkPage.wifiText, PhoneLinkPage.httpsOnText, PhoneLinkPage.httpsOffText]
+        for text in [PhoneLinkShare.offer, PhoneLinkShare.acts, PhoneLinkShare.simple, PhoneLinkShare.never, PhoneLinkPage.subtitle, PhoneLinkPage.wifiText, PhoneLinkPage.httpsOnText, PhoneLinkPage.httpsOffText]
             + PhoneLinkShare.all.map(\.detail) + PhoneLinkPage.rights.map(\.text) {
             XCTAssertNil(tu(text).range(of: #"\b([Vv]ous|[Vv]otre|[Vv]os|\p{L}+ez)\b"#, options: .regularExpression), tu(text))
         }
