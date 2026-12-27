@@ -16,6 +16,8 @@ struct HabitDraft: Identifiable {
     var times = "3"
     var per = Habit.Period.week
     var goalIDs: [UUID] = []
+    /// The sessions of a programme, Monday first.
+    var week = HabitProgram.rest
     /// After the habit was added.
     var onAdded: () -> Void = {}
 
@@ -29,6 +31,7 @@ struct HabitDraft: Identifiable {
         if let minutes = target.minutes { hours = GoalongUIFormat.number(Double(minutes) / 60) }
         if let count = target.times { times = String(count) }
         per = target.per ?? .week
+        week = target.texts ?? HabitProgram.rest
         if habit.kind == .time { exactMinutes = target.minutes }
     }
     /// « 5,4 » h is what the field can show of 325 min: untouched, the real value stays.
@@ -48,7 +51,7 @@ struct HabitDraft: Identifiable {
         return Int(value.rounded())
     }
 
-    private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     var minutes: Int? { hours == shownHours ? exactMinutes : Self.minutes(hours) }
     var count: Int? { Int(times.trimmingCharacters(in: .whitespaces)).flatMap { (1...999).contains($0) ? $0 : nil } }
 
@@ -57,7 +60,8 @@ struct HabitDraft: Identifiable {
         if cleanName.isEmpty { return "Donne un nom à ton habitude." }
         if kind == .time, minutes == nil { return "Écris une durée, par exemple 4 ou 4 h 30." }
         if kind == .count, count == nil { return "Écris un nombre entre 1 et 999." }
-        if kind != .count, weekdays.isEmpty { return "Choisis au moins un jour." }
+        if kind == .plan, week.allSatisfy({ HabitProgram.clean($0).isEmpty }) { return "Écris au moins une séance dans la semaine." }
+        if kind == .simple || kind == .time, weekdays.isEmpty { return "Choisis au moins un jour." }
         return nil
     }
 
@@ -66,8 +70,8 @@ struct HabitDraft: Identifiable {
         var value = existing ?? Habit(name: cleanName, kind: kind, created: today, targets: [])
         value.name = String(cleanName.prefix(200)); value.goalIDs = goalIDs
         value.anchor = kind == .simple ? String(anchor.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)) : ""
-        value.mini = kind == .simple ? String(mini.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)) : ""
-        let target = Habit.Target(from: today, weekdays: kind == .count ? Habit.everyDay : weekdays, minutes: kind == .time ? minutes : nil,
+        value.mini = kind.isTicked ? String(mini.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)) : ""
+        let target = kind == .plan ? HabitProgram.target(week, from: today) : Habit.Target(from: today, weekdays: kind == .count ? Habit.everyDay : weekdays, minutes: kind == .time ? minutes : nil,
                                   times: kind == .count ? count : nil, per: kind == .count ? per : nil)
         if existing == nil { value.targets = [target] } else { value.aim(target) }
         return value
@@ -82,16 +86,19 @@ struct HabitEditor: View {
     @ObservedObject var center: HabitsCenter
     @State private var refused = false
     private let first: HabitDraft
+    /// « Tous les X jours » is another sheet: its tab is there only where a round can be written.
+    let onRound: ((String, UUID?) -> Void)?
     let onClose: () -> Void
     static let ideas = ["Au lit à 23 h", "Marcher dehors", "Appeler quelqu’un que j’aime", "Pas de café après 14 h"]
 
-    init(draft: HabitDraft, center: HabitsCenter, onClose: @escaping () -> Void) {
-        _draft = State(initialValue: draft); first = draft; self.center = center; self.onClose = onClose
+    init(draft: HabitDraft, center: HabitsCenter, onRound: ((String, UUID?) -> Void)? = nil, onClose: @escaping () -> Void) {
+        _draft = State(initialValue: draft); first = draft; self.center = center; self.onRound = onRound; self.onClose = onClose
     }
 
     private var isDirty: Bool {
         draft.name != first.name || draft.anchor != first.anchor || draft.mini != first.mini || draft.weekdays != first.weekdays
             || draft.hours != first.hours || draft.times != first.times || draft.per != first.per || draft.goalIDs != first.goalIDs || draft.kind != first.kind
+            || draft.week != first.week
     }
 
     var body: some View {
@@ -104,7 +111,7 @@ struct HabitEditor: View {
                     fields
                     BlocageFoldFrame {
                         if !center.goalChoices.isEmpty { goalRow }
-                        if draft.kind == .simple {
+                        if draft.kind.isTicked {
                             if !center.goalChoices.isEmpty { HomeLine() }
                             miniRow
                             HomeLine()
@@ -157,25 +164,38 @@ struct HabitEditor: View {
         }
     }
 
-    private var kinds: some View {
-        HStack(spacing: 8) {
-            ForEach(Habit.Kind.allCases, id: \.self) { kind in
-                BlocageChip(title: Self.title(kind), selected: draft.kind == kind, fill: true) { choose(kind) }
-                    .accessibilityIdentifier("habit-kind-\(kind.rawValue)")
-            }
+    @ViewBuilder private var kinds: some View {
+        Group {
+            if let onRound {
+                BlockingFlow(spacing: 8) {
+                    kindChips(fill: false)
+                    BlocageChip(title: "Tous les X jours", selected: false) {
+                        onRound(Self.measuredNames.values.contains(draft.name) ? "" : draft.cleanName, draft.goalIDs.first)
+                        onClose()
+                    }.accessibilityIdentifier("habit-kind-round")
+                }
+            } else { HStack(spacing: 8) { kindChips(fill: true) } }
         }
         .accessibilityElement(children: .contain).accessibilityLabel("Type d’habitude")
     }
+    private func kindChips(fill: Bool) -> some View {
+        ForEach(Habit.Kind.allCases.filter { $0 != .plan || center.canHaveProgram }, id: \.self) { kind in
+            BlocageChip(title: Self.title(kind), selected: draft.kind == kind, fill: fill) { choose(kind) }
+                .accessibilityIdentifier("habit-kind-\(kind.rawValue)")
+        }
+    }
+    private static let measuredNames = [Habit.Kind.time: "Travail", .count: "Séances de concentration"]
     static func title(_ kind: Habit.Kind) -> String {
         switch kind {
         case .simple: return "Simple"
         case .time: return "Durée"
         case .count: return "Nombre de fois"
+        case .plan: return "Programme"
         }
     }
     private func choose(_ kind: Habit.Kind) {
         // The names of the two measured types say what is measured; a name typed by hand stays.
-        let names = [Habit.Kind.time: "Travail", .count: "Séances de concentration"]
+        let names = Self.measuredNames
         if draft.name.isEmpty || names.values.contains(draft.name) { draft.name = names[kind] ?? "" }
         if kind == .time, draft.kind != .time { draft.weekdays = Habit.workDays }
         if kind == .simple, draft.kind != .simple { draft.weekdays = Habit.everyDay }
@@ -199,7 +219,7 @@ struct HabitEditor: View {
     }
 
     @ViewBuilder private var fields: some View {
-        let example = draft.kind == .simple ? "Étirements" : draft.kind == .time ? "Travail" : "Séances de concentration"
+        let example = [Habit.Kind.simple: "Étirements", .time: "Travail", .count: "Séances de concentration", .plan: "Plan d’entraînement"][draft.kind] ?? ""
         labelled("Habitude") {
             BlocageField(label: "Habitude", placeholder: example, text: $draft.name).accessibilityIdentifier("habit-name")
         }
@@ -226,9 +246,10 @@ struct HabitEditor: View {
                     }
                 }
             }
+        case .plan: ProgramWeekFields(week: $draft.week, today: center.rules.today)
         }
         if draft.existing != nil, let habit = draft.habit(today: center.rules.today), !habit.target.sameAim(as: first.existing?.target ?? habit.target) {
-            BlocageHelp("Le nouveau but compte à partir d’aujourd’hui. Les jours passés gardent l’ancien.")
+            BlocageHelp("\(draft.kind == .plan ? "Le nouveau programme" : "Le nouveau but") compte à partir d’aujourd’hui. Les jours passés gardent l’ancien.")
         }
     }
 

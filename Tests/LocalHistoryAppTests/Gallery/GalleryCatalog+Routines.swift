@@ -12,11 +12,12 @@ extension GalleryCatalog {
             CheckinCenter.gallery = try GalleryRoutines.checkin(state, now: now)
             RoutinePlayer.gallery = RoutinePlayer(uptime: { 0 }, flashes: 0, sound: { _, _ in })
             HabitsCenter.gallery = try GalleryHabits.center(state == .empty ? .empty : .full)
+            RoundsCenter.gallery = try GalleryRounds.center(.none)
             ctx.defaults.set(true, forKey: GoalongNewInterface.key)
             GoalongNewInterface.currentOverride = true
             ctx.cleanups.append {
                 MomentStage.shared.close()
-                RoutinesCenter.gallery = nil; CheckinCenter.gallery = nil; RoutinePlayer.gallery = nil; HabitsCenter.gallery = nil
+                RoutinesCenter.gallery = nil; CheckinCenter.gallery = nil; RoutinePlayer.gallery = nil; HabitsCenter.gallery = nil; RoundsCenter.gallery = nil
                 GoalongNewInterface.currentOverride = nil
             }
         }

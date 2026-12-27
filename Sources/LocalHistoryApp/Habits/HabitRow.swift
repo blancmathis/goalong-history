@@ -38,6 +38,7 @@ struct HabitRow: View {
     }
 
     private func detail(_ habit: Habit, _ rules: HabitRules) -> String {
+        if habit.kind == .plan { return HabitText.program(rules.session(habit, rules.today)) }
         guard habit.kind != .simple, rules.measures.isLoaded else { return HabitText.detail(habit) }
         if habit.kind == .time, rules.measures.needsDefinition { return "Dis à Goalong ce qui est ton travail : il pourra le compter." }
         return rules.week(habit, of: rules.today) == nil ? "\(HabitText.detail(habit)) · rien de mesuré cette semaine" : HabitText.detail(habit)

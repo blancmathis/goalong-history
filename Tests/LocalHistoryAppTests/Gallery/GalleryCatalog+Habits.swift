@@ -9,9 +9,10 @@ extension GalleryCatalog {
     static var habitsEntries: [GalleryEntry] {
         func use(_ state: GalleryHabits.State, _ ctx: GalleryContext) throws {
             HabitsCenter.gallery = try GalleryHabits.center(state)
+            RoundsCenter.gallery = try GalleryRounds.center(.none)
             ctx.defaults.set(true, forKey: GoalongNewInterface.key)
             GoalongNewInterface.currentOverride = true
-            ctx.cleanups.append { HabitsCenter.gallery = nil; HabitsPage.galleryAdding = false; GoalongNewInterface.currentOverride = nil }
+            ctx.cleanups.append { HabitsCenter.gallery = nil; RoundsCenter.gallery = nil; HabitsPage.galleryAdding = false; GoalongNewInterface.currentOverride = nil }
         }
         func page(_ id: String, _ state: GalleryHabits.State, sizes: [GallerySize] = [.full(1_240)], themes: [GalleryTheme] = GalleryTheme.standard,
                   adding: Bool = false, note: String? = nil) -> GalleryEntry {
@@ -28,9 +29,9 @@ extension GalleryCatalog {
                 ctx.cleanups.append { HomeModel.gallery = nil; HomePage.galleryPeriod = nil }
             })
         }
-        func sheet(_ id: String, note: String? = nil, _ draft: @escaping @MainActor (HabitsCenter) -> HabitDraft) -> GalleryEntry {
+        func sheet(_ id: String, note: String? = nil, state: GalleryHabits.State = .full, _ draft: @escaping @MainActor (HabitsCenter) -> HabitDraft) -> GalleryEntry {
             panel(id, width: 480, clock: .injected, note: note) { ctx in
-                try use(.full, ctx)
+                try use(state, ctx)
                 let center = HabitsCenter.current
                 return AnyView(HabitEditor(draft: draft(center), center: center) {})
             }
@@ -52,6 +53,18 @@ extension GalleryCatalog {
             sheet("habitudes/fiche-duree") { HabitDraft($0.habits[0]) },
             sheet("habitudes/fiche-nombre") { HabitDraft($0.habits[1]) },
             sheet("habitudes/fiche-nouvelle") { _ in HabitDraft(new: "") },
+            page("habitudes/programme-900", .program, sizes: [.full(900)]),
+            page("habitudes/programme", .program, themes: GalleryTheme.withContrast),
+            page("habitudes/programme-rate", .programMissed, note: "Séance ratée hier, demain libre : « Déplacer à sam. »."),
+            page("habitudes/programme-deplace", .programMoved, note: "La séance ratée est passée à samedi."),
+            sheet("habitudes/fiche-programme", state: .program) { HabitDraft($0.habits[2]) },
+            sheet("habitudes/fiche-programme-nouveau") { _ in var draft = HabitDraft(new: ""); draft.kind = .plan; return draft },
+            home("habitudes/programme-accueil", .program, sizes: [.full(1_240)]),
+            home("habitudes/programme-accueil-900", .program, sizes: [.full(900)]),
+            panel("habitudes/programme-score", width: 520, clock: .injected) { ctx in
+                try use(.program, ctx)
+                return AnyView(HomeScoreSheet(center: .current, period: .today) {})
+            },
             home("habitudes/accueil-semaine-900", .full, sizes: [.full(900)]),
             home("habitudes/accueil-semaine", .full, sizes: [.full(1_240)]),
             home("habitudes/accueil-semaine-1720", .full, sizes: [.full(1_720)]),
@@ -71,7 +84,7 @@ extension GalleryCatalog {
 
 /// The week of the mock-up, at the gallery's own Friday, written through the page's own functions.
 @MainActor enum GalleryHabits {
-    enum State { case full, empty, paused, advice, undefined, damaged }
+    enum State { case full, empty, paused, advice, undefined, damaged, program, programMissed, programMoved }
 
     static func center(_ state: State) throws -> HabitsCenter {
         let support = AppPaths.applicationSupportDirectory
@@ -93,6 +106,15 @@ extension GalleryCatalog {
             var paragraph = Habit.simple("Écrire un paragraphe", anchor: "Après le café", from: today - 20)
             paragraph.mini = "50 mots"
             book.habits = [work, sessions, run, stretch, paragraph]
+            if [.program, .programMissed, .programMoved].contains(state) {
+                let days = ["Haut du corps", "Course 5 km", "", "Fractionné 6 × 400 m", "Course 8 km", "", "Sortie longue 14 km"]
+                var plan = Habit(name: "Plan d’entraînement", kind: .plan, created: monday - 14, targets: [HabitProgram.target(days, from: monday - 14)])
+                plan.anchor = "Avant le petit-déjeuner"; plan.mini = "20 min de marche"
+                if state == .programMoved { plan.moves = [HabitMove(from: today - 1, to: today + 1, text: days[3])] }
+                book.habits[2] = plan
+                for offset in [-14, -13, -11, -10, -7, -6, -4, -3, -1, 0, 1] { book.set(plan.id, on: monday + offset, done: true) }
+                if state == .program { book.set(plan.id, on: today - 1, done: true) }
+            }
             for offset in [25, 24, 23, 22, 21, 18, 17, 15, 14, 11, 10, 9, 8, 7] { book.set(run.id, on: today - offset, done: true) }
             for offset in [0, 1, 2, 4] { book.set(run.id, on: monday + offset, done: true) }
             for offset in [11, 10, 9, 6, 5, 4, 2, 1] { book.set(stretch.id, on: today - offset, done: true) }
@@ -111,7 +133,11 @@ extension GalleryCatalog {
             book.habits[0].name = "Travail profond"
             try store.save(book)
             try Data("{\"version\":1,".utf8).write(to: directory.appendingPathComponent("habits.json"))
-        } else if state != .empty { try store.save(book) }
+        } else if state != .empty {
+            let files = book.files
+            try store.save(files.habits)
+            if !files.programs.programs.isEmpty { try PageFileStore<ProgramBook>(directory: directory, name: "programs").save(files.programs) }
+        }
         return HabitsCenter(store: store, measures: measures, clock: { GalleryClock.now })
     }
 }
