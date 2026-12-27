@@ -549,12 +549,19 @@ import LocalHistoryQueryCLI
     }
 
     /// The stop saving `next` needs now (P3). Nil = free, or the list runs (then « stricter only » refuses).
+    /// With the other lists of its rule that the same change writes (`BlockListGroup`).
     func weakeningStop(_ next: BlockList) -> BlockLock? {
+        ([next] + BlockListGroup.carried(next, lists: document.lists)).compactMap(ownWeakeningStop).max { $0.strength < $1.strength }
+    }
+    func ownWeakeningStop(_ next: BlockList) -> BlockLock? {
         guard let current = list(next.id), !isStricterOnly(current.id) else { return nil }
         return Self.protectedWeakening(current, next, rangeLock: { self.effectiveLock($0) })
     }
     /// The passwords that stop names (T-060 L2): every password of the list's « Mot de passe » ranges.
-    func weakeningKeys(_ next: BlockList) -> Set<UUID?> { passwordKeys(list(next.id)) }
+    func weakeningKeys(_ next: BlockList) -> Set<UUID?> {
+        BlockListGroup.carried(next, lists: document.lists).filter { ownWeakeningStop($0) != nil }
+            .reduce(into: passwordKeys(list(next.id))) { $0.formUnion(passwordKeys(list($1.id))) }
+    }
     func deletionKeys(_ id: UUID) -> Set<UUID?> { passwordKeys(list(id)) }
 
     /// The stop deleting a list needs: the strongest of its ranges (P3). Nil = free.
@@ -603,6 +610,8 @@ import LocalHistoryQueryCLI
 
     /// Returns this save's own refusal, never an unrelated banner such as the login-item notice.
     @discardableResult func save(_ value: BlockList) -> String? {
+        // The lists of one rule block the same things: they are written together, or not at all.
+        guard BlockListGroup.carried(value, lists: document.lists).isEmpty else { return saveAll([value]) }
         guard admitEdit() else { return error ?? "Le fichier de blocage est indisponible." }
         let asked = askIfNeeded(weakeningStop(value), keys: weakeningKeys(value))
         defer { if asked { stopGrant.revoke() } }
@@ -704,6 +713,7 @@ import LocalHistoryQueryCLI
     /// Saves several lists all or none: every list, then the whole document, is checked, then one write
     /// holds every list. A failed write leaves the document as it was. A refusal names its list.
     @discardableResult func saveAll(_ values: [BlockList]) -> String? {
+        let values = BlockListGroup.completed(values, lists: document.lists)
         guard values.count > 1 else { return values.first.flatMap { save($0) } }
         guard admitEdit() else { return error ?? "Le fichier de blocage est indisponible." }
         let need = values.compactMap(weakeningStop).max { $0.strength < $1.strength }

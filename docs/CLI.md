@@ -503,6 +503,10 @@ list only; grace sites need graceMinutes). Each range
 requires id, weekdays (ISO 1…7), startMinute/endMinute (0…1440), optional lock, pause and
 passwordProfileID (a UUID from `goalong passwords`; refused when unknown or unreadable).
 end <= start crosses midnight. Give all required native fields; use show as the editable source.
+An optional group (a UUID, or null) says that several lists are the limits of one rule (« 1 h par jour »
+and « fermé 06:00–18:00 » are two lists). It blocks nothing by itself. When lists of a group block the same sites, apps,
+keywords and exceptions, a later change of these is written in all of them, or refused when one of them refuses
+it. Lists of a group with another content are the steps of the rule: each is changed by itself.
 An app rule may carry windowTitle {match: prefix|contains|regex, pattern} (pattern 1…256 characters;
 an invalid regex is refused): the rule then holds only while the focused window's title matches.
 Several rules for the same bundleIdentifier combine with OR. Trigger apps take no windowTitle.

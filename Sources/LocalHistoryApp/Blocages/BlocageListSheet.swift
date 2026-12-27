@@ -248,7 +248,7 @@ import SwiftUI
     /// The rules that hold the list. Same reading as the page.
     private var uses: Int {
         guard let listID else { return 0 }
-        return BlockRules.current(blocking: controller, braise: nil, jev: [], now: now).filter { $0.lists.contains { $0.id == listID } }.count
+        return BlocageThings.uses([listID], rules: BlockRules.current(blocking: controller, braise: nil, jev: [], now: now), lists: controller.lists)
     }
 
     /// One change of the engine, judged by it: a weakening asks its stop or is refused.

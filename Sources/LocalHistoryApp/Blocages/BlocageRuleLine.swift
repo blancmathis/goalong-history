@@ -100,7 +100,7 @@ extension BlockRule {
     var runningEnd: Date? { if case .running(let end) = state { return end } else { return nil } }
 }
 
-/// The level of a rule: grey, and inverted with a lock for « Verrouillé ».
+/// The level of a rule that cannot be stopped now: grey words, never the look of a button. « Verrouillé » has its lock.
 struct BlocageBadge: View {
     let text: String
     var locked = false
@@ -110,9 +110,7 @@ struct BlocageBadge: View {
             if locked { Image(systemName: "lock").font(.system(size: 10, weight: .semibold)).accessibilityHidden(true) }
             Text(text).lineLimit(1).truncationMode(.middle)
         }
-        .homeText(12, .medium, locked ? HomeTheme.onInk : HomeTheme.ink)
-        .padding(.horizontal, 10).frame(height: 23)
-        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(locked ? HomeTheme.ink : HomeTheme.chip))
+        .homeText(12, HomeTheme.muted).frame(height: 23)
         .frame(maxWidth: 190, alignment: .trailing).fixedSize(horizontal: true, vertical: false)
     }
 }
@@ -125,6 +123,8 @@ struct BlocageRow: View {
     var level: String?
     var locked = false
     var running = false
+    /// What « Arrêter… » stops: the row keeps the place of the button, which is not inside the row's own button.
+    var stop: BlocageStop?
 
     var body: some View {
         HStack(alignment: .center, spacing: 18) {
@@ -138,7 +138,10 @@ struct BlocageRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
                 if let state { Text(state).homeText(12, HomeTheme.muted).monospacedDigit().lineLimit(1).fixedSize() }
-                if let level { BlocageBadge(text: level, locked: locked) }
+                if let stop {
+                    Button {} label: { BlocageStopLabel(stop: stop) }.buttonStyle(HomeSecondaryButtonStyle())
+                        .hidden().allowsHitTesting(false).accessibilityHidden(true)
+                } else if let level { BlocageBadge(text: level, locked: locked) }
             }
         }
         .padding(.vertical, 15).multilineTextAlignment(.leading)
@@ -153,6 +156,7 @@ struct BlocageNow: Identifiable, Equatable {
     var level: String?
     var locked = false
     var running = true
+    var stop: BlocageStop?
 
     /// The blocks started by hand, by an app or by a commitment, the whole Mac, the session, the surveillance, the screen
     /// and the planned blocks. A block made by a rule is not here: its rule says it.
@@ -181,7 +185,8 @@ struct BlocageNow: Identifiable, Equatable {
                               sentence: "Bloquer \(names.isEmpty ? "une liste" : BlockRule.joined(names)), aujourd’hui",
                               state: paused.map { "En pause jusqu’à \(BlocageWords.end($0))" }
                                   ?? (BlockingFormat.isOpenEnded(block.end) ? "En cours" : "jusqu’à \(BlocageWords.end(block.end))"),
-                              level: level(block.lock, block.passwordProfileID), locked: block.lock == .locked))
+                              level: level(block.lock, block.passwordProfileID), locked: block.lock == .locked,
+                              stop: blocking.flatMap { BlocageStop.of(block, blocking: $0, now: now) }))
         }
         if let watch {
             rows.append(.init(id: "watch", sentence: "Surveillance, aujourd’hui", state: watch.end.map { "jusqu’à \(BlocageWords.end($0))" } ?? "En cours",

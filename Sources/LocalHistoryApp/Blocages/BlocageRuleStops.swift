@@ -6,6 +6,8 @@ import SwiftUI
 @MainActor struct BlocageRuleStops: ViewModifier {
     enum Request: Equatable {
         case turnOn(BlockRule), turnOff(BlockRule), delete(BlockRule)
+        /// What holds now over one thing, with its own window.
+        case stop(BlocageStop)
     }
 
     @Binding var request: Request?
@@ -16,6 +18,7 @@ import SwiftUI
     @State private var typing: (rule: BlockRule, text: String)?
     @State private var asking: BlockRule?
     @State private var deleting: BlockRule?
+    @State private var stopping: BlocageStop?
 
     func body(content: Content) -> some View {
         content
@@ -46,6 +49,15 @@ import SwiftUI
                     .goalongControls()
                 }
             }
+            .sheet(item: $stopping) { stop in
+                if let blocking {
+                    BlocageStopSheet(stop: stop, blocking: blocking) { done in
+                        stopping = nil
+                        if done { onResult(nil) }
+                    }
+                    .goalongControls()
+                }
+            }
             .alert("Supprimer cette règle ?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
                 Button("Supprimer", role: .destructive) { if let rule = deleting { delete(rule) } }
                 Button("Annuler", role: .cancel) {}
@@ -56,7 +68,11 @@ import SwiftUI
         switch value {
         case .turnOn(let rule): onResult(BlockRuleSwitchAction.turnOn(rule, braise: braise))
         case .delete(let rule): deleting = rule
+        case .stop(let stop): begin(stop)
         case .turnOff(let rule):
+            // The lists of a rule: the window that says what stops and until when.
+            if BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil) != .hidden, rule.red == nil,
+               let stop = BlocageStop.of(rule, blocking: blocking, now: GoalongToday.now) { begin(stop); return }
             guard case .on(let stop) = BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil) else { return }
             switch stop {
             case .typing: typing = (rule, BlockRuleSwitchAction.challenge(rule, blocking: blocking))
@@ -64,6 +80,12 @@ import SwiftUI
             case .free, .locked: finish(rule, .none)
             }
         }
+    }
+
+    /// « Libre » stops at once; the others open their window.
+    private func begin(_ stop: BlocageStop) {
+        guard let blocking else { return }
+        if stop.isFree { onResult(stop.submit(blocking: blocking)) } else { stopping = stop }
     }
 
     private func finish(_ rule: BlockRule, _ proof: BlockRuleStopProof) {

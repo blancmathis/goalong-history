@@ -127,6 +127,8 @@ enum BlockingAppQuit {
     var siteActionStillRequired: ((BlockingObservation) -> Bool)?
     var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)?
     private var codePanel: NSPanel?
+    /// The password window over a blocked site or app is open (tests).
+    var codePanelIsOpen: Bool { codePanel?.isVisible == true }
     /// « Noter pour ce soir » over a blocked site.
     private var notePanel: NSPanel?
     var siteActionDeadline: ((BlockingObservation) -> Date?)?
@@ -373,7 +375,7 @@ enum BlockingAppQuit {
         }
     }
     /// T-063 point 3: the veil never takes the keyboard; « Saisir le code… » opens this small key panel over it.
-    private func showCodePanel(_ offer: BlockScreenOffer) {
+    func showCodePanel(_ offer: BlockScreenOffer) {
         guard let release = codeReleaseAction(offer) else { return }
         closeCodePanel()
         let size = CGSize(width: 440, height: 230)
@@ -498,8 +500,8 @@ enum BlockingAppQuit {
                 context.duration = GoalongMotionPreference.reduced() ? 0 : 0.2; panel?.animator().alphaValue = 0
             } completionHandler: { panel?.close() }
             self.veil = nil; self.veilHost = nil; self.veilPresentation = nil; self.veilTarget = nil; self.veilClear = nil
-            // The note stays: typing in it puts Goalong in front, and that alone lifts the veil. It opens nothing.
-            self.closeCodePanel()
+            // The note and the password window stay: typing in them puts Goalong in front, and that alone lifts the
+            // veil. Neither opens anything: the password is still asked.
         }
         veilClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
@@ -624,6 +626,7 @@ enum BlockingAppQuit {
         veilClear?.cancel(); noticeClear?.cancel()
         for work in terminations.values { work.cancel() }; terminations.removeAll()
         veil?.close(); veil = nil; veilHost = nil; veilPresentation = nil; notice?.close(); notice = nil
+        closeCodePanel(); closeNotePanel()
         // mainApp is shared with LaunchAtLoginManager. Keep registration: ownership may
         // have become the member's preference since this backend first registered it.
     }
