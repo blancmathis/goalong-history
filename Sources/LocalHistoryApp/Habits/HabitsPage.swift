@@ -125,7 +125,7 @@ struct HabitsPage: View {
     // MARK: The list
 
     private func list(narrow: Bool) -> some View {
-        let rules = center.rules, digest = center.digest, advice = rules.advice, count = routines.rules.count
+        let rules = center.rules, digest = center.digest, missed = rules.missedSession, advice = missed == nil ? rules.advice : nil, count = routines.rules.count
         let done = digest.done + count.done, due = digest.due + count.due, first = routines.rules.mornings, last = routines.rules.others
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
@@ -143,6 +143,7 @@ struct HabitsPage: View {
                 if index > 0 || !first.isEmpty { HomeLine() }
                 HabitRow(habit: habit, center: center, narrow: narrow, note: center.goalNote(habit), onOpen: { editing = HabitDraft(habit) },
                          onClassify: { model.openSettingsPane(.work) })
+                if let missed, missed.habit.id == habit.id { MissedSessionRow(missed: missed, center: center) }
                 if let advice, advice.habit.id == habit.id { adviceRow(advice.habit, advice.minutes) }
             }
             routineRows(last, narrow, after: !first.isEmpty || !center.habits.isEmpty)

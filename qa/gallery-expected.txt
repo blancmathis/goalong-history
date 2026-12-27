@@ -3295,3 +3295,6 @@ telephone/code-et-appareil-   # T-c1 J : groupe « Page web (iPhone) » : adress
 
 # T-portage : nouvelle interface (réglage éteint hors build perso ; aucune autre image ne change).
 accueil/   # T-portage : nouvelle page Accueil et son menu
+habitudes/programme   # T-portage H1 : nouveaux écrans, une séance par jour
+habitudes/fiche-programme   # T-portage H1 : nouvel onglet « Programme » de la fiche
+habitudes/fiche-nouvelle   # T-portage H1 : quatrième onglet « Programme »
