@@ -183,6 +183,22 @@ extension GalleryCatalog {
                 AnyView(GalleryPasswordAlertAccessory(note: BlockingPasswordHelp.wrongMessage(remaining: 4, lead: "Mot de passe incorrect : rien n’a changé"))
                     .frame(width: 380, height: 96).padding(20))
             },
+            // T-portage G1: the whole `block-list --ask` window, laid out and never shown: one list, then a plan.
+            panel("blocking-surfaces/demande-1-liste", width: 460, height: 460, clock: .injected) { _ in
+                AnyView(GalleryAskWindow(prompt: GalleryAskWindow.one))
+            },
+            panel("blocking-surfaces/demande-8-listes", width: 460, height: 700, clock: .injected) { _ in
+                AnyView(GalleryAskWindow(prompt: GalleryAskWindow.plan(8)))
+            },
+            panel("blocking-surfaces/demande-8-listes-fin", width: 460, height: 700, clock: .injected) { _ in
+                AnyView(GalleryAskWindow(prompt: GalleryAskWindow.plan(8), atEnd: true))
+            },
+            panel("blocking-surfaces/demande-2-listes", width: 460, height: 700, clock: .injected) { _ in
+                AnyView(GalleryAskWindow(prompt: GalleryAskWindow.plan(2)))
+            },
+            panel("blocking-surfaces/demande-banniere-8-listes", width: 440, clock: .injected) { _ in
+                AnyView(BlockListAskBanner(listName: "", lists: 8) {}.padding(20))
+            },
             panel("blocking-surfaces/avis-app", width: 420, clock: .injected) { _ in
                 let now = F.blockingNow
                 return AnyView(BlockedAppNotice(app: BlockAppRule(bundleIdentifier: "com.apple.Music", name: "Musique"),
@@ -223,6 +239,50 @@ extension GalleryCatalog {
             }
         }
         return entries
+    }
+}
+
+/// The AppKit alert of an ask, drawn from its own layout: the window is never ordered on screen.
+private struct GalleryAskWindow: View {
+    let prompt: BlockListAsk.Prompt
+    var atEnd = false
+    @Environment(\.colorScheme) private var scheme
+
+    static var one: BlockListAsk.Prompt {
+        let (before, after, _) = BlockListPlanTests.realCase()
+        return BlockListAsk.prompt(current: before[0], next: after[0], keys: [nil], profileName: { _ in nil })
+    }
+    /// Deletions, widened hours, then lists tied to a rule.
+    static func plan(_ count: Int) -> BlockListAsk.Prompt {
+        let (before, after, deleted) = BlockListPlanTests.realCase()
+        let ids = Array((deleted + after.map(\.id)).prefix(count)), values = after.filter { ids.contains($0.id) }
+        let weakened = Set(deleted + [after[0].id])
+        return BlockListPlan.prompt(.init(values: values, written: values, deleted: deleted, before: before, keys: [nil],
+                                          weakened: weakened, order: ids), profileName: { _ in nil })
+    }
+    var body: some View {
+        let picture = Self.draw(prompt, dark: scheme == .dark, atEnd: atEnd)
+        Image(nsImage: picture).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    static func draw(_ prompt: BlockListAsk.Prompt, dark: Bool, atEnd: Bool) -> NSImage {
+        let ask = BlockListAskWindow(prompt: prompt, onAccept: { _ in }, onDecline: {}), window = ask.renderWindow
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        guard let content = window.contentView else { return NSImage() }
+        content.layoutSubtreeIfNeeded()
+        func text(_ view: NSView) -> NSTextView? { (view as? NSTextView) ?? view.subviews.lazy.compactMap(text).first }
+        if atEnd, let view = text(content) { view.scroll(NSPoint(x: 0, y: view.frame.height)) }
+        let size = content.bounds.size
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32) else { return NSImage() }
+        rep.size = size
+        content.cacheDisplay(in: content.bounds, to: rep)
+        let image = NSImage(size: size, flipped: false) { rect in
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                NSColor.windowBackgroundColor.setFill(); NSBezierPath(roundedRect: rect, xRadius: 16, yRadius: 16).fill()
+            }
+            rep.draw(in: rect); return true
+        }
+        return image
     }
 }
 
