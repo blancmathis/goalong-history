@@ -457,6 +457,36 @@ import XCTest
         XCTAssertFalse(window.isVisible)
         XCTAssertNil(scroll(in: window.contentView), "one list: no frame that scrolls")
     }
+    /// The one-list window, to the pixel: against an alert built here the way it was before `apply` (d1e809ed).
+    func testTheWindowOfOneListIsUnchangedToThePixel() throws {
+        func picture(_ window: NSWindow, dark: Bool) throws -> Data {
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            let content = try XCTUnwrap(window.contentView); content.layoutSubtreeIfNeeded()
+            let rep = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: content.bounds))
+            window.effectiveAppearance.performAsCurrentDrawingAppearance { content.cacheDisplay(in: content.bounds, to: rep) }
+            return try XCTUnwrap(rep.representation(using: .png, properties: [:]))
+        }
+        let prompt = BlockListAsk.Prompt(listName: "Soir", lines: ["Site retiré : video.example", "Réglage « raison » : modifié"], weaker: "le contenu ou les réglages de la liste.",
+                                         passwordWords: "le mot de passe de blocage")
+        let before = NSAlert()
+        before.messageText = "Demande de modification"
+        before.informativeText = "Un agent demande de modifier la liste « Soir ».\n\n• Site retiré : video.example\n• Réglage « raison » : modifié\n\n"
+            + "Plus faible : le contenu ou les réglages de la liste.\n\n" + tu("le mot de passe de blocage") { "Entrez \($0) pour accepter. « Refuser » ne change rien." }
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
+        before.accessoryView = BlockingPasswordHelp.accessory(field, note: BlockListAskWindow.makeNote())
+        before.addButton(withTitle: "Accepter")
+        before.addButton(withTitle: "Refuser").keyEquivalent = "\u{1b}"
+        before.window.initialFirstResponder = field
+        before.layout()
+        for dark in [false, true] {
+            let now = BlockListAskWindow(prompt: prompt, onAccept: { _ in }, onDecline: {}).renderWindow
+            XCTAssertEqual(now.frame.size, before.window.frame.size)
+            XCTAssertEqual(try picture(now, dark: dark), try picture(before.window, dark: dark), dark ? "dark" : "light")
+        }
+        var other = prompt; other.listName = "Soie"
+        XCTAssertNotEqual(try picture(BlockListAskWindow(prompt: other, onAccept: { _ in }, onDecline: {}).renderWindow, dark: false),
+                          try picture(before.window, dark: false), "the comparison sees one letter")
+    }
     private func scroll(in view: NSView?) -> NSScrollView? {
         guard let view else { return nil }
         if let scroll = view as? NSScrollView, scroll.documentView is NSTextView, scroll.documentView?.accessibilityLabel() == "Changements demandés" { return scroll }
@@ -539,7 +569,12 @@ import XCTest
         let window = BlockListAskWindow(prompt: prompt, onAccept: { _ in }, onDecline: {}).renderWindow
         let frame = try XCTUnwrap(scroll(in: window.contentView))
         XCTAssertGreaterThan(try XCTUnwrap(frame.documentView).frame.height, frame.contentSize.height, "more than the frame: it scrolls")
-        XCTAssertLessThanOrEqual(window.frame.height, 760)
+        let scroller = try XCTUnwrap(frame.verticalScroller)
+        XCTAssertFalse(scroller.isHidden); XCTAssertGreaterThan(scroller.frame.width, 10, "a scroller always in sight")
+        XCTAssertLessThanOrEqual(try XCTUnwrap(frame.documentView).frame.width, frame.frame.width - scroller.frame.width, "no text under it")
+        XCTAssertLessThanOrEqual(window.frame.height, 700)
+        let single = BlockListAskWindow(prompt: .init(listName: "Soir", lines: ["Une ligne"], weaker: "x", passwordWords: "le mot de passe"), onAccept: { _ in }, onDecline: {}).renderWindow
+        XCTAssertEqual(window.frame.width, single.frame.width, "the narrow layout, as for one list")
         XCTAssertFalse(window.isVisible)
     }
 }

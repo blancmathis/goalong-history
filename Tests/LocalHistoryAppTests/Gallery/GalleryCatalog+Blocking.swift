@@ -275,7 +275,7 @@ private struct GalleryAskWindow: View {
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
                                          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32) else { return NSImage() }
         rep.size = size
-        content.cacheDisplay(in: content.bounds, to: rep)
+        window.effectiveAppearance.performAsCurrentDrawingAppearance { content.cacheDisplay(in: content.bounds, to: rep) }
         let image = NSImage(size: size, flipped: false) { rect in
             window.effectiveAppearance.performAsCurrentDrawingAppearance {
                 NSColor.windowBackgroundColor.setFill(); NSBezierPath(roundedRect: rect, xRadius: 16, yRadius: 16).fill()

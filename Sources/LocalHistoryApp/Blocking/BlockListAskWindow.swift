@@ -34,8 +34,9 @@ import SwiftUI
         } else {
             // Several lists: their lines scroll; the count, the field and the two buttons never leave the screen.
             alert.informativeText = prompt.headline + "\n\n" + prompt.footer
+            // Under 300 pt of frame NSAlert keeps the narrow layout of the one-list window (measured on macOS 26).
             let room = (NSScreen.main?.visibleFrame.height ?? 800) - 440
-            alert.accessoryView = Self.planAccessory(prompt, entry: entry, maxHeight: min(320, max(140, room)))
+            alert.accessoryView = Self.planAccessory(prompt, entry: entry, maxHeight: min(260, max(140, room)))
         }
         let accept = alert.addButton(withTitle: "Accepter")
         accept.target = self; accept.action = #selector(acceptPressed)
@@ -60,15 +61,23 @@ import SwiftUI
         text.textStorage?.setAttributedString(planText(prompt))
         text.setAccessibilityLabel("Changements demandés")
         let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: maxHeight))
-        scroll.borderType = .noBorder; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .legacy
+        scroll.borderType = .noBorder; scroll.autohidesScrollers = false
         scroll.drawsBackground = true; scroll.backgroundColor = .textBackgroundColor
         scroll.wantsLayer = true; scroll.layer?.cornerRadius = 8; scroll.layer?.masksToBounds = true
         scroll.documentView = text
-        // The frame shrinks to a short text, never past `maxHeight`.
-        if let container = text.textContainer, let layout = text.layoutManager {
+        func fit(_ width: CGFloat) {
+            guard let container = text.textContainer, let layout = text.layoutManager else { return }
+            text.setFrameSize(NSSize(width: width, height: text.frame.height))
             layout.ensureLayout(for: container)
-            text.setFrameSize(NSSize(width: scroll.contentSize.width, height: layout.usedRect(for: container).height + 20))
+            text.setFrameSize(NSSize(width: width, height: ceil(layout.usedRect(for: container).height) + 20))
+        }
+        // The frame shrinks to a short text, never past `maxHeight`. Past it the scroller is always in sight: what
+        // becomes weaker comes last.
+        fit(width)
+        if text.frame.height > maxHeight {
+            scroll.hasVerticalScroller = true; scroll.scrollerStyle = .legacy
+            scroll.tile()
+            fit(scroll.contentSize.width)
         }
         let height = min(maxHeight, ceil(text.frame.height))
         let stack = NSStackView(views: [scroll, entry])
