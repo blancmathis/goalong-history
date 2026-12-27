@@ -39,6 +39,7 @@ import XCTest
         ("Modules", ["modules"], .modules, "SettingsNewSheets", "GoalongModulesSettings("),
         ("Sons", ["sons", "musique"], .sounds, "SettingsNewRows", "modules.setEnabled(module, value)"),
         ("Bonnes pratiques", ["bonnes pratiques", "conseils"], .practices, "ExtraPages", "goalong.page.practices"),
+        ("Respirer", ["respirer", "respiration"], .breathe, "SettingsNewRows", "selectSection(.breathe)"),
         ("Consignes du bilan", ["consignes"], .guidance, "SettingsNewSheets", "SettingsGuidanceSheet("),
         ("Animations", ["animations"], .motion, "SettingsNewRows", "settings-animations"),
         ("Nouvelle interface", ["nouvelle interface", "ancienne interface"], .newInterface, "SettingsNewRows", "GoalongNewInterface.follow"),
@@ -105,7 +106,7 @@ import XCTest
         XCTAssertEqual(Set(ExtraPage.all.map(\.section)).count, ExtraPage.all.count)
         for page in ExtraPage.all { XCTAssertFalse(page.title.isEmpty || page.text.isEmpty || page.words.isEmpty, page.id) }
         let all = ExtraPage.all.map(\.section)
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance])[1], all)
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance], choices: ["goalong.page.breathe": true])[1], all)
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance], choices: ["goalong.page.screen": false])[1], [.ambiance, .practices])
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false, "goalong.page.practices": false]),
                        [[.home, .calendar, .habits, .blocking, .history], [.sources]], "no empty group")
@@ -264,7 +265,7 @@ import XCTest
                      "ChatGPT/ChatGPTAccountConnectionCard", "Concentration/ConcentrationPage", "Concentration/ConcentrationDayView", "Concentration/ConcentrationCommitmentViews", "GoalongAnalysisSelectionSheet",
                      "GoalongApplicationsSettings", "GoalongChatGPTSettings", "GoalongHealthImportSheet", "GoalongModulesSettings", "GoalongRetentionSheet", "GoalongSiteAnalysisSheet", "GoalongWebsiteConnectionCard",
                      "GoalongWebsiteSettings", "GoalongWorkPage", "HistoryRetentionSettings", "JevMonitoringPage", "PermissionExperience", "RecordingChoicesView", "SourceActivation", "SupportDiagnosticsView", "SupportRequest",
-                     "VisibleContextControl", "Screen/ScreenPage", "Screen/ScreenRules", "Screen/ScreenRuleSheet", "ExtraPages", "SettingsKit", "SettingsNewModel", "SettingsNewPage", "SettingsNewRows", "SettingsNewSheets", "SettingsWorkFold"]
+                     "VisibleContextControl", "Screen/ScreenPage", "Screen/ScreenRules", "Screen/ScreenRuleSheet", "ExtraPages", "Breathe/BreathePage", "Breathe/BreathePattern", "Breathe/BreatheRules", "Breathe/BreatheRuleSheet", "SettingsKit", "SettingsNewModel", "SettingsNewPage", "SettingsNewRows", "SettingsNewSheets", "SettingsWorkFold"]
         let literal = try NSRegularExpression(pattern: #"(tu\((?:[^()]|\([^()]*\))*\) \{ |tu\()?"((?:[^"\\\n]|\\\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\\.)*)""#)
         let old = try NSRegularExpression(pattern: #"\b(?:[Vv]ous|[Vv]otre|[Vv]os|(?!(?:[Cc]hez|[Aa]ssez|[Rr]endez)\b)\p{L}{2,}ez)\b|Difficile"#)
         func has(_ text: String) -> Bool { old.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }

@@ -179,6 +179,8 @@
                 if GoalongNewInterface.current { SoundsPage(model: model) } else { AmbiancePage(model: model) }
             case .practices:
                 PracticesPage(select: { [weak model] in model?.selectSection($0) }, links: .pages { [weak model] in model?.selectSection($0) })
+            case .breathe:
+                BreathePage()
             case .settings, .work:
                 SettingsPage(model: model)
             }
@@ -520,6 +522,7 @@
             case .work: return "Définition du travail"
             case .overview, .analytics, .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
             case .practices: return "Bonnes pratiques"
+            case .breathe: return "Respirer"
             case .monitoring: return "Jev"
             case .concentration: return "Concentration"
             case .distractions: return "Distractions"
@@ -548,6 +551,7 @@
             case .concentration, .distractions, .blocking, .braise, .monitoring: return .blocking
             case .ambiance:
                 return .ambiance
+            case .breathe: return .breathe
             case .history, .activity, .screenTime:
                 return .history
             case .agentActivity, .privacy, .cli, .phone, .settings, .work:

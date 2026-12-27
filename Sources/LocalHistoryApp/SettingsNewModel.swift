@@ -27,7 +27,7 @@ enum SettingsFold: String, CaseIterable, Identifiable {
 /// them all, so the search finds each of them.
 enum SettingsRow: String, CaseIterable {
     case appearance
-    case sounds, screen, practices
+    case breathe, sounds, screen, practices
     case recording, typing, windowTitles, browserURLs, exclusions, idle, sources, details, privacy
     case together, chatGPT, jev
     case definition, start, plan, commitments, past, surveillance, words, level, browsers, passwords, redSafety, modules

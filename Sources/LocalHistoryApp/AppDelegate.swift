@@ -440,6 +440,7 @@ import AppleScreenTime
                 // T-c1: listens only when « Liaison téléphone » is on (off by default).
                 PhoneLinkRuntime.shared.start()
                 KeyboardBacklightLimiter.shared.start()
+                BreatheRuntime.shared.start()
                 let panel = MenuBarPanelModel(
                     state: captureState, modules: .shared, concentration: { ConcentrationRuntime.shared.controller },
                     ambianceModule: dashboardViewModel.ambianceModule,
