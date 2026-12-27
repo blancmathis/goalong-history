@@ -13,7 +13,7 @@ import SwiftUI
         entries += blocagesEntries + activityStateEntries + homeEntries + blocageNewEntries + journalEntries
         entries += settingsNewEntries + screenEntries + soundEntries
         entries += habitsEntries
-        entries += routinesEntries
+        entries += routinesEntries + routineBlockingEntries
         entries += goalsEntries
         entries += calendarEntries
         entries += sourcesPageEntries

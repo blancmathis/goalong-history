@@ -108,6 +108,8 @@ import LocalHistoryQueryCLI
     var onTimerInputChanged: (() -> Void)?
     /// True while the running Concentration session blocks this list, breaks included.
     var focusSessionUsesList: (UUID) -> Bool = { _ in false }
+    /// The routines that block lists until they are done (T-portage E2): read at each decision, never stored here.
+    var routineRules: () -> [BlockRoutineRule] = { [] }
     /// A block owned by the running focus session's phase (its timer moves it, « + 15 min » does not).
     var isFocusBlock: (UUID) -> Bool = { _ in false }
     private var observing = false
@@ -119,7 +121,8 @@ import LocalHistoryQueryCLI
         return freeze != nil || lists.contains { list in
             (activeBlocks.contains { $0.listIDs.contains(list.id) }
              || document.sessions.contains { $0.listIDs.contains(list.id) && $0.start > clock() && $0.start.timeIntervalSince(clock()) <= 60 }
-             || BlockingSchedule.nextStart(of: list.program, after: clock(), calendar: calendar).map({ $0.timeIntervalSince(clock()) <= 60 }) == true)
+             || BlockingSchedule.nextStart(of: list.program, after: clock(), calendar: calendar).map({ $0.timeIntervalSince(clock()) <= 60 }) == true
+             || routineStarts(after: clock()).contains { $0.listIDs.contains(list.id) && $0.date.timeIntervalSince(clock()) <= 60 })
              && (list.mode == .allowOnly || !list.apps.isEmpty || !list.sites.isEmpty || !(list.keywords ?? []).isEmpty)
         }
     }
@@ -1042,6 +1045,9 @@ import LocalHistoryQueryCLI
             // A held window stays held under its skip: a later `lockProgram` clears the skip and the
             // window blocks again until its own end (C10-31).
             document.programSkips?[id] = block.end
+        } else if let block, case .routine = block.origin {
+            document.programSkips = document.programSkips ?? [:]
+            document.programSkips?[id] = routineStopEnd(block)
         } else {
             document.sessions.removeAll { $0.id == id }
         }
@@ -1427,7 +1433,7 @@ import LocalHistoryQueryCLI
 
     /// The pauses one block allows for one list: a program window carries its range's, a session its own or else
     /// the list's former pauses (`BlockList.breaks`, pool = the list's id, counted in the day usage as before).
-    private func pausePolicy(origin: BlockSession.Origin, session: BlockSession?, listID: UUID, lock: BlockLock) -> PausePolicy? {
+    func pausePolicy(origin: BlockSession.Origin, session: BlockSession?, listID: UUID, lock: BlockLock) -> PausePolicy? {
         if case .program(let rangeID) = origin {
             return list(listID)?.program.ranges.first { $0.id == rangeID }?.pause
         }
@@ -1439,7 +1445,7 @@ import LocalHistoryQueryCLI
     private func isLegacy(_ policy: PausePolicy, listID: UUID) -> Bool { policy.id == listID }
 
     /// Pause state written on a block: what is left and the running pause's end.
-    private func applyPause(_ policy: PausePolicy?, to block: inout BlockingActiveBlock, listID: UUID, usage: BlockDayUsage, now: Date) {
+    func applyPause(_ policy: PausePolicy?, to block: inout BlockingActiveBlock, listID: UUID, usage: BlockDayUsage, now: Date) {
         guard let policy else {
             // No pause of its own: a former list pause still running keeps this session open (as before).
             if case .program = block.origin { return }
@@ -1587,6 +1593,7 @@ import LocalHistoryQueryCLI
         case .commitment: return "un engagement\(until)"
         case .trigger: return "une app déclencheuse"
         case .focus: return "la séance de concentration\(until)"
+        case .routine(let id): return "ta routine « \(routineTitle(id)) »\(until)"
         case .manual: return isFocusBlock(block.id) ? "la séance de concentration\(until)" : "une séance\(until)"
         }
     }
@@ -1913,6 +1920,7 @@ import LocalHistoryQueryCLI
             starts += lists.compactMap { list in
                 BlockingSchedule.nextStart(of: list.program, after: now, calendar: calendar).map { .init(listID: list.id, date: $0) }
             }
+            starts += routineStarts(after: now).flatMap { start in start.listIDs.map { .init(listID: $0, date: start.date) } }
         }
         let pauseEnds = Dictionary(uniqueKeysWithValues: lists.compactMap { list in pauseEnd(of: list.id, at: now).map { (list.id, $0) } })
         return BlockingTimerInput(lists: lists, activeBlocks: activeBlocks, usage: todayUsage(), pauseEnds: pauseEnds,
@@ -1955,6 +1963,7 @@ import LocalHistoryQueryCLI
             error = "Le fichier de blocage a été modifié hors de Goalong : Goalong l’a remis dans son état en cours."
         } catch { failStore() }
     }
+    func cancelSiteActions() { backend?.invalidateSiteActions() }
     private func admitEdit() -> Bool { refresh(); return !storeFailed }
     private func commit(reenforce: Bool = true) {
         backend?.invalidateSiteActions()
@@ -2282,7 +2291,8 @@ import LocalHistoryQueryCLI
 
     /// T-063: what the block screen offers for `list` (code field, open buttons).
     private func screenOffer(_ list: BlockList) -> BlockScreenOffer {
-        BlockScreenOffer(listID: list.id, codeRelease: offersCodeRelease(listID: list.id), openActions: list.openActions ?? [])
+        BlockScreenOffer(listID: list.id, codeRelease: offersCodeRelease(listID: list.id), openActions: list.openActions ?? [],
+                         routine: routineOffer(listID: list.id))
     }
 
     private func enforce(_ target: BlockingObservation) {
@@ -2542,7 +2552,7 @@ import LocalHistoryQueryCLI
             }
             return block
         }
-        return applyPasswordPasses(sessionBlocks + programBlocks(at: now, usage: usage), now: now)
+        return applyPasswordPasses(sessionBlocks + programBlocks(at: now, usage: usage) + routineBlocks(at: now, usage: usage), now: now)
     }
 
     /// T-060 L5: the frozen civil calendar of the controller, and the usage of the day holding `date` (empty for another day).
@@ -2657,7 +2667,8 @@ import LocalHistoryQueryCLI
             BlockingSchedule.nextStart(of: list.program, after: now, calendar: calendar).map { (list.id, $0) }
         }
         let sessions = document.sessions.filter { $0.start > now }.compactMap { session in session.listIDs.first.map { ($0, session.start) } }
-        return (program + sessions).min { $0.1 < $1.1 }
+        let routines = routineStarts(after: now).compactMap { start in start.listIDs.first.map { ($0, start.date) } }
+        return (program + sessions + routines).min { $0.1 < $1.1 }
     }
 
     /// Every (weekday, minute-of-week) the program covers, at minute resolution.
@@ -2783,6 +2794,8 @@ import LocalHistoryQueryCLI
     private var timerHUD: BlockingTimerHUD?
     /// Shows the Blocking page (set by the app): the veil's extra break asks for the password there.
     var onOpen: (() -> Void)?
+    /// Opens a routine where it stopped (set by the app): the main button of a screen that a routine holds.
+    var onRoutine: ((UUID) -> Void)?
     func start(modules: GoalongModuleStore = .shared, monitor: ContextMonitor? = nil) {
         self.modules = modules; self.monitor = monitor
         apply(enabled: modules.isEnabled(.blocking))
@@ -2822,6 +2835,9 @@ import LocalHistoryQueryCLI
             monitor?.blockingWindowTitleFilters = { [weak value] in value?.activeWindowTitleFilters ?? [:] }
             value.focusSessionUsesList = { id in ConcentrationRuntime.shared.controller?.currentSession?.blockListIds.contains(id) == true }
             value.isFocusBlock = { id in ConcentrationRuntime.shared.controller?.ownedPhaseBlockID == id }
+            value.routineRules = { RoutinesCenter.blockRules }
+            RoutinesCenter.onBlockChange = { [weak value] in value?.routinesChanged() }
+            if !RoutinesCenter.blockRules.isEmpty { value.refresh(enforceLast: false) }
             monitor?.setBlockingObservationEnabled(value.needsObservation)
         } else if !enabled, let controller {
             controller.refresh(enforceLast: false)

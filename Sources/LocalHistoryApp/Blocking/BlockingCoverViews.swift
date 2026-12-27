@@ -33,6 +33,8 @@ struct CoveredAppShield: View {
     var onOpen: (BlockOpenAction) -> Void = { _ in }
     /// T-063 point 3: the block's password for « 5 min », « 15 min » or « Arrêter cette fois ». Nil = no field.
     var release: BlockingCodeReleaseView.Release?
+    /// Opens the routine that holds this list. The block stays.
+    var onRoutine: (UUID) -> Void = { _ in }
     /// Renders only: the code field already open.
     var startsWithCode = false
     @State var codeOpen = false

@@ -236,6 +236,7 @@ import LocalHistoryQueryCLI
         case .commitment: return "commitment"
         case .trigger: return "trigger"
         case .focus: return "focus"
+        case .routine: return "routine"
         }
     }
 }

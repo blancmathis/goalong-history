@@ -57,12 +57,13 @@ struct RoutineEditor: View {
     @State private var draft: Routine
     private let first: Routine
     @State private var hourIsRight = true
+    @State private var limitIsRight = true
     @State private var tried = false
     @State private var refused = false
 
     init(routine: Routine?, center: RoutinesCenter, onClose: @escaping () -> Void) {
         existing = routine; self.center = center; self.onClose = onClose
-        first = routine ?? Routine(name: "", minute: 18 * 60 + 30, days: Habit.everyDay, steps: [], created: center.rules.today)
+        first = routine.map { RoutineBlockSection.current($0, lists: RoutineBlockLinks.current.lists()) } ?? Routine(name: "", minute: 18 * 60 + 30, days: Habit.everyDay, steps: [], created: center.rules.today)
         _draft = State(initialValue: first)
     }
 
@@ -71,7 +72,7 @@ struct RoutineEditor: View {
         if name.isEmpty { return "Donne un nom à ta routine." }
         if center.routines.contains(where: { $0.id != draft.id && $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) { return "Une autre routine a déjà ce nom." }
         if draft.start != .mac, !hourIsRight { return "Écris une heure, par exemple 18:30." }
-        return draft.days.isEmpty ? "Choisis au moins un jour." : nil
+        return draft.days.isEmpty ? "Choisis au moins un jour." : RoutineBlockSection.problem(draft, hourIsRight: limitIsRight)
     }
 
     var body: some View {
@@ -105,6 +106,7 @@ struct RoutineEditor: View {
             RoutineLabelled(title: "Entre deux étapes") {
                 HStack(spacing: 8) { cue(.chime, "Son doux"); cue(.voice, "Voix"); cue(.none, "Rien") }
             }
+            RoutineBlockSection(draft: $draft, center: center, hourIsRight: $limitIsRight, onClose: onClose)
             if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
             if tried, let problem { BlocageHelp(problem, error: true).accessibilityIdentifier("routine-problem") }
         } foot: {

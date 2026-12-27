@@ -25,6 +25,8 @@ import LocalHistoryCore
 
     var book: RoutineBook { rules.book }
     var routines: [Routine] { rules.book.routines }
+    /// The routines that block lists, as the engine reads them.
+    private(set) var blockRules: [BlockRoutineRule] = []
     private let store: PageFileStore<RoutineBook>
     private let clock: () -> Date
 
@@ -47,15 +49,20 @@ import LocalHistoryCore
         }
         let now = Self.moment(clock())
         rules = RoutineRules(book: book, today: now.day, minute: now.minute)
+        blockRules = book.routines.compactMap { BlockRoutineRule($0, book: book) }
     }
 
+    var now: Date { clock() }
     static func moment(_ date: Date) -> (day: HabitDay, minute: Int) {
         let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
         return (HabitDay(date), (parts.hour ?? 0) * 60 + (parts.minute ?? 0))
     }
     private func publish(_ book: RoutineBook) {
         let now = Self.moment(clock()), next = RoutineRules(book: book, today: now.day, minute: now.minute)
-        if next != rules { rules = next }
+        guard next != rules else { return }
+        rules = next
+        let blocks = book.routines.compactMap { BlockRoutineRule($0, book: book) }
+        if blocks != blockRules { blockRules = blocks; Self.onBlockChange?() }
     }
     /// The day and the minute move; a place left yesterday becomes its run.
     func refresh() {
@@ -77,6 +84,7 @@ import LocalHistoryCore
         var next = book
         edit(&next)
         guard next != book else { return true }
+        RoutineBlocking.stamp(&next, was: book, now: clock())
         do { try store.save(next) } catch {
             notice = "Goalong n’a pas pu enregistrer ce changement. Rien n’a été perdu ; réessaie."
             return false
@@ -90,7 +98,9 @@ import LocalHistoryCore
         change { book in
             if let index = book.routines.firstIndex(where: { $0.id == routine.id }) {
                 if book.routines[index].steps != routine.steps, book.place?.routineID == routine.id { book.place = nil }
+                let over = book.routines[index].block?.over
                 book.routines[index] = routine
+                book.routines[index].block?.over = over
             } else { book.routines.append(routine) }
         }
     }
@@ -165,7 +175,10 @@ import LocalHistoryCore
 
     func keep(_ place: RoutinePlace?) { change { $0.place = place } }
     @discardableResult func finish(_ run: RoutineRun, of id: UUID) -> Bool {
-        change { $0.record(run, of: id); $0.place = nil }
+        change { book in
+            book.record(run, of: id); book.place = nil
+            if let index = book.routines.firstIndex(where: { $0.id == id }) { book.routines[index].block?.over = run.day }
+        }
     }
 
     /// The page « Entraînement » is in the menu: its step has a meaning.

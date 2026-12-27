@@ -265,11 +265,11 @@ enum BlockingWallClock {
 }
 
 extension BlockSession.Origin {
-    /// Free blocks the page may stop: manual, trigger and program. A commitment belongs to Concentration,
+    /// Free blocks the page may stop: manual, trigger, program and routine. A commitment belongs to Concentration,
     /// and so does a focus session.
     var stopsFromPage: Bool {
         switch self {
-        case .manual, .trigger, .program: return true
+        case .manual, .trigger, .program, .routine: return true
         case .commitment, .focus: return false
         }
     }

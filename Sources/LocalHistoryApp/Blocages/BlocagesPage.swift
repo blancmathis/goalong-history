@@ -48,6 +48,7 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
 
     var body: some View {
         page
+            .environment(\.openRoutine) { RoutinesCenter.current.unfolded = $0; model.selectSection(.habits) }
             .onReceive(navigationStore.sectionRequests) { section in
                 if BlocagesTarget(section) != .top { requests += 1 }
             }
@@ -486,6 +487,7 @@ struct BlocagesFoldView<Content: View>: View {
 
     private func unlockText(_ origin: BlockSession.Origin, end: Date) -> String {
         if case .program = origin { return "Cette plage du programme s’arrête pour aujourd’hui. Elle revient la prochaine fois." }
+        if case .routine = origin { return "Ta routine ne bloque plus rien aujourd’hui. Elle bloquera la prochaine fois." }
         return "Débloquer arrête ce blocage prévu jusqu’à \(BlockingFormat.endTime(end))."
     }
 }

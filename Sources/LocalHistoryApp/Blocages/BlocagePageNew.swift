@@ -42,6 +42,7 @@ import SwiftUI
     @State private var refusal: String?
     /// The action asked while the module is off.
     @State private var waiting: Sheet?
+    @Environment(\.openRoutine) private var openRoutine
     @ObservedObject private var surveillance = JevSurveillanceStore.shared
 
     init(blocking: BlockingController?, braise: BraiseController?, focus: ConcentrationController?, now: Date? = nil,
@@ -197,11 +198,11 @@ import SwiftUI
                 VStack(spacing: 0) {
                     ForEach(Array(live.enumerated()), id: \.element.id) { index, item in
                         if index > 0 { HomeLine() }
-                        Button { sheet = .live } label: {
+                        Button { if let id = item.routine, !item.running { openRoutine(id) } else { sheet = .live } } label: {
                             BlocageRow(sentence: item.sentence, state: item.state, level: item.level, locked: item.locked, running: item.running)
                         }
                         .buttonStyle(HomeRowButtonStyle(spread: 12)).accessibilityElement(children: .combine)
-                        .accessibilityHint("Ouvre « En cours »").accessibilityIdentifier("blocage-live-\(index)")
+                        .accessibilityHint(item.routine != nil && !item.running ? "Ouvre la routine" : "Ouvre « En cours »").accessibilityIdentifier("blocage-live-\(index)")
                     }
                     ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
                         if index > 0 || !live.isEmpty { HomeLine() }
@@ -282,7 +283,7 @@ import SwiftUI
     private func listCard(_ list: BlockList, rules: [BlockRule], width: CGFloat, now: Date, blocking: BlockingController) -> some View {
         let locked = list.program.isLocked(at: now) || blocking.activeBlocks.contains { $0.lock == .locked && $0.listIDs.contains(list.id) }
         return Button { sheet = .list(list.id) } label: {
-            BlocageListCard(list: list, uses: rules.filter { $0.lists.contains { $0.id == list.id } }.count, locked: locked, width: width)
+            BlocageListCard(list: list, uses: rules.filter { $0.lists.contains { $0.id == list.id } }.count + BlocageNow.routineUses(list.id, blocking), locked: locked, width: width)
         }
         .buttonStyle(HomeRowButtonStyle(radius: HomeTheme.cardRadius))
         .frame(width: max(0, width)).homeCard(shadow: true)

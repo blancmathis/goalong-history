@@ -39,6 +39,8 @@ struct Routine: Codable, Equatable, Identifiable {
     var cue = Cue.chime
     var steps: [Step]
     let created: HabitDay
+    /// The lists it holds until it is done. Never part of `isValid`: a bad one blocks nothing and damages no routine.
+    var block: RoutineBlock? = nil
 
     var isValid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= Self.nameLimit && (0..<1_440).contains(minute)

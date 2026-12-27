@@ -15,6 +15,8 @@ struct BlockedSiteVeil: View {
     var onCode: () -> Void = {}
     /// New interface: « Noter pour ce soir ». Nil: no button.
     var onNote: (() -> Void)?
+    /// « Continuer la routine »: the routine that holds this list.
+    var onRoutine: (UUID) -> Void = { _ in }
 
     @ViewBuilder var body: some View {
         if GoalongNewInterface.current { newFace } else { oldFace }

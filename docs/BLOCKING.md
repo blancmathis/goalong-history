@@ -249,6 +249,15 @@ so a kill right after the change keeps it. The usage day carry lives in memory: 
 during the old day, the usage day uses the new zone at once. Braise, Concentration and the Screen Time archive also follow
 the new zone; the menu bar uses it at its next refresh.
 
+### A routine that blocks lists (T-portage E2)
+
+`Routine.block` (Habits/RoutineBlocking.swift) names lists and a limit. The engine reads it through
+`BlockingController.routineRules` and computes the blocks beside the programs (BlockingRoutines.swift): origin
+`.routine`, never in `sessions` or `heldPrograms` (validation refuses it), always « Libre ». The window goes from the
+hour of the routine to its limit (15 min to 6 h, never after 4:00) and ends when the routine is brought to its end.
+« Arrêter » writes `programSkips[routine id]` until 4:00 the next morning. A setting changed during its window keeps at most
+what was in force; the rest starts with the next window. « Nouvelle interface » off: no routine is read.
+
 ## Ralentir (friction)
 
 Decision 2026-10-04 (owner). A list can slow a target down instead of blocking it. Evidence: the

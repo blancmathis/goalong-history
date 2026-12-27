@@ -153,6 +153,8 @@ struct BlocageNow: Identifiable, Equatable {
     var level: String?
     var locked = false
     var running = true
+    /// The routine that blocks, or will.
+    var routine: UUID?
 
     /// The blocks started by hand, by an app or by a commitment, the whole Mac, the session, the surveillance, the screen
     /// and the planned blocks. A block made by a rule is not here: its rule says it.
@@ -175,6 +177,7 @@ struct BlocageNow: Identifiable, Equatable {
         for block in blocking?.activeBlocks ?? [] where block.end > now {
             if case .program = block.origin { continue }
             if block.origin == .focus { continue }
+            if case .routine = block.origin { continue }
             let names = block.listIDs.compactMap { blocking?.list($0)?.name }
             let paused = block.breakEnds.values.filter { $0 > now }.max()
             rows.append(.init(id: block.id.uuidString,
@@ -183,6 +186,7 @@ struct BlocageNow: Identifiable, Equatable {
                                   ?? (BlockingFormat.isOpenEnded(block.end) ? "En cours" : "jusqu’à \(BlocageWords.end(block.end))"),
                               level: level(block.lock, block.passwordProfileID), locked: block.lock == .locked))
         }
+        rows += routines(blocking, now: now)
         if let watch {
             rows.append(.init(id: "watch", sentence: "Surveillance, aujourd’hui", state: watch.end.map { "jusqu’à \(BlocageWords.end($0))" } ?? "En cours",
                               level: BlocageWords.level(watch.lock), locked: watch.lock == .locked))

@@ -165,6 +165,8 @@ struct BlockScreenOffer: Hashable {
     /// The block's password can give « 5 min », « 15 min » or « Arrêter cette fois » here.
     var codeRelease = false
     var openActions: [BlockOpenAction] = []
+    /// The routine that blocks this list alone, and the way to it.
+    var routine: BlockRoutineOffer?
 }
 
 /// A normalized `host[/path]` or explicit loopback `host:port[/path]`. Domain rules include
@@ -244,7 +246,8 @@ enum BlockLock: String, Codable, CaseIterable {
 }
 
 struct BlockSession: Codable, Identifiable, Hashable {
-    enum Origin: Codable, Hashable { case manual, program(UUID), commitment(UUID), trigger(UUID), focus }
+    /// `routine` is only ever computed (`BlockingController.routineBlocks`): a document that holds one is refused.
+    enum Origin: Codable, Hashable { case manual, program(UUID), commitment(UUID), trigger(UUID), focus, routine(UUID) }
     var id: UUID = UUID()
     var listIDs: [UUID]
     var start: Date

@@ -138,10 +138,13 @@ extension GalleryCatalog {
     }
     private static let today = HabitDay(GalleryClock.now, calendar: GalleryClock.calendar)
 
-    static func routines(_ state: State, now: Date) throws -> RoutinesCenter {
+    /// `block`: what the morning blocks, set long before.
+    static func routines(_ state: State, now: Date, block: RoutineBlock? = nil) throws -> RoutinesCenter {
         let store = PageFileStore<RoutineBook>(directory: try folder("gallery-routines"), name: "routines")
         if state == .full {
-            let morning = Routine.ready(.morning, training: true, today: today - 40), evening = Routine.ready(.evening, training: false, today: today - 40)
+            var morning = Routine.ready(.morning, training: true, today: today - 40)
+            morning.block = block
+            let evening = Routine.ready(.evening, training: false, today: today - 40)
             var book = RoutineBook(routines: [morning, evening])
             func run(_ routine: Routine, _ day: HabitDay, passed: Int?, seconds: Int) {
                 book.record(RoutineRun(day: day, minute: routine.minute + 4, seconds: seconds,
