@@ -103,6 +103,13 @@ import XCTest
         store.startTrying(todo, links: links, now: Date(timeIntervalSince1970: 1_800_000_000))
         store.stopTrying(todo, links: links)
         XCTAssertTrue(habits.isEmpty); XCTAssertEqual(store.status(todo, links: links), .none)
+        guard case .habit(let own, _) = todo.action else { return XCTFail("a practice with a habit") }
+        habits = [own]
+        store.startTrying(todo, links: links, now: Date(timeIntervalSince1970: 1_800_000_000))
+        XCTAssertEqual(store.status(todo, links: links), .trying)
+        store.stopTrying(todo, links: links)
+        XCTAssertEqual(habits, [own], "the member had it before: it stays"); XCTAssertEqual(store.status(todo, links: links), .none)
+        habits = []
         let refusing = PracticesLinks(createHabit: { _, _ in false })
         store.startTrying(todo, links: refusing, now: Date(timeIntervalSince1970: 1_800_000_000))
         XCTAssertEqual(store.status(todo, links: refusing), .none); XCTAssertNotNil(store.notice)

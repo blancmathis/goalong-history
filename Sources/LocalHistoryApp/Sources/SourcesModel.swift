@@ -131,7 +131,7 @@ struct SourceWeek: Equatable {
                          slots.flatMap { $0 > 0 ? FrenchCount.count($0, "créneau", "créneaux") : nil }].compactMap { $0 }
             return parts.isEmpty ? (meetings == nil ? nil : "Rien cette semaine") : parts.joined(separator: " · ")
         case .health:
-            if !sleep.isEmpty { return "\(BlockingFormat.duration(minutes: Int(sleep.reduce(0, +) / Double(sleep.count) / 60))) de sommeil par jour" }
+            if !sleep.isEmpty { return "\(BlockingFormat.duration(minutes: Int(sleep.reduce(0, +) / Double(sleep.count) / 60))) de sommeil par nuit" }
             return lastHealthDay.map { "Dernier jour : \(HomeDate.text($0, "d MMM", calendar))" }
         case .conversations:
             return conversations.map { all in

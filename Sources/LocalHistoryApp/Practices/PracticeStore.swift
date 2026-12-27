@@ -8,6 +8,8 @@ struct PracticeState: Codable, Equatable {
     var refused: Set<String> = []
     /// Practice → day the habit was created (yyyy-MM-dd). The habit stays after the two weeks: nothing is taken out alone.
     var tried: [String: String] = [:]
+    /// Practices tried with a habit the member had before: « Retirer » ends the trial and leaves that habit alone.
+    var ownHabit: Set<String>?
 }
 
 @MainActor final class PracticeStore: ObservableObject {
@@ -51,14 +53,18 @@ struct PracticeState: Codable, Equatable {
     func startTrying(_ practice: Practice, links: PracticesLinks, now: Date) {
         guard case .habit(let name, let moment) = practice.action, let create = links.createHabit,
               status(practice, links: links) == .none else { return }
-        guard links.hasHabit?(name) == true || create(name, moment) else { notice = "L’habitude n’a pas pu être créée."; return }
-        change { $0.tried[practice.id] = GoalongSystemSourceFiles.dayKey(now) }
+        let own = links.hasHabit?(name) == true
+        guard own || create(name, moment) else { notice = "L’habitude n’a pas pu être créée."; return }
+        change {
+            $0.tried[practice.id] = GoalongSystemSourceFiles.dayKey(now)
+            if own { $0.ownHabit = ($0.ownHabit ?? []).union([practice.id]) }
+        }
     }
 
     func stopTrying(_ practice: Practice, links: PracticesLinks) {
         guard case .habit(let name, _) = practice.action, let remove = links.removeHabit else { return }
-        guard remove(name) else { notice = "L’habitude n’a pas pu être retirée."; return }
-        change { $0.tried[practice.id] = nil }
+        guard state.ownHabit?.contains(practice.id) == true || remove(name) else { notice = "L’habitude n’a pas pu être retirée."; return }
+        change { $0.tried[practice.id] = nil; $0.ownHabit?.remove(practice.id) }
     }
 
     /// The file first: the page never shows a choice that is not kept.

@@ -77,7 +77,7 @@ import XCTest
     }
 
     func testTheWeekNeverInventsANumber() {
-        XCTAssertEqual(SourceWeek(sleep: [7 * 3_600, 7.4 * 3_600]).text(.health), "\(BlockingFormat.duration(minutes: 432)) de sommeil par jour")
+        XCTAssertEqual(SourceWeek(sleep: [7 * 3_600, 7.4 * 3_600]).text(.health), "\(BlockingFormat.duration(minutes: 432)) de sommeil par nuit")
         XCTAssertNil(SourceWeek().text(.health)); XCTAssertNil(SourceWeek().text(.screenTime)); XCTAssertNil(SourceWeek().text(.conversations))
         let week = SourceWeek(conversations: [.codex: 1, .claudeCode: 10, .cursor: 0])
         XCTAssertEqual(week.text(.conversations), "11 conversations"); XCTAssertEqual(week.tools.map(\.provider), [.claudeCode, .codex])
