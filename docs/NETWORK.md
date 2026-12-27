@@ -295,6 +295,20 @@ with an `ETag`; an unchanged page is a 304 without a body.
   be started. Never the sites, apps or words of a list: the v1 route `/v1/block-lists` gives them as before.
 - `GET /v2/settings`: whether the recording runs, each source and its state as a code, what leaves the Mac as a code, and
   the switches of this device.
+- The measured pages (T-mobile D3), read only, with the figures of the Mac's own pages. The measures are read when a
+  phone asks, at most once a minute, and kept in memory only:
+  - `GET /v2/home`: the measured time by class and by hour or day, the day plan (title, project, start, end, state of
+    each slot), the first slot of tomorrow, four goals, eight habits, the score, the lists with a daily time, and the
+    seven applications or sites used most (`null` when the « journal » switch is off).
+  - `GET /v2/calendar`: 1 to 42 days: slots of the plan, actions without an hour, dates of goals, and the events of
+    the macOS calendar when the member linked it (title and hours; never the calendar's name, guests, place or notes).
+    What comes back every day is only counted.
+  - `GET /v2/journal` (« journal » switch): the rows of one day: hours, class, task name, applications and sites. A
+    private stretch has no name. With the « answers and notes » switch, the answers to the questions of that day as the
+    member wrote them.
+  - `GET /v2/trends` (« journal » switch): 4, 12 or 52 weeks: time by class, applications, sites, task names, workouts
+    done and planned. With the « health » switch (off at first), the mean sleep and steps of each week.
+  - None of them holds a window title or a page address.
 - Reading a page changes no list, block, plan, habit, routine or answer on the Mac, and opens no window there.
 - `POST /v2/actions`: `goal.value` (a value on a day) and `goal.action` (add or tick an action). Never sent and never
   accepted here: a password (a `password` field anywhere is refused, 400). No action lifts, pauses or shortens a

@@ -9,10 +9,10 @@ import Foundation
     private let environment: PhoneLinkService.Environment
     init(_ environment: PhoneLinkService.Environment) { self.environment = environment }
 
-    func photo(_ query: [String: String]) async throws -> PhoneLinkPhoto {
+    func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {
         let now = environment.wallClock(), sources = environment.now, center = sources.checkin(), notes = sources.notes()
         var asked: HabitDay?
-        if let text = query["day"] {
+        if let text = ask.query["day"] {
             guard let day = HabitDay(key: text), day <= center.now.today else { throw PhoneLinkRefusal(.badRequest, "day (AAAA-MM-JJ, au plus aujourd’hui) invalide.") }
             asked = day
         }

@@ -9,7 +9,7 @@ import Foundation
     private let environment: PhoneLinkService.Environment
     init(_ environment: PhoneLinkService.Environment) { self.environment = environment }
 
-    func photo(_ query: [String: String]) async throws -> PhoneLinkPhoto {
+    func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {
         let now = environment.wallClock()
         guard let blocking = environment.blocking() else { return PhoneLinkPhoto(.off, day: environment.day, asOf: now) }
         blocking.refresh(enforceLast: false)

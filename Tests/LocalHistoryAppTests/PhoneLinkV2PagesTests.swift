@@ -56,7 +56,7 @@ import XCTest
         let rows = try rows(data["habits"])
         XCTAssertEqual(rows.map { $0["name"] as? String }, ["S’étirer", "Travail", "Séances"])
         for (row, habit) in zip(rows, [stretch, work, times]) {
-            XCTAssertEqual(json(row["week"]), try read(today.week.map { PhoneLinkHabitsPage.mark(rules.mark(habit, $0)) }), habit.name)
+            XCTAssertEqual(json(row["week"]), try read(today.week.map { PhoneLinkMeasures.mark(rules.mark(habit, $0)) }), habit.name)
             XCTAssertEqual((row["month"] as? [Any])?.count, 30); XCTAssertEqual(row["streak"] as? Int, rules.streak(habit)?.days)
         }
         XCTAssertEqual(rows[0]["today"] as? String, "done"); XCTAssertEqual(rows.map { $0["canTick"] as? Bool }, [true, false, false], "a measured habit is never ticked")
@@ -75,7 +75,8 @@ import XCTest
     }
 
     func testMeasuresNotReadYetAndAFileThatCannotBeRead() async throws {
-        let world = try await world(), today = HabitDay(world.clock.now)
+        let world = try await world(), today = HabitDay(world.clock.now), clock = world.clock
+        world.habits = HabitsCenter(store: .init(directory: world.root.appendingPathComponent("Other"), name: "habits"), clock: { clock.now })
         world.habits.save(.time("Travail", minutes: 60, days: Habit.everyDay, from: today))
         let reading = try await state(world, "/v2/habits"); XCTAssertEqual(reading, "reading")
         world.paused = true
@@ -292,6 +293,10 @@ import XCTest
         let paused = try await world.data("/v2/settings"); XCTAssertEqual(paused["recording"] as? String, "paused")
         world.facts.recordsMac = false
         let off = try await world.data("/v2/settings"); XCTAssertEqual(off["recording"] as? String, "off")
+        // Its folder is not listed at each question of the loop.
+        XCTAssertEqual(world.healthReads.count, 1)
+        world.clock.now += 59; _ = await world.send("GET", "/v2/now"); XCTAssertEqual(world.healthReads.count, 1)
+        world.clock.now += 1; _ = await world.send("GET", "/v2/now"); _ = await world.send("GET", "/v2/now"); XCTAssertEqual(world.healthReads.count, 2)
     }
 
     // MARK: Nothing moves

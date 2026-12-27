@@ -36,6 +36,9 @@ import LocalHistoryQueryCLI
                                       jev: surveillance.error == nil ? surveillance.document.ranges : [], now: now)
         }
         var settings = PhoneLinkSettingsSources()
+        /// The measures of the habits, asked for by whichever page looks first.
+        let habitsAsk = PhoneLinkHabitsAsk()
+        var measures = PhoneLinkMeasureSources()
         var pages: @MainActor (Environment) -> [any PhoneLinkV2Page] = PhoneLinkV2.standardPages
     }
 

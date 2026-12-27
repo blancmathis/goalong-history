@@ -8,9 +8,6 @@ import Foundation
     let right = PhoneLinkRight.app
     private let environment: PhoneLinkService.Environment
     private var kept: (input: Input, photo: PhoneLinkPhoto)?
-    private var measuredAt: Date?
-    /// Reading today again costs a pass over the day: at most once a minute, and only when a phone asks.
-    static let measuresEvery: TimeInterval = 60
 
     struct Input: Equatable, Sendable {
         /// Nil: the file cannot be read.
@@ -26,7 +23,7 @@ import Foundation
 
     init(_ environment: PhoneLinkService.Environment) { self.environment = environment }
 
-    func photo(_ query: [String: String]) async throws -> PhoneLinkPhoto {
+    func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {
         let now = environment.wallClock(), input = input(now)
         guard input.state != .error else { return PhoneLinkPhoto(.error, day: input.day, asOf: now) }
         if var old = kept, old.input == input {
@@ -40,11 +37,8 @@ import Foundation
 
     private func input(_ now: Date) -> Input {
         let center = environment.habits(), routines = environment.now.routines()
-        if center.rules.today != HabitDay(now) || measuredAt.map({ now.throttleElapsed(since: $0) >= Self.measuresEvery }) ?? true {
-            center.refresh()
-            measuredAt = now
-        }
-        let waits = !center.isReadOnly && !center.rules.measures.isLoaded && center.habits.contains { $0.kind != .simple }
+        environment.habitsAsk.ask(center, now)
+        let waits = PhoneLinkHabitsAsk.isWaiting(center)
         let state: PhoneLinkPhoto.State = center.isReadOnly && routines.isReadOnly ? .error : center.isReadOnly || routines.isReadOnly ? .partial
             // While everything is paused the Mac measures nothing: the phone must not wait for it.
             : waits ? (environment.now.paused() == true ? .partial : .reading) : .ready
@@ -70,10 +64,10 @@ import Foundation
         let streak = rules.streak(habit), total = rules.week(habit, of: rules.today), amount = rules.measures.amount(habit.kind, rules.today)
         return [
             "id": habit.id.uuidString, "rev": rev(habit, rules.book), "name": habit.name, "kind": habit.kind.rawValue, "anchor": habit.anchor, "mini": habit.mini,
-            "target": target(habit), "today": mark(rules.mark(habit, rules.today)),
+            "target": target(habit), "today": PhoneLinkMeasures.mark(rules.mark(habit, rules.today)),
             // What was measured today, beside what is asked; null for a habit that is ticked.
             "amount": PhoneLinkJSON.orNull(amount.map { pair($0.value, rules.aim(habit, rules.today), habit.kind) }),
-            "week": rules.today.week.map { mark(rules.mark(habit, $0)) }, "month": rules.month(habit).map(mark),
+            "week": rules.today.week.map { PhoneLinkMeasures.mark(rules.mark(habit, $0)) }, "month": rules.month(habit).map(PhoneLinkMeasures.mark),
             "weekTotal": PhoneLinkJSON.orNull(total.map { pair($0.got, $0.aim, habit.kind) }),
             "streak": PhoneLinkJSON.orNull(streak?.days), "streakIsAtLeast": streak?.isAtLeast ?? false, "canTick": habit.kind == .simple,
         ]
@@ -89,18 +83,6 @@ import Foundation
         case .simple: return ["weekdays": target.weekdays.sorted()]
         case .time: return ["weekdays": target.weekdays.sorted(), "seconds": (target.minutes ?? 0) * 60]
         case .count: return ["times": target.times ?? 0, "per": (target.per ?? .day).rawValue]
-        }
-    }
-    nonisolated static func mark(_ mark: HabitMark) -> Any {
-        switch mark {
-        case .rest: return "rest"
-        case .ahead: return "ahead"
-        case .done: return "done"
-        // Rounded down: a part is never shown as the whole.
-        case .part(let share): return ["m": "part", "share": PhoneLinkJSON.number((min(0.99, share) * 100).rounded(.down) / 100)] as [String: Any]
-        case .missed: return "missed"
-        case .open: return "open"
-        case .unmeasured: return "unmeasured"
         }
     }
     /// What was written of this habit: itself and its ticks. Not its measures, which move with the day.
@@ -121,7 +103,7 @@ import Foundation
             "last": PhoneLinkJSON.orNull(rules.book.runs(routine.id).last.map {
                 ["day": $0.day.key, "minute": $0.minute, "seconds": $0.seconds, "done": $0.done, "total": $0.total] as [String: Any]
             }),
-            "today": mark(rules.mark(routine, rules.day(routine))), "days14": days.days.map { mark(rules.mark(routine, $0)) },
+            "today": PhoneLinkMeasures.mark(rules.mark(routine, rules.day(routine))), "days14": days.days.map { PhoneLinkMeasures.mark(rules.mark(routine, $0)) },
             "kept": days.kept, "asked": days.asked, "meanSeconds": PhoneLinkJSON.orNull(days.seconds), "blocksUntilDone": holds,
         ]
     }

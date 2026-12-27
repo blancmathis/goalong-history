@@ -26,7 +26,7 @@ import Foundation
 
     // MARK: Reading
 
-    func photo(_ query: [String: String]) async throws -> PhoneLinkPhoto {
+    func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {
         let center = center(), now = clock()
         center.refresh()
         // Unreadable, or written by a later version: an empty page would say « no goal ».

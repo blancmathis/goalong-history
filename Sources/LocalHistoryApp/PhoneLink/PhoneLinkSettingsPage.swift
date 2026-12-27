@@ -25,23 +25,28 @@ struct PhoneLinkSettingsSources {
     let name = "settings"
     let right = PhoneLinkRight.app
     private let environment: PhoneLinkService.Environment
+    private var healthDay: String?
+    private var healthReadAt: Date?
     init(_ environment: PhoneLinkService.Environment) { self.environment = environment }
 
-    func photo(_ query: [String: String]) async throws -> PhoneLinkPhoto { await photo(sharing: nil) }
-    func photo(_ query: [String: String], for device: PhoneLinkDevice) async throws -> PhoneLinkPhoto { await photo(sharing: device.sharing) }
-
-    private func photo(sharing: PhoneLinkSharing?) async -> PhoneLinkPhoto {
-        let sources = environment.settings, read = sources.lastHealthDay
-        let health = await Task.detached(priority: .userInitiated) { read() }.value
+    func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {
+        let sources = environment.settings, sharing = ask.sharing
+        // Its folder is listed at most once a minute: `/v2/now` asks for this page's tag every 15 s.
+        let now = environment.wallClock()
+        if healthReadAt.map({ now.throttleElapsed(since: $0) >= PhoneLinkMeasureSources.freshness }) ?? true {
+            healthReadAt = now
+            let read = sources.lastHealthDay
+            healthDay = await Task.detached(priority: .userInitiated) { read() }.value
+        }
         var facts = sources.sources()
-        facts.lastHealthDay = health
+        facts.lastHealthDay = healthDay
         let paused = environment.now.paused()
         let data: [String: Any] = [
             // Null: on or paused, not known.
             "recording": PhoneLinkJSON.orNull(facts.recordsMac ? paused.map { $0 ? "paused" : "on" } : "off"),
             "sources": SourceKind.allCases.map { ["kind": $0.rawValue, "state": Self.state($0, facts)] },
             "leaves": sources.leaves().map(\.rawValue),
-            "share": PhoneLinkJSON.orNull(sharing.map { ["journal": $0.journal, "checkins": $0.checkins, "health": $0.health] }),
+            "share": ["journal": sharing.journal, "checkins": sharing.checkins, "health": sharing.health],
         ]
         return PhoneLinkPhoto(.ready, day: environment.day, asOf: environment.wallClock(), data: PhoneLinkJSON.data(data))
     }
