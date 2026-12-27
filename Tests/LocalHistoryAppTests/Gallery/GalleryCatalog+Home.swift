@@ -84,6 +84,9 @@ extension GalleryCatalog {
                 "blocages/depliants", "blocages/seance-en-cours", "blocages/editeur-maintenant", "blocages/mot-de-passe", "ambiance/lecture",
                 "braise/page", "settings/accueil", "settings/avance-developpeur", "settings/enregistrement", "mon-travail/classement-avec-donnees",
                 "blocking-surfaces/voile-site", "blocking-surfaces/gel-du-mac", "blocking-surfaces/couverture-code-saisie",
+                "blocking-surfaces/voile-navigateur", "blocking-surfaces/voile-quota", "blocking-surfaces/voile-quota-sursis",
+                "blocking-surfaces/voile-pauses-prises", "blocking-surfaces/voile-code-boutons", "ralentissement/site-attente",
+                "ralentissement/site-pret", "ralentissement/app",
                 "blocking-surfaces/avis-app", "toast/exemple"].compactMap { id in
             guard let old = entries.first(where: { $0.id == id }) else { return nil }
             var entry = GalleryEntry("accueil/habit-" + id.replacingOccurrences(of: "/", with: "-"), sizes: old.sizes,
