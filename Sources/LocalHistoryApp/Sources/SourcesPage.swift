@@ -184,7 +184,7 @@ struct SourcesPage: View {
             VStack(spacing: 0) {
                 ForEach(linked) { kind in
                     if kind != linked.first { HomeLine() }
-                    SourceRow(kind: kind, state: facts.state(kind), week: sources.week.text(kind, lastHealthDay: sources.lastHealthDate),
+                    SourceRow(kind: kind, state: facts.state(kind), missing: kind == .calendar ? facts.remindersNotice?.cause : nil, week: sources.week.text(kind, lastHealthDay: sources.lastHealthDate),
                               tools: sources.week.tools.map(\.provider), isNarrow: layout.isNarrow) { sheet = .source(kind) }
                 }
             }
@@ -250,6 +250,7 @@ struct SourcesPage: View {
     private func repair(_ stop: SourceStop) {
         switch stop.repair {
         case .calendarSettings: GoalongCalendarSettings.open()
+        case .remindersSettings: GoalongCalendarSettings.open(pane: "Privacy_Reminders")
         case .askCalendar: Task { await system.requestCalendarPermissions(); reread() }
         case .folders: sheet = nil; model.selectSection(.agentActivity)
         case .access(let status):
@@ -437,6 +438,8 @@ struct SourcePicture: View {
 private struct SourceRow: View {
     let kind: SourceKind
     let state: SourceState
+    /// The source works, but a part of it does not.
+    let missing: String?
     let week: String?
     let tools: [AgentProvider]
     let isNarrow: Bool
@@ -451,7 +454,7 @@ private struct SourceRow: View {
                     SourcePicture(kind: kind, tools: tools)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(kind.name).homeText(14, .semibold, HomeTheme.ink).lineLimit(1)
-                        Text(stop?.cause ?? kind.detail).homeText(13, HomeTheme.muted).lineLimit(1)
+                        Text(stop?.cause ?? missing ?? kind.detail).homeText(13, HomeTheme.muted).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
@@ -464,7 +467,7 @@ private struct SourceRow: View {
             .padding(.horizontal, 24).frame(height: 78)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 0))
-        .accessibilityLabel([kind.name, stop.map { "À l’arrêt. \($0.cause)" } ?? week].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([kind.name, stop.map { "À l’arrêt. \($0.cause)" } ?? week, missing].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("source-row-\(kind.rawValue)")
     }
 }

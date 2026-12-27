@@ -5,14 +5,19 @@ import SwiftUI
 /// « Repas » of the new interface (T-portage C6): a sentence in, the figures of the day out. Everything is read on this Mac.
 @MainActor struct FoodPage: View {
     @StateObject private var journal = FoodJournal()
+    @ObservedObject private var training = TrainingStore.shared
 
-    var body: some View { FoodPageContent(journal: journal) }
+    var body: some View {
+        FoodPageContent(journal: journal, planned: { training.workout(weekday: $0) }).onAppearWhenShown { training.reload() }
+    }
 }
 
 /// Values in, so renders and tests can show every state.
 @MainActor struct FoodPageContent: View {
     @ObservedObject var journal: FoodJournal
     var now: Date?
+    /// The workout of a weekday, from « Entraînement ».
+    let planned: (_ weekday: Int) -> Workout?
     @State private var text: String
     /// The meal being said another way.
     @State private var rewriting: UUID?
@@ -26,8 +31,8 @@ import SwiftUI
     /// How long « Annuler » stays.
     static let undoSeconds = 6.0
 
-    init(journal: FoodJournal, now: Date? = nil, text: String = "", open: Set<UUID> = []) {
-        (self.journal, self.now) = (journal, now)
+    init(journal: FoodJournal, now: Date? = nil, text: String = "", open: Set<UUID> = [], planned: @escaping (_ weekday: Int) -> Workout? = { _ in nil }) {
+        (self.journal, self.now, self.planned) = (journal, now, planned)
         _text = State(initialValue: text); _open = State(initialValue: open)
     }
 
@@ -49,8 +54,11 @@ import SwiftUI
             field
             // The day turns at midnight, even with the page open.
             TimelineView(.periodic(from: GoalongToday.now, by: 30)) { context in
-                let day = FoodDay(journal.document, now: now ?? GoalongToday.timeline(context.date))
+                let now = now ?? GoalongToday.timeline(context.date), day = FoodDay(journal.document, now: now)
                 VStack(alignment: .leading, spacing: 28) {
+                    if let advice = FoodAdvice(day, targets: journal.document.targets, now: now, planned: planned), advice.id != journal.document.closedAdvice {
+                        strip(advice).padding(.bottom, -8)
+                    }
                     dayCard(day, columns: ScreenPageContent.stacks(page) ? 2 : 4)
                     meals(day)
                 }
@@ -96,6 +104,17 @@ import SwiftUI
         // Not written: the words stay in the field.
         if done { text = ""; rewriting = nil }
         typing = true
+    }
+
+    private func strip(_ advice: FoodAdvice) -> some View {
+        HStack(spacing: 14) {
+            Text(advice.text).homeText(13, HomeTheme.ink).lineSpacing(3).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("food-advice")
+            Spacer(minLength: 0)
+            Button { journal.close(advice) } label: { HomeIcon(path: HomeIcons.close, size: 12, stroke: 2) }
+                .buttonStyle(HomeIconButtonStyle()).help("Ne plus afficher ce conseil").accessibilityLabel("Ne plus afficher ce conseil").accessibilityIdentifier("food-advice-close")
+        }
+        .padding(.vertical, 12).padding(.leading, 24).padding(.trailing, 16).homeCard()
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: The day

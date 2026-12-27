@@ -82,6 +82,7 @@ import SwiftUI
             button
         }
         .padding(.top, 34).padding(.horizontal, 24).padding(.bottom, 30).frame(maxWidth: .infinity).homeCard(shadow: true)
+        .overlay(alignment: .topTrailing) { BreatheSoundButton().padding(14) }
         .accessibilityElement(children: .contain).accessibilityIdentifier("breathe-card")
     }
 

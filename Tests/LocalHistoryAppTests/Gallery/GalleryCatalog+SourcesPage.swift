@@ -50,12 +50,16 @@ extension GalleryCatalog {
         }
         var stopped = full
         stopped.calendar = .permissionDenied
+        var reminders = full
+        reminders.reminders = .permissionDenied
         let first = SourceFacts()
         return [
             page("page", full, week: week, idea: true, sizes: [.window, .full(1_240)]),
             page("page-900", full, week: week, idea: true, sizes: [.full(900)]), page("page-1720", full, week: week, idea: true, sizes: [.full(1_720)]),
             page("premier-jour", first, linked: false, sizes: [.full(1_240), .full(900)]),
             page("arretee", stopped, week: week, note: "macOS refuse l’agenda : la ligne et le compte le disent"),
+            page("rappels-refuses", reminders, week: week, note: "L’agenda est lu, macOS refuse les rappels : la ligne le dit, le compte ne change pas"),
+            sheet("calendrier-rappels", source(.calendar, reminders)),
             sheet("calendrier", source(.calendar, full)), sheet("calendrier-arretee", source(.calendar, stopped)), sheet("calendrier-connecter", source(.calendar, first)),
             sheet("sante", source(.health, full)), sheet("conversations", source(.conversations, full)), sheet("projets-connecter", source(.projects, full)),
             sheet("mac") { ctx in

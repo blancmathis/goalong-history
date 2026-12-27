@@ -49,6 +49,14 @@ struct WorkoutPlayer: Equatable {
     var stepsDone: Int {
         (0..<stepsTotal).filter { step in segments.indices.allSatisfy { segments[$0].step != step || segments[$0].isRest || completed.contains($0) } }.count
     }
+    /// What was done of each step, in order.
+    var steps: [TrainingRunStep] {
+        (0..<stepsTotal).compactMap { step in
+            let mine = segments.indices.filter { segments[$0].step == step && !segments[$0].isRest }
+            guard let first = mine.first, let goal = segments[first].goal else { return nil }
+            return TrainingRunStep(name: segments[first].name, goal: goal, sets: mine.count, setsDone: mine.filter(completed.contains).count)
+        }
+    }
     /// Ten minutes, or every step finished. Skipping everything counts for nothing.
     func counts(_ now: Double) -> Bool { spent(now) >= Self.enoughSeconds || stepsDone == stepsTotal }
 
@@ -119,6 +127,12 @@ enum RestBreath {
         let left: Int
         /// 0 empty, 1 full: the size of Otto.
         let fullness: Double
+        /// How long this way in or out lasts.
+        let seconds: Double
+        /// The same drawing as « Respirer ».
+        var beat: BreatheBeat {
+            BreatheBeat(index: isIn ? 0 : 2, step: isIn ? .inhale : .exhale, duration: seconds, elapsed: (isIn ? fullness : 1 - fullness) * seconds, ended: false)
+        }
     }
 
     static func breaths(_ seconds: Int) -> [(inSeconds: Int, outSeconds: Int)] {
@@ -138,9 +152,9 @@ enum RestBreath {
         var at = elapsed - Double(lead)
         for breath in breaths(rest - lead - 3) {
             let (inside, outside) = (Double(breath.inSeconds), Double(breath.outSeconds))
-            if at < inside { return .init(isIn: true, left: Int((inside - at).rounded(.up)), fullness: at / inside) }
+            if at < inside { return .init(isIn: true, left: Int((inside - at).rounded(.up)), fullness: at / inside, seconds: inside) }
             at -= inside
-            if at < outside { return .init(isIn: false, left: Int((outside - at).rounded(.up)), fullness: 1 - at / outside) }
+            if at < outside { return .init(isIn: false, left: Int((outside - at).rounded(.up)), fullness: 1 - at / outside, seconds: outside) }
             at -= outside
         }
         return nil

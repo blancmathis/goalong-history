@@ -186,6 +186,7 @@ struct BreatheCover: View {
                 .accessibilityIdentifier("breathe-skip")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(HomeTheme.canvas.opacity(0.97)).contentShape(Rectangle())
+        .overlay(alignment: .topTrailing) { BreatheSoundButton().padding(.top, 22).padding(.trailing, 24) }
         .accessibilityElement(children: .contain).accessibilityIdentifier("breathe-cover")
     }
 }
@@ -205,6 +206,7 @@ struct BreatheCorner: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(HomeTheme.card))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(HomeTheme.border, lineWidth: 1))
+        .overlay(alignment: .topTrailing) { BreatheSoundButton().padding(8) }
         .accessibilityElement(children: .contain).accessibilityIdentifier("breathe-corner")
     }
 }

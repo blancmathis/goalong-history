@@ -58,6 +58,11 @@ extension GalleryCatalog {
 
         var entries = page("premier-jour", widths: [800, 900, 1_240, 1_720]) { _ in BreathePageContent(store: store(), now: now) }
         entries += page("en-cours") { _ in BreathePageContent(store: store(), now: now, session: session(at: 3.4)) }
+        entries += page("en-cours-son") { ctx in
+            // No run speaks here: only the button changes.
+            if !BreatheSound.shared.isOn { BreatheSound.shared.toggle(); ctx.cleanups.append { if BreatheSound.shared.isOn { BreatheSound.shared.toggle() } } }
+            return BreathePageContent(store: store(), now: now, session: session(at: 3.4))
+        }
         entries += page("retiens") { _ in BreathePageContent(store: store(), now: now, session: session(.sleep, 5, at: 8.2)) }
         entries += page("expire") { _ in BreathePageContent(store: store(), now: now, session: session(at: 7.2)) }
         entries += page("fini") { _ in
@@ -110,6 +115,11 @@ extension GalleryCatalog {
         entries += page("reperes", widths: [800, 900, 1_240]) { FoodPageContent(journal: journal(meals, coffees: [(8, 30), (13, 10)], targets: targets), now: now) }
         entries += page("inconnu") {
             FoodPageContent(journal: journal(meals + [(15, 5, "2 œufs, kimchi"), (15, 8, "Bibimbap")], coffees: [(8, 30), (14, 40)]), now: now)
+        }
+        entries += page("conseil", widths: [800, 1_240]) {
+            FoodPageContent(journal: journal(meals, coffees: [(8, 30), (13, 10)], targets: targets), now: now, planned: { day in
+                day == TrainingStore.weekday(now) % 7 + 1 ? Workout(name: "Course 8 km", steps: []) : nil
+            })
         }
         entries += page("poids-comptes") {
             let kept = journal(meals)

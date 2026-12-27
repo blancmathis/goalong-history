@@ -182,7 +182,7 @@
             case .practices:
                 PracticesPage(select: { [weak model] in model?.selectSection($0) }, links: .pages { [weak model] in model?.selectSection($0) })
             case .training:
-                TrainingPage()
+                TrainingPage(links: .pages { [weak model] in model?.selectSection($0) })
             case .breathe:
                 BreathePage()
             case .food:

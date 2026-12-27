@@ -63,6 +63,18 @@ import XCTest
         XCTAssertEqual(facts.state(.calendar), .off)
     }
 
+    func testRefusedRemindersAreSaidAndTheAgendaStaysConnected() {
+        var facts = SourceFacts(enabled: [.calendar])
+        XCTAssertNil(facts.remindersNotice)
+        facts.reminders = .permissionDenied
+        XCTAssertEqual(facts.remindersNotice?.repair, .remindersSettings); XCTAssertEqual(facts.remindersNotice?.cause, "macOS refuse les rappels")
+        XCTAssertEqual(facts.state(.calendar), .connected, "the agenda is read"); XCTAssertEqual(facts.stopped, 0)
+        facts.calendar = .permissionDenied
+        XCTAssertNil(facts.remindersNotice, "one notice is enough: the agenda is stopped")
+        facts.calendar = .ready; facts.enabled = []
+        XCTAssertNil(facts.remindersNotice)
+    }
+
     // MARK: The week
 
     func testTheWeekCountsMeetingsWithPeopleOnly() {

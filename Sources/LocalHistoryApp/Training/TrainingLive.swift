@@ -19,6 +19,8 @@ import SwiftUI
     @Published private(set) var ending: Ending?
     /// The time the view shows, moved ten times a second while the workout plays.
     @Published private(set) var now = 0.0
+    /// Between two ticks of the timer, for a drawing that moves; a frozen workout stays where it is.
+    var instant: Double { timer == nil ? now : max(now, clock()) }
 
     let store: TrainingStore
     private let clock: () -> Double
@@ -112,7 +114,7 @@ import SwiftUI
 
     private func run(_ player: WorkoutPlayer, at time: Double, finished: Bool) -> TrainingRun {
         TrainingRun(workoutID: player.workoutID, workoutName: player.name, startedAt: startedAt, day: GoalongSystemSourceFiles.dayKey(startedAt),
-                    activeSeconds: Int(player.spent(time)), finished: finished, stepsDone: player.stepsDone, stepsTotal: player.stepsTotal)
+                    activeSeconds: Int(player.spent(time)), finished: finished, stepsDone: player.stepsDone, stepsTotal: player.stepsTotal, steps: player.steps)
     }
 
     /// Goalong quits: what is done is kept, and the day is ticked only by the rule of ten minutes or every step.
@@ -176,17 +178,22 @@ import SwiftUI
 
     /// A 16-bit mono WAV that fades out.
     nonisolated static func wave(hertz: Double, seconds: Double) -> Data {
-        let rate = 44_100, count = Int(Double(rate) * seconds)
+        let rate = 44_100
+        return wav((0..<Int(Double(rate) * seconds)).map { item in
+            let time = Double(item) / Double(rate)
+            return sin(2 * .pi * hertz * time) * 0.16 * pow(0.001 / 0.16, time / seconds) * min(1, time / 0.004)
+        }, rate: rate)
+    }
+
+    /// Samples from -1 to 1 as a 16-bit mono WAV.
+    nonisolated static func wav(_ samples: [Double], rate: Int) -> Data {
+        let count = samples.count
         var data = Data()
         func text(_ value: String) { data.append(contentsOf: value.utf8) }
         func number<Value: FixedWidthInteger>(_ value: Value) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
         text("RIFF"); number(UInt32(36 + count * 2)); text("WAVEfmt "); number(UInt32(16)); number(UInt16(1)); number(UInt16(1))
         number(UInt32(rate)); number(UInt32(rate * 2)); number(UInt16(2)); number(UInt16(16)); text("data"); number(UInt32(count * 2))
-        for item in 0..<count {
-            let time = Double(item) / Double(rate)
-            let volume = 0.16 * pow(0.001 / 0.16, time / seconds) * min(1, time / 0.004)
-            number(Int16(sin(2 * .pi * hertz * time) * volume * Double(Int16.max)))
-        }
+        for sample in samples { number(Int16(max(-1, min(1, sample)) * Double(Int16.max))) }
         return data
     }
 }

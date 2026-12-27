@@ -152,8 +152,10 @@ struct JournalTrendsSummaryCard: View {
     let trends: GoalongTrends
     let starts: [Date?]
     let isNarrow: Bool
+    var training: TrainingHistory?
     /// The measure, and the week when a column was clicked.
     let onOpen: (GoalongTrendMetric, Int?) -> Void
+    var onTraining: (Int?) -> Void = { _ in }
     @State private var hovered: Int?
 
     private var last: Int { trends.weeks.count - 1 }
@@ -170,6 +172,7 @@ struct JournalTrendsSummaryCard: View {
                     HomeLine()
                     row(metric)
                 }
+                if let training { HomeLine(); row(training) }
                 JournalTrendAxis(starts: starts, read: read, onHover: hover)
                     .padding(.leading, nameWidth).padding(.trailing, valueWidth)
             }
@@ -182,19 +185,37 @@ struct JournalTrendsSummaryCard: View {
     /// Leaving a column after entering the next one changes nothing.
     private func hover(_ index: Int, _ inside: Bool) { if inside { hovered = index } else if hovered == index { hovered = nil } }
 
+    /// « Entraînement »: the boxes of the workouts, on the same week as the lines above.
+    private func row(_ training: TrainingHistory) -> some View {
+        let week = training.weeks.indices.contains(read) ? training.weeks[read] : nil
+        return HStack(spacing: 0) {
+            Button { onTraining(nil) } label: { name("Entraînement", "séances faites") }
+                .buttonStyle(.plain).accessibilityLabel("Entraînement, séances faites").accessibilityHint("Ouvre le détail").accessibilityIdentifier("trends-open-training")
+            TrainingBoxes(history: training, starts: starts.compactMap { $0 }.count == training.weeks.count ? starts.compactMap { $0 } : training.weeks.map { $0?.start ?? .distantPast },
+                          height: 38, above: 12, under: 12, width: 14, gap: 1.5, tallest: 5, onHover: hover, onPick: { onTraining($0) })
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(TrainingHistoryText.value(week, .sessions)).homeText(17, .semibold, tracking: -0.3, HomeTheme.ink).monospacedDigit()
+                Text(isNarrow ? (week?.isCurrent == true ? "jusqu’ici" : " ") : TrainingHistoryText.note(week, .sessions, usual: training.usual(.sessions))).homeText(12, HomeTheme.muted).minimumScaleFactor(0.9)
+            }
+            .lineLimit(1).frame(width: valueWidth, alignment: .trailing).accessibilityElement(children: .combine)
+        }
+        .frame(height: 62)
+    }
+    private func name(_ title: String, _ caption: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(title).homeText(13, .medium, HomeTheme.ink)
+                HomeIcon(path: HomeIcons.chevron, size: 11, stroke: 2).foregroundStyle(HomeTheme.muted)
+            }
+            Text(caption).homeText(12, HomeTheme.muted)
+        }
+        .lineLimit(1).fixedSize().frame(width: nameWidth, height: 62, alignment: .leading).contentShape(Rectangle())
+    }
+
     private func row(_ metric: GoalongTrendMetric) -> some View {
         let week = trends.weeks[read]
         return HStack(spacing: 0) {
-            Button { onOpen(metric, nil) } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(metric.title).homeText(13, .medium, HomeTheme.ink)
-                        HomeIcon(path: HomeIcons.chevron, size: 11, stroke: 2).foregroundStyle(HomeTheme.muted)
-                    }
-                    Text(metric.caption).homeText(12, HomeTheme.muted)
-                }
-                .lineLimit(1).fixedSize().frame(width: nameWidth, height: 62, alignment: .leading).contentShape(Rectangle())
-            }
+            Button { onOpen(metric, nil) } label: { name(metric.title, metric.caption) }
             .buttonStyle(.plain).accessibilityLabel("\(metric.title), \(metric.caption)").accessibilityHint("Ouvre le détail")
             .accessibilityIdentifier("trends-open-\(metric.rawValue)")
             JournalTrendBars(trends: trends, metric: metric, height: 38, above: 12, under: 12, barWidth: 14,

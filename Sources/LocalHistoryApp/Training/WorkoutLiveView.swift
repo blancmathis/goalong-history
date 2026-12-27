@@ -71,12 +71,19 @@ import SwiftUI
 
     private func texts(_ player: WorkoutPlayer, breath: RestBreath.Moment?, time: CGFloat, otto: CGFloat?) -> some View {
         let current = player.current, left = player.left(live.now)
-        let scale: CGFloat = breath.map { reduceMotion ? 1 : 0.86 + 0.14 * CGFloat($0.fullness) } ?? 1
         return VStack(spacing: 10) {
             if let otto {
-                HomeOtto(width: otto).foregroundStyle(HomeTheme.ink)
-                    .scaleEffect(scale)
-                    .opacity(player.isPaused ? 0.4 : 1).padding(.bottom, 16)
+                if let breath {
+                    // Otto breathes as in « Respirer »: the time of the drawing runs between two ticks.
+                    TimelineView(.animation(minimumInterval: reduceMotion ? 0.25 : 1 / 60)) { _ in
+                        BreatheDrawing(frame: .at((player.breath(live.instant) ?? breath).beat, still: reduceMotion), size: otto * 1.5)
+                    }
+                    // The drawing is a square with air all around: only Otto and his breath count in the column.
+                    .offset(y: otto * -0.15).frame(height: otto * 0.95, alignment: .top)
+                } else {
+                    HomeOtto(width: otto).foregroundStyle(HomeTheme.ink)
+                        .opacity(player.isPaused ? 0.4 : 1).padding(.bottom, 16)
+                }
             }
             Text(current.of > 1 && !current.isRest ? "Série \(current.set) sur \(current.of)" : " ").homeText(14, HomeTheme.muted).frame(minHeight: 20)
             title(player, breath: breath, left: left).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.6)

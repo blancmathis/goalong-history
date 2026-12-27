@@ -42,21 +42,20 @@ enum BlockingCoverWords {
     static let restart = "Éteindre le Mac reste possible. Au redémarrage, le blocage reprend."
 }
 
-/// The mark over the title. Its lime part goes when nothing here can be done: locked, or the time of the day is used.
+/// Otto over the title, as in the mock-up: his face says why the screen is there. A drawing only.
 struct BlockingCoverMark: View {
-    var plain = false
+    let mood: OttoMask.Mood
+    /// The block the screen speaks of, for the gesture of its first screen.
+    var block: String?
     var body: some View {
-        HomeOtto(width: 146).foregroundStyle(HomeTheme.ink)
-            .overlay {
-                if !plain {
-                    let scale: CGFloat = 146 / 60
-                    HomeIcons.otto.trimmedPath(from: 0.03, to: 0.23)
-                        .applying(CGAffineTransform(translationX: 30, y: 17).concatenating(CGAffineTransform(scaleX: scale, y: scale)))
-                        .stroke(HomeTheme.lime, style: StrokeStyle(lineWidth: 3.8 * scale, lineCap: .round, lineJoin: .round))
-                        .frame(width: 146, height: 34 * scale)
-                }
-            }
-            .accessibilityHidden(true)
+        // 14 between him and the title; the ring of a slowed site keeps 24.
+        OttoCoverMark(mood: mood, block: block).padding(.bottom, -10)
+    }
+    static func block(_ name: String, end: Date) -> String { "\(name)|\(end.timeIntervalSinceReferenceDate)" }
+    /// How much of a block is behind, 0…1.
+    static func done(start: Date, end: Date, now: Date) -> Double {
+        let whole = end.timeIntervalSince(start)
+        return whole > 0 ? min(1, max(0, now.timeIntervalSince(start) / whole)) : 0
     }
 }
 
@@ -164,7 +163,7 @@ extension BlockedSiteVeil {
             title = words.hidden(browser: name, end: end, now: now); line = words.browserReason; note = words.browsers
         }
         return BlockingCoverColumn(item: newIcon, title: title, line: line, reason: presentation.feedback?.reasonLine, note: note) {
-            BlockingCoverMark(plain: used || !exits)
+            BlockingCoverMark(mood: used ? .tired : .stop, block: self.now == nil ? BlockingCoverMark.block(presentation.listName, end: end) : nil)
         } actions: {
             if case .site = presentation.reason { small(detail) }
             if let counts = Self.countsLine(presentation.feedback) { small(counts).accessibilityIdentifier("blocking-veil-attempts") }
@@ -240,7 +239,7 @@ extension CoveredAppShield {
                                    title: BlockingCoverWords.wait(value.appName),
                                    line: BlockingCoverWords.when(end: value.end, lock: value.lock, app: true, exits: code, now: now),
                                    note: BlockingCoverWords.keptApp) {
-            BlockingCoverMark(plain: value.lock == .locked && !code)
+            BlockingCoverMark(mood: .stop, block: BlockingCoverMark.block(value.listName, end: value.end))
         } actions: {
             Text("Bloquée par la liste « \(value.listName) ».").homeText(12, HomeTheme.muted)
             // « Masquer » first; an app quits on its own button only.
@@ -281,7 +280,7 @@ extension FrozenMacShield {
         let left = "Encore \(BlockingCoverWords.left(freeze.end, now: now))."
         return BlockingCoverColumn(title: BlockingCoverWords.frozen(freeze, now: now),
                                    line: freeze.allowedApps.isEmpty ? left : "Tout le reste est masqué. \(left)", note: BlockingCoverWords.restart) {
-            BlockingCoverMark()
+            BlockingCoverMark(mood: .focus(done: BlockingCoverMark.done(start: freeze.start, end: freeze.end, now: now)))
         } actions: {
             ForEach(Array(stride(from: 0, to: freeze.allowedApps.count, by: Self.appsPerRow)), id: \.self) { start in
                 HStack(spacing: 8) {

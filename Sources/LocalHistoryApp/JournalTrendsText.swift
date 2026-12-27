@@ -5,9 +5,9 @@ import SwiftUI
 
 /// The subjects of the page. Only those this Mac has figures for: sleep, training and health wait for their source.
 enum JournalTrendsTopic: String, CaseIterable, Identifiable {
-    case summary, work
+    case summary, training, work
     var id: String { rawValue }
-    var title: String { self == .summary ? "Vue d’ensemble" : "Travail" }
+    var title: String { self == .summary ? "Vue d’ensemble" : self == .training ? "Entraînement" : "Travail" }
 }
 
 /// How far back the page looks. The year comes with its own read.

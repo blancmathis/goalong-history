@@ -19,6 +19,8 @@ struct FoodDocument: Codable, Equatable {
     var meals: [FoodMeal] = []
     var coffees: [Date] = []
     var targets = FoodTargets()
+    /// The advice that was closed. Absent from the files written before it.
+    var closedAdvice: String?
 }
 
 /// One day of the page. A meal after midnight is in the new day.
@@ -95,6 +97,7 @@ struct FoodDay {
     @discardableResult func removeCoffee(_ cup: Date) -> Bool {
         change { document in if let index = document.coffees.lastIndex(of: cup) { document.coffees.remove(at: index) } }
     }
+    @discardableResult func close(_ advice: FoodAdvice) -> Bool { change { $0.closedAdvice = advice.id } }
     @discardableResult func set(_ targets: FoodTargets) -> Bool { change { $0.targets = targets } }
 
     /// The file keeps whole seconds.

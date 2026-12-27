@@ -114,6 +114,7 @@ struct SourceReads: View {
 
     private var state: SourceState { sources.facts.state(kind) }
     private var stop: SourceStop? { if case .stopped(let stop) = state { return stop }; return nil }
+    private var reminders: SourceStop? { kind == .calendar ? sources.facts.remindersNotice : nil }
     private var week: String? { sources.week.text(kind, lastHealthDay: sources.lastHealthDate) }
 
     var body: some View {
@@ -123,7 +124,12 @@ struct SourceReads: View {
             if let stop {
                 Text("\(stop.cause). Ce qui précède est intact.").homeText(13, HomeTheme.body).fixedSize(horizontal: false, vertical: true)
             }
+            if let reminders {
+                Text("\(reminders.cause). Ton agenda est bien lu.").homeText(13, HomeTheme.body).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("source-reminders")
+            }
             SourceLines {
+                if let reminders { SourceLineLink(title: reminders.action, id: "source-reminders-repair") { onRepair(reminders) }; HomeLine() }
                 if state == .connected {
                     if let week { SourceLineText(title: kind == .projects ? "Suivis" : kind == .health && sources.week.sleep.isEmpty ? "Import" : "Cette semaine", value: week); HomeLine() }
                     if kind == .conversations {
