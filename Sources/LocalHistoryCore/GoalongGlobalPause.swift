@@ -12,6 +12,8 @@ public struct GoalongGlobalPause: Codable, Equatable {
     public var changedAt: Date?
     public var recordingWasPaused = false
     public var invalid = false
+    /// Nil (and absent from every file written before it existed) = no end: only the member resumes.
+    public var endsAt: Date?
     public init() {}
     public var blocksActivity: Bool { paused || invalid }
     public static var defaultRoot: URL {
@@ -53,13 +55,15 @@ public struct GoalongGlobalPause: Codable, Equatable {
         guard !current.blocksActivity, current.revision == revision else { throw PauseError.changed }
     }
     @discardableResult public static func setPaused(_ paused: Bool, in root: URL = defaultRoot,
-                                                   recordingWasPaused: Bool? = nil) throws -> Self {
+                                                   recordingWasPaused: Bool? = nil, endsAt: Date? = nil, now: Date = Date()) throws -> Self {
         let previous = load(in: root)
         guard !previous.invalid else { throw PauseError.unreadable }
-        if previous.paused == paused { return previous }
+        // Already paused: only a new end changes anything.
+        if previous.paused == paused, !paused || endsAt == nil || endsAt == previous.endsAt { return previous }
         var next = previous
-        next.paused = paused; next.revision = UUID().uuidString; next.changedAt = Date()
-        if paused { next.recordingWasPaused = recordingWasPaused ?? false }
+        next.paused = paused; next.revision = UUID().uuidString; next.changedAt = now
+        next.endsAt = paused ? endsAt : nil
+        if paused, !previous.paused { next.recordingWasPaused = recordingWasPaused ?? false }
         try write(next, in: root)
         NotificationCenter.default.post(name: .goalongGlobalPauseDidChange, object: root.standardizedFileURL.path)
         return next

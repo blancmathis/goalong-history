@@ -52,6 +52,7 @@
         private let onOpenMonitoring: () -> Void
         private let onOpenShare: () -> Void
         private let onTogglePause: () -> Void
+        private let onPause: (RecordingPauseLength) -> Void
         private let onRequestPermissions: () -> Void
         private let onReloadConfig: () -> Bool
         private let onRetryKeychain: () -> Void
@@ -79,6 +80,7 @@
             onOpenMonitoring: @escaping () -> Void,
             onOpenShare: @escaping () -> Void,
             onTogglePause: @escaping () -> Void,
+            onPause: @escaping (RecordingPauseLength) -> Void,
             onRequestPermissions: @escaping () -> Void,
             onReloadConfig: @escaping () -> Bool,
             onRetryKeychain: @escaping () -> Void,
@@ -97,6 +99,7 @@
             self.onOpenMonitoring = onOpenMonitoring
             self.onOpenShare = onOpenShare
             self.onTogglePause = onTogglePause
+            self.onPause = onPause
             self.onRequestPermissions = onRequestPermissions
             self.onReloadConfig = onReloadConfig
             self.onRetryKeychain = onRetryKeychain
@@ -338,7 +341,7 @@
 
         static func statusDisplay(
             health: CaptureHealthState, localEnabled: Bool, globalPaused: Bool, recording: Bool, suppression: SuppressionReason?,
-            configUnreadable: Bool = false
+            configUnreadable: Bool = false, pauseEnd: Date? = nil
         ) -> (title: String, symbol: String, description: String) {
             let display: (title: String, symbol: String, description: String)
             if globalPaused {
@@ -357,7 +360,7 @@
                 display = ("Autorisation macOS à vérifier", "exclamationmark.triangle.fill",
                            "Ouvrez Goalong pour rétablir l’accès. Rien n’est enregistré en attendant.")
             } else if !recording {
-                display = ("Enregistrement suspendu", "pause.circle.fill", "\(ProductIdentity.displayName) est suspendu")
+                display = (RecordingPauseWindow.title("Enregistrement suspendu", end: pauseEnd, now: Date()), "pause.circle.fill", "\(ProductIdentity.displayName) est suspendu")
             } else if let suppression, suppression == .accessibilityUnavailable {
                 display = ("Navigateur non accessible", "exclamationmark.shield.fill",
                            "Cette fenêtre ne peut pas être lue en toute sécurité : aucun détail enregistré")
@@ -386,7 +389,7 @@
             let display = Self.statusDisplay(
                 health: health.state, localEnabled: localEnabled,
                 globalPaused: GoalongGlobalPause.isPaused(), recording: recording, suppression: suppression,
-                configUnreadable: configManager.isFailClosed)
+                configUnreadable: configManager.isFailClosed, pauseEnd: state.manualPause.end)
 
             statusMenuItem.title = display.title
             statusMenuItem.image = NSImage(
@@ -547,7 +550,7 @@
 
         @objc private func toggleGlobalPause() {
             if GoalongGlobalPause.load().invalid { repairGlobalPause(); return }
-            if !GoalongGlobalPause.isPaused(), !MainActor.assumeIsolated({ JevStopGate.confirm(action: "Tout suspendre") }) || !confirmRecordingStop(allSources: true) { return }
+            if !GoalongGlobalPause.isPaused(), !MainActor.assumeIsolated({ JevStopGate.confirm(action: "Tout suspendre") }) || !confirmStoppingEverything() { return }
             do {
                 try GoalongGlobalPause.setPaused(!GoalongGlobalPause.isPaused(), recordingWasPaused: state.isManuallyPaused)
                 updateStatus()
@@ -576,21 +579,39 @@
             }
         }
 
-        private func confirmRecordingStop(allSources: Bool) -> Bool {
+        private func stopAlert(_ title: String, action: String) -> NSAlert {
             NSApplication.shared.activate(ignoringOtherApps: true)
             let alert = NSAlert()
-            alert.messageText = allSources ? "Suspendre tout l’enregistrement ?" : "Suspendre l’enregistrement ?"
-            alert.informativeText = "Votre historique ne sera plus enregistré jusqu’à la reprise. Pour arrêter seulement les rappels de Jev, décochez « Surveillance » dans la règle ou la séance : l’historique continue."
+            alert.messageText = title
+            alert.informativeText = tu("Votre historique ne sera plus enregistré jusqu’à la reprise. Pour arrêter seulement les rappels de Jev, décochez « Surveillance » dans la règle ou la séance : l’historique continue.")
             alert.addButton(withTitle: "Annuler")
-            alert.addButton(withTitle: allSources ? "Suspendre tout" : "Suspendre")
-            return alert.runModal() == .alertSecondButtonReturn
+            alert.addButton(withTitle: action)
+            return alert
+        }
+        private func confirmStoppingEverything() -> Bool {
+            stopAlert("Suspendre tout l’enregistrement ?", action: "Suspendre tout").runModal() == .alertSecondButtonReturn
+        }
+        /// Nil = the recording goes on. One hour is proposed: a pause without an end is a choice, never a slip.
+        private func askPauseLength() -> RecordingPauseLength? {
+            let now = Date(), choices = RecordingPauseLength.choices(now: now)
+            let list = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+            list.addItems(withTitles: choices.map { choice in
+                choice.title(now: now) + (choice.hint(now: now).map { ", \($0)" } ?? "")
+            })
+            list.setAccessibilityLabel("Durée de la pause")
+            let alert = stopAlert("Suspendre l’enregistrement ?", action: "Suspendre")
+            alert.accessoryView = list
+            guard alert.runModal() == .alertSecondButtonReturn else { return nil }
+            return choices.indices.contains(list.indexOfSelectedItem) ? choices[list.indexOfSelectedItem] : nil
         }
         @objc private func retryKeychain() { onRetryKeychain() }
 
         @objc private func togglePause() {
             // The surveillance stop is asked by `toggleManualPause`, once for every place that pauses.
-            if state.isCapturing, !confirmRecordingStop(allSources: false) { return }
-            onTogglePause()
+            if state.isCapturing {
+                guard let length = askPauseLength() else { return }
+                onPause(length)
+            } else { onTogglePause() }
             updateStatus()
         }
 

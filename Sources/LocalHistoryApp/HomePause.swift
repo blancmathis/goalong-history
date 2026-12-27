@@ -49,8 +49,16 @@ enum HomePause {
         return formatter.date(from: text)
     }
 
-    static func sentence(since date: Date?, now: Date, calendar: Calendar = .current) -> String {
-        guard let date, date <= now else { return "Rien n’est mesuré pour l’instant." }
+    /// « Rien n’est enregistré depuis le 13 décembre. », then « Reprise à 15:32. » when the pause has an end.
+    static func sentence(since date: Date?, until end: Date? = nil, now: Date, calendar: Calendar = .current) -> String {
+        let back = end.map { end -> String in
+            let moment = RecordingPauseWindow.moment(end, now: now, calendar: calendar)
+            return calendar.isDate(end, inSameDayAs: now) ? " Reprise à \(moment)." : " Reprise \(moment)."
+        } ?? ""
+        return since(date, now, calendar) + back
+    }
+    private static func since(_ date: Date?, _ now: Date, _ calendar: Calendar) -> String {
+        guard let date, date <= now else { return "Rien n’est enregistré pour l’instant." }
         let when: String
         if calendar.isDate(date, inSameDayAs: now) { when = time(date, calendar) }
         else if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
@@ -59,14 +67,14 @@ enum HomePause {
             let day = calendar.component(.day, from: date), sameYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
             when = "le \(day == 1 ? "1er" : "\(day)") " + HomeDate.text(date, sameYear ? "MMMM" : "MMMM yyyy", calendar)
         }
-        return "Rien n’est mesuré depuis \(when)."
+        return "Rien n’est enregistré depuis \(when)."
     }
     private static func time(_ date: Date, _ calendar: Calendar) -> String {
         GoalongUIFormat.time(minuteOfDay: calendar.component(.hour, from: date) * 60 + calendar.component(.minute, from: date))
     }
 }
 
-/// The recording is paused by hand: what it means and the one button. Nothing resumes without a click.
+/// The recording is paused by hand: since when, until when if it has an end, and the one button.
 struct HomePauseRow: View {
     /// Nil while the journal is being read.
     let text: String?

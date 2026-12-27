@@ -36,6 +36,8 @@ struct MenuBarCalm: Equatable {
     var detail: String
     var button: String?
     var act: Act?
+    /// The other lengths of a pause already on.
+    var lengths: [RecordingPauseLength] = []
 }
 
 extension MenuBarPanelModel {
@@ -116,8 +118,11 @@ extension MenuBarPanelModel {
                                button: attentionFix?.label, act: attentionFix.map { .fix($0) })
         case .paused:
             return globalPaused
-                ? MenuBarCalm(kind: .paused, title: "Tout est suspendu", detail: tu(trackingDetail), button: "Reprendre…", act: .togglePause)
-                : MenuBarCalm(kind: .paused, title: "Suspendu jusqu’à la reprise", detail: "Tes règles restent actives.", button: "Reprendre", act: .togglePause)
+                ? MenuBarCalm(kind: .paused, title: RecordingPauseWindow.title("Tout est suspendu", end: pauseEnd, now: now, calendar: calendar), detail: tu(trackingDetail), button: "Reprendre…", act: .togglePause)
+                : MenuBarCalm(kind: .paused, title: pauseEnd == nil ? "Suspendu jusqu’à la reprise" : RecordingPauseWindow.title("Suspendu", end: pauseEnd, now: now, calendar: calendar),
+                              detail: "Tes règles restent actives.", button: "Reprendre", act: .togglePause,
+                              lengths: RecordingPauseLength.choices(now: now, calendar: calendar)
+                                  .filter { $0 != .current(end: pauseEnd, now: now, calendar: calendar) })
         case .active:
             return updateReady.map { MenuBarCalm(kind: .update, title: "Mise à jour prête", detail: "Version \($0)", button: "Voir", act: .update) }
         }

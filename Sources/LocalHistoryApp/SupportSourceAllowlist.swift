@@ -411,6 +411,7 @@ enum SupportSourceAllowlist {
         "QuickNoteViews.swift",
         "QuickNotes.swift",
         "RecordingChoicesView.swift",
+        "RecordingPause.swift",
         "RedScreenGuardKeeper.swift",
         "RedScreenMenu.swift",
         "RedScreenProgram.swift",

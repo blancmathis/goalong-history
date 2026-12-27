@@ -147,12 +147,12 @@ final class HomePageDigestTests: XCTestCase {
 
     func testThePauseSaysSinceWhen() {
         func said(_ date: Date?) -> String { HomePause.sentence(since: date, now: at(17), calendar: calendar) }
-        XCTAssertEqual(said(nil), "Rien n’est mesuré pour l’instant.")
-        XCTAssertEqual(said(at(16, 40)), "Rien n’est mesuré depuis 16:40.")
-        XCTAssertEqual(said(at(23, 58, day: -1)), "Rien n’est mesuré depuis hier, 23:58.")
-        XCTAssertEqual(said(at(9, day: -10)), "Rien n’est mesuré depuis le 13 octobre.")
-        XCTAssertEqual(said(at(9, day: -22)), "Rien n’est mesuré depuis le 1er octobre.")
-        XCTAssertEqual(said(calendar.date(byAdding: .year, value: -1, to: at(9))), "Rien n’est mesuré depuis le 23 octobre 2025.")
+        XCTAssertEqual(said(nil), "Rien n’est enregistré pour l’instant.")
+        XCTAssertEqual(said(at(16, 40)), "Rien n’est enregistré depuis 16:40.")
+        XCTAssertEqual(said(at(23, 58, day: -1)), "Rien n’est enregistré depuis hier, 23:58.")
+        XCTAssertEqual(said(at(9, day: -10)), "Rien n’est enregistré depuis le 13 octobre.")
+        XCTAssertEqual(said(at(9, day: -22)), "Rien n’est enregistré depuis le 1er octobre.")
+        XCTAssertEqual(said(calendar.date(byAdding: .year, value: -1, to: at(9))), "Rien n’est enregistré depuis le 23 octobre 2025.")
     }
 
     func testTheFiguresOfYesterdayAreNotTodays() {

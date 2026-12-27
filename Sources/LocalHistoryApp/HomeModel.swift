@@ -22,7 +22,7 @@ import SwiftUI
     /// Pause, « Continuer » and « + 15 min » of the running session, and the answer to the last click on them.
     @Published private(set) var controls: FocusSessionControls?
     @Published private(set) var sessionAnswer: FocusSessionAnswer?
-    /// « Rien n’est mesuré depuis … »; nil when the recording is not paused, or while the journal is read.
+    /// « Rien n’est enregistré depuis … »; nil when the recording is not paused, or while the journal is read.
     @Published private(set) var pauseText: String?
     /// Summaries being built (the gallery waits for them).
     private(set) static var inFlight = 0
@@ -163,13 +163,15 @@ import SwiftUI
         if id == tomorrowRead { set(\.tomorrow, value) }
     }
 
-    func readPause(_ paused: Bool) async {
+    func readPause(_ paused: Bool, window: RecordingPauseWindow = RecordingPauseWindow()) async {
         guard paused else { set(\.pauseText, nil); return }
         let directory = AppPaths.eventsDirectory
         Self.inFlight += 1
-        let since = await Task.detached(priority: .userInitiated) { HomePause.since(in: directory) }.value
+        // A pause made before its start was kept: the journal says it.
+        let since: Date?
+        if let start = window.start { since = start } else { since = await Task.detached(priority: .userInitiated) { HomePause.since(in: directory) }.value }
         Self.inFlight -= 1
-        if !Task.isCancelled { set(\.pauseText, HomePause.sentence(since: since, now: GoalongToday.now)) }
+        if !Task.isCancelled { set(\.pauseText, HomePause.sentence(since: since, until: window.end, now: GoalongToday.now)) }
     }
 
     // MARK: Actions

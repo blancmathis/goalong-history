@@ -57,6 +57,11 @@ extension GalleryCatalog {
                 model.tracking = .paused(since: GalleryClock.at(9, 2)); model.trackingDetail = "Enregistrement local suspendu"
                 model.focusAvailable = false; model.focusUnavailableReason = "Reprenez le suivi pour lancer une séance."
             },
+            state("suspendu-fin") { _, model in
+                task(model)
+                model.tracking = .paused(since: GalleryClock.at(9, 2)); model.pauseEnd = GalleryClock.now.addingTimeInterval(3_000)
+                model.trackingDetail = "Enregistrement local suspendu"
+            },
             state("acces") { _, model in
                 task(model)
                 model.tracking = .attention(CaptureHealthState.permissionRequired.frenchTitle)

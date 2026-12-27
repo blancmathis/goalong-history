@@ -225,6 +225,9 @@ import LocalHistoryCore
     private let loadDay: ((Date) async throws -> GoalongLocalAnalytics.Day)?
     private let playAmbiance: @MainActor (AmbianceController, AmbianceSource) -> Void
     private let onTogglePause: () -> Void
+    private let onPause: (RecordingPauseLength) -> Void
+    /// The end of the pause on screen; nil = none, or not paused.
+    @Published var pauseEnd: Date?
     /// T-050 B1 correction 2: the stop of the « Surveillance » the Concentration session carries. Tests replace it.
     var confirmSurveillanceStop: @MainActor () -> Bool = { JevStopGate.confirm(action: "Arrêter la séance", step: JevStopGate.focusStep()) }
     private let onOpenSection: (DashboardSection) -> Void
@@ -252,7 +255,7 @@ import LocalHistoryCore
          clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent,
          loadDay: ((Date) async throws -> GoalongLocalAnalytics.Day)? = nil,
          playAmbiance: @escaping @MainActor (AmbianceController, AmbianceSource) -> Void = { $0.play($1) },
-         onTogglePause: @escaping () -> Void, onOpenSection: @escaping (DashboardSection) -> Void,
+         onTogglePause: @escaping () -> Void, onPause: ((RecordingPauseLength) -> Void)? = nil, onOpenSection: @escaping (DashboardSection) -> Void,
          onOpenSettingsPane: ((SettingsPane) -> Void)? = nil,
          onOpenDay: @escaping () -> Void, onOpenDayPlan: (() -> Void)? = nil, onOpenRecap: (() -> Void)? = nil, onShowClassicMenu: @escaping () -> Void,
          redScreen: (any RedScreenControlling)? = nil) {
@@ -263,7 +266,7 @@ import LocalHistoryCore
         self.configUnreadable = configUnreadable
         self.globalPause = globalPause; self.clock = clock; self.calendar = calendar; self.loadDay = loadDay
         self.playAmbiance = playAmbiance
-        self.onTogglePause = onTogglePause; self.onOpenSection = onOpenSection
+        self.onTogglePause = onTogglePause; self.onPause = onPause ?? { _ in onTogglePause() }; self.onOpenSection = onOpenSection
         self.onOpenSettingsPane = onOpenSettingsPane ?? { _ in onOpenSection(.settings) }
         self.onOpenDay = onOpenDay; self.onOpenDayPlan = onOpenDayPlan ?? { onOpenSection(.concentration) }
         self.onOpenRecap = onOpenRecap ?? { onOpenSection(.chatGPTRecap) }
@@ -352,6 +355,8 @@ import LocalHistoryCore
         let pause = globalPause()
         consentOff = !pause.blocksActivity && !localHistoryEnabled()
         globalPaused = pause.blocksActivity
+        let end = pause.blocksActivity ? pause.endsAt : state.isManuallyPaused ? state.manualPause.end : nil
+        if pauseEnd != end { pauseEnd = end }
         attentionFix = nil
         // Same order as the classic menu: global pause, then consent (consent off also sets the manual pause), then manual pause.
         if pause.blocksActivity {
@@ -367,7 +372,7 @@ import LocalHistoryCore
             trackingDetail = "Activez l’enregistrement dans Réglages"
         } else if state.isManuallyPaused {
             if case .paused = tracking {} else { pausedSince = nil }
-            tracking = .paused(since: pausedSince); trackingDetail = "Enregistrement local suspendu"
+            tracking = .paused(since: pausedSince ?? state.manualPause.start); trackingDetail = "Enregistrement local suspendu"
         } else if [.storageUnavailable, .permissionRequired, .permissionAppearsEnabledButStaleForBuild,
                    .accessibilityContextUnavailable, .inputTapUnavailable, .awaitingInputEvidence].contains(health()) {
             let health = health()
@@ -381,6 +386,12 @@ import LocalHistoryCore
         } else {
             pausedSince = nil; tracking = .active; trackingDetail = "Enregistrement local actif"
         }
+    }
+
+    /// Suspends for this long, or gives this length to the pause already on.
+    func pause(_ length: RecordingPauseLength) {
+        onPause(length)
+        refreshRuntimeState()
     }
 
     func togglePause() {

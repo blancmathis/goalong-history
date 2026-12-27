@@ -180,6 +180,8 @@
         var storageInterruptedSince: Date? = nil
         /// Interactions lost while writes fail; the page says how many and between which times.
         var storageLoss: CaptureStorageLoss? = nil
+        /// The pause made by hand: its start and its end, as far as they are known.
+        var manualPause = RecordingPauseWindow()
 
         /// Publishing re-renders every view observing the dashboard model, so equality ignores
         /// the assessment's English diagnostic detail (it counts idle seconds). The live
@@ -192,7 +194,7 @@
                 && a.captureHealth?.captureProven == b.captureHealth?.captureProven
                 && a.captureHealth?.limitations == b.captureHealth?.limitations
                 && a.storageInterruptedSince == b.storageInterruptedSince
-                && a.storageLoss == b.storageLoss
+                && a.storageLoss == b.storageLoss && a.manualPause == b.manualPause
         }
 
         static let unavailable = RuntimePresentation(
