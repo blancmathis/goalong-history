@@ -348,7 +348,8 @@ enum BlockingAppQuit {
                                                          onHide: { [weak self] in self?.hideFromCover() },
                                                          onQuit: { [weak self] in self?.quitFromCover() },
                                                          onOpen: { [weak self] in self?.openFromBlockScreen($0) },
-                                                         release: codeReleaseAction(presentation.screen)), frame: screen.frame)
+                                                         release: codeReleaseAction(presentation.screen),
+                                                         onRoutine: { [weak self] in self?.openRoutineFromCover($0) }), frame: screen.frame)
             panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless(); coverPanels.append(panel)
         }
     }
@@ -427,6 +428,13 @@ enum BlockingAppQuit {
         if let back, let other = NSRunningApplication(processIdentifier: back.pid), other.bundleIdentifier == back.bundleIdentifier,
            !other.isTerminated { other.activate(options: [.activateIgnoringOtherApps]) }
     }
+    /// « Continuer la routine »: the app is hidden as by « Masquer », and Goalong comes forward on the routine.
+    private func openRoutineFromCover(_ id: UUID) {
+        if let target = coverTarget, let running = NSRunningApplication(processIdentifier: target.pid),
+           running.bundleIdentifier == target.bundleIdentifier, !running.isTerminated { _ = running.hide() }
+        clearCover()
+        BlockingRuntime.shared.onRoutine?(id)
+    }
     /// « Quitter » : a polite quit request, only on this click. An app that stays (a save dialog) is hidden, never killed.
     private func quitFromCover() {
         guard let target = coverTarget, let running = NSRunningApplication(processIdentifier: target.pid),
@@ -471,7 +479,8 @@ enum BlockingAppQuit {
             let content = AnyView(BlockedSiteVeil(presentation: presentation, onBreak: onBreak, onGrace: onGrace,
                                                   onOpen: { [weak self] in self?.openFromBlockScreen($0) },
                                                   onCode: { [weak self] in self?.showCodePanel(offer) },
-                                                  onNote: { [weak self] in self?.showNotePanel() })
+                                                  onNote: { [weak self] in self?.showNotePanel() },
+                                                  onRoutine: { BlockingRuntime.shared.onRoutine?($0) })
                 .tint(LHTheme.accent).goalongControls())
             if let veilHost { veilHost.rootView = content } else {
                 let host = NSHostingView(rootView: content)

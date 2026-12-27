@@ -42,6 +42,7 @@ enum GoalongNewInterface {
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
                 AppAppearance.apply()
+                RoutinesCenter.onBlockChange?() // A routine blocks lists in the new interface only.
                 for window in NSApplication.shared.windows where window.titlebarAppearsTransparent {
                     let ground = window.backgroundColor
                     window.backgroundColor = nil

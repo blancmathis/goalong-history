@@ -97,6 +97,10 @@ extension BlocageStop {
     private static func hold(_ block: BlockingActiveBlock, lists: [BlockList], wall: (Date) -> Date) -> Hold {
         var value = Hold(id: block.id, rule: block.id.uuidString, lock: block.lock, profile: block.passwordProfileID, listIDs: block.listIDs, words: "")
         let until = BlockingFormat.isOpenEnded(block.end) ? "" : " jusqu’à \(BlocageWords.end(wall(block.end)))"
+        if case .routine = block.origin {
+            value.words = "Par ta routine\(until)"
+            return value
+        }
         guard case .program(let id) = block.origin, let list = lists.first(where: { $0.program.ranges.contains { $0.id == id } }),
               let range = list.program.ranges.first(where: { $0.id == id }) else {
             value.words = "Lancé à la main\(until)"

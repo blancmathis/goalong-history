@@ -424,6 +424,11 @@ import AppleScreenTime
             applyDailyRetentionCleanupIfNeeded()
             MainActor.assumeIsolated {
                 BlockingRuntime.shared.onOpen = { [weak self] in self?.dashboardWindowController.show(section: .blocking) }
+                BlockingRuntime.shared.onRoutine = { [weak self] id in
+                    guard let self else { return }
+                    self.dashboardWindowController.show(section: .habits)
+                    MomentStage.shared.play(id, go: self.dashboardViewModel.openPage)
+                }
                 BlockingRuntime.shared.start(monitor: contextMonitor)
                 askContinuityConsentIfNeeded()
                 ConcentrationRuntime.shared.onOpen = { [weak self] in self?.dashboardWindowController.show(section: .concentration) }

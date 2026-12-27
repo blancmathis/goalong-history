@@ -147,7 +147,8 @@ extension BlockedSiteVeil {
 
     private func face(at now: Date) -> some View {
         let words = BlockingCoverWords.self, end = presentation.end
-        let title: String, line: String, note: String?
+        let title: String, note: String?
+        var line: String
         var used = false
         switch presentation.reason {
         case .site(let host):
@@ -162,10 +163,13 @@ extension BlockedSiteVeil {
         case .unsupportedBrowser(let name):
             title = words.hidden(browser: name, end: end, now: now); line = words.browserReason; note = words.browsers
         }
+        let routine = presentation.screen.routine
+        if let routine { if case .unsupportedBrowser = presentation.reason {} else { line = routine.line } }
         return BlockingCoverColumn(item: newIcon, title: title, line: line, reason: presentation.feedback?.reasonLine, note: note) {
             BlockingCoverMark(mood: used ? .tired : .stop, block: self.now == nil ? BlockingCoverMark.block(presentation.listName, end: end) : nil)
         } actions: {
             if case .site = presentation.reason { small(detail) }
+            if let routine { BlockingRoutineButton(offer: routine, now: now, onRoutine: onRoutine) }
             if let counts = Self.countsLine(presentation.feedback) { small(counts).accessibilityIdentifier("blocking-veil-attempts") }
             grace
             pauses
@@ -235,17 +239,19 @@ extension CoveredAppShield {
     }
 
     private func face(at now: Date) -> some View {
-        let value = presentation, code = value.screen.codeRelease && release != nil
+        let value = presentation, code = value.screen.codeRelease && release != nil, routine = value.screen.routine
+        let isDefault = !(showsCode || note == .typing)
         return BlockingCoverColumn(item: .app(BlockAppRule(bundleIdentifier: value.bundleIdentifier, name: value.appName)),
                                    title: BlockingCoverWords.wait(value.appName),
-                                   line: BlockingCoverWords.when(end: value.end, lock: value.lock, app: true, exits: code, now: now),
+                                   line: routine?.line ?? BlockingCoverWords.when(end: value.end, lock: value.lock, app: true, exits: code, now: now),
                                    note: BlockingCoverWords.keptApp) {
             BlockingCoverMark(mood: .stop, block: BlockingCoverMark.block(value.listName, end: value.end))
         } actions: {
             Text("Bloquée par la liste « \(value.listName) ».").homeText(12, HomeTheme.muted)
-            // « Masquer » first; an app quits on its own button only.
-            Button(Self.hideLabel(value)) { onHide() }.buttonStyle(BlockingCoverButtonStyle(main: true))
-                .keyboardShortcut(showsCode || note == .typing ? nil : .defaultAction).accessibilityIdentifier("blocking-cover-hide")
+            if let routine { BlockingRoutineButton(offer: routine, now: now, isDefault: isDefault, onRoutine: onRoutine) }
+            // « Masquer » first (after the routine to finish); an app quits on its own button only.
+            Button(Self.hideLabel(value)) { onHide() }.buttonStyle(BlockingCoverButtonStyle(main: routine == nil))
+                .keyboardShortcut(isDefault && routine == nil ? .defaultAction : nil).accessibilityIdentifier("blocking-cover-hide")
             HStack(spacing: 8) {
                 if let name = value.returnName {
                     Button("Revenir à \(name)") { onReturn() }.buttonStyle(BlockingCoverButtonStyle()).accessibilityIdentifier("blocking-cover-return")
