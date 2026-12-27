@@ -20,6 +20,8 @@
             var removeMonitor: (Any) -> Void
             /// True when a Goalong event lands in the panel's window or one opened from it (a click there keeps the panel open).
             var isInsidePanel: (NSEvent) -> Bool = { _ in false }
+            /// Esc inside the panel goes back one step first (new interface: a menu, a room). True = Esc is used up.
+            var consumeEscape: @MainActor () -> Bool = { false }
             /// Brings Goalong forward so the panel takes the keyboard.
             var activate: () -> Void
             /// True when the app in front shows a full-screen window. Activating Goalong there makes macOS hide
@@ -95,7 +97,10 @@
                 switch event.type {
                 case .keyDown:
                     guard event.keyCode == Self.escapeKeyCode else { return event }
-                    MainActor.assumeIsolated { self?.dismissByKeyboard() }
+                    MainActor.assumeIsolated {
+                        guard let self, !self.hooks.consumeEscape() else { return }
+                        self.dismissByKeyboard()
+                    }
                     return nil
                 default:
                     // A click in another Goalong window or on our own icon closes the panel; the click still goes on.

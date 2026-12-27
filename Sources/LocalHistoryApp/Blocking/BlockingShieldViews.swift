@@ -14,7 +14,11 @@ struct BlockedSiteVeil: View {
     var onOpen: (BlockOpenAction) -> Void = { _ in }
     var onCode: () -> Void = {}
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if GoalongNewInterface.current { newFace } else { oldFace }
+    }
+
+    private var oldFace: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 24)
             VStack(spacing: 22) {
@@ -280,7 +284,11 @@ struct FrozenMacShield: View {
     /// The end time shows once, on the thread under it (R-85).
     static let stateLine = "Tout le Mac bloqué"
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if GoalongNewInterface.current { newFace } else { oldFace }
+    }
+
+    private var oldFace: some View {
         TimelineView(.periodic(from: Date(), by: 1)) { context in // wall: display tick
             let now = self.now ?? GoalongToday.timeline(context.date)
             VStack(spacing: 0) {

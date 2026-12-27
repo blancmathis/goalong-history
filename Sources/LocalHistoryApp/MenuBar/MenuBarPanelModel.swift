@@ -187,6 +187,26 @@ import LocalHistoryCore
     private let redScreenControl: (any RedScreenControlling)?
     private var redScreenWatch: AnyCancellable?
 
+    // MARK: New interface (T-portage C7, MenuBarPanelRooms.swift)
+
+    @Published var room: MenuBarRoom = .main
+    /// The ··· menu, drawn in the panel.
+    @Published var menuOpen = false
+    /// How far the next room comes from (14 pt right, or left on the way back). 0 = no motion.
+    var turn: CGFloat = 0
+    /// The hours of the slot shown by `dayAction`. Nil: a task without an hour.
+    @Published var slotHours: DateInterval?
+    @Published var lamps: MenuBarLamps?
+    @Published var updateReady: String?
+    /// Wired by the app. Without them the panel shows no lamp for them and no update line.
+    var light: (any MenuBarLightControlling)?
+    var readyUpdate: @MainActor () -> String? = { nil }
+    var onShowUpdate: @MainActor () -> Void = {}
+    /// The windows and the refusals of today: the panel only opens them.
+    var onReport: @MainActor () -> Void = {}
+    var onQuit: @MainActor () -> Void = {}
+    var now: Date { clock() }
+
     private let state: CaptureState
     private let modules: GoalongModuleStore
     private let concentration: () -> ConcentrationController?
@@ -198,7 +218,7 @@ import LocalHistoryCore
     private let configUnreadable: () -> Bool
     private let globalPause: () -> GoalongGlobalPause
     private let clock: () -> Date
-    private let calendar: Calendar
+    let calendar: Calendar
     private let loadDay: ((Date) async throws -> GoalongLocalAnalytics.Day)?
     private let playAmbiance: @MainActor (AmbianceController, AmbianceSource) -> Void
     private let onTogglePause: () -> Void
@@ -319,6 +339,10 @@ import LocalHistoryCore
         refreshFocus()
         refreshAmbiance()
         refreshBlocking()
+        guard GoalongNewInterface.current else { return }
+        if room == .light { refreshLight() }
+        let update = readyUpdate()
+        if updateReady != update { updateReady = update }
     }
 
     private func refreshTracking() {
@@ -406,6 +430,7 @@ import LocalHistoryCore
             : (observing && controller == nil) ? .app : nil
         guard let controller else {
             focusRun = nil; dayAction = nil; dayPlanSummary = nil; dayPlanEvening = false; waitingProcessCount = 0; reviewProcessCount = 0
+            slotHours = nil
             syncReview(nil); return
         }
         controller.refresh()
@@ -438,6 +463,8 @@ import LocalHistoryCore
         reviewProcessCount = (plan.processes ?? []).filter { $0.status == .readyForReview }.count
         dayPlanSummary = DayPlanDigest.summary(plan: plan, now: clock())
         dayPlanEvening = DayPlanDigest.recapIsMain(plan: plan, now: clock(), calendar: calendar)
+        var hours: DateInterval?
+        defer { if slotHours != hours { slotHours = hours } }
         if let id = controller.currentSession?.planItemId, let item = plan.items.first(where: { $0.id == id }) {
             dayAction = DayAction(itemID: item.id, slotID: nil, title: item.title, nextAction: item.nextAction,
                                   time: nil, active: true)
@@ -445,6 +472,10 @@ import LocalHistoryCore
             let item = FocusDayPlanner.task(for: slot, in: plan)
             dayAction = DayAction(itemID: item?.id, slotID: slot.id, title: slot.title, nextAction: item?.nextAction,
                                   time: FocusDayUI.time(slot.startMinute), active: slot.state == .active)
+            if let zone = plan.agenda?.timeZoneID, let start = FocusDayPlanner.date(day: plan.day, minute: slot.startMinute, timeZoneID: zone),
+               let end = FocusDayPlanner.date(day: plan.day, minute: slot.endMinute, timeZoneID: zone), end >= start {
+                hours = DateInterval(start: start, end: end)
+            }
         } else if let item = plan.items.first(where: { $0.status == .open }) {
             dayAction = DayAction(itemID: item.id, slotID: nil, title: item.title, nextAction: item.nextAction,
                                   time: nil, active: false)
@@ -706,7 +737,8 @@ import LocalHistoryCore
     }
 
     func openDay() { onOpenDay() }
-    func openApp() { onOpenSection(.overview) }
+    func openApp() { onOpenSection(GoalongNewInterface.startSection(on: GoalongNewInterface.current)) }
+    func openSounds() { onOpenSection(.ambiance) }
     func openSettings() { onOpenSection(.settings) }
     func showClassicMenu() { onShowClassicMenu() }
 }

@@ -35,7 +35,7 @@ struct CoveredAppShield: View {
     var release: BlockingCodeReleaseView.Release?
     /// Renders only: the code field already open.
     var startsWithCode = false
-    @State private var codeOpen = false
+    @State var codeOpen = false
 
     nonisolated static var keptLine: String { tu("L’app reste ouverte : rien n’est fermé, votre travail est gardé.") }
     nonisolated static var switchLine: String { tu("Passez à une autre app avec ⌘⇥.") }
@@ -48,7 +48,11 @@ struct CoveredAppShield: View {
         return "\(value.listName), \(until)"
     }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if GoalongNewInterface.current { newFace } else { oldFace }
+    }
+
+    private var oldFace: some View {
         ZStack {
             LHTheme.pageBackground.ignoresSafeArea()
             VStack(spacing: 22) {
@@ -95,7 +99,7 @@ struct CoveredAppShield: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var showsCode: Bool { codeOpen || startsWithCode }
+    var showsCode: Bool { codeOpen || startsWithCode }
 }
 
 /// T-063 point 2: the list's open buttons (« Ouvrir Context Room »). A click opens the app or the address; a target

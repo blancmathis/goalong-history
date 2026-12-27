@@ -468,7 +468,8 @@ import AppleScreenTime
                     onOpenDay: { [weak self] in
                         self?.menuBarController.closePanel()
                         self?.dashboardViewModel.selectDay(Date())
-                        self?.dashboardWindowController.show(section: .overview)
+                        // New interface: the day itself is Journal › Jour.
+                        self?.dashboardWindowController.show(section: GoalongNewInterface.current ? .history : .overview)
                     },
                     onOpenDayPlan: { [weak self] in
                         self?.menuBarController.closePanel()
@@ -484,6 +485,20 @@ import AppleScreenTime
                     onShowClassicMenu: { [weak self] in self?.menuBarController.showClassicMenu() },
                     redScreen: BraiseRuntime.shared
                 )
+                panel.light = MenuBarLight()
+                panel.readyUpdate = { SoftwareUpdateManager.shared.availableVersion }
+                panel.onShowUpdate = { [weak self] in
+                    self?.menuBarController.closePanel()
+                    SoftwareUpdateManager.shared.showAvailableUpdate()
+                }
+                panel.onReport = { [weak self] in
+                    self?.menuBarController.closePanel()
+                    SupportRequestController.shared.present()
+                }
+                panel.onQuit = { [weak self] in
+                    self?.menuBarController.closePanel()
+                    self?.requestUserQuit()
+                }
                 menuBarController.configurePanel(model: panel)
                 // « Relancer la dernière séance » from anywhere (T-050 B2): one click, or the window when the stop asks it.
                 RelaunchHotKey.shared.install { [weak panel] in

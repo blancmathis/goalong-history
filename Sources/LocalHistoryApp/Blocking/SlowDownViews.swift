@@ -55,6 +55,8 @@ struct SlowDownCountdown: View {
     let presentation: BlockingFrictionPresentation
     /// Fixed for renders; live views follow the clock.
     var now: Date?
+    /// New interface: a ring with the seconds, in place of the bar and its legend.
+    var ring = false
     @Binding var ready: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -74,18 +76,24 @@ struct SlowDownCountdown: View {
     }
 
     /// The bar and its legend: the wait in seconds, readable (the disabled « Continuer » is not).
-    private func labelled(at date: Date) -> some View {
+    @ViewBuilder private func labelled(at date: Date) -> some View {
         let left = seconds(at: date)
-        return VStack(alignment: .leading, spacing: 6) {
-            thread(at: date)
-            Text(left == 0 ? tu("Vous pouvez continuer.") : "Attente : encore \(FrenchCount.count(left, "seconde", "secondes")).")
-                .font(.system(size: 12).monospacedDigit()).foregroundStyle(LHTheme.secondaryText)
+        if ring { SlowDownRing(progress: progress(at: date), seconds: left) } else {
+            VStack(alignment: .leading, spacing: 6) {
+                thread(at: date)
+                Text(left == 0 ? tu("Vous pouvez continuer.") : "Attente : encore \(FrenchCount.count(left, "seconde", "secondes")).")
+                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(LHTheme.secondaryText)
+            }
         }
     }
 
-    private func thread(at date: Date) -> some View {
+    private func progress(at date: Date) -> Double {
         let total = presentation.readyAt.timeIntervalSince(presentation.shownAt)
-        let progress = total > 0 ? min(1, max(0, date.timeIntervalSince(presentation.shownAt) / total)) : 1
+        return total > 0 ? min(1, max(0, date.timeIntervalSince(presentation.shownAt) / total)) : 1
+    }
+
+    private func thread(at date: Date) -> some View {
+        let progress = progress(at: date)
         return GeometryReader { proxy in
             let width = proxy.size.width, x = width * progress
             ZStack(alignment: .leading) {
@@ -103,18 +111,20 @@ struct SlowDownCountdown: View {
 }
 
 /// The two ways out. Giving up is the main action; continuing waits for the end of the delay.
-private struct SlowDownActions: View {
+struct SlowDownActions: View {
     let presentation: BlockingFrictionPresentation
     var now: Date?
     let ready: Bool
+    /// New interface: what « Ouvrir … » names.
+    var name: String?
+    /// New interface: the buttons of the screens that cover.
+    var cover = false
     var onRenounce: () -> Void
     var onContinue: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            Button("Renoncer", action: onRenounce)
-                .buttonStyle(LHPrimaryButtonStyle())
-                .accessibilityIdentifier("slowdown-renounce")
+            if cover { renounce.buttonStyle(BlockingCoverButtonStyle(main: true)) } else { renounce.buttonStyle(LHPrimaryButtonStyle()) }
             Group {
                 if let now {
                     continueButton(at: now)
@@ -125,10 +135,18 @@ private struct SlowDownActions: View {
         }
     }
 
-    private func continueButton(at date: Date) -> some View {
+    private var renounce: some View {
+        Button(name == nil ? "Renoncer" : "Laisser tomber", action: onRenounce).accessibilityIdentifier("slowdown-renounce")
+    }
+
+    @ViewBuilder private func continueButton(at date: Date) -> some View {
+        if cover { resume(at: date).buttonStyle(BlockingCoverButtonStyle(tall: true)) } else { resume(at: date) }
+    }
+
+    private func resume(at date: Date) -> some View {
         let left = max(0, Int(ceil(presentation.readyAt.timeIntervalSince(date))))
         let open = ready || left == 0
-        return Button("Continuer", action: onContinue)
+        return Button(name.map { "Ouvrir \($0)" } ?? "Continuer", action: onContinue)
             .disabled(!open)
             .accessibilityIdentifier("slowdown-continue")
     }
@@ -142,12 +160,16 @@ struct SlowDownVeil: View {
     var now: Date?
     var onRenounce: () -> Void = {}
     var onContinue: () -> Void = {}
-    @State private var ready = false
+    @State var ready = false
 
     /// Same test as the buttons: a frozen clock (gallery) or a full bar both count as ready.
     private var isReady: Bool { ready || presentation.readyAt <= (now ?? GoalongToday.now) }
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if GoalongNewInterface.current { newFace } else { oldFace }
+    }
+
+    private var oldFace: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 24)
             VStack(spacing: 22) {
@@ -205,7 +227,8 @@ struct SlowDownAppCard: View {
             SlowDownCountdown(presentation: presentation, now: now, ready: $ready)
             HStack {
                 Spacer()
-                SlowDownActions(presentation: presentation, now: now, ready: ready, onRenounce: onRenounce, onContinue: onContinue)
+                SlowDownActions(presentation: presentation, now: now, ready: ready, name: GoalongNewInterface.current ? BlockingCoverWords.name(item) : nil,
+                                onRenounce: onRenounce, onContinue: onContinue)
             }
         }
         .padding(22)
