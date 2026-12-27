@@ -32,6 +32,7 @@
             hooks.isInsidePanel = { [weak self] event in
                 MenuBarPanelDismissal.isInside(event.window, panel: self?.popover.contentViewController?.view.window)
             }
+            hooks.consumeEscape = { [weak self] in self?.panelModel?.stepBack() ?? false }
             return MenuBarPanelDismissal(hooks: hooks) { [weak self] in self?.closePanel() }
         }()
         /// T-051: AppKit must not close the panel on its own; `MenuBarPanelDismissal` does it.
@@ -183,6 +184,7 @@
                 panelTimer?.invalidate(); panelTimer = nil
                 panelModel?.stopRefreshing()
                 panelPresenter.cancelTween()
+                panelModel?.resetRooms()
                 relayAnchor?.orderOut(nil)
                 panelDismissal.end()
                 // Only a close the member saw can be the mouse down of a click on the icon.
@@ -307,6 +309,7 @@
                     if popover.isShown { popover.close() }
                 }
             }
+            model.resetRooms()
             model.refresh()
             panelPresenter.prepareToShow(screen: button.window?.screen)
             panelDismissal.begin()

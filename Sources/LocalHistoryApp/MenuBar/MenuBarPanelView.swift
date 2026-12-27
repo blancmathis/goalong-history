@@ -11,7 +11,8 @@
         /// with the same curve as the content animations (see MenuBarPanelPresenter).
         var onHeightChange: (CGFloat) -> Void = { _ in }
 
-        static let width: CGFloat = 340
+        /// The mock-up's panel is wider (T-portage C7).
+        static var width: CGFloat { GoalongNewInterface.current ? 392 : 340 }
         /// The tallest the panel may be (the screen's visible height, less a margin). Nil = natural height, as before.
         /// Past it, only the middle scrolls: the header and the footer stay in place and reachable.
         var maxHeight: CGFloat? = nil
@@ -20,6 +21,21 @@
         @State private var footerHeight: CGFloat = 0
 
         var body: some View {
+            Group {
+                if GoalongNewInterface.current { MenuBarNewPanel(model: model, maxHeight: maxHeight) } else { oldPanel }
+            }
+            .frame(width: Self.width)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { Color.clear.preference(key: PanelHeightKey.self, value: $0.size.height) })
+            .onPreferenceChange(PanelHeightKey.self) { onHeightChange($0) }
+            // While the popover grows or shrinks, the content stays pinned to the top edge.
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(GoalongNewInterface.current ? HomeTheme.card : LHTheme.pageBackground)
+            .clipped()
+            .goalongControls()
+        }
+
+        private var oldPanel: some View {
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
                     GoalongDevBanner()
@@ -46,15 +62,6 @@
                     PanelFooter(model: model).measured { footerHeight = $0 }
                 }
             }
-            .frame(width: Self.width)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(GeometryReader { Color.clear.preference(key: PanelHeightKey.self, value: $0.size.height) })
-            .onPreferenceChange(PanelHeightKey.self) { onHeightChange($0) }
-            // While the popover grows or shrinks, the content stays pinned to the top edge.
-            .frame(maxHeight: .infinity, alignment: .top)
-            .background(LHTheme.pageBackground)
-            .clipped()
-            .goalongControls()
         }
     }
 
@@ -92,7 +99,7 @@
 
     extension View {
         /// Reports this view's own height (macOS 13 has no onGeometryChange).
-        fileprivate func measured(_ update: @escaping (CGFloat) -> Void) -> some View {
+        func measured(_ update: @escaping (CGFloat) -> Void) -> some View {
             background(GeometryReader { Color.clear.preference(key: MeasuredHeightKey.self, value: $0.size.height) })
                 .onPreferenceChange(MeasuredHeightKey.self) { update($0) }
         }
@@ -177,11 +184,11 @@
         }
     }
 
-    private func durationText(_ seconds: TimeInterval) -> String {
+    func durationText(_ seconds: TimeInterval) -> String {
         GoalongAnalyticsFormatting.duration(seconds)
     }
 
-    private func clockText(_ seconds: TimeInterval) -> String {
+    func clockText(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds.rounded()))
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
@@ -285,7 +292,7 @@
 
     /// The day could not be read: said in words, with the way to try again. The thread is hidden (an empty one would
     /// read as « no activity »). Stays until a read succeeds.
-    private struct DayUnavailableNote: View {
+    struct DayUnavailableNote: View {
         let recording: Bool
         let retry: () -> Void
         var body: some View {
@@ -340,7 +347,7 @@
     }
 
     /// The day as one line, 0 h to 24 h, thickened where there was activity. Drawn once on open.
-    private struct MiniDayThread: View {
+    struct MiniDayThread: View {
         let segments: [MenuBarPanelModel.DaySegment]
         let now: Double
         @State private var drawn: CGFloat = 0
