@@ -198,10 +198,14 @@ import SwiftUI
                     ForEach(Array(live.enumerated()), id: \.element.id) { index, item in
                         if index > 0 { HomeLine() }
                         Button { sheet = .live } label: {
-                            BlocageRow(sentence: item.sentence, state: item.state, level: item.level, locked: item.locked, running: item.running)
+                            BlocageRow(sentence: item.sentence, state: item.state, level: item.level, locked: item.locked, running: item.running,
+                                       stop: item.stop)
                         }
                         .buttonStyle(HomeRowButtonStyle(spread: 12)).accessibilityElement(children: .combine)
                         .accessibilityHint("Ouvre « En cours »").accessibilityIdentifier("blocage-live-\(index)")
+                        .overlay(alignment: .trailing) {
+                            if let value = item.stop { BlocageStopButton(stop: value, id: "blocage-live-stop-\(index)") { stop = .stop(value) } }
+                        }
                     }
                     ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
                         if index > 0 || !live.isEmpty { HomeLine() }
@@ -232,10 +236,11 @@ import SwiftUI
         let state = BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil)
         let level = BlocageWords.level(rule.lock, passwordName: rule.key.passwordProfileID.flatMap { blocking?.passwordProfileName($0) })
         let note = [BlocageWords.reason(rule, lists: lists), rule.pauseBudget(blocking: blocking)].compactMap { $0 }.joined(separator: " · ")
+        let stopping = state == .hidden || state == .off ? nil : BlocageStop.of(rule, blocking: blocking, now: now)
         let words = BlocageWords.state(rule, active: blocking?.activeBlocks ?? [], lists: lists, now: now)
         return Button { open(.rule(.rule(rule))) } label: {
             BlocageRow(sentence: BlocageWords.phrase(rule, lists: lists), note: note.isEmpty ? nil : note, state: words, level: level,
-                       locked: rule.lock == .locked, running: rule.runsNow)
+                       locked: rule.lock == .locked, running: rule.runsNow, stop: stopping)
         }
         .buttonStyle(HomeRowButtonStyle(spread: 12))
         .accessibilityElement(children: .combine)
@@ -248,6 +253,9 @@ import SwiftUI
             if state != .hidden { Button(state == .off ? "Allumer" : "Arrêter…") { stop = state == .off ? .turnOn(rule) : .turnOff(rule) } }
             Divider()
             Button("Supprimer…", role: .destructive) { stop = .delete(rule) }
+        }
+        .overlay(alignment: .trailing) {
+            if let stopping { BlocageStopButton(stop: stopping, id: "blocages-stop-\(index)") { stop = .stop(stopping) } }
         }
     }
 
