@@ -22,6 +22,8 @@
         case braise
         /// T-portage C5: « Bonnes pratiques », only in the new interface.
         case practices
+        /// T-portage C5: « Entraînement », only in the new interface.
+        case training
         case analytics
         case activity
         case screenTime
@@ -57,7 +59,7 @@
             switch self {
             case .habits: return true
             case .home, .overview, .analytics, .work, .history, .concentration, .distractions, .blocking, .braise, .settings, .monitoring,
-                 .ambiance, .screenTime, .calendar, .sources, .practices: return true
+                 .ambiance, .screenTime, .calendar, .sources, .practices, .training: return true
             default: return false
             }
         }
@@ -74,6 +76,7 @@
             case .work: return "Définition du travail"
             case .overview, .analytics, .history, .blocking, .ambiance, .braise: return GoalongPageName.of(self)
             case .practices: return "Bonnes pratiques"
+            case .training: return "Entraînement"
             case .monitoring: return "Jev"
             case .concentration: return "Concentration"
             case .distractions: return "Distractions"
@@ -106,6 +109,7 @@
             case .ambiance: return "waveform"
             case .braise: return "sun.horizon"
             case .practices: return "book"
+            case .training: return "dumbbell"
             case .activity: return "clock.arrow.circlepath"
             case .screenTime: return "macbook.and.iphone"
             case .agentActivity: return "cpu"
@@ -130,7 +134,7 @@
             switch self {
             case .calendar, .sources: return false
             case .screenTime, .agentActivity, .chatGPTRecap, .share, .privacy, .cli, .phone: return true
-            case .habits, .practices: return false
+            case .habits, .practices, .training: return false
             case .home, .overview, .work, .history, .monitoring, .blocking, .concentration, .distractions, .ambiance, .braise, .analytics, .activity, .settings: return false
             }
         }

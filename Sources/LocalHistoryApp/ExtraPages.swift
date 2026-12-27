@@ -21,6 +21,8 @@ struct ExtraPage: Identifiable {
     let choice: Choice
 
     static let all: [ExtraPage] = [
+        .init(row: .training, section: .training, text: "Tes séances écrites avec tes mots, un jour pour chacune, et un minuteur pour les suivre.",
+              words: "séance sport exercice musculation course minuteur page menu", choice: .key("goalong.page.training", start: true)),
         .init(row: .sounds, section: .ambiance, text: "Musique et sons continus, à la main ou avec tes séances de concentration.",
               words: "module musique ambiance son page menu", choice: .module(.ambiance)),
         .init(row: .screen, section: .braise, text: "Lumière rouge, luminosité et rétroéclairage, à la main ou par une règle.",
