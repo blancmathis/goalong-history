@@ -52,12 +52,12 @@ struct HomeSidebar: View {
         GeometryReader { proxy in
             let compact = proxy.size.width < 100
             VStack(alignment: .leading, spacing: 0) {
-                // A low window scrolls the entries alone; the bottom stays.
-                ViewThatFits(in: .vertical) {
-                    entries(compact: compact)
-                    ScrollView(.vertical, showsIndicators: false) { entries(compact: compact) }
-                }
-                Spacer(minLength: 12)
+                // A low window scrolls the entries alone; the bottom stays. One copy of the entries: `ViewThatFits` built
+                // them twice at each click. The scroll view goes to the edges, so it does not cut the shadow of the lit entry.
+                ScrollView(.vertical, showsIndicators: false) { entries(compact: compact).padding(.horizontal, 14) }
+                    .homeMenuBounce()
+                    .padding(.horizontal, -14)
+                    .padding(.bottom, 12)
                 if let now = sounds.now, modules.isEnabled(.ambiance), selection != .ambiance {
                     SoundsMiniPlayer(now: now, compact: compact, toggle: { sounds.toggle() }, open: { model.selectSection(.ambiance) })
                         .padding(.bottom, 12)
@@ -215,6 +215,13 @@ struct HomeSidebar: View {
         .disabled(updates.isPreparingAvailableUpdate)
         .help("Installer la version \(version)")
         .accessibilityLabel("Mise à jour disponible : installer la version \(version)")
+    }
+}
+
+private extension View {
+    /// Entries that fit do not move under the fingers.
+    @ViewBuilder func homeMenuBounce() -> some View {
+        if #available(macOS 13.3, *) { scrollBounceBehavior(.basedOnSize) } else { self }
     }
 }
 

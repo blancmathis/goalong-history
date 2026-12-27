@@ -246,23 +246,31 @@ private struct TrainingTileStyle: ButtonStyle {
 @MainActor struct TrainingMenuMark: ViewModifier {
     let section: DashboardSection
     let compact: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if section == .training { content.modifier(TrainingDueMark(compact: compact)) } else { content }
+    }
+}
+
+/// Apart, so the other entries of the menu do not follow the workouts.
+@MainActor private struct TrainingDueMark: ViewModifier {
+    let compact: Bool
     @ObservedObject private var store = TrainingStore.shared
     @State private var day = 0
 
-    init(section: DashboardSection, compact: Bool) { (self.section, self.compact) = (section, compact) }
+    init(compact: Bool) { self.compact = compact }
 
-    @ViewBuilder func body(content: Content) -> some View {
-        if section == .training {
-            let due = store.due(now: GoalongToday.now)
-            content
-                .overlay(alignment: compact ? .topTrailing : .trailing) {
-                    if due != nil { Circle().fill(HomeTheme.health).frame(width: 7, height: 7).padding(compact ? 7 : 12).allowsHitTesting(false).accessibilityHidden(true) }
-                }
-                .help(due.map { "À faire aujourd’hui : \($0.name)" } ?? section.homeMenuTooltip)
-                .accessibilityValue(due.map { "À faire aujourd’hui : \($0.name)" } ?? "")
-                .onAppearWhenShown { store.reload() }
-                .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in day += 1 }
-        } else { content }
+    func body(content: Content) -> some View {
+        let _ = day // read, so the mark is drawn again at midnight
+        let due = store.due(now: GoalongToday.now)
+        return content
+            .overlay(alignment: compact ? .topTrailing : .trailing) {
+                if due != nil { Circle().fill(HomeTheme.health).frame(width: 7, height: 7).padding(compact ? 7 : 12).allowsHitTesting(false).accessibilityHidden(true) }
+            }
+            .help(due.map { "À faire aujourd’hui : \($0.name)" } ?? DashboardSection.training.homeMenuTooltip)
+            .accessibilityValue(due.map { "À faire aujourd’hui : \($0.name)" } ?? "")
+            .onAppearWhenShown { store.reload() }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in day += 1 }
     }
 }
 #endif
