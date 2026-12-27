@@ -12,12 +12,14 @@ import XCTest
     private var world: PhoneLinkV2World!
     private var phones: PhoneLinkRuntime!
     private var windows: [NSWindow] = []
+    private var defaults: UserDefaults!
     private let suite = "goalong-phone-share-\(UUID().uuidString)"
 
     override func setUp() async throws {
         world = try PhoneLinkV2World()
         let service = world.service!, clock = world.clock
-        phones = PhoneLinkRuntime(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), port: 0, loopback: false, interfaces: { [] }, makeService: { service })
+        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        phones = PhoneLinkRuntime(defaults: defaults, port: 0, loopback: false, interfaces: { [] }, makeService: { service })
         phones.showForGallery(address: "100.64.0.1", service: service) // on, without any listener
         GoalongToday.galleryClock = { clock.now }
         // Materialize only this test process's SwiftUI accessibility tree.
@@ -26,7 +28,7 @@ import XCTest
     override func tearDown() async throws {
         windows.forEach { $0.contentView = nil; $0.close() }; windows = []
         GoalongToday.galleryClock = nil; GoalongNewInterface.currentOverride = nil
-        phones.shutdown(); UserDefaults.standard.removePersistentDomain(forName: suite)
+        phones.shutdown(); defaults.removePersistentDomain(forName: suite)
         world.end(); phones = nil; world = nil
     }
 
