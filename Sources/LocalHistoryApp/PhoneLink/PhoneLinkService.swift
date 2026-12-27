@@ -28,6 +28,7 @@ import LocalHistoryQueryCLI
         // v2 (T-mobile D1).
         var goals: @MainActor () -> GoalsCenter = { GoalsCenter.current }
         var now = PhoneLinkNowSources()
+        var measures = PhoneLinkMeasureSources()
         var pages: @MainActor (Environment) -> [any PhoneLinkV2Page] = PhoneLinkV2.standardPages
     }
 

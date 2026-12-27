@@ -31,7 +31,11 @@ struct PhoneLinkRefusal: Error {
 @MainActor final class PhoneLinkV2 {
     /// Every page served. D2, D3: one line each.
     static func standardPages(_ environment: PhoneLinkService.Environment) -> [any PhoneLinkV2Page] {
-        [PhoneLinkGoalsPage(center: environment.goals, blocking: environment.blocking, clock: environment.wallClock)]
+        [PhoneLinkGoalsPage(center: environment.goals, blocking: environment.blocking, clock: environment.wallClock),
+         PhoneLinkHomePage(environment),
+         PhoneLinkCalendarPage(environment),
+         PhoneLinkJournalPage(environment),
+         PhoneLinkTrendsPage(environment)]
     }
 
     let pages: [any PhoneLinkV2Page]
@@ -79,19 +83,23 @@ struct PhoneLinkRefusal: Error {
         } else { return .error(.notFound, "Route inconnue.") }
         // Removed or switched off on the Mac while the page was computed: nothing leaves.
         guard let still = current() else { return Self.unlinked }
-        let kept = still.shares(right) && (name != "now" || still.sharing == device.sharing) ? photo : denied
+        let holdsOtherRights = name == "now" || pages.contains { $0.name == name && $0 is any PhoneLinkMeasuredPage }
+        let kept = still.shares(right) && (!holdsOtherRights || still.sharing == device.sharing) ? photo : denied
         return kept.response(ifNoneMatch: request.headers["if-none-match"], zone: environment.timeZone())
     }
 
     private static let unlinked = PhoneLinkResponse.error(.unauthorized, "Téléphone non relié, ou retiré sur le Mac : reliez-le de nouveau.")
 
-    private func photo(_ page: any PhoneLinkV2Page, _ query: [String: String], device: PhoneLinkDevice) async throws -> PhoneLinkPhoto {
-        device.shares(page.right) ? try await page.photo(query) : denied
+    /// `waits`: false for a tag, which never waits for a long read.
+    private func photo(_ page: any PhoneLinkV2Page, _ query: [String: String], device: PhoneLinkDevice, waits: Bool = true) async throws -> PhoneLinkPhoto {
+        guard let sharing = device.sharing, device.shares(page.right) else { return denied }
+        guard let measured = page as? any PhoneLinkMeasuredPage else { return try await page.photo(query) }
+        return try await measured.photo(PhoneLinkAsk(query: query, sharing: sharing, waits: waits))
     }
     /// The tag of a page as `GET /v2/<name>` without parameters would give it.
     private func tag(_ name: String, device: PhoneLinkDevice) async -> String? {
         guard let page = pages.first(where: { $0.name == name }) else { return nil }
-        return try? await photo(page, [:], device: device).tag
+        return try? await photo(page, [:], device: device, waits: false).tag
     }
     private var denied: PhoneLinkPhoto { PhoneLinkPhoto(.denied, day: environment.day, asOf: environment.wallClock()) }
 }
