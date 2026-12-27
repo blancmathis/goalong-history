@@ -16,6 +16,7 @@ struct HomePage: View {
     @ObservedObject private var notes = QuickNotes.current
     @ObservedObject private var questions = OttoQuestions.current
     @ObservedObject private var routines = RoutinesCenter.current
+    @ObservedObject private var rounds = RoundsCenter.current
     @ObservedObject private var checkin = CheckinCenter.current
     @State private var scoreIsOpen = false
     @StateObject private var home: HomeModel
@@ -61,7 +62,7 @@ struct HomePage: View {
         .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
         .sheet(isPresented: $notes.sheetIsOpen) { QuickNotesSheet(notes: notes, plan: home.plan) { notes.sheetIsOpen = false }.goalongControls() }
         .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
-        .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh() }
+        .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh() }
         .taskWhenShown(id: request) {
             let request = request
             guard request.permitsLoading else { return }
@@ -92,6 +93,7 @@ struct HomePage: View {
             followDay()
             home.tick()
             routines.refresh()
+            rounds.refresh()
             guard runtimeStore.dashboardIsVisible, !home.analytics.busy,
                   Date().throttleElapsed(since: lastAutomaticRefresh) >= max(30, lastReadSeconds * 10) else { return }
             lastAutomaticRefresh = Date()
@@ -102,7 +104,7 @@ struct HomePage: View {
         .onDisappear { classifying = false; scoreIsOpen = false; notes.sheetIsOpen = false }
     }
 
-    private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); revision += 1 }
+    private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh(); revision += 1 }
     /// The page is always about today.
     private func followDay() {
         let today = GoalongCalendarDay(GoalongToday.now)
@@ -174,12 +176,12 @@ struct HomePage: View {
     }
 
     @ViewBuilder private func timeRow(_ layout: HomeLayout) -> some View {
-        let hasHabits = !habits.habits.isEmpty, hasCard = hasHabits || !routines.routines.isEmpty, days = habits.digest.series
+        let hasHabits = !habits.habits.isEmpty, hasCard = hasHabits || !routines.routines.isEmpty || !rounds.rules.due.isEmpty, days = habits.digest.series
         let score = habits.digest.value(period)
         // With habits, the series and the score are theirs, and their card takes the place of the commitments.
         let series = hasHabits ? (days > 0 ? FrenchCount.count(days, "jour", "jours") : nil) : home.series
         // The chart grows with the card of the habits beside it.
-        let rows = min(HomeHabitsCard.shown, habits.habits.count + routines.routines.count)
+        let rows = min(HomeHabitsCard.shown, habits.habits.count + routines.routines.count + min(2, rounds.rules.due.count))
         let tall: CGFloat = rows > 7 ? 238 : rows == 7 ? 205 : rows == 6 ? 162 : 150
         let time = HomeTimeCard(summary: home.summary, period: period, series: series,
                                 score: hasHabits ? HomeScoreRow(value: score, period: period) { scoreIsOpen = true } : nil, paused: home.paused, error: home.readError,
@@ -192,7 +194,7 @@ struct HomePage: View {
             if layout.isWide {
                 HStack(alignment: .top, spacing: 20) {
                     time
-                    HomeHabitsCard(center: habits, routines: routines) { model.selectSection(.habits) }.frame(width: 264)
+                    HomeHabitsCard(center: habits, routines: routines, rounds: rounds) { model.selectSection(.habits) }.frame(width: 264)
                 }.fixedSize(horizontal: false, vertical: true)
             } else { time.fixedSize(horizontal: false, vertical: true) }
         } else if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
@@ -217,7 +219,7 @@ struct HomePage: View {
 
     /// Under 1 240 pt the habits have no card: the ones of today are a line of the card « Aujourd’hui ».
     private func habitPills(_ layout: HomeLayout) -> HomeHabitPills? {
-        layout.isWide || HomeHabitPills.shown(habits.rules).isEmpty ? nil : HomeHabitPills(center: habits) { model.selectSection(.habits) }
+        layout.isWide || (HomeHabitPills.shown(habits.rules).isEmpty && rounds.rules.due.isEmpty) ? nil : HomeHabitPills(center: habits, rounds: rounds) { model.selectSection(.habits) }
     }
 
     /// The questions of the existing classification; without a question (all of it waits for the next pass), Activité.

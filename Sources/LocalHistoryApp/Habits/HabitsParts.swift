@@ -83,13 +83,13 @@ struct HabitWeek: View {
             ForEach(rules.today.week, id: \.self) { day in
                 let mark = rules.mark(habit, day)
                 HabitCell(mark: mark, letter: HabitDay.letters[day.weekday - 1], isToday: day == rules.today, tone: tone)
-                    .help("\(day.text("EEEE d MMMM")) : \(HabitText.spoken(mark))")
+                    .help("\(day.text("EEEE d MMMM")) : \(HabitText.spoken(habit, rules, day))")
             }
         }
         .frame(width: 192)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Cette semaine")
-        .accessibilityValue(rules.today.week.map { "\($0.text("EEEE")) \(HabitText.spoken(rules.mark(habit, $0)))" }.joined(separator: ", "))
+        .accessibilityValue(rules.today.week.map { "\($0.text("EEEE")) \(HabitText.spoken(habit, rules, $0))" }.joined(separator: ", "))
     }
 }
 
@@ -140,7 +140,7 @@ struct HabitCheckButton: View {
     var body: some View {
         let state = rules.circle(habit)
         let circle = HabitCircle(fraction: state.fraction, done: state.done, tone: tone, size: size, quiet: state.quiet)
-        if habit.kind == .simple {
+        if habit.kind.isTicked {
             Button(action: onToggle) { circle.padding(4).contentShape(Circle()) }
                 .buttonStyle(.plain).padding(-4)
                 .help(state.done ? "Enlever la coche d’aujourd’hui" : "Marquer comme fait aujourd’hui")
