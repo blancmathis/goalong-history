@@ -194,7 +194,8 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
         },
         # T-mobile D1: a new route or action of the phone app is reviewed here too.
         "v2": {
-            "routes": ["GET /v2/now", "GET /v2/goals", "POST /v2/actions"],
+            "routes": ["GET /v2/now", "GET /v2/goals", "GET /v2/habits", "GET /v2/checkins", "GET /v2/focus", "GET /v2/blocking",
+                   "GET /v2/settings", "POST /v2/actions"],
             "defaultForEveryDevice": "denied-until-allowed-on-the-mac-per-device",
             "browsers": "refused",
             "sharingSwitches": {"journal": True, "checkins": True, "health": False},

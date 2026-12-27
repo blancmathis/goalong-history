@@ -28,6 +28,14 @@ import LocalHistoryQueryCLI
         // v2 (T-mobile D1).
         var goals: @MainActor () -> GoalsCenter = { GoalsCenter.current }
         var now = PhoneLinkNowSources()
+        var habits: @MainActor () -> HabitsCenter = { HabitsCenter.current }
+        /// The rules of the page « Blocage », at this hour of the wall clock.
+        var rules: @MainActor (BlockingController?, Date) -> [BlockRule] = { blocking, now in
+            let surveillance = JevSurveillanceStore.shared
+            return BlockRules.current(blocking: blocking, braise: BraiseRuntime.shared.controller,
+                                      jev: surveillance.error == nil ? surveillance.document.ranges : [], now: now)
+        }
+        var settings = PhoneLinkSettingsSources()
         var pages: @MainActor (Environment) -> [any PhoneLinkV2Page] = PhoneLinkV2.standardPages
     }
 

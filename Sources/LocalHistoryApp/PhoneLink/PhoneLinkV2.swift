@@ -11,11 +11,14 @@ import LocalHistoryQueryCLI
     /// The page as it stands. Copy the state here, compute off the main thread, answer in less than a second
     /// (`.reading` when it takes longer). A counter that runs by itself must not be in it. Throws `PhoneLinkRefusal`.
     func photo(_ query: [String: String]) async throws -> PhoneLinkPhoto
+    /// Only for a page that says something of the device itself (the settings); the others leave it out.
+    func photo(_ query: [String: String], for device: PhoneLinkDevice) async throws -> PhoneLinkPhoto
     /// The actions this page answers. Each one needs its sample in `PhoneLinkV2LockTests`.
     var actions: [PhoneLinkActionType] { get }
 }
 extension PhoneLinkV2Page {
     var actions: [PhoneLinkActionType] { [] }
+    func photo(_ query: [String: String], for device: PhoneLinkDevice) async throws -> PhoneLinkPhoto { try await photo(query) }
 }
 
 /// A read or an action that is refused, in the v1's form (`error`, `message` and more fields).
@@ -31,7 +34,12 @@ struct PhoneLinkRefusal: Error {
 @MainActor final class PhoneLinkV2 {
     /// Every page served. D2, D3: one line each.
     static func standardPages(_ environment: PhoneLinkService.Environment) -> [any PhoneLinkV2Page] {
-        [PhoneLinkGoalsPage(center: environment.goals, blocking: environment.blocking, clock: environment.wallClock)]
+        [PhoneLinkGoalsPage(center: environment.goals, blocking: environment.blocking, clock: environment.wallClock),
+         PhoneLinkHabitsPage(environment),
+         PhoneLinkBlockingPage(environment),
+         PhoneLinkFocusPage(environment),
+         PhoneLinkCheckinsPage(environment),
+         PhoneLinkSettingsPage(environment)]
     }
 
     let pages: [any PhoneLinkV2Page]
@@ -86,7 +94,7 @@ struct PhoneLinkRefusal: Error {
     private static let unlinked = PhoneLinkResponse.error(.unauthorized, "Téléphone non relié, ou retiré sur le Mac : reliez-le de nouveau.")
 
     private func photo(_ page: any PhoneLinkV2Page, _ query: [String: String], device: PhoneLinkDevice) async throws -> PhoneLinkPhoto {
-        device.shares(page.right) ? try await page.photo(query) : denied
+        device.shares(page.right) ? try await page.photo(query, for: device) : denied
     }
     /// The tag of a page as `GET /v2/<name>` without parameters would give it.
     private func tag(_ name: String, device: PhoneLinkDevice) async -> String? {

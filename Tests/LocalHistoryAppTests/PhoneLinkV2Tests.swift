@@ -17,6 +17,11 @@ import XCTest
     let otto = OttoQuestions()
     let notes: QuickNotes
     let checkin: CheckinCenter
+    let routines: RoutinesCenter
+    /// Replaced by a test that needs measures or a damaged file.
+    var habits: HabitsCenter
+    var paused = false
+    var facts = SourceFacts(), leaves: [SettingsRow] = [], composer = FocusComposerDraft()
     private(set) var service: PhoneLinkService!
     private(set) var token = ""
     static let phone = "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab"
@@ -40,6 +45,8 @@ import XCTest
         goals = GoalsCenter(store: .init(directory: folder, name: "goals"), clock: { clock.now })
         notes = QuickNotes(folder: root.appendingPathComponent("Notes"), clock: { clock.now })
         checkin = CheckinCenter(store: .init(directory: root.appendingPathComponent("Checkin"), name: "checkin"), clock: { clock.now }, plan: { _, _ in })
+        routines = RoutinesCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "routines"), clock: { clock.now })
+        habits = HabitsCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "habits"), clock: { clock.now })
         service = makeService(pages: pages)
     }
     func end() { blocking.shutdown(); try? FileManager.default.removeItem(at: root) }
@@ -55,7 +62,13 @@ import XCTest
         environment.blocking = { blocking }
         environment.usageRoot = root
         environment.goals = { goals }
-        environment.now = PhoneLinkNowSources(concentration: { [weak self] in self?.concentration }, otto: { otto }, notes: { notes }, checkin: { checkin }, paused: { false })
+        let routines = routines, habits = habits
+        environment.now = PhoneLinkNowSources(concentration: { [weak self] in self?.concentration }, otto: { otto }, notes: { notes }, checkin: { checkin },
+                                              routines: { routines }, paused: { [weak self] in self?.paused })
+        environment.habits = { [weak self] in self?.habits ?? habits }
+        environment.rules = { blocking, now in BlockRules.current(blocking: blocking, braise: nil, now: now) }
+        environment.settings = PhoneLinkSettingsSources(sources: { [weak self] in self?.facts ?? SourceFacts() }, lastHealthDay: { "2026-11-20" },
+            leaves: { [weak self] in self?.leaves ?? [] }, composer: { [weak self] in self?.composer ?? FocusComposerDraft() }, newInterface: { true })
         if let pages { environment.pages = pages }
         return PhoneLinkService(environment: environment, store: PhoneLinkStore(directory: root.appendingPathComponent("PhoneLink")))
     }
@@ -71,8 +84,8 @@ import XCTest
         token = try XCTUnwrap(Self.object(response)["deviceToken"] as? String)
         return response
     }
-    func send(_ method: String, _ path: String, json: Any? = nil, headers: [String: String] = [:]) async -> PhoneLinkResponse {
-        var value = PhoneLinkRequest(method: method, path: path, headers: headers)
+    func send(_ method: String, _ path: String, json: Any? = nil, headers: [String: String] = [:], query: [String: String] = [:]) async -> PhoneLinkResponse {
+        var value = PhoneLinkRequest(method: method, path: path, query: query, headers: headers)
         if !token.isEmpty { value.headers["authorization"] = "Bearer \(token)" }
         if let json { value.body = try! JSONSerialization.data(withJSONObject: json) }
         return await service.handle(value)
@@ -85,8 +98,8 @@ import XCTest
     static func object(_ response: PhoneLinkResponse) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: response.body) as? [String: Any], String(decoding: response.body, as: UTF8.self))
     }
-    func data(_ path: String) async throws -> [String: Any] {
-        let response = await send("GET", path)
+    func data(_ path: String, query: [String: String] = [:]) async throws -> [String: Any] {
+        let response = await send("GET", path, query: query)
         return try XCTUnwrap(Self.object(response)["data"] as? [String: Any])
     }
     func goal(_ id: UUID) async throws -> [String: Any] {
@@ -127,7 +140,7 @@ import XCTest
         let paired = try PhoneLinkV2World.object(try await world.pair())
         XCTAssertEqual(Set(paired.keys), ["deviceToken", "macId", "macName", "goalongVersion", "linkVersion", "apiVersions", "capabilities"])
         let answer = await world.send("GET", "/v1/status")
-        let fields = #""apiVersions":[1,2],"capabilities":["goals","actions","goal.action","goal.value"],"#
+        let fields = #""apiVersions":[1,2],"capabilities":["goals","habits","blocking","focus","checkins","settings","actions","goal.action","goal.value"],"#
         let text = String(decoding: answer.body, as: UTF8.self)
         XCTAssertTrue(text.contains(fields), text)
         XCTAssertEqual(text.replacingOccurrences(of: fields, with: ""),
@@ -234,7 +247,7 @@ import XCTest
 
         _ = try add(world, "Courir")
         let other = await world.send("GET", "/v2/goals", headers: ["if-none-match": tag]); XCTAssertEqual(other.status, 200); XCTAssertNotEqual(PhoneLinkV2World.tag(other), tag)
-        let unknown = await world.send("GET", "/v2/habits"); XCTAssertEqual(unknown.status, 404)
+        let unknown = await world.send("GET", "/v2/unknown"); XCTAssertEqual(unknown.status, 404)
         let wrong = await world.send("POST", "/v2/goals", json: [:]); XCTAssertEqual(wrong.status, 404)
     }
 
@@ -431,8 +444,11 @@ import XCTest
         world.concentration = controller
         let first = await world.send("GET", "/v2/now")
         let value = try PhoneLinkV2World.object(first), data = try XCTUnwrap(value["data"] as? [String: Any])
-        let page = await world.send("GET", "/v2/goals")
-        XCTAssertEqual((data["tags"] as? [String: String])?.mapValues { "\"\($0)\"" }, ["goals": PhoneLinkV2World.tag(page) ?? ""])
+        let tags = try XCTUnwrap(data["tags"] as? [String: String])
+        XCTAssertEqual(Set(tags.keys), Set(world.service.v2.pages.map(\.name)))
+        for (name, tag) in tags {
+            let page = await world.send("GET", "/v2/" + name); XCTAssertEqual(PhoneLinkV2World.tag(page), "\"\(tag)\"", name)
+        }
         XCTAssertEqual(Set(data.keys), ["tags", "session", "blocks", "otto", "ottoReply", "checkin", "paused"])
         XCTAssertTrue(data["session"] is NSNull); XCTAssertEqual(data["paused"] as? Bool, false)
         XCTAssertEqual(data["checkin"] as? String, world.checkin.asked(dayIsOver: false)?.rawValue)

@@ -1698,6 +1698,18 @@ import LocalHistoryQueryCLI
         }
         return PauseEngine.budgetText(policy, usage: document.pauses?[policy.id], now: clock(), calendar: calendar)
     }
+    /// The same budget in numbers, for the phone. `count` nil = no cap on their number; `next` = the longest next pause.
+    /// A pause in progress counts whole, so the figures do not move with the clock.
+    func pauseBudgetLeft(_ policy: PausePolicy, listID: UUID?) -> (count: Int?, minutes: Int, next: Int) {
+        if let listID, isLegacy(policy, listID: listID) {
+            let count = max(0, (policy.maxPauses ?? 0) - (todayUsage().breaksTaken[listID] ?? 0)), one = policy.maxPauseMinutes ?? 0
+            return (count, count * one, count == 0 ? 0 : one)
+        }
+        let now = clock(), usage = PauseEngine.current(document.pauses?[policy.id], policy: policy, now: now, calendar: calendar)
+        let minutes = Int(PauseEngine.secondsLeft(policy, usage: usage, now: PauseEngine.runningEnd(usage, now: now) ?? now) / 60)
+        let count = policy.maxPauses.map { max(0, $0 - usage.count) }
+        return (count, minutes, count == 0 ? 0 : min(minutes, policy.maxPauseMinutes ?? minutes))
+    }
 
     /// D1 point 5: a pause is running over list `listID` but another block without a pause keeps it blocked.
     /// Says which one, for the block screen and the page. Nil = nothing holds it.

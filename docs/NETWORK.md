@@ -284,6 +284,18 @@ with an `ETag`; an unchanged page is a 304 without a body.
   the « answers and notes » switch.
 - `GET /v2/goals`: the goals (title, « done when », date, measure, values, state, actions) and the lists with a daily
   time (name, time used, limit).
+- `GET /v2/habits` (T-mobile D2): the habits (name, anchor, target, marks of the week and of 30 days, amounts, streak)
+  and the routines (name, hour, steps, last runs). Right: the app.
+- `GET /v2/checkins`: the questions of a day with the person's own answers, and the quick notes still open. Right:
+  « answers and notes ». These words, the intent of a session and the names given in Goalong are the only text a person
+  typed that leaves; what the Mac recorded from the keyboard never does.
+- `GET /v2/focus`: the running session and what it allows (stop, pause and its gate, more minutes), the sessions planned
+  today, the last session not reviewed yet (its intent, its minutes).
+- `GET /v2/blocking`: the rules (names of the lists, days, hours, stop level, reason, pauses left) and the lists that can
+  be started. Never the sites, apps or words of a list: the v1 route `/v1/block-lists` gives them as before.
+- `GET /v2/settings`: whether the recording runs, each source and its state as a code, what leaves the Mac as a code, and
+  the switches of this device.
+- Reading a page writes nothing on the Mac and opens no window there.
 - `POST /v2/actions`: `goal.value` (a value on a day) and `goal.action` (add or tick an action). Never sent and never
   accepted here: a password (a `password` field anywhere is refused, 400). No action lifts, pauses or shortens a
   block; a test tries every action served while a « Verrouillé » list blocks.
