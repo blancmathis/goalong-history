@@ -443,9 +443,10 @@ import LocalHistoryCore
         guard let session = controller.currentSession, let phase = controller.phase, phase.kind != .ended else {
             focusRun = nil; return
         }
-        let now = clock(), elapsed = max(0, now.timeIntervalSince(session.startedAt))
-        let duration = phase.endsAt.map { $0.timeIntervalSince(phase.startedAt) }
-        let progress = duration.flatMap { $0 > 0 ? min(1, max(0, now.timeIntervalSince(phase.startedAt) / $0)) : nil }
+        let now = clock(), elapsed = max(0, now.timeIntervalSince(session.startedAt) - session.pausedSeconds(until: now))
+        // A pause that stops the timer counts in neither.
+        let duration = phase.endsAt.map { $0.timeIntervalSince(phase.startedAt) - (phase.isWork ? session.pausedSeconds(cycle: phase.cycle) : 0) }
+        let progress = duration.flatMap { $0 > 0 ? min(1, session.elapsed(phase, at: now) / $0) : nil }
         let title: String
         switch phase.kind {
         case .work: title = session.mode.kind == .pomodoro ? "Concentration" : "Séance libre"
@@ -453,10 +454,10 @@ import LocalHistoryCore
         case .longBreak: title = "Repos long"
         case .ended: title = "Terminée"
         }
-        focusRun = FocusRun(phaseTitle: title, remaining: phase.endsAt.map { max(0, $0.timeIntervalSince(now)) },
+        focusRun = FocusRun(phaseTitle: title, remaining: session.remaining(phase, at: now),
             elapsed: elapsed, progress: progress, cycle: session.mode.kind == .pomodoro ? phase.cycle : nil,
             cycles: session.mode.cycles, nextBreak: session.mode.kind == .pomodoro && phase.isWork ? phase.endsAt : nil,
-            isPaused: false, intent: session.intent,
+            isPaused: session.frozenUntil(phase, at: now) != nil, intent: session.intent,
             nextAction: controller.plan.items.first(where: { $0.id == session.planItemId })?.nextAction,
             lockedUntil: controller.lockedPhaseBlockEnd)
     }

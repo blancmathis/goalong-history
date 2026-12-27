@@ -469,8 +469,8 @@ private struct MenuBarRunning: View {
             .padding(.top, 26)
         }
         if controls.resting == nil, !locked, controls.canExtend { more.buttonStyle(MenuBarHushButtonStyle()).padding(.top, 12) }
-        if case .lists? = controls.resting {
-            Text("La séance continue pendant la pause.").homeText(13, HomeTheme.soft).padding(.top, 14)
+        if let text = controls.restingText {
+            Text(controls.stopsTimer ? text : "La séance continue pendant la pause.").homeText(13, HomeTheme.soft).padding(.top, 14)
         }
     }
     private var stop: some View {

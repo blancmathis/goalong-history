@@ -97,12 +97,15 @@ struct HomeToday: Equatable {
         let pausing = phase.map { !$0.isWork && $0.kind != .ended } ?? false
         let start = pausing ? phase?.startedAt ?? session.startedAt : session.startedAt
         let end = pausing ? phase?.endsAt : session.plannedEndAt
-        let length = end.map { $0.timeIntervalSince(start) } ?? 0
-        return Now(heading: pausing ? "Pause" : "Maintenant",
+        // The parts a pause stopped count neither in the bar nor in the time left (T-portage E1).
+        let length = end.map { $0.timeIntervalSince(start) - (pausing ? 0 : session.pausedSeconds()) } ?? 0
+        let done = date.timeIntervalSince(start) - (pausing ? 0 : session.pausedSeconds(until: date))
+        let frozen = phase.flatMap { session.frozenUntil($0, at: date) }
+        return Now(heading: pausing ? "Pause" : frozen != nil ? FocusPauseText.paused : "Maintenant",
                    time: end.map { "\(GoalongUIFormat.time(start)) – \(GoalongUIFormat.time($0))" } ?? "Depuis \(GoalongUIFormat.time(start))",
                    title: session.intent, project: FocusDayUI.clean(project), note: nil,
-                   fraction: length > 0 ? min(1, max(0, date.timeIntervalSince(start) / length)) : nil,
-                   remaining: end.map { remaining(until: $0, GoalongUIFormat.time($0), now: date) } ?? "Sans fin prévue",
+                   fraction: length > 0 ? min(1, max(0, done / length)) : nil,
+                   remaining: end.map { remaining(until: $0, GoalongUIFormat.time($0), now: frozen ?? date) } ?? "Sans fin prévue",
                    action: .stop, finishes: nil,
                    lock: lockedUntil.map { "Verrouillée " + BlockingFormat.until($0, now: date, calendar: calendar) })
     }

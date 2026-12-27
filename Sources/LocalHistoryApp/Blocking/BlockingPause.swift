@@ -58,6 +58,13 @@ struct PausePolicy: Codable, Hashable, Identifiable {
     /// « Pause en plus » per period, always with the password, never under « Verrouillé ». 0 = never.
     /// Nil = no cap: only a list's former pauses under « Mot de passe » (they had no cap).
     var extraPerPeriod: Int? = 0
+    /// T-portage E1: true = the timer of the focus session stops during a pause, and its end moves back by as much.
+    /// Nil = it goes on (the default; files of older builds). Never written as false: use `timerStops`.
+    var stopsTimer: Bool?
+    var timerStops: Bool {
+        get { stopsTimer == true }
+        set { stopsTimer = newValue ? true : nil }
+    }
 
     static let budgetRange = 1...1_440
     static let waitRange = 1...1_440
@@ -70,7 +77,7 @@ struct PausePolicy: Codable, Hashable, Identifiable {
     static func migrated(_ breaks: BlockBreaks, listID: UUID, lock: BlockLock) -> PausePolicy {
         PausePolicy(id: listID, budgetMinutes: breaks.count * breaks.minutes, period: .day,
                     maxPauseMinutes: breaks.minutes, maxPauses: breaks.count, gate: .none,
-                    extraPerPeriod: lock == .password ? nil : 0)
+                    extraPerPeriod: lock == .password ? nil : 0, stopsTimer: breaks.stopsTimer)
     }
 }
 
@@ -245,6 +252,8 @@ enum PauseEngine {
         return usage
     }
 
+    static let timerRefusal = "le minuteur doit continuer de s’arrêter pendant une pause."
+
     /// « Durcir seulement » (point 8): nil when `next` allows no more than `current`. A pool that changes starts from
     /// zero, so it counts as more.
     static func weakening(_ current: PausePolicy?, _ next: PausePolicy?) -> String? {
@@ -258,6 +267,8 @@ enum PauseEngine {
         if (next.maxPauses ?? .max) > (current.maxPauses ?? .max) { return refusal }
         if next.gate.strength < current.gate.strength { return refusal }
         if (next.extraPerPeriod ?? .max) > (current.extraPerPeriod ?? .max) { return refusal }
+        // T-portage E1: with the timer going on, the session and its block would end earlier.
+        if current.timerStops, !next.timerStops { return timerRefusal }
         return nil
     }
 }

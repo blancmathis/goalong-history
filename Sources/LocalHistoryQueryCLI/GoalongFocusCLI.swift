@@ -323,7 +323,7 @@ public enum GoalongFocusCLI {
                     }
                     if let rawPause = range["pause"], !(rawPause is NSNull) {
                         guard let pause = rawPause as? [String: Any],
-                              Set(pause.keys).isSubset(of: ["id", "budgetMinutes", "period", "maxPauseMinutes", "maxPauses", "gate", "extraPerPeriod"]),
+                              Set(pause.keys).isSubset(of: ["id", "budgetMinutes", "period", "maxPauseMinutes", "maxPauses", "gate", "extraPerPeriod", "stopsTimer"]),
                               (pause["id"] as? String).flatMap(UUID.init(uuidString:)) != nil else { throw GoalongFocusError.invalidArgument }
                         try bounded(pause, "budgetMinutes", 1...1440)
                         try bounded(pause, "maxPauseMinutes", 1...1440)
@@ -347,7 +347,7 @@ public enum GoalongFocusCLI {
             try bounded(soft, "graceMinutes", 1...30)
             try rows(soft["graceSites"], keys: ["pattern"], maximum: 200)
         }
-        let objects: [(String, Set<String>)] = [("breaks", ["count", "minutes"]), ("earn", ["workMinutes", "rewardMinutes", "capMinutes"]), ("triggers", ["apps", "focus"])]
+        let objects: [(String, Set<String>)] = [("breaks", ["count", "minutes", "stopsTimer"]), ("earn", ["workMinutes", "rewardMinutes", "capMinutes"]), ("triggers", ["apps", "focus"])]
         for (key, keys) in objects {
             guard let raw = list[key], !(raw is NSNull) else { continue }
             guard let value = raw as? [String: Any], Set(value.keys).isSubset(of: keys) else { throw GoalongFocusError.invalidArgument }

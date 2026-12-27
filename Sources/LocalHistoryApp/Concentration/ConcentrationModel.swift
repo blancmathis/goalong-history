@@ -48,6 +48,8 @@ struct FocusSession: Codable, Equatable, Identifiable {
     var distractions: FocusDistractionRecord?
     /// The session's pauses (T-050 D1b), carried by each phase's block. Absent = the lists' former pauses, as before.
     var pause: PausePolicy?
+    /// T-portage E1: the pauses that stopped this session's timer. Absent = none, as before.
+    var timerPauses: [FocusTimerPause]?
     var endedAt: Date? { events.first { $0.kind == .stop }?.at }
     var valid: Bool {
         FocusValidation.text(intent, maximum: 140, required: true) && mode.valid
@@ -60,6 +62,7 @@ struct FocusSession: Codable, Equatable, Identifiable {
             && (endedAt == nil || events.last?.kind == .stop)
             && (note.map { FocusValidation.text($0, maximum: 140) } ?? true)
             && (distractions.map { $0.valid && ($0.lastWindowEnd.map { $0 >= startedAt && $0 <= (endedAt ?? .distantFuture) } ?? true) } ?? true)
+            && (timerPauses.map { $0.count <= FocusTimerPause.maximum && Set($0.map(\.id)).count == $0.count && $0.allSatisfy(\.valid) } ?? true)
     }
 }
 struct FocusPhase: Equatable {

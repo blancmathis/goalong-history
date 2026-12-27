@@ -338,6 +338,10 @@ import SwiftUI
                                 Text("Ancien réglage. Les pauses se règlent dans chaque règle ou séance.")
                                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                                     .fixedSize(horizontal: false, vertical: true)
+                                PauseTimerChoice(selected: breaks.timerStops, allows: { !breaks.timerStops || $0 || !controller.isStricterOnly(list.id) }) { stops in
+                                    var next = list; next.breaks?.timerStops = stops; controller.save(next)
+                                }
+                                .padding(.top, 6)
                             }
                             Spacer(minLength: 8)
                             Button("Retirer") { var next = list; next.breaks = nil; controller.save(next) }

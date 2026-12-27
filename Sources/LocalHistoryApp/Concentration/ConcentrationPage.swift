@@ -493,6 +493,8 @@ struct FocusPlanChip: View {
     var live = true
 
     private var phase: FocusPhase { controller.phase ?? FocusPhases.phase(session, at: now) }
+    /// Set while a pause stops the timer (published, so the line goes with the pause).
+    private var frozen: Date? { controller.timerFrozenUntil }
     /// The end time shows once, on the thread under the figure (R-85).
     static let lockedLine = "Verrouillé"
     static func freeLine(endsAt: Date?) -> String { endsAt == nil ? "Séance libre, sans fin" : "Séance libre" }
@@ -545,6 +547,9 @@ struct FocusPlanChip: View {
     var phaseLine: some View {
         let symbol: String, words: String
         switch (session.mode.kind, phase.kind) {
+        case (_, .work) where frozen != nil:
+            symbol = "pause.circle"
+            words = [FocusPauseText.paused, FocusPauseText.end(FocusPhases.plannedEnd(session))].compactMap { $0 }.joined(separator: " · ")
         case (.free, _):
             symbol = "scope"
             words = Self.freeLine(endsAt: phase.endsAt)
@@ -563,13 +568,13 @@ struct FocusPlanChip: View {
     }
 
     @ViewBuilder private func clock(at date: Date) -> some View {
-        if let end = phase.endsAt {
-            Text(FocusUIFormat.clock(end.timeIntervalSince(date)))
+        if let left = session.remaining(phase, at: date) {
+            Text(FocusUIFormat.clock(left))
                 .font(LHTheme.heroFont.monospacedDigit()).tracking(LHTheme.heroTracking)
-                .accessibilityLabel("Encore \(BlockingFormat.remaining(end.timeIntervalSince(date)))")
+                .accessibilityLabel("Encore \(BlockingFormat.remaining(left))")
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(FocusUIFormat.clock(date.timeIntervalSince(session.startedAt)))
+                Text(FocusUIFormat.clock(session.elapsed(phase, at: date)))
                     .font(LHTheme.heroFont.monospacedDigit()).tracking(LHTheme.heroTracking)
                 Text("écoulées").font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             }

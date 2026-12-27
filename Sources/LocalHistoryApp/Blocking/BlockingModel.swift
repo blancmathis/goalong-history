@@ -225,6 +225,12 @@ struct BlockProgramRange: Codable, Hashable, Identifiable {
 struct BlockBreaks: Codable, Hashable {
     var count: Int
     var minutes: Int
+    /// T-portage E1: as `PausePolicy.stopsTimer`. Nil = the timer goes on.
+    var stopsTimer: Bool?
+    var timerStops: Bool {
+        get { stopsTimer == true }
+        set { stopsTimer = newValue ? true : nil }
+    }
 }
 
 enum BlockLock: String, Codable, CaseIterable {
@@ -317,6 +323,9 @@ struct BlockingDocument: Codable, Equatable {
     /// T-063: short passes opened with the block's password on the block screen (« 5 min », « 15 min »), by block id.
     /// Each value is the pass's end. An older build ignores them (stricter). Nil when there is none.
     var passwordPasses: [UUID: Date]?
+    /// T-portage E1: the pauses that stop the timer of the running focus session, saved with the pause and with the
+    /// longer block. An older build keeps them unread (`unknownKeys`). Nil when no pause ever stopped a timer.
+    var timerPauses: [FocusTimerPause]?
     /// Top-level keys this build does not know (a newer build wrote them), written back unchanged (T-057
     /// bugs-donnees-04): after a rollback to an older build, the next build still finds its pauses used and its migrations
     /// done. Nil when there is none.
@@ -324,7 +333,7 @@ struct BlockingDocument: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case version, lists, sessions, usage, freeze, clock, programSkips, heldPrograms, usageHistory, passwordLock
-        case pauses, pauseMigration, usageDayCarry, passwordProfiles, passwordPasses
+        case pauses, pauseMigration, usageDayCarry, passwordProfiles, passwordPasses, timerPauses
     }
     init(version: Int = currentVersion, lists: [BlockList] = [], sessions: [BlockSession] = [],
          usage: BlockDayUsage? = nil, freeze: BlockFreeze? = nil, clock: BlockingClockState? = nil,
@@ -355,6 +364,8 @@ struct BlockingDocument: Codable, Equatable {
         usageDayCarry = try? c.decodeIfPresent(BlockUsageDayCarry.self, forKey: .usageDayCarry)
         // An unreadable pass is dropped: the block simply stays on (never weaker).
         passwordPasses = (try? c.decodeIfPresent([UUID: Date].self, forKey: .passwordPasses)) ?? nil
+        // Unreadable, the blocks keep the ends they were saved with.
+        timerPauses = (try? c.decodeIfPresent([FocusTimerPause].self, forKey: .timerPauses)) ?? nil
         let all = try decoder.container(keyedBy: BlockingJSONKey.self)
         var unknown: [String: BlockingJSONValue] = [:]
         for key in all.allKeys where CodingKeys(stringValue: key.stringValue) == nil {
@@ -380,6 +391,7 @@ struct BlockingDocument: Codable, Equatable {
         try c.encodeIfPresent(pauseMigration, forKey: key(.pauseMigration))
         try c.encodeIfPresent(usageDayCarry, forKey: key(.usageDayCarry))
         try c.encodeIfPresent(passwordPasses, forKey: key(.passwordPasses))
+        try c.encodeIfPresent(timerPauses, forKey: key(.timerPauses))
         // A known key always wins: an unknown value never replaces what this build writes.
         for (name, value) in unknownKeys ?? [:] where CodingKeys(stringValue: name) == nil {
             try c.encode(value, forKey: BlockingJSONKey(name))

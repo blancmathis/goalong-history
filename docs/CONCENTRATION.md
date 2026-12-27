@@ -54,7 +54,8 @@ a timing mode.
 | « Pomodoro » | work / short break / long break / long break every N | 5…120, 1…30, 5…60, 2…8; default 25/5/15/4 |
 
 Pomodoro also takes an optional number of work cycles (1…16); without it, the session runs until
-stopped. « Passer » moves to the next phase. There is no pause: stop and start again.
+stopped. « Passer » moves to the next phase. « Pause » is a pause of the lists
+the session blocks: the timer goes on, unless the rule, session or list says it stops (`FocusSession.timerPauses`).
 
 Options per session, each shown only when its module is on:
 - **Blocking**: one or more of the member's lists (`block` or `slowDown`). The session starts a block

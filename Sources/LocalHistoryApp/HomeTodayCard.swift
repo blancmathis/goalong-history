@@ -146,7 +146,7 @@ struct HomeTodayCard: View {
             .padding(.top, 16)
         }
         if case .lists(_, let until)? = value.resting {
-            Text("En pause jusqu’à \(GoalongUIFormat.time(until)). La séance continue.").homeText(12, HomeTheme.soft).monospacedDigit().padding(.top, 8)
+            Text("En pause jusqu’à \(GoalongUIFormat.time(until)). \(value.restingText ?? "")").homeText(12, HomeTheme.soft).monospacedDigit().padding(.top, 8)
                 .accessibilityIdentifier("home-session-resting")
         }
         if let sessionAnswer {
