@@ -804,6 +804,39 @@ static void failOnRealGammaDriver(void) {
     }];
 }
 
+// AppKit and SwiftUI ask HIToolbox's _IsFullTabbingEnabled(), which reads AppleKeyboardUIMode once and keeps it in a byte
+// of this process. HIToolbox's own setter writes the user's preference and tells every app: never call it. The byte is
+// found from the reader's code (adrp x8 / ldrb w8, [x8, #n] / ubfx w0, w8, #1, #1) and changed here only.
+BOOL GoalongHeadlessSetKeyboardNavigation(BOOL on) {
+#if defined(__arm64__)
+    static uint8_t *mode;
+    typedef Boolean (*Reader)(void);
+    Reader reader = (Reader)dlsym(RTLD_DEFAULT, "_IsFullTabbingEnabled");
+    if (!reader) return NO;
+    reader();   // the preference is read now, not over our value later
+    if (!mode) {
+#if __has_feature(ptrauth_calls)
+        const uint32_t *code = (const uint32_t *)ptrauth_strip((void *)reader, ptrauth_key_function_pointer);
+#else
+        const uint32_t *code = (const uint32_t *)(void *)reader;
+#endif
+        for (int i = 2; i < 200 && !mode; i++) {
+            if (code[i] != 0x53010500) continue;
+            uint32_t page = code[i - 2], load = code[i - 1];
+            if ((page & 0x9F00001F) != 0x90000008 || (load & 0xFFC003FF) != 0x39400108) return NO;
+            int64_t offset = ((int64_t)((page >> 5) & 0x7FFFF) << 2) | ((page >> 29) & 3);
+            if (offset & (1 << 20)) offset -= (1 << 21);
+            mode = (uint8_t *)((((uintptr_t)&code[i - 2]) & ~(uintptr_t)0xFFF) + (offset << 12)) + ((load >> 10) & 0xFFF);
+        }
+        if (!mode) return NO;
+    }
+    *mode = on ? (*mode | 2) : (*mode & ~2);
+    return (reader() != 0) == (on != NO);
+#else
+    return NO;
+#endif
+}
+
 @interface GoalongHeadlessTestSupport : NSObject
 @end
 
