@@ -47,11 +47,12 @@ final class NewInterfaceKeyboardTests: XCTestCase {
                 for (id, paths) in Self.trips where only?.contains(id) ?? true {
                     guard let entry = GalleryCatalog.all.first(where: { $0.id == id }) else { print("KEYAUDIT no screen \(id)"); continue }
                     for path in paths {
-                        let ctx = GalleryContext()
+                        let ctx = GalleryContext(), start = Date()
                         try GalleryStateReset.all(home: ctx.home)
                         do {
-                            let screen = try KeyAudit(entry, ctx: ctx)
+                            let screen = try KeyAudit(entry, ctx: ctx), opened = Date()
                             all += screen.trip(id, path).map(\.json)
+                            print("KEYAUDIT \(id) \(path) open \(opened.timeIntervalSince(start)) trip \(Date().timeIntervalSince(opened))")
                             if let sheet = screen.window.attachedSheet { screen.window.endSheet(sheet) }
                             screen.close()
                         } catch { print("KEYAUDIT failed \(id): \(error)") }
@@ -198,7 +199,26 @@ final class KeyAuditWindow: NSWindow {
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
     }
 
+    private static weak var keyWindow: NSWindow?
+    private static var delivered = false
+    /// During the audit the app names the invisible window under test as its key window, and says when a window got an event.
+    private static func standIn() -> () -> Void {
+        guard let key = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.keyWindow)),
+              let send = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.sendEvent(_:))) else { return {} }
+        typealias Send = @convention(c) (NSWindow, Selector, NSEvent) -> Void
+        let wasKey = method_getImplementation(key), wasSend = method_getImplementation(send), original = unsafeBitCast(wasSend, to: Send.self)
+        let answer: @convention(block) (NSApplication) -> NSWindow? = { _ in MainActor.assumeIsolated { keyWindow } }
+        let deliver: @convention(block) (NSWindow, NSEvent) -> Void = { window, event in
+            MainActor.assumeIsolated { delivered = true }
+            original(window, #selector(NSWindow.sendEvent(_:)), event)
+        }
+        method_setImplementation(key, imp_implementationWithBlock(answer)); method_setImplementation(send, imp_implementationWithBlock(deliver))
+        return { method_setImplementation(key, wasKey); method_setImplementation(send, wasSend) }
+    }
+
     static func withFullKeyboard(_ body: () throws -> Void) throws {
+        let restore = standIn()
+        defer { restore() }
         guard GoalongHeadlessSetKeyboardNavigation(true) else { throw XCTSkip("Keyboard navigation cannot be turned on for this process alone on this macOS") }
         let app = NSApplication.shared, enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
         let was = app.accessibilityAttributeValue(enhanced)
@@ -327,7 +347,11 @@ final class KeyAuditWindow: NSWindow {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                                windowNumber: window.windowNumber, context: nil, characters: characters,
                                                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { continue }
-            NSApp.sendEvent(event) // through the app: its local monitors answer too
+            // Through the app first: its local monitors answer. Without a real key window it may stop there.
+            Self.keyWindow = window; Self.delivered = false
+            let hangs = window.sheetParent != nil
+            NSApp.sendEvent(event)
+            if !Self.delivered, !hangs || window.sheetParent != nil { window.sendEvent(event) }
         }
         GalleryRenderer.pump(0.008)
     }
