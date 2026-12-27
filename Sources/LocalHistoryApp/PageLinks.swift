@@ -24,6 +24,16 @@ extension CalendarLinks {
     }
 }
 
+extension TrainingLinks {
+    /// « Séances passées » and « Voir le résultat » open Journal › Tendances › Entraînement.
+    @MainActor static func pages(_ select: @escaping (DashboardSection) -> Void) -> TrainingLinks {
+        var links = TrainingLinks.shared
+        links.openPast = { TrainingPast.shared.request = .all; select(.overview) }
+        links.openResult = { TrainingPast.shared.request = .day($0); select(.overview) }
+        return links
+    }
+}
+
 extension SourcesLinks {
     @MainActor static func pages(_ select: @escaping (DashboardSection) -> Void) -> SourcesLinks {
         SourcesLinks(openGoal: { GoalsLinks.show($0, select) })

@@ -59,7 +59,7 @@ enum SourceKind: String, CaseIterable, Identifiable {
 
 /// Why a linked source gives nothing, and what repairs it.
 struct SourceStop: Equatable {
-    enum Repair: Equatable { case access(SourceAccessStatus), calendarSettings, askCalendar, folders }
+    enum Repair: Equatable { case access(SourceAccessStatus), calendarSettings, remindersSettings, askCalendar, folders }
     let cause: String
     let action: String
     let repair: Repair
@@ -75,6 +75,7 @@ struct SourceFacts: Equatable {
     /// The last access check of an enabled source. Missing: not checked yet, so nothing is said.
     var access: [SourceKind: SourceAccessStatus] = [:]
     var calendar = GoalongSystemSourceStatus.ready
+    var reminders = GoalongSystemSourceStatus.ready
     var lastHealthDay: String?
     var recordsMac = true
     var devices = 0
@@ -100,6 +101,15 @@ struct SourceFacts: Equatable {
                 : .init(cause: message, action: "Réessayer", repair: .access(.unavailable(message))))
         case .screenTimeSetup?: return .stopped(.init(cause: "Temps d’écran est éteint dans macOS", action: "Ouvrir Temps d’écran", repair: .access(.screenTimeSetup)))
         case .some(let status): return .stopped(.init(cause: "macOS ne donne pas l’accès", action: status.actionTitle, repair: .access(status)))
+        }
+    }
+    /// The agenda is read, the reminders are not: the source works, and the page says what is missing.
+    var remindersNotice: SourceStop? {
+        guard !isPaused, state(.calendar) == .connected else { return nil }
+        switch reminders {
+        case .permissionDenied: return .init(cause: "macOS refuse les rappels", action: "Ouvrir Réglages Système…", repair: .remindersSettings)
+        case .noData: return .init(cause: "macOS n’a pas encore donné l’accès aux rappels", action: "Autoriser l’accès…", repair: .askCalendar)
+        default: return nil
         }
     }
     var linked: [SourceKind] { SourceKind.allCases.filter { state($0).isLinked } }
@@ -181,6 +191,7 @@ struct SourceWeek: Equatable {
         next.enabled = Set(SourceKind.allCases.filter { $0.capability.map(consents.isEnabled) ?? false })
         next.access = next.access.filter { next.enabled.contains($0.key) }
         next.calendar = GoalongCalendarSource.authorization(for: .event)
+        next.reminders = GoalongCalendarSource.authorization(for: .reminder)
         next.recordsMac = consents.isEnabled(.localComputerHistory)
         next.devices = devices
         next.isPaused = GoalongGlobalPause.isPaused(in: root)

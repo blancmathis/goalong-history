@@ -20,9 +20,9 @@ extension GoalongSourceRow.State {
 
 /// System Settings › Privacy › Calendars, through the reviewed open policy.
 enum GoalongCalendarSettings {
-    @discardableResult static func open() -> Bool {
-        for candidate in ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Calendars",
-                          "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"] {
+    @discardableResult static func open(pane: String = "Privacy_Calendars") -> Bool {
+        for candidate in ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)",
+                          "x-apple.systempreferences:com.apple.preference.security?\(pane)"] {
             if let url = URL(string: candidate), GoalongWorkspaceOpenPolicy.open(url, purpose: .systemSettings) { return true }
         }
         return false

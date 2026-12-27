@@ -30,7 +30,18 @@ struct JournalTrendsSection: View {
                 navigation.today(); navigation.selectPeriod(28)
                 showsDetail = true
             }
+            // « Séances passées » and « Voir le résultat », asked before this page was there or after.
+            .onReceive(TrainingPast.shared.$request) { if let request = $0 { open(request) } }
         }
+    }
+
+    private func open(_ request: TrainingPast.Request) {
+        let store = TrainingStore.shared
+        store.reload()
+        choice.topic = .training; choice.week = nil; choice.training.name = nil
+        if case .day(let day) = request { choice.training.run = TrainingPast.run(on: day, in: store.runs) } else { choice.training.run = nil }
+        // The value is not written yet while it is being said.
+        DispatchQueue.main.async { TrainingPast.shared.request = nil }
     }
 }
 
@@ -43,6 +54,7 @@ struct JournalTrendsPage: View {
         var grouping = GoalongTrends.Grouping.task
         /// The Monday of the week chosen.
         var week: Date?
+        var training = TrainingHistoryChoice()
     }
     let model: DashboardViewModel
     @ObservedObject var trends: JournalTrendsModel
@@ -51,6 +63,7 @@ struct JournalTrendsPage: View {
     @ObservedObject private var runtimeStore: DashboardRuntimeState
     @ObservedObject private var navigationStore: DashboardNavigation
     @ObservedObject private var work = GoalongWorkStore.shared
+    @ObservedObject private var training = TrainingStore.shared
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @ObservedObject private var dayPlan = DayPlanPresentation.shared
     @ObservedObject private var concentrationRuntime = ConcentrationRuntime.shared
@@ -85,7 +98,7 @@ struct JournalTrendsPage: View {
             ScrollView { content(HomeLayout(width: area.size.width)) }
         }
         .background(HomeTheme.canvas)
-        .onAppearWhenShown { now = GoalongToday.now; openGallery() }
+        .onAppearWhenShown { now = GoalongToday.now; training.reload(); openGallery() }
         .taskWhenShown(id: Request(revision: revision, isVisible: runtimeStore.dashboardIsVisible)) { await read() }
         .taskWhenShown(id: recordingIssue == .paused) { await readPause() }
         .onChange(of: work.verdicts) { _ in revision += 1 }
@@ -194,6 +207,11 @@ struct JournalTrendsPage: View {
         return ready > today ? ready : nil
     }
 
+    /// « Entraînement » is a topic as soon as there is a workout or a run: a page never used has no tab.
+    private var topics: [JournalTrendsTopic] {
+        JournalTrendsTopic.allCases.filter { $0 != .training || choice.topic == .training || !training.isBlank || !training.runs.isEmpty }
+    }
+
     // MARK: Page
 
     private func content(_ layout: HomeLayout) -> some View {
@@ -203,7 +221,22 @@ struct JournalTrendsPage: View {
         let chosen = choice.week.flatMap { week in starts.firstIndex { $0 == week } }
         return VStack(alignment: .leading, spacing: 20) {
             JournalHeader(tab: .trends, isNarrow: false, onSelect: { model.selectSection($0.section) }) { EmptyView() } trailing: { EmptyView() }
-            notice
+            if choice.topic != .training { notice }
+            // What was done in « Entraînement » does not depend on the recording of this Mac.
+            if state == .figures || topics.contains(.training) { choices }
+            if choice.topic == .training {
+                TrainingHistoryView(store: training, range: choice.range, now: now, isNarrow: layout.isNarrow, choice: $choice.training, week: $choice.week,
+                                    onTraining: { model.selectSection(.training) }, onDay: { model.selectDay($0); model.selectSection(.history) })
+            } else { figures(layout, shown, starts, chosen) }
+        }
+        .frame(maxWidth: JournalMetrics.pageWidth)
+        .padding(.horizontal, layout.margin).padding(.top, layout.isNarrow ? 24 : 32).padding(.bottom, layout.isNarrow ? 36 : 56)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("journal-trends")
+    }
+
+    @ViewBuilder private func figures(_ layout: HomeLayout, _ shown: GoalongTrends, _ starts: [Date?], _ chosen: Int?) -> some View {
+        Group {
             switch state {
             case .suspended:
                 JournalMessage(title: "Tout est suspendu", text: "Tes tendances reviennent dès que tu reprends. Rien n’est effacé.")
@@ -223,12 +256,14 @@ struct JournalTrendsPage: View {
                 JournalNotice(title: "Tes tendances ne s’affichent pas", text: "La lecture a échoué. Tes enregistrements n’ont pas changé.",
                               action: "Réessayer") { refresh(force: true) }
             case .figures:
-                choices
                 if needsClassifying(shown) { classifyNotice(shown) }
                 switch choice.topic {
+                case .training: EmptyView()
                 case .summary:
-                    JournalTrendsSummaryCard(trends: shown, starts: starts, isNarrow: layout.isNarrow) { metric, index in
+                    JournalTrendsSummaryCard(trends: shown, starts: starts, isNarrow: layout.isNarrow, training: overview) { metric, index in
                         choice.topic = .work; choice.metric = metric; choice.week = index.flatMap { starts[$0] }
+                    } onTraining: { index in
+                        choice.topic = .training; choice.training = TrainingHistoryChoice(); choice.week = index.flatMap { starts[$0] }
                     }
                 case .work:
                     JournalTrendsMetricCard(trends: shown, starts: starts, isNarrow: layout.isNarrow, metric: choice.metric, chosen: chosen,
@@ -241,19 +276,22 @@ struct JournalTrendsPage: View {
             }
             if state != .suspended, state != .noAccess { footer(shown) }
         }
-        .frame(maxWidth: JournalMetrics.pageWidth)
-        .padding(.horizontal, layout.margin).padding(.top, layout.isNarrow ? 24 : 32).padding(.bottom, layout.isNarrow ? 36 : 56)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .contain).accessibilityIdentifier("journal-trends")
+    }
+
+    /// The line « Entraînement » of the overview: only when a workout was followed or missed in these weeks.
+    private var overview: TrainingHistory? {
+        guard topics.contains(.training) else { return nil }
+        let history = TrainingHistoryView.history(training, weeks: choice.range.rawValue, now: now)
+        return history.known.contains { $0.total > 0 } ? history : nil
     }
 
     private var choices: some View {
         HStack(spacing: 12) {
-            JournalSegments(label: "Sujet", values: JournalTrendsTopic.allCases, selected: choice.topic, title: \.title) { choice.topic = $0 }
+            JournalSegments(label: "Sujet", values: topics, selected: choice.topic, title: \.title) { choice.topic = $0 }
                 .accessibilityIdentifier("trends-topic")
             Spacer(minLength: 0)
             JournalSegments(label: "Durée", values: JournalTrendsRange.allCases, selected: choice.range, title: \.title) {
-                choice.range = $0; choice.week = nil
+                choice.range = $0; choice.week = nil; choice.training.run = nil
             }
             .accessibilityIdentifier("trends-range")
         }

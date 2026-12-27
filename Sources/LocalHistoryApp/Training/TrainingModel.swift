@@ -118,6 +118,15 @@ struct TrainingRun: Codable, Equatable, Identifiable {
     var stepsTotal: Int
     /// 1 to 5, when the member said it.
     var effort: Int?
+    /// What was done of each step. Absent from the runs kept before it.
+    var steps: [TrainingRunStep]?
+}
+
+struct TrainingRunStep: Codable, Equatable {
+    var name: String
+    var goal: StepGoal
+    var sets: Int
+    var setsDone: Int
 }
 
 struct TrainingRuns: Codable, Equatable {

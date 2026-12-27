@@ -75,6 +75,39 @@ import XCTest
         session.choose(minutes: 1); XCTAssertFalse(session.isDone, "« C’est fait. » is about the run before")
     }
 
+    // MARK: The sound
+
+    private final class Speaker: BreatheSpeaking {
+        var plays: [Double] = [], stops = 0
+        func play(_ wave: Data, from seconds: Double) { plays.append(seconds) }
+        func stop() { stops += 1 }
+    }
+
+    func testTheSoundIsOffAtFirstAndJoinsTheBreathUnderWay() async throws {
+        let suite = "breathe-sound-" + UUID().uuidString, defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var time = 100.0
+        let speaker = Speaker(), run = NSObject(), other = NSObject(), plan = BreathePlan(pattern: .box, minutes: 1)
+        let sound = BreatheSound(defaults: defaults, speaker: speaker, uptime: { time })
+        XCTAssertFalse(sound.isOn)
+        sound.follow(plan.beat(at: 0), of: run); XCTAssertTrue(speaker.plays.isEmpty)
+        time += 1; sound.toggle(); XCTAssertTrue(defaults.bool(forKey: BreatheSound.key))
+        for _ in 0..<200 where speaker.plays.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(speaker.plays.first ?? -1, 1, accuracy: 0.001)
+        sound.follow(plan.beat(at: 4.5), of: run); XCTAssertEqual(speaker.plays.count, 1, "a breath that is held is silent")
+        let before = speaker.stops
+        sound.stop(other); XCTAssertEqual(speaker.stops, before); sound.stop(run); XCTAssertEqual(speaker.stops, before + 1)
+        sound.toggle(); XCTAssertFalse(BreatheSound(defaults: defaults, speaker: speaker).isOn)
+    }
+
+    func testTheSoundLastsTheBreathAndStaysLow() {
+        for isOut in [false, true] {
+            let samples = BreatheSound.samples(.init(isOut: isOut, seconds: 4))
+            XCTAssertEqual(samples.count, 4 * BreatheSound.rate); XCTAssertEqual(samples.map(abs).max() ?? 0, 0.085, accuracy: 0.000_1)
+            XCTAssertLessThan(abs(samples.last ?? 1), 0.01, "it ends without a click")
+        }
+    }
+
     // MARK: The rules
 
     func testTheSentenceAndTheStateOfARule() {

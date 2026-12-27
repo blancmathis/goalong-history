@@ -51,7 +51,7 @@ import LocalHistoryCore
         book.workouts.contains { $0.id != id && $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
     }
 
-    static func weekday(_ date: Date, calendar: Calendar = .current) -> Int { (calendar.component(.weekday, from: date) + 5) % 7 + 1 }
+    nonisolated static func weekday(_ date: Date, calendar: Calendar = .current) -> Int { (calendar.component(.weekday, from: date) + 5) % 7 + 1 }
 
     func todaysWorkout(now: Date) -> Workout? { workout(weekday: Self.weekday(now)) }
     /// Planned today and not done: the dot of the menu.

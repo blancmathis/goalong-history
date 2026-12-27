@@ -122,6 +122,8 @@ struct GalleryImage {
         _ = JevSurveillanceStore.shared
         // Read by `BlocagesPageContent.init` and the menu bar panel: reads `GoalongDefaults.standard` once (T-050 B2).
         _ = PreparedSessionStore.shared
+        // The sound button of Respirer: reads `GoalongDefaults.standard` once (T-portage D3).
+        _ = BreatheSound.shared
         _ = EnvironmentValues().goalongDefaults
     }
 

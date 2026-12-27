@@ -110,6 +110,24 @@ import XCTest
         XCTAssertTrue(next.lines.isEmpty && next.coffees.isEmpty); XCTAssertEqual(next.total, FoodValues()); XCTAssertFalse(next.lateCoffee)
     }
 
+    func testTheWorkoutToComeAsksForWhatIsMissing() throws {
+        func workout(_ name: String, metres: Int = 0) -> Workout { Workout(name: name, steps: [WorkoutStep(name: "a", sets: 1, goal: metres > 0 ? .metres(metres) : .seconds(60), restSeconds: 0)]) }
+        let run = workout("Course 8 km"), empty = FoodDay(FoodDocument(), now: at(16), calendar: calendar)
+        func advice(_ days: [Int: Workout], _ targets: FoodTargets = FoodTargets()) -> String? {
+            FoodAdvice(empty, targets: targets, now: at(16), calendar: calendar, planned: { days[$0] })?.text
+        }
+        var targets = FoodTargets(); targets.protein = 120
+        XCTAssertNil(advice([:])); XCTAssertNil(advice([5: run]), "today is under way"); XCTAssertNil(advice([6: workout("Renfo")])); XCTAssertNil(advice([1: run]))
+        XCTAssertEqual(advice([6: run]), "Course 8 km demain. Mange des glucides ce soir.", "without a figure of the person, no figure")
+        XCTAssertEqual(advice([6: run], targets), "Course 8 km demain. Il te manque environ 120 g de protéines aujourd’hui, puis des glucides ce soir.")
+        XCTAssertEqual(advice([7: workout("Vallée", metres: 6_000)]), "Vallée dimanche. Mange des glucides demain soir.")
+        // Closed once, it does not come back; a file of before still reads.
+        let place = try folder(), journal = FoodJournal(folder: place)
+        let shown = try XCTUnwrap(FoodAdvice(empty, targets: targets, now: at(16), calendar: calendar, planned: { $0 == 6 ? run : nil }))
+        XCTAssertNil(journal.document.closedAdvice); journal.close(shown)
+        XCTAssertEqual(FoodJournal(folder: place).document.closedAdvice, shown.id)
+    }
+
     func testTheJournalKeepsWhatWasWritten() throws {
         let place = try folder(), journal = FoodJournal(folder: place)
         XCTAssertFalse(FileManager.default.fileExists(atPath: place.appendingPathComponent("journal.json").path), "reading writes nothing")

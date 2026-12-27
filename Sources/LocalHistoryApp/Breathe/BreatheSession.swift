@@ -2,7 +2,7 @@
 import Foundation
 
 /// One run of « Respirer », on the page or opened by a rule. Its time is the Mac's running time: a change of the clock
-/// changes nothing. It writes nothing and makes no sound.
+/// changes nothing. It writes nothing. Its sound is off until the person turns it on.
 @MainActor final class BreatheSession: ObservableObject {
     @Published private(set) var plan: BreathePlan
     @Published private(set) var isRunning = false
@@ -17,10 +17,14 @@ import Foundation
     private var startedAt: TimeInterval = 0
     private var stopped: (frame: BreatheFrame, at: TimeInterval)?
     private var timer: Timer?
+    private var cue: Timer?
+    private let sound: BreatheSound?
 
     init(plan: BreathePlan = BreathePlan(pattern: .calm, minutes: 1), runsTimers: Bool = true,
-         uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+         sound: BreatheSound? = nil, uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         (self.plan, self.runsTimers, self.uptime) = (plan, runsTimers, uptime)
+        // A frozen run (gallery, tests) stays silent.
+        self.sound = sound ?? (runsTimers ? .shared : nil)
     }
 
     /// Seconds since the start of the run.
@@ -41,6 +45,7 @@ import Foundation
         startedAt = uptime(); stopped = nil
         isDone = false; isRunning = true; moves = true
         wait(plan.total) { [weak self] in self?.finish() }
+        speak()
     }
 
     func stop() { end(done: false) }
@@ -54,6 +59,7 @@ import Foundation
         guard isRunning else { return }
         stopped = (frame(still: false), uptime())
         isRunning = false; isDone = done
+        cue?.invalidate(); cue = nil; sound?.stop(self)
         wait(Self.blend) { [weak self] in self?.moves = false; self?.stopped = nil }
     }
 
@@ -65,6 +71,17 @@ import Foundation
         }
         guard !still, let stopped else { return .rest }
         return BreatheFrame.rest.blended(from: stopped.frame, (uptime() - stopped.at) / Self.blend)
+    }
+
+    /// Each step says itself, with the page in view or not.
+    func speak() {
+        cue?.invalidate(); cue = nil
+        guard let sound, let beat, !beat.ended else { return }
+        sound.follow(beat, of: self)
+        guard runsTimers else { return }
+        let timer = Timer(timeInterval: max(0.02, beat.duration - beat.elapsed + 0.01), repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.speak() } }
+        RunLoop.main.add(timer, forMode: .common)
+        cue = timer
     }
 
     private func wait(_ seconds: Double, then action: @escaping @MainActor () -> Void) {
