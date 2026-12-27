@@ -140,6 +140,8 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         guard let current else { throw GoalongFocusError.locked }
         let next = plain.command == "block-list delete" ? nil : Self.envelopeList(plain.body)
         var prompt = Self.prompt(current: current, next: next, keys: keys, profileName: controller.passwordProfileName)
+        let others = next.map { BlockListGroup.carried($0, lists: controller.lists) } ?? []
+        if !others.isEmpty { prompt.lines.append("Change aussi, pour la même règle : \(BlockRule.joined(others.map { "« \($0.name) »" }))") }
         if let requester { prompt.requester = requester }
         let ask = Pending(id: UUID(), request: plain, controller: controller, prompt: prompt, deadline: now + Double(timeout), now: now, onEnd: onEnd)
         pending = ask; shown.append(now)
@@ -325,7 +327,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         return lines
     }
     private static let labels = ["reason": "raison", "triggers": "déclencheurs", "earn": "pauses gagnées",
-                                 "breaks": "pauses", "softLimit": "limite souple", "program": "verrou du programme"]
+                                 "breaks": "pauses", "softLimit": "limite souple", "group": "règle commune", "program": "verrou du programme"]
     /// Settings without a line of their own above.
     private static let explicitKeys: Set<String> = ["id", "name", "sites", "apps", "exceptions", "keywords", "quotaMinutesPerDay", "mode",
                                                     "action", "cover", "slowDownSeconds", "continueMinutes"]

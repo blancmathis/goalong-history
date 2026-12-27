@@ -281,8 +281,12 @@ public enum GoalongFocusCLI {
         guard data.count <= maximumInputBytes,
               let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(object.keys) == ["list"], let list = object["list"] as? [String: Any],
-              Set(list.keys).isSubset(of: ["id", "name", "mode", "sites", "exceptions", "keywords", "reason", "triggers", "earn", "apps", "program", "quotaMinutesPerDay", "breaks", "action", "cover", "slowDownSeconds", "continueMinutes", "softLimit", "openActions"]),
+              Set(list.keys).isSubset(of: ["id", "name", "mode", "sites", "exceptions", "keywords", "reason", "triggers", "earn", "apps", "program", "quotaMinutesPerDay", "breaks", "action", "cover", "slowDownSeconds", "continueMinutes", "softLimit", "openActions", "group"]),
               (list["id"] as? String).flatMap(UUID.init(uuidString:)) != nil else { throw GoalongFocusError.invalidArgument }
+        // The rule the list is a limit of (T-portage F2): an identifier, or null for a list of its own.
+        if let group = list["group"], !(group is NSNull) {
+            guard (group as? String).flatMap(UUID.init(uuidString:)) != nil else { throw GoalongFocusError.invalidArgument }
+        }
         func rows(_ raw: Any?, keys: Set<String>, maximum: Int) throws {
             guard let raw, !(raw is NSNull) else { return }
             guard let values = raw as? [[String: Any]], values.count <= maximum,

@@ -12,6 +12,8 @@ import SwiftUI
         case live, preview
         /// The limits of one thing that several rules hold.
         case thing(BlocageThing)
+        /// One thing and its limits, in one window. Nil = a new rule.
+        case limits(BlocageThing?)
 
         var id: String {
             switch self {
@@ -20,6 +22,7 @@ import SwiftUI
             case .live: return "live"
             case .preview: return "preview"
             case .thing(let thing): return thing.id
+            case .limits(let thing): return "limits-\(thing?.id ?? "new")"
             }
         }
     }
@@ -132,6 +135,11 @@ import SwiftUI
             if let blocking {
                 BlocageThingSheet(thing: thing, blocking: blocking, now: now ?? GoalongToday.now, onRule: { sheet = .rule(.rule($0)) }) { sheet = nil }
             }
+        case .limits(let thing):
+            if let blocking {
+                BlocageLimitsSheet(blocking: blocking, thing: thing, now: now ?? GoalongToday.now, usage: todayUsage, onOther: { sheet = .rule(.new) },
+                                   onList: { sheet = .list($0) }) { sheet = nil }
+            }
         case .preview:
             let date = now ?? GoalongToday.now
             BlocageScreenPreview(rule: rules(blocking, braise, now: date).first { $0.runsNow && !$0.lists.isEmpty },
@@ -187,9 +195,9 @@ import SwiftUI
         let lists = blocking?.lists ?? []
         let hasPreview = BlocageScreenPreview.presentation(rule: nil, lists: lists, now: now) != nil
         return VStack(alignment: .leading, spacing: 12) {
-            header("Règles", action: "+ Nouvelle règle", id: "blocages-new-rule") { open(.rule(.new)) }
+            header("Règles", action: "+ Nouvelle règle", id: "blocages-new-rule") { open(.limits(nil)) }
                 // ⌘N only opens the sheet: nothing is written before « Enregistrer la règle ».
-                .background(Button("") { open(.rule(.new)) }.keyboardShortcut("n", modifiers: .command)
+                .background(Button("") { open(.limits(nil)) }.keyboardShortcut("n", modifiers: .command)
                     .opacity(0).accessibilityHidden(true).allowsHitTesting(false))
             if rules.isEmpty, live.isEmpty {
                 if blocking == nil {
@@ -226,6 +234,11 @@ import SwiftUI
                     }
                 }
                 .padding(.horizontal, 24).padding(.vertical, 4).homeCard(shadow: true)
+            }
+            if let blocking {
+                ForEach(Array(things.filter(\.canJoin).enumerated()), id: \.element.id) { index, thing in
+                    BlocageJoinLine(thing: thing, index: index) { refusal = thing.join(blocking) }
+                }
             }
             let hides = !rules.isEmpty || blocking?.activeBlocks.contains { $0.end > now } == true
             if hides || screens > 0 {
@@ -276,7 +289,8 @@ import SwiftUI
     }
 
     private func open(_ thing: BlocageThing) {
-        if thing.rules.count == 1, let rule = thing.rules.first { open(.rule(.rule(rule))) } else { open(.thing(thing)) }
+        if thing.editable != nil { open(.limits(thing)) }
+        else if thing.rules.count == 1, let rule = thing.rules.first { open(.rule(.rule(rule))) } else { open(.thing(thing)) }
     }
 
     /// The red screen or the surveillance of a rule. `whole` = the rule with its lists: its sheet shows everything.
@@ -302,14 +316,14 @@ import SwiftUI
     }
 
     private func listsSection(_ rules: [BlockRule], width: CGFloat, columns: Int, now: Date, blocking: BlockingController?) -> some View {
-        let lists = blocking?.lists ?? [], card = (width - CGFloat(columns - 1) * 14) / CGFloat(columns)
+        let lists = BlocageThings.cards(blocking?.lists ?? []), card = (width - CGFloat(columns - 1) * 14) / CGFloat(columns)
         return VStack(alignment: .leading, spacing: 12) {
             header("Listes", action: "+ Nouvelle liste", id: "blocking-new-list") { open(.list(nil)) }
             if let blocking {
                 if lists.isEmpty { Text("Aucune liste pour l’instant.").homeText(12, HomeTheme.muted).accessibilityIdentifier("blocage-no-list") }
                 ForEach(Array(stride(from: 0, to: lists.count, by: columns)), id: \.self) { first in
                     HStack(alignment: .top, spacing: 14) {
-                        ForEach(lists[first..<min(first + columns, lists.count)]) { list in
+                        ForEach(lists[first..<min(first + columns, lists.count)], id: \.[0].id) { list in
                             listCard(list, rules: rules, width: card, now: now, blocking: blocking)
                         }
                         Spacer(minLength: 0)
@@ -329,10 +343,18 @@ import SwiftUI
         }
     }
 
-    private func listCard(_ list: BlockList, rules: [BlockRule], width: CGFloat, now: Date, blocking: BlockingController) -> some View {
-        let locked = list.program.isLocked(at: now) || blocking.activeBlocks.contains { $0.lock == .locked && $0.listIDs.contains(list.id) }
-        return Button { sheet = .list(list.id) } label: {
-            BlocageListCard(list: list, uses: rules.filter { $0.lists.contains { $0.id == list.id } }.count, locked: locked, width: width)
+    /// The lists of one rule are one card: what they block is the same.
+    private func listCard(_ lists: [BlockList], rules: [BlockRule], width: CGFloat, now: Date, blocking: BlockingController) -> some View {
+        var list = lists.min { $0.name.count < $1.name.count } ?? lists[0]
+        list.name = BlocageThings.name(lists.map(\.name))
+        let shown = list, ids = Set(lists.map(\.id))
+        let locked = lists.contains { $0.program.isLocked(at: now) } || blocking.activeBlocks.contains { $0.lock == .locked && !ids.isDisjoint(with: $0.listIDs) }
+        return listCard(shown, ids: ids, locked: locked, rules: rules, width: width, blocking: blocking)
+    }
+
+    private func listCard(_ list: BlockList, ids: Set<UUID>, locked: Bool, rules: [BlockRule], width: CGFloat, blocking: BlockingController) -> some View {
+        Button { sheet = .list(list.id) } label: {
+            BlocageListCard(list: list, uses: BlocageThings.uses(ids, rules: rules, lists: blocking.lists), locked: locked, width: width)
         }
         .buttonStyle(HomeRowButtonStyle(radius: HomeTheme.cardRadius))
         .frame(width: max(0, width)).homeCard(shadow: true)

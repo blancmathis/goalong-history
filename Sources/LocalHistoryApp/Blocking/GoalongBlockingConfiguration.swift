@@ -66,6 +66,11 @@ import LocalHistoryQueryCLI
         // Remote configuration cannot borrow a prior UI password grant or open an authentication dialog: it uses its
         // own grant, passed here by `--password-stdin` only.
         var grant: RuleStopGrant?
+        // The other lists of the same rule this change writes too: each keeps its own refusals.
+        let carried = BlockListGroup.carried(value, lists: controller.lists)
+        for other in carried where controller.isStricterOnly(other.id) {
+            if case .refused = controller.editCheck(other) { throw GoalongFocusError.locked }
+        }
         if let current {
             let protectedList = controller.isStricterOnly(current.id)
             // A replacement UUID, or a moved original plus a replacement, can reset a pause pool.
@@ -75,11 +80,14 @@ import LocalHistoryQueryCLI
                 value.program.ranges.contains { $0.id == old.id && $0.weekdays == old.weekdays
                     && $0.startMinute == old.startMinute && $0.endMinute == old.endMinute }
             }
-            if let password, !protectedList, !geometryKept || controller.weakeningStop(value) != nil {
+            let own = !geometryKept || controller.ownWeakeningStop(value) != nil
+            let stops = (own ? [current] : []) + carried.filter { controller.ownWeakeningStop($0) != nil }.compactMap { controller.list($0.id) }
+            if let password, !protectedList, !stops.isEmpty {
                 // T-060: the page's stop for a list that does not run. Only a « Mot de passe » stop takes a password;
                 // the password of every « Mot de passe » range of the list is checked (several: each must pass).
-                guard controller.deletionStop(current.id) == .password, passwordAloneStops(current) else { throw GoalongFocusError.locked }
-                grant = try passwordGrant(password, keys: controller.deletionKeys(current.id), controller: controller, probe: probe)
+                guard stops.allSatisfy({ controller.deletionStop($0.id) == .password && passwordAloneStops($0) }) else { throw GoalongFocusError.locked }
+                grant = try passwordGrant(password, keys: stops.reduce(into: Set<UUID?>()) { $0.formUnion(controller.deletionKeys($1.id)) },
+                                          controller: controller, probe: probe)
             } else if !geometryKept { throw GoalongFocusError.locked }
         }
         // A weakening that needs a native stop remains a native user action without `--password-stdin`.

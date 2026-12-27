@@ -23,6 +23,9 @@ struct BlockList: Codable, Identifiable, Equatable, Hashable {
     var softLimit: BlockSoftLimit?
     /// T-063 point 2: buttons of the block screen (cover and site veil) that open an app or an address, on a click only.
     var openActions: [BlockOpenAction]?
+    /// T-portage F2: the lists of one rule with several limits carry the same value. Only the editors read it
+    /// (`BlockListGroup`): the engine blocks each list by itself, and a build without it does exactly the same.
+    var group: UUID?
     /// T-060 L1: `cover` lays a Goalong panel over the app (or a veil over the page) and never closes it.
     /// Strength: `slowDown < cover < block`; under a lock only a stronger action is accepted.
     enum Action: String, Codable { case block, slowDown, cover
@@ -57,7 +60,7 @@ struct BlockList: Codable, Identifiable, Equatable, Hashable {
 extension BlockList {
     private enum CodingKeys: String, CodingKey {
         case id, name, mode, sites, exceptions, keywords, reason, triggers, earn, apps, program
-        case quotaMinutesPerDay, breaks, action, slowDownSeconds, continueMinutes, cover, softLimit, openActions
+        case quotaMinutesPerDay, breaks, action, slowDownSeconds, continueMinutes, cover, softLimit, openActions, group
     }
 
     init(from decoder: Decoder) throws {
@@ -82,6 +85,8 @@ extension BlockList {
         // A button is never a protection: an unreadable one is dropped, never the whole file.
         openActions = (try? c.decodeIfPresent([BlockingLenient<BlockOpenAction>].self, forKey: .openActions))
             .flatMap { $0 }.map { $0.compactMap(\.value) }
+        // Like a button, never a protection: an unreadable one is dropped.
+        group = (try? c.decodeIfPresent(UUID.self, forKey: .group)).flatMap { $0 }
         if try c.decodeIfPresent(Bool.self, forKey: .cover) == true {
             // Only a block (or absent action) carries the flag; a slow-down list with it is not a document this code wrote.
             guard action == nil || action == .block || action == .cover else {
@@ -108,6 +113,7 @@ extension BlockList {
         try c.encodeIfPresent(slowDownSeconds, forKey: .slowDownSeconds); try c.encodeIfPresent(continueMinutes, forKey: .continueMinutes)
         try c.encodeIfPresent(softLimit, forKey: .softLimit)
         if let openActions, !openActions.isEmpty { try c.encode(openActions, forKey: .openActions) }
+        try c.encodeIfPresent(group, forKey: .group)
     }
 }
 

@@ -14,6 +14,19 @@ struct BlocageThing: Identifiable, Equatable {
 
     var name: String { names.joined(separator: ", ") }
     var runsNow: Bool { rules.contains(where: \.runsNow) }
+
+    /// Its lists, by what they block. More than one: the steps of a rule, in the order of their hours.
+    var steps: [[BlockList]] {
+        guard names.count == 1 else { return [lists] }
+        let parts = lists.reduce(into: [[BlockList]]()) { result, list in
+            if let index = result.firstIndex(where: { BlocageThings.Target($0[0]) == BlocageThings.Target(list) }) { result[index].append(list) }
+            else { result.append([list]) }
+        }
+        guard parts.count > 1 else { return parts }
+        // From noon: the evening comes before the night.
+        func start(_ part: [BlockList]) -> Int { part.flatMap(\.program.ranges).map { ($0.startMinute + 720) % 1_440 }.min() ?? 1_440 }
+        return parts.enumerated().sorted { (start($0.element), $0.offset) < (start($1.element), $1.offset) }.map(\.element)
+    }
 }
 
 enum BlocageThings {
@@ -44,19 +57,22 @@ enum BlocageThings {
     /// The things of the lists' rules, then what the rules hold besides the lists (red screen, surveillance). Pure.
     static func split(_ rules: [BlockRule], lists: [BlockList]) -> (things: [BlocageThing], rest: [BlockRule]) {
         let used = Set(rules.flatMap { $0.lists.map(\.id) })
-        var groups: [[BlockList]] = [], targets: [Target?] = []
+        var groups: [[BlockList]] = []
         for list in lists where used.contains(list.id) {
             let target = Target(list)
-            if let index = targets.indices.first(where: { target != nil && targets[$0] == target }) {
+            // The same content, or a step of the same rule (« Soir et nuit »).
+            if let index = groups.firstIndex(where: { $0.contains { (target != nil && Target($0) == target) || (list.group != nil && $0.group == list.group) } }) {
                 groups[index].append(list)
             } else {
-                groups.append([list]); targets.append(target)
+                groups.append([list])
             }
         }
         var things = groups.map { group -> BlocageThing in
             let ids = Set(group.map(\.id))
-            return BlocageThing(id: "thing-\(group[0].id.uuidString)", names: [name(group.map(\.name))], lists: group,
-                                rules: rules.compactMap { only($0, lists: ids) })
+            var thing = BlocageThing(id: "thing-\(group[0].id.uuidString)", names: [""], lists: group, rules: rules.compactMap { only($0, lists: ids) })
+            let steps = thing.steps
+            thing.names = [name(steps.count > 1 ? steps.map { name($0.map(\.name)) } : group.map(\.name))]
+            return thing
         }
         var merged: [BlocageThing] = [], seen: [Same: Int] = [:]
         for thing in things {
@@ -84,6 +100,22 @@ enum BlocageThings {
         return (things, rest)
     }
 
+    /// The cards of « Listes »: the lists of one rule that block the same things are one card.
+    static func cards(_ lists: [BlockList]) -> [[BlockList]] {
+        var result: [[BlockList]] = []
+        for list in lists {
+            if let group = list.group, let target = Target(list),
+               let index = result.firstIndex(where: { $0[0].group == group && Target($0[0]) == target }) { result[index].append(list) }
+            else { result.append([list]) }
+        }
+        return result
+    }
+
+    /// How many lines of the page speak of these lists: a rule with several limits counts once.
+    static func uses(_ ids: Set<UUID>, rules: [BlockRule], lists: [BlockList]) -> Int {
+        split(rules, lists: lists).things.filter { $0.lists.contains { ids.contains($0.id) } }.count
+    }
+
     /// The part of a rule that speaks of `lists`. The writes of such a rule touch these lists only.
     static func only(_ rule: BlockRule, lists: Set<UUID>) -> BlockRule? {
         let parts = rule.lists.filter { lists.contains($0.id) }
@@ -101,7 +133,7 @@ enum BlocageThings {
         var limits: Set<Limit>
 
         init?(_ thing: BlocageThing) {
-            guard thing.lists.allSatisfy({ $0.quotaMinutesPerDay == nil && $0.mode != .allowOnly }) else { return nil }
+            guard thing.steps.count == 1, thing.lists.allSatisfy({ $0.quotaMinutesPerDay == nil && $0.mode != .allowOnly }) else { return nil }
             limits = Set(thing.rules.flatMap { rule in
                 rule.lists.map { part in
                     let list = thing.lists.first { $0.id == part.id }
@@ -133,10 +165,12 @@ enum BlocageThings {
 
 extension BlocageThing {
     /// « YouTube », « Travail seulement ».
-    var title: String { lists.allSatisfy { $0.mode == .allowOnly } ? "\(name) seulement" : name }
+    var title: String { steps.count == 1 && lists.allSatisfy { $0.mode == .allowOnly } ? "\(name) seulement" : name }
 
     /// « 1 h par jour · fermé 06:00–18:00 et 19:10–20:10 ».
     var limits: String {
+        let steps = steps
+        guard steps.count == 1 else { return steps.map(Self.step).joined(separator: " · ") }
         var parts: [String] = []
         func add(_ text: String) { if !parts.contains(text) { parts.append(text) } }
         for list in lists {
@@ -156,6 +190,17 @@ extension BlocageThing {
         }
         let text = parts.joined(separator: " · ")
         return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// « 21:30–23:00 : 4 autorisés, le reste fermé »: one step of a rule.
+    private static func step(_ lists: [BlockList]) -> String {
+        let hours = hours(lists.flatMap(\.program.ranges)), when = hours.isEmpty ? "Tout le temps" : hours
+        guard let list = lists.first else { return when }
+        let count = list.sites.count + list.apps.count + (list.keywords ?? []).count
+        if list.mode == .allowOnly { return "\(when) : \(FrenchCount.count(count, "autorisé", "autorisés")), le reste fermé" }
+        let quota = lists.compactMap(\.quotaMinutesPerDay).min().map { ", \(BlockingFormat.duration(minutes: $0)) par jour" } ?? ""
+        let open = (list.exceptions ?? []).count
+        return "\(when) : \(FrenchCount.count(count, "fermé", "fermés"))" + (open == 0 ? "" : " sauf \(FrenchCount.count(open, "exception", "exceptions"))") + quota
     }
 
     /// « 06:00–18:00 et 19:10–20:10 », « lun.–ven. 09:00–18:00, sam., dim. 10:00–12:00 ». Empty = all the time.
