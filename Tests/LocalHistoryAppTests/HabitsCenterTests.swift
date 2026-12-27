@@ -52,6 +52,17 @@ import XCTest
         XCTAssertEqual(center.digest.done, 0); XCTAssertTrue(self.center().book.ticks(id).isEmpty)
     }
 
+    func testAPlannedWorkoutTicksTheHabitOfItsName() {
+        let center = center(); _ = center.createSimple(name: "Haut du corps", moment: "")
+        let id = center.habits[0].id
+        HabitsCenter.gallery = center; defer { HabitsCenter.gallery = nil }
+        let done = TrainingLinks.shared.plannedWorkoutDone
+        done?("Jambes", now)
+        XCTAssertTrue(center.book.ticks(id).isEmpty, "another name ticks nothing")
+        done?("haut du corps", now); done?("Haut du corps", now)
+        XCTAssertEqual(center.book.ticks(id), [today], "ticked once, never taken back")
+    }
+
     func testADeletedHabitComesBackWithItsDays() {
         let center = center()
         for name in ["A", "B", "C"] { _ = center.createSimple(name: name, moment: "") }

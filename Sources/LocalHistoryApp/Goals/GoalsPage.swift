@@ -5,6 +5,8 @@ import SwiftUI
 /// « Objectifs »: every goal with what serves it, what Otto would put first, and the lists with a time a day.
 struct GoalsPage: View {
     let model: DashboardViewModel
+    /// Calendrier: opens a new slot with this name. Nil: Otto's line has no « Prévoir ».
+    private let plan: ((_ title: String) -> Void)?
     @ObservedObject private var navigationStore: DashboardNavigation
     @ObservedObject private var runtimeStore: DashboardRuntimeState
     @ObservedObject private var center: GoalsCenter
@@ -24,8 +26,9 @@ struct GoalsPage: View {
     static var galleryOpens: ((GoalsCenter) -> UUID?)?
     #endif
 
-    init(model: DashboardViewModel) {
+    init(model: DashboardViewModel, plan: ((_ title: String) -> Void)? = nil) {
         self.model = model
+        self.plan = plan
         _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
         _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
         let center = GoalsCenter.current
@@ -148,7 +151,7 @@ struct GoalsPage: View {
                 }
             }
             Spacer(minLength: 0)
-            if let plan = GoalsLinks.plan {
+            if let plan {
                 Button("Prévoir") { plan(goal.title) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("goals-plan")
             }
             Button("Pas maintenant") { center.quiet() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("goals-quiet")

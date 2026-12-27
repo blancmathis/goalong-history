@@ -58,6 +58,17 @@ import XCTest
         XCTAssertNil(model.done)
     }
 
+    func testAGoalOpensTheEditorWithItsName() async throws {
+        CalendarModel.wanted = "Lancer la v2"
+        let model = await page()
+        model.addWanted()
+        for _ in 0..<200 where model.draft == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(model.panel, .editor); XCTAssertEqual(model.draft?.title, "Lancer la v2"); XCTAssertEqual(model.draft?.isNew, true)
+        XCTAssertNil(CalendarModel.wanted)
+        model.close(); model.addWanted()
+        XCTAssertNil(model.panel, "asked once, opened once")
+    }
+
     func testATakenHourIsRefusedAndTheNextFreeOneIsOffered() async throws {
         backend.events = [.init(id: "e", start: at(10, day: 1), end: at(11, 20, day: 1), allDay: false, availability: EKEventAvailability.busy.rawValue,
                                 title: "Atelier", calendarName: "Travail", attendeeCount: 0)]

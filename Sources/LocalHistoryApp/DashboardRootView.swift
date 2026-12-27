@@ -135,7 +135,7 @@
             case .habits:
                 HabitsPage(model: model)
             case .goals:
-                GoalsPage(model: model)
+                GoalsPage(model: model, plan: { [weak model] in CalendarModel.wanted = $0; model?.selectSection(.calendar) })
             case .calendar:
                 CalendarPage(model: model, links: .pages { [weak model] in model?.selectSection($0) })
             case .sources:

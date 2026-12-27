@@ -102,6 +102,8 @@ enum CalendarRefusal: Equatable {
     @Published private(set) var drag: Drag?
     /// Grows when something outside asks for another read.
     @Published private(set) var revision = 0
+    /// « Prévoir » of another page: the name of the block to add when the calendar shows.
+    static var wanted: String?
     /// Reads under way (the gallery waits for them).
     private(set) static var inFlight = 0
     /// The pointer is on the line « Annuler »: it stays.
@@ -342,12 +344,18 @@ enum CalendarRefusal: Equatable {
         if panel == .editor { close(); return }
         planning { [weak self] in Task { await self?.addAtFirstFree() } }
     }
-    func addAtFirstFree() async {
+    /// Another page asked for a block: the editor opens with its name.
+    func addWanted() {
+        guard let title = Self.wanted else { return }
+        Self.wanted = nil
+        planning { [weak self] in Task { await self?.addAtFirstFree(title: String(title.prefix(70))) } }
+    }
+    func addAtFirstFree(title: String = "") async {
         let from = span == .day ? start : now.date
         let found = await firstFree(length: 60, days: 14, startingOn: from, hours: 9...20)
         let fallback = (date: CalendarLayout.add(1, to: now.date, calendar), start: 9 * 60)
         let place = found ?? fallback
-        edit(CalendarDraft(date: place.date, start: place.start, end: place.start + 60))
+        edit(CalendarDraft(title: title, date: place.date, start: place.start, end: place.start + 60))
     }
     func modify(_ block: CalendarBlock) {
         guard block.kind != .agenda, let slot = block.slot else { return }

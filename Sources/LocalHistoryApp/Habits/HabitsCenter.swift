@@ -129,6 +129,14 @@ import LocalHistoryCore
         change { $0.set(id, on: today, done: !$0.ticks(id).contains(today)) }
     }
 
+    /// Another page saw it done: ticks the simple habit of this name on that day. Never takes a tick back.
+    func tick(name: String, on date: Date) {
+        let day = HabitDay(date)
+        guard let habit = habits.first(where: { $0.kind == .simple && $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }),
+              !book.ticks(habit.id).contains(day) else { return }
+        change { $0.set(habit.id, on: day, done: true) }
+    }
+
     func delete(_ id: UUID) {
         guard let index = habits.firstIndex(where: { $0.id == id }) else { return }
         let habit = habits[index], checks = book.checks[id.uuidString]

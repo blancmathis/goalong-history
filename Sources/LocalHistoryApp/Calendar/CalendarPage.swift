@@ -45,7 +45,10 @@ struct CalendarPage: View {
         .taskWhenShown(id: request) {
             guard request.visible else { return }
             await calendar.load()
-            if !Task.isCancelled { GoalongSwitchTiming.end(DashboardSection.calendar.rawValue, stage: "data", last: true) }
+            if !Task.isCancelled {
+                GoalongSwitchTiming.end(DashboardSection.calendar.rawValue, stage: "data", last: true)
+                calendar.addWanted()
+            }
         }
         .onChange(of: calendar.span) { _ in slide(1) }
         .onChange(of: calendar.start) { [start = calendar.start] next in slide(next > start ? 1 : -1) }
