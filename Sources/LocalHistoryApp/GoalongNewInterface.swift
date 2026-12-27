@@ -81,7 +81,7 @@ extension DashboardSection {
     /// The pages the old interface does not have: their place there is Activité.
     var isNewInterfaceOnly: Bool {
         switch self {
-        case .home, .calendar, .goals, .habits, .practices, .sources: return true
+        case .home, .calendar, .goals, .habits, .training, .practices, .breathe, .food, .sources: return true
         default: return false
         }
     }

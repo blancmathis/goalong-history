@@ -44,10 +44,6 @@ import SwiftUI
             SettingsSheetFrame(title: SettingsRow.exclusions.title, width: 620, maxHeight: maxHeight, onClose: onClose) {
                 GoalongApplicationsSettings(model: model).disabled(locked)
             }
-        case .sources:
-            SettingsSheetFrame(title: SettingsRow.sources.title, width: 560, maxHeight: maxHeight, onClose: onClose) {
-                SettingsSourcesForm(model: model, leave: leave).disabled(locked)
-            }
         case .details:
             SettingsSheetFrame(title: SettingsRow.details.title, width: 520, maxHeight: maxHeight, onClose: onClose) { SettingsDetailsForm(model: model).disabled(locked) }
         case .privacy:
@@ -197,49 +193,6 @@ struct SettingsSheetCross: ViewModifier {
                 BlocageHelp("Pour arrêter seulement les rappels, décoche « Surveillance » dans la règle ou la séance : l’historique continue.")
                 BlocageHelp("Apple et les autres apps gardent leur propre historique, que Goalong peut relire après la reprise. Un envoi déjà commencé peut aboutir.")
             }
-        }
-    }
-}
-
-// MARK: Sources
-
-@MainActor struct SettingsSourcesForm: View {
-    let model: DashboardViewModel
-    let leave: (@escaping () -> Void) -> Void
-    @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
-    @StateObject private var system = GoalongSystemSourcesModel()
-    @State private var projects = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            source(.appleScreenTime, "Temps d’écran Apple", "Les totaux de ce Mac et de tes autres appareils Apple.", first: true,
-                   link: SettingsLink("Ouvrir →", id: "settings-open-screen-time") { leave { model.selectSection(.screenTime) } })
-            source(.aiConversations, "Conversations avec tes agents", "Celles gardées sur ce Mac, dans les dossiers que tu choisis.",
-                   link: SettingsLink("Voir les conversations et leurs dossiers →", id: "settings-open-conversations") { leave { model.selectSection(.agentActivity) } })
-            source(.developerActivity, "Activité de développement", "Nombre de validations Git et de fichiers modifiés. Ni code, ni messages.",
-                   link: consents.isEnabled(.developerActivity) ? SettingsLink("Choisir les projets…", id: "settings-developer-projects") { projects = true } : nil)
-            source(.calendar, "Agenda et rappels", "Pour comparer le prévu et le fait. Rien n’est modifié.", warning: calendarWarning,
-                   link: calendarWarning == nil ? nil : SettingsLink(denied ? "Ouvrir Réglages Système…" : "Autoriser l’accès…", id: "settings-calendar-access") {
-                       if denied { GoalongCalendarSettings.open() } else { Task { await system.requestCalendarPermissions() } }
-                   })
-        }
-        .padding(.top, -14)
-        // macOS asks once, right after the choice; a refusal is then changed only in System Settings.
-        .onChange(of: consents.isEnabled(.calendar)) { enabled in if enabled { Task { await system.requestCalendarPermissions() } } }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in system.objectWillChange.send() }
-        .sheet(isPresented: $projects) { GoalongDeveloperProjectsSheet().goalongControls().goalongDismissOnOutsideClick() }
-    }
-
-    private var permissions: [GoalongSystemSourceStatus] { [system.calendarPermission, system.remindersPermission] }
-    private var denied: Bool { permissions.contains(.permissionDenied) }
-    private var calendarWarning: String? {
-        guard consents.isEnabled(.calendar), permissions.contains(where: { $0 != .ready }) else { return nil }
-        return denied ? "macOS refuse l’accès à l’agenda ou aux rappels." : "macOS doit encore donner l’accès à l’agenda et aux rappels."
-    }
-
-    private func source(_ capability: GoalongCapability, _ title: String, _ detail: String, warning: String? = nil, first: Bool = false, link: SettingsLink?) -> some View {
-        SettingsFoldLine(first: first) {
-            SourceActivationToggle(capability: capability) { SettingsRowText(title: title, detail: detail, warning: warning, links: link.map { [$0] } ?? []) }
         }
     }
 }

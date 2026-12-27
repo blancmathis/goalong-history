@@ -26,6 +26,7 @@ import SwiftUI
     let context: SettingsFoldContext
     @ObservedObject private var modules = GoalongModuleStore.shared
     @ObservedObject private var store = ExtraPageStore.shared
+    @ObservedObject private var breathe = BreatheRuntime.shared.store
 
     var body: some View {
         let filter = context.filter, pages = ExtraPage.all
@@ -55,6 +56,9 @@ import SwiftUI
 
     /// Out of the menu, « Écran » still opens from here: a rule that runs stays within reach.
     private func links(_ page: ExtraPage) -> [SettingsLink] {
+        if page.row == .breathe, !isInMenu(page), !breathe.rules.isEmpty {
+            return [SettingsLink("Ouvrir la page →", id: "settings-breathe-open") { context.model.selectSection(.breathe) }]
+        }
         guard page.row == .screen else { return [] }
         return [SettingsLink("Ouvrir la page →", id: "settings-screen-open") { context.model.selectSection(.braise) },
                 SettingsLink("Filtre et secours…", id: "settings-screen-safety") { context.sheet(.work(.redSafety)) }]

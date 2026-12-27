@@ -121,6 +121,7 @@ struct HomeSidebar: View {
         }
         .buttonStyle(HomeMenuButtonStyle(selected: selected, compact: compact))
         .help(section.homeMenuTooltip)
+        .modifier(TrainingMenuMark(section: section, compact: compact))
         .accessibilityIdentifier("home-menu-\(section.rawValue)")
         .accessibilityLabel([section.simpleTitle, pill].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -231,6 +232,9 @@ extension DashboardSection {
         case .ambiance: return HomeIcons.sounds
         case .braise: return HomeIcons.screen
         case .practices: return HomeIcons.practices
+        case .training: return HomeIcons.training
+        case .breathe: return HomeIcons.breathe
+        case .food: return HomeIcons.food
         case .settings: return HomeIcons.settings
         default: return HomeIcons.activity
         }

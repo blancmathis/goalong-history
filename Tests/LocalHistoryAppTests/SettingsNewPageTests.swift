@@ -24,10 +24,10 @@ import XCTest
         ("Fenêtres privées", ["navigation privée"], .privacy, "SettingsNewSheets", "capturePrivateBrowsing"),
         ("Valeurs des adresses", ["masquer valeurs"], .privacy, "SettingsNewSheets", "redactAllURLQueryValues"),
         ("Apps et sites exclus", ["exclure", "banque"], .exclusions, "SettingsNewSheets", "GoalongApplicationsSettings(model:"),
-        ("Temps d’écran Apple", ["temps d’écran"], .sources, "SettingsNewSheets", "source(.appleScreenTime"),
-        ("Conversations", ["conversations"], .sources, "SettingsNewSheets", "source(.aiConversations"),
-        ("Projets de développement", ["projets git"], .sources, "SettingsNewSheets", "GoalongDeveloperProjectsSheet()"),
-        ("Agenda et rappels", ["agenda", "calendrier"], .sources, "SettingsNewSheets", "source(.calendar"),
+        ("Temps d’écran Apple", ["temps d’écran"], .sources, "Sources/SourcesModel", "case .screenTime: return .appleScreenTime"),
+        ("Conversations", ["conversations"], .sources, "Sources/SourcesModel", "case .conversations: return .aiConversations"),
+        ("Projets de développement", ["projets git"], .sources, "Sources/SourcesPage", "GoalongDeveloperProjectsSheet()"),
+        ("Agenda et rappels", ["agenda", "calendrier"], .sources, "Sources/SourcesPage", "system.requestCalendarPermissions()"),
         ("Site Goalong", ["site goalong", "envoi quotidien"], .together, "SettingsNewSheets", "GoalongWebsiteSettings(model:"),
         ("Partager un bilan relu", ["bilan relu"], .together, "SettingsNewSheets", "open(.shareReport)"),
         ("Demande du site", ["demande du site"], .together, "SettingsNewSheets", "open(.siteRequest)"),
@@ -37,8 +37,11 @@ import XCTest
         ("Définition du travail", ["définition", "classement"], .definition, "SettingsNewSheets", "GoalongWorkPage(model: model, placement: .settings)"),
         ("Comprendre mon travail", ["comprendre mon travail"], .definition, "SettingsNewSheets", "profileStudio.show"),
         ("Modules", ["modules"], .modules, "SettingsNewSheets", "GoalongModulesSettings("),
+        ("Entraînement", ["entraînement", "séance"], .training, "ExtraPages", "goalong.page.training"),
         ("Sons", ["sons", "musique"], .sounds, "SettingsNewRows", "modules.setEnabled(module, value)"),
         ("Bonnes pratiques", ["bonnes pratiques", "conseils"], .practices, "ExtraPages", "goalong.page.practices"),
+        ("Repas", ["repas", "calories"], .food, "ExtraPages", "goalong.page.food"),
+        ("Respirer", ["respirer", "respiration"], .breathe, "SettingsNewRows", "selectSection(.breathe)"),
         ("Consignes du bilan", ["consignes"], .guidance, "SettingsNewSheets", "SettingsGuidanceSheet("),
         ("Animations", ["animations"], .motion, "SettingsNewRows", "settings-animations"),
         ("Nouvelle interface", ["nouvelle interface", "ancienne interface"], .newInterface, "SettingsNewRows", "GoalongNewInterface.follow"),
@@ -105,11 +108,11 @@ import XCTest
         XCTAssertEqual(Set(ExtraPage.all.map(\.section)).count, ExtraPage.all.count)
         for page in ExtraPage.all { XCTAssertFalse(page.title.isEmpty || page.text.isEmpty || page.words.isEmpty, page.id) }
         let all = ExtraPage.all.map(\.section)
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance])[1], all)
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance], choices: ["goalong.page.screen": false])[1], [.ambiance, .practices])
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false, "goalong.page.practices": false]),
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance], choices: ["goalong.page.breathe": true, "goalong.page.food": true])[1], all)
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance], choices: ["goalong.page.screen": false])[1], [.training, .ambiance, .practices])
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.training": false, "goalong.page.screen": false, "goalong.page.practices": false]),
                        [[.home, .calendar, .goals, .habits, .blocking, .history], [.sources]], "no empty group")
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false], showing: .braise)[1], [.braise, .practices], "the open page stays")
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.screen": false], showing: .braise)[1], [.training, .braise, .practices], "the open page stays")
     }
 
     func testTakingEcranOutOfTheMenuWritesItsChoiceAlone() throws {
@@ -264,7 +267,7 @@ import XCTest
                      "ChatGPT/ChatGPTAccountConnectionCard", "Concentration/ConcentrationPage", "Concentration/ConcentrationDayView", "Concentration/ConcentrationCommitmentViews", "GoalongAnalysisSelectionSheet",
                      "GoalongApplicationsSettings", "GoalongChatGPTSettings", "GoalongHealthImportSheet", "GoalongModulesSettings", "GoalongRetentionSheet", "GoalongSiteAnalysisSheet", "GoalongWebsiteConnectionCard",
                      "GoalongWebsiteSettings", "GoalongWorkPage", "HistoryRetentionSettings", "JevMonitoringPage", "PermissionExperience", "RecordingChoicesView", "SourceActivation", "SupportDiagnosticsView", "SupportRequest",
-                     "VisibleContextControl", "Screen/ScreenPage", "Screen/ScreenRules", "Screen/ScreenRuleSheet", "ExtraPages", "SettingsKit", "SettingsNewModel", "SettingsNewPage", "SettingsNewRows", "SettingsNewSheets", "SettingsWorkFold"]
+                     "VisibleContextControl", "Screen/ScreenPage", "Screen/ScreenRules", "Screen/ScreenRuleSheet", "ExtraPages", "Breathe/BreathePage", "Breathe/BreathePattern", "Breathe/BreatheRules", "Breathe/BreatheRuleSheet", "Food/FoodJournal", "Food/FoodPage", "Food/FoodReading", "Food/FoodTargetsSheet", "SettingsKit", "SettingsNewModel", "SettingsNewPage", "SettingsNewRows", "SettingsNewSheets", "SettingsWorkFold"]
         let literal = try NSRegularExpression(pattern: #"(tu\((?:[^()]|\([^()]*\))*\) \{ |tu\()?"((?:[^"\\\n]|\\\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\\.)*)""#)
         let old = try NSRegularExpression(pattern: #"\b(?:[Vv]ous|[Vv]otre|[Vv]os|(?!(?:[Cc]hez|[Aa]ssez|[Rr]endez)\b)\p{L}{2,}ez)\b|Difficile"#)
         func has(_ text: String) -> Bool { old.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }

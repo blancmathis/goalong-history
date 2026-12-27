@@ -45,7 +45,7 @@ import Foundation
         case .goals: return link("Ouvrir mes objectifs", links.openGoals)
         case .food: return link("Ouvrir Repas", links.openFood)
         case .breathing: return link("Commencer par une respiration", links.openBreathing)
-        case .training: return nil
+        case .training: return section("Ouvrir Entraînement", .training)
         }
     }
 }

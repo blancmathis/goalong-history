@@ -27,7 +27,7 @@ enum SettingsFold: String, CaseIterable, Identifiable {
 /// them all, so the search finds each of them.
 enum SettingsRow: String, CaseIterable {
     case appearance
-    case sounds, screen, practices
+    case training, food, breathe, sounds, screen, practices
     case recording, typing, windowTitles, browserURLs, exclusions, idle, sources, details, privacy
     case together, chatGPT, jev
     case definition, start, plan, commitments, past, surveillance, words, level, browsers, passwords, redSafety, modules
@@ -198,7 +198,7 @@ struct SettingsFilter: Equatable {
 
 /// The sheets of the page.
 enum SettingsSheet: Identifiable, Equatable {
-    case pause, exclusions, sources, details, privacy
+    case pause, exclusions, details, privacy
     case together, chatGPT, analysis(tab: Int), shareReport, siteRequest
     case definition, modules, work(SettingsWorkPart)
     case guidance

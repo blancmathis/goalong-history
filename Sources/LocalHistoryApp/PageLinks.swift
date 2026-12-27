@@ -12,6 +12,8 @@ extension PracticesLinks {
         links.showHabit = { _ in select(.habits) }
         links.openHabits = { select(.habits) }
         links.openGoals = { GoalsCenter.current.open(nil); select(.goals) }
+        links.openFood = { select(.food) }
+        links.openBreathing = { select(.breathe) }
         return links
     }
 }
