@@ -13,6 +13,8 @@ struct HomePage: View {
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @ObservedObject private var habits = HabitsCenter.current
     @ObservedObject private var goals = GoalsCenter.current
+    @ObservedObject private var notes = QuickNotes.current
+    @ObservedObject private var questions = OttoQuestions.current
     @State private var scoreIsOpen = false
     @StateObject private var home: HomeModel
     @StateObject private var workStates = GoalongWorkStateModel()
@@ -55,6 +57,7 @@ struct HomePage: View {
         }
         .sheet(isPresented: $classifying) { GoalongWorkClarifySheet(states: workStates).goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
+        .sheet(isPresented: $notes.sheetIsOpen) { QuickNotesSheet(notes: notes, plan: home.plan) { notes.sheetIsOpen = false }.goalongControls() }
         .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
         .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh() }
         .taskWhenShown(id: request) {
@@ -92,7 +95,8 @@ struct HomePage: View {
             habits.refresh()
             revision += 1
         }
-        .onDisappear { classifying = false; scoreIsOpen = false }
+        .onChange(of: notes.document) { _ in home.tick() }
+        .onDisappear { classifying = false; scoreIsOpen = false; notes.sheetIsOpen = false }
     }
 
     private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); revision += 1 }
@@ -107,7 +111,9 @@ struct HomePage: View {
     private func content(_ layout: HomeLayout) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             header
-            if let summary = home.summary, let seconds = summary.toClassify, home.today?.sessionRuns != true, !home.paused {
+            if asks {
+                HomeOttoQuestion(center: questions, onYes: home.answerYes, onNo: home.answerNo, onUndo: home.undoAnswer)
+            } else if let summary = home.summary, let seconds = summary.toClassify, home.today?.sessionRuns != true, !home.paused {
                 HomeOttoLine(seconds: seconds, total: summary.parts.total, period: summary.period,
                              isReady: workStates.snapshot != nil, onClassify: classify)
             }
@@ -120,8 +126,13 @@ struct HomePage: View {
                               onPlan: { home.openPlan(); model.selectSection(.concentration) },
                               onTomorrow: { model.openWorkFold(.plan) },
                               onBlocks: { model.selectSection(.blocking) },
+                              controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
+                              onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession, notes: notes,
                               pills: habitPills(layout))
-            } else if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
+            } else {
+                if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
+                HomeNoteBar(notes: notes)
+            }
             if !goals.rules.tops.isEmpty {
                 HomeGoalsCard(center: goals, period: period, limits: home.limits, limitColumns: layout.limitColumns,
                               onOpen: { goals.open($0); model.selectSection(.goals) }, onLimits: { model.selectSection(.blocking) })
@@ -136,6 +147,8 @@ struct HomePage: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// One thing at a time: his question first, the time to classify when he has none.
+    private var asks: Bool { HomeOttoQuestion.hasSomething(questions) && home.today?.sessionRuns != true && !home.paused && !isPausedByHand }
     private var isRecordingChosen: Bool { consents.isEnabled(.localComputerHistory) }
     private var isPausedByHand: Bool {
         isRecordingChosen && [.paused, .suppressed(.manualPause)].contains(runtimeStore.runtime.state)

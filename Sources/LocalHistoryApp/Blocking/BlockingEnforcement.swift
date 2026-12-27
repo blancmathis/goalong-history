@@ -127,6 +127,8 @@ enum BlockingAppQuit {
     var siteActionStillRequired: ((BlockingObservation) -> Bool)?
     var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)?
     private var codePanel: NSPanel?
+    /// « Noter pour ce soir » over a blocked site.
+    private var notePanel: NSPanel?
     var siteActionDeadline: ((BlockingObservation) -> Date?)?
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)?
     private(set) var appNoticeFeedback: BlockingListFeedback?
@@ -391,6 +393,20 @@ enum BlockingAppQuit {
         NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
     }
     private func closeCodePanel() { codePanel?.close(); codePanel = nil }
+    /// The veil never takes the keyboard: like the code, the note has its own small panel, on this click only.
+    private func showNotePanel() {
+        closeNotePanel()
+        let size = CGSize(width: 460, height: 210), anchor = veil?.frame ?? NSScreen.main?.frame ?? .zero
+        let frame = CGRect(x: anchor.midX - size.width / 2, y: anchor.midY - size.height / 2, width: size.width, height: size.height)
+        let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        configure(panel); panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
+        panel.contentView = host(BlockingNotePanelView(notes: .current) { [weak self] in self?.closeNotePanel() }, frame: frame)
+        panel.setFrame(frame, display: true)
+        notePanel = panel
+        NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
+    }
+    private func closeNotePanel() { notePanel?.close(); notePanel = nil }
     private func returnFromCover() {
         guard let back = coverReturn else { return }
         // Activation only, never a launch (privacy audit: one reviewed launcher in this file).
@@ -452,7 +468,8 @@ enum BlockingAppQuit {
             let offer = presentation.screen
             let content = AnyView(BlockedSiteVeil(presentation: presentation, onBreak: onBreak, onGrace: onGrace,
                                                   onOpen: { [weak self] in self?.openFromBlockScreen($0) },
-                                                  onCode: { [weak self] in self?.showCodePanel(offer) })
+                                                  onCode: { [weak self] in self?.showCodePanel(offer) },
+                                                  onNote: { [weak self] in self?.showNotePanel() })
                 .tint(LHTheme.accent).goalongControls())
             if let veilHost { veilHost.rootView = content } else {
                 let host = NSHostingView(rootView: content)
@@ -481,7 +498,7 @@ enum BlockingAppQuit {
                 context.duration = GoalongMotionPreference.reduced() ? 0 : 0.2; panel?.animator().alphaValue = 0
             } completionHandler: { panel?.close() }
             self.veil = nil; self.veilHost = nil; self.veilPresentation = nil; self.veilTarget = nil; self.veilClear = nil
-            self.closeCodePanel()
+            self.closeCodePanel(); self.closeNotePanel()
         }
         veilClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }

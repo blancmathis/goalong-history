@@ -5,7 +5,7 @@ import LocalHistoryCore
 import SwiftUI
 
 /// The rooms of the panel in the new interface (T-portage C7): the main one, and what a click opens in its place.
-enum MenuBarRoom: Equatable { case main, session, sounds, light, today }
+enum MenuBarRoom: Equatable { case main, session, sounds, light, today, note, ask }
 
 /// What the main room says when no session runs: one thing to do, and its button.
 struct MenuBarFace: Equatable {
@@ -90,6 +90,7 @@ extension MenuBarPanelModel {
     // MARK: The running session
 
     func eyebrow(of run: FocusRun) -> String {
+        if case .lists(_, let until)? = sessionControls?.resting { return "En pause jusqu’à \(GoalongUIFormat.time(until))" }
         if let locked = run.lockedUntil { return "En séance jusqu’à \(GoalongUIFormat.time(locked))" }
         if run.phaseTitle.hasPrefix("Repos") { return run.phaseTitle }
         if run.cycle == nil, let left = run.remaining { return "En séance jusqu’à \(GoalongUIFormat.time(now.addingTimeInterval(left)))" }
@@ -150,6 +151,17 @@ extension MenuBarPanelModel {
         room = next
         if next == .light { refreshLight() }
     }
+
+    // MARK: Otto’s question
+
+    /// Silent while the recording is suspended: his hours would be wrong.
+    var question: OttoQuestion? {
+        guard focusRun == nil, case .active = tracking else { return nil }
+        return OttoQuestions.current.question
+    }
+    func answerNo() { OttoQuestions.current.no(notes: .current, now: now); leaveAsk() }
+    func undoAnswer() { OttoQuestions.current.undo(notes: .current, now: now); refreshAfterAnswer() }
+    private func leaveAsk() { if OttoQuestions.current.question == nil { show(.main) } }
 
     /// The panel opens on its main room, without motion.
     func resetRooms() {

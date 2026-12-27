@@ -198,6 +198,9 @@ import LocalHistoryCore
     @Published var slotHours: DateInterval?
     @Published var lamps: MenuBarLamps?
     @Published var updateReady: String?
+    /// Pause, « Continuer » and « + 15 min » of the running session (T-portage D2), and the answer to the last click.
+    @Published var sessionControls: FocusSessionControls?
+    @Published var sessionAnswer: FocusSessionAnswer?
     /// Wired by the app. Without them the panel shows no lamp for them and no update line.
     var light: (any MenuBarLightControlling)?
     var readyUpdate: @MainActor () -> String? = { nil }
@@ -430,12 +433,13 @@ import LocalHistoryCore
             : (observing && controller == nil) ? .app : nil
         guard let controller else {
             focusRun = nil; dayAction = nil; dayPlanSummary = nil; dayPlanEvening = false; waitingProcessCount = 0; reviewProcessCount = 0
-            slotHours = nil
+            slotHours = nil; refreshSessionControls(nil)
             syncReview(nil); return
         }
         controller.refresh()
         refreshDayAction(controller)
         syncReview(controller)
+        refreshSessionControls(controller)
         guard let session = controller.currentSession, let phase = controller.phase, phase.kind != .ended else {
             focusRun = nil; return
         }
@@ -548,6 +552,32 @@ import LocalHistoryCore
         }
         refreshFocus(); refreshBlocking()
     }
+
+    // MARK: The session's pause and « + 15 min » (T-portage D2), the question of Otto
+
+    private func refreshSessionControls(_ controller: ConcentrationController?) {
+        guard GoalongNewInterface.current else { return }
+        let next = FocusSessionControls.make(controller, blocking())
+        if sessionControls != next { sessionControls = next }
+        if let answer = sessionAnswer, !answer.holds(session: next?.session, now: clock()) { sessionAnswer = nil }
+        OttoQuestions.current.update(controller, notes: .current, now: clock())
+    }
+    func pauseSession() { control { FocusSessionControls.takePause($0, $1) } }
+    func resumeSession() { control { FocusSessionControls.resume($0, $1) } }
+    func extendFocus() { control { controller, _ in FocusSessionControls.extend(controller) } }
+    private func control(_ action: (ConcentrationController, BlockingController?) -> String?) {
+        guard modules.isEnabled(.concentration), let controller = concentration() else { return }
+        let session = controller.currentSession?.id
+        sessionAnswer = action(controller, blocking()).map { FocusSessionAnswer(text: $0, session: session, at: clock()) }
+        refreshFocus(); refreshBlocking()
+    }
+    func answerYes() {
+        OttoQuestions.current.yes(notes: .current, now: clock()) { openNotes() }
+        refreshFocus()
+    }
+    func refreshAfterAnswer() { refreshFocus() }
+    /// « Pour ce soir » opens over Accueil.
+    func openNotes() { QuickNotes.current.sheetIsOpen = true; onOpenSection(.home) }
 
     /// Follows the controller: the question shows while it is pending for the claimed session, and goes once it is
     /// answered, closed or replaced (also from the CLI or another panel).

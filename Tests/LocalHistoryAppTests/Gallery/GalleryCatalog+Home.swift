@@ -109,7 +109,8 @@ extension GalleryCatalog {
     enum State { case full, session, plain, long, empty, off }
     final class Clock { var now = GalleryClock.now }
 
-    static func make(_ state: State) throws -> HomeModel.Gallery {
+    static func make(_ state: State, start: ((ConcentrationController, BlockingController) throws -> Void)? = nil,
+                     prepare: ((ConcentrationController) throws -> Void)? = nil) throws -> HomeModel.Gallery {
         guard state != .off else { return HomeModel.Gallery() }
         let clock = Clock()
         let blocking = blocking(state)
@@ -132,9 +133,11 @@ extension GalleryCatalog {
         }
         if state == .session {
             clock.now = GalleryClock.at(9, 20)
+            if let start { try start(focus, blocking) }
             let slot = focus.plan.agenda!.slots.first { $0.itemID != nil }!
-            try focus.startAgendaSlot(slot.id)
+            if start == nil { try focus.startAgendaSlot(slot.id) }
         }
+        try prepare?(focus)
         clock.now = GalleryClock.now
         focus.refresh(); focus.dismissPanel()
         return HomeModel.Gallery(concentration: focus, blocking: blocking, store: store)

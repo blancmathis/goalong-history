@@ -19,7 +19,7 @@ import SwiftUI
         entries += practicesEntries
         entries += trainingEntries
         entries += breatheEntries + foodEntries
-        entries += menuBarNewEntries + blockingNewEntries
+        entries += menuBarNewEntries + blockingNewEntries + notesOttoEntries
         return entries + newLookEntries(of: entries)
     }
 

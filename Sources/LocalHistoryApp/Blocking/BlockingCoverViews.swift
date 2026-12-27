@@ -36,6 +36,8 @@ struct CoveredAppShield: View {
     /// Renders only: the code field already open.
     var startsWithCode = false
     @State var codeOpen = false
+    /// New interface: « Noter pour ce soir » (renders may open it).
+    @State var note = BlockingCoverNote.Step.closed
 
     nonisolated static var keptLine: String { tu("L’app reste ouverte : rien n’est fermé, votre travail est gardé.") }
     nonisolated static var switchLine: String { tu("Passez à une autre app avec ⌘⇥.") }

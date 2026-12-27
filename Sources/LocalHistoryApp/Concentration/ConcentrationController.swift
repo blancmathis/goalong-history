@@ -406,6 +406,32 @@ struct FocusPanel: Equatable {
         value.events.append(.init(kind: .skip, at: eventTime(value))); value.plannedEndAt = FocusPhases.plannedEnd(value)
         try persist(value); currentSession = value; refresh()
     }
+    /// « + 15 min »: only a session with an end, and only longer (T-portage D2).
+    func canExtend(minutes: Int = 15) -> Bool {
+        guard !storageFailed, minutes > 0, let session = currentSession, session.mode.kind == .free, let planned = session.mode.minutes,
+              planned + minutes <= 240 else { return false }
+        return FocusPhases.phase(session, at: clock()).isWork
+    }
+    /// The end of the session moves later, and its own block with it, whatever its lock. Its slot follows when the plan has room.
+    func extendSession(minutes: Int = 15) throws {
+        try admit(); refresh()
+        guard canExtend(minutes: minutes), let old = currentSession, let planned = old.mode.minutes else { throw FocusFailure.invalidArgument }
+        var value = old
+        value.mode.minutes = planned + minutes
+        value.plannedEndAt = FocusPhases.plannedEnd(value)
+        guard value.valid else { throw FocusFailure.invalidArgument }
+        try persist(value)
+        if let id = phaseBlockID, let b = blocking(), b.activeBlocks.contains(where: { $0.id == id }), !b.extendFocusBlock(id, minutes: minutes) {
+            try persist(old)
+            throw FocusFailure.storageFailed
+        }
+        currentSession = value
+        refresh()
+        // A fixed slot, or one held by the next fixed one, keeps its hours: the session is longer all the same.
+        if let item = value.planItemId, let slot = plan.agenda?.slots.first(where: { $0.itemID == item && $0.state == .active }), !slot.fixed {
+            try? shiftAgendaSlot(slot.id, minutes: minutes)
+        }
+    }
     /// `surveillanceConfirmed` = the caller passed the stop of the session's « Surveillance » (`JevStopGate`). Without
     /// it (the CLI, any other caller), a protected surveillance refuses the stop.
     func stopSession(outcome: FocusSession.Outcome? = nil, note: String? = nil, surveillanceConfirmed: Bool = false) throws {
@@ -1220,11 +1246,15 @@ extension ConcentrationController {
         try startSession(intent: item.title, mode: mode ?? FocusMode(minutes: nil), planItemId: id,
                          ambiance: SoundsWithSessions.isOn, planSlotId: slotID)
     }
-    func startAgendaSlot(_ id: UUID) throws {
+    /// `timed` (new interface): the session ends with its slot, so it has an end to show and to push back.
+    func startAgendaSlot(_ id: UUID, timed: Bool = false) throws {
         guard currentSession == nil else { throw FocusFailure.invalidArgument }
         let value = try preparedStart(id, in: plan)
         guard let slot = value.agenda?.slots.first(where: { $0.id == id }) else { throw FocusFailure.notFound }
-        if let itemID = slot.itemID { try startPlannedItem(itemID, slotID: id) }
+        if let itemID = slot.itemID {
+            let left = FocusDayPlanner.localMinute(at: clock(), timeZoneID: value.agenda?.timeZoneID ?? "").map { slot.endMinute - $0 } ?? 0
+            try startPlannedItem(itemID, mode: timed && (5...240).contains(left) ? FocusMode(minutes: left) : nil, slotID: id)
+        }
         else { try applyDayPlan(value, expectedRevision: plan.effectiveRevision, reason: "Créneau démarré") }
         dismissPanel()
     }

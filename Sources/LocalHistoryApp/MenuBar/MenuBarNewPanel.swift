@@ -43,6 +43,8 @@ struct MenuBarNewPanel: View {
                 case .sounds: MenuBarSoundsRoom(model: model)
                 case .light: MenuBarLightRoom(model: model)
                 case .today: MenuBarTodayRoom(model: model)
+                case .note: MenuBarNoteRoom(model: model, notes: .current)
+                case .ask: MenuBarAskRoom(model: model, center: .current)
                 }
             }
             .modifier(MenuBarTurn(from: model.turn))
@@ -212,6 +214,7 @@ struct MenuBarDoor: View {
 private struct MenuBarMainRoom: View {
     @ObservedObject var model: MenuBarPanelModel
     @ObservedObject var store: PreparedSessionStore
+    @ObservedObject private var questions = OttoQuestions.current
 
     private var hasPrepared: Bool { store.document.last != nil || !store.document.sessions.isEmpty }
 
@@ -226,6 +229,7 @@ private struct MenuBarMainRoom: View {
                 MenuBarProposal(face: face, model: model, hasPrepared: hasPrepared)
             }
             if let calm = model.calm { MenuBarCalmRow(calm: calm, perform: model.perform) }
+            if let question = model.question { MenuBarAskedRow(question: question) { model.show(.ask) } }
             if let line = model.inboxLine { MenuBarDoor(title: "En parallèle", detail: line, id: "menubar-process-inbox", action: model.openDayPlan) }
             if let item = model.runningPrepared { MenuBarDoor(title: item.title, detail: item.detail, id: "menubar-running-session") { model.show(.today) } }
             if model.ambianceEnabled { MenuBarSong(model: model) }
@@ -248,6 +252,8 @@ private struct MenuBarMainRoom: View {
         HStack(spacing: 4) {
             Text(text).homeText(13, HomeTheme.soft).monospacedDigit().lineLimit(1).accessibilityIdentifier("menubar-eyebrow")
             Spacer(minLength: 8)
+            Button { model.show(.note) } label: { HomeIcon(path: HomeIcons.pencil, size: 16) }
+                .buttonStyle(MenuBarRoundButtonStyle()).help("Note rapide").accessibilityLabel("Note rapide").accessibilityIdentifier("menubar-note")
             Button { model.menuOpen.toggle() } label: { HomeIcon(path: MenuBarIcons.more, size: 17, stroke: 2.6) }
                 .buttonStyle(MenuBarRoundButtonStyle(lit: model.menuOpen)).help("Plus").accessibilityLabel("Plus")
                 .accessibilityIdentifier("menubar-more").padding(.trailing, -8)
@@ -420,21 +426,55 @@ private struct MenuBarRunning: View {
                 .frame(height: 6).padding(.top, 26).accessibilityHidden(true)
                 .animation(reduceMotion ? nil : .linear(duration: 1), value: progress)
             }
+            buttons(model.sessionControls ?? FocusSessionControls())
+            if let answer = model.sessionAnswer {
+                Text(answer.text).homeText(13, HomeTheme.soft).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 14).accessibilityIdentifier("menubar-session-answer")
+            }
             if let line = run.lockedLine {
                 HStack(spacing: 7) {
                     HomeIcon(path: MenuBarIcons.lock, size: 14, stroke: 1.8)
                     Text(line)
                 }
-                .homeText(13, HomeTheme.soft).padding(.top, 24).accessibilityElement(children: .combine).accessibilityIdentifier("menubar-focus-locked")
-            } else {
-                Button("Terminer", action: model.stopFocus).buttonStyle(MenuBarBigButtonStyle(soft: true)).padding(.top, 26)
-                    .accessibilityIdentifier("menubar-stop")
+                .homeText(13, HomeTheme.soft).padding(.top, 20).accessibilityElement(children: .combine).accessibilityIdentifier("menubar-focus-locked")
             }
             if let line = model.cycleLine(of: run) {
                 Text(line).homeText(13, HomeTheme.soft).monospacedDigit().padding(.top, run.lockedLine == nil ? 16 : 8)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Two at most side by side, « + 15 min » under them. Locked: the pause of the engine and more time, never a stop.
+    @ViewBuilder private func buttons(_ controls: FocusSessionControls) -> some View {
+        let locked = run.lockedLine != nil
+        if controls.resting != nil || controls.pause != nil || !locked || controls.canExtend {
+            HStack(spacing: 8) {
+                if controls.resting != nil {
+                    if !locked { stop }
+                    Button("Continuer", action: model.resumeSession).buttonStyle(MenuBarBigButtonStyle()).keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("menubar-resume")
+                } else {
+                    if controls.pause != nil {
+                        Button(controls.pauseTitle, action: model.pauseSession).buttonStyle(MenuBarBigButtonStyle(soft: true)).help(controls.pauseHelp)
+                            .accessibilityHint(controls.pauseHelp).accessibilityIdentifier("menubar-pause")
+                    }
+                    if !locked { stop } else if controls.canExtend { more.buttonStyle(MenuBarBigButtonStyle(soft: true)) }
+                }
+            }
+            .padding(.top, 26)
+        }
+        if controls.resting == nil, !locked, controls.canExtend { more.buttonStyle(MenuBarHushButtonStyle()).padding(.top, 12) }
+        if case .lists? = controls.resting {
+            Text("La séance continue pendant la pause.").homeText(13, HomeTheme.soft).padding(.top, 14)
+        }
+    }
+    private var stop: some View {
+        Button("Terminer", action: model.stopFocus).buttonStyle(MenuBarBigButtonStyle(soft: true)).accessibilityIdentifier("menubar-stop")
+    }
+    private var more: some View {
+        Button("+ 15 min", action: model.extendFocus).help("La séance finit 15 minutes plus tard").accessibilityLabel("Prolonger de 15 minutes")
+            .accessibilityIdentifier("menubar-extend")
     }
 }
 
