@@ -1,4 +1,5 @@
 #if os(macOS)
+import GoalongGuardCore
 import XCTest
 @testable import LocalHistoryCore
 @testable import LocalHistoryApp
@@ -163,6 +164,82 @@ import XCTest
         json["timerPauses"] = "?"
         let read = try JSONDecoder().decode(BlockingDocument.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertNil(read.timerPauses); XCTAssertEqual(read.sessions, blocking.snapshot.sessions)
+    }
+
+    // MARK: Invariant 4: markers, seals and password passes
+
+    private final class Guard: GoalongGuardClienting {
+        var onChange: (() -> Void)?
+        var needsConsent = false, canRemove = true
+        func update(severeUntil: Date?) -> BlockingProtectionState.Component { severeUntil == nil ? .notInstalled : .running }
+        func removeService() {}
+    }
+    /// What the guard, the installers and uninstall.sh read next to `blocking.json`.
+    private struct Marks: Equatable { var locked: String?, guarded: GuardMarker, files: Set<String>, seal: Data? }
+
+    /// The two markers follow the end of the locked block by the same rule as before; no other file appears; `seals/` stays.
+    func testTheMarkersOnlyFollowTheBlockAndTheSealsStay() throws {
+        func run(_ stops: Bool?) throws -> [Marks] {
+            now = start
+            let root = URL(fileURLWithPath: "/private/tmp/e1-marks-" + UUID().uuidString), manager = FileManager.default
+            addTeardownBlock { try? manager.removeItem(at: root) }
+            let seal = root.appendingPathComponent("seals/000001.json")
+            try manager.createDirectory(at: seal.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("sealed".utf8).write(to: seal)
+            let disk = BlockingStore(directory: root.appendingPathComponent("Blocking"))
+            try disk.save(BlockingDocument(lists: [list]))
+            let blocking = BlockingController(clock: { self.now }, store: disk, calendar: calendar, continuous: { self.now.timeIntervalSince1970 },
+                                              guardClient: Guard())
+            let focus = try link(store(), blocking)
+            func marks() throws -> Marks {
+                Marks(locked: try? String(contentsOf: disk.directory.appendingPathComponent("locked-until"), encoding: .utf8),
+                      guarded: GoalongGuardFiles.files(for: disk.directory).readMarker(now: now),
+                      files: Set(try manager.contentsOfDirectory(atPath: disk.directory.path)), seal: try? Data(contentsOf: seal))
+            }
+            func tick(_ seconds: Double) { now += seconds; blocking.refresh(); focus.refresh() }
+            try begin(focus, stops: stops, lock: true); var result = [try marks()]
+            tick(600); XCTAssertNil(FocusSessionControls.takePause(focus, blocking)); result.append(try marks())
+            tick(100); XCTAssertNil(FocusSessionControls.resume(focus, blocking)); result.append(try marks())
+            XCTAssertNil(blocking.error); XCTAssertEqual(try disk.load().sessions, blocking.snapshot.sessions, "the file is the one Goalong wrote")
+            tick(3_600); result.append(try marks())
+            XCTAssertEqual(try manager.contentsOfDirectory(atPath: root.path).sorted(), ["Blocking", "seals"])
+            XCTAssertEqual(try manager.contentsOfDirectory(atPath: root.appendingPathComponent("seals").path), ["000001.json"])
+            return result
+        }
+        func expected(_ end: Double) -> (String, GuardMarker) { ("\(Int(start.timeIntervalSince1970 + end))\n", .date(start + end)) }
+        let before = try run(nil), stopped = try run(true)
+        for (marks, ends) in [(before, [3_600.0, 3_600, 3_600]), (stopped, [3_600, 3_900, 3_700])] {
+            for (index, end) in ends.enumerated() {
+                XCTAssertEqual(marks[index].locked, expected(end).0, "locked-until, step \(index)")
+                XCTAssertEqual(marks[index].guarded, expected(end).1, "guard-until, step \(index)")
+            }
+            XCTAssertNil(marks[3].locked); XCTAssertEqual(marks[3].guarded, .absent)
+            XCTAssertTrue(marks.allSatisfy { $0.seal == Data("sealed".utf8) })
+        }
+        XCTAssertEqual(before.map(\.files), stopped.map(\.files), "no file more, none less")
+    }
+
+    /// The code on the block screen: same pass, same end, and it never stops the timer.
+    func testAPasswordPassStaysAsItWas() throws {
+        func run(_ stops: Bool?) throws -> [UUID: Date]? {
+            now = start
+            var night = BlockList(id: UUID(uuidString: "7B1C1C1E-0000-4000-8000-00000000000A")!, name: "Jeux", sites: [BlockSiteRule(pattern: "chess.com")])
+            var range = BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: 1_440, lock: .password)
+            range.id = UUID(uuidString: "7B1C1C1E-0000-4000-8000-00000000000B")!
+            range.pause = policy(stops); night.program.ranges = [range]
+            let blocking = blocking(BlockingDocument(lists: [list, night], passwordLock: try XCTUnwrap(BlockPasswordLock.make("code", at: now))))
+            let focus = try link(store(), blocking)
+            try begin(focus, stops: stops)
+            now += 60; XCTAssertEqual(blocking.releaseWithPassword("code", listID: night.id, .minutes(5)), .ok)
+            let passes = blocking.snapshot.passwordPasses
+            XCTAssertEqual(passes?.values.first, start + 360); XCTAssertEqual(passes?.count, 1)
+            XCTAssertNil(blocking.snapshot.timerPauses); XCTAssertEqual(focus.phase?.endsAt, start + 3_600)
+            now += 30; XCTAssertNil(FocusSessionControls.takePause(focus, blocking)); XCTAssertEqual(blocking.snapshot.passwordPasses, passes)
+            now += 30; XCTAssertNil(FocusSessionControls.resume(focus, blocking)); XCTAssertEqual(blocking.snapshot.passwordPasses, passes)
+            XCTAssertEqual(blocking.pauseEnd(of: night.id, at: now), start + 360)
+            return passes
+        }
+        XCTAssertEqual(try run(nil), try run(true))
     }
 
     // MARK: Goalong closed and opened again
