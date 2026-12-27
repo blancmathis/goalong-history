@@ -96,13 +96,17 @@ struct CalendarPage: View {
         let add = Button("+ Ajouter") { calendar.add() }.buttonStyle(HomeSecondaryButtonStyle())
             .keyboardShortcut("n", modifiers: [.command, .shift]).help("Prévoir quelque chose (⇧⌘N)")
             .calendarAnchor(true, CalendarAnchors.add).accessibilityLabel("Ajouter").accessibilityIdentifier("calendar-add")
-        if layout.isNarrow {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) { title; Spacer(minLength: 0); picker }.frame(height: 31)
-                HStack(spacing: 12) { dates; Spacer(minLength: 0); add }.frame(height: 30)
+        let typical = Group { if calendar.hasTypical || calendar.showsTypical { CalendarTypicalSwitch(calendar: calendar) } }
+        let twoLines = VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) { title; Spacer(minLength: 0); typical; picker }.frame(height: 31)
+            HStack(spacing: 12) { dates; Spacer(minLength: 0); add }.frame(height: 30)
+        }
+        if layout.isNarrow { twoLines } else {
+            // The longest dates (« 28 décembre – 3 janvier 2027 ») leave no place for the switch: two lines then.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { title; dates; Spacer(minLength: 8); typical.padding(.trailing, 4); add; picker }.frame(height: 35)
+                twoLines
             }
-        } else {
-            HStack(spacing: 12) { title; dates; Spacer(minLength: 8); add; picker }.frame(height: 35)
         }
     }
     private var title: some View {
@@ -129,8 +133,9 @@ struct CalendarPage: View {
             CalendarOttoLine(title: "macOS ne laisse pas Goalong lire tes agendas.", text: "Autorise-le une fois, et tes rendez-vous arrivent ici.",
                              action: "Ouvrir Réglages Système…") { GoalongCalendarSettings.open() }
         } else if calendar.span != .day, calendar.isEmpty, calendar.isAtStart {
-            CalendarOttoLine(title: "Tes journées sont libres pour l’instant.",
-                             text: "Clique sur Ajouter pour prévoir quelque chose." + (links.habitsArrive ? " Tes routines arrivent ici toutes seules." : ""))
+            CalendarOttoLine(title: calendar.hasTypical ? "Rien de prévu en plus de ta journée type." : "Tes journées sont libres pour l’instant.",
+                             text: "Un rendez-vous, une chose à faire : ajoute-les ici, à l’heure que tu veux.",
+                             action: "Ajouter un créneau") { calendar.add() }
         }
     }
     @ViewBuilder private var notices: some View {

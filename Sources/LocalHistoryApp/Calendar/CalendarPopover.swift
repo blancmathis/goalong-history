@@ -35,7 +35,7 @@ struct CalendarPopover: View {
             switch block.kind {
             case .agenda:
                 why("Vient de ton calendrier\(block.calendarName.map { " « \($0) »" } ?? ""). Modifie-le là-bas.")
-            case .routine: why("Une de tes routines.")
+            case .routine: why(block.routine == nil ? "Un bloc de ta journée type : il revient chaque jour." : "Une de tes routines.")
             case .own: EmptyView()
             }
             if let slot = block.slot, let url = slot.contextURL { context(url) }

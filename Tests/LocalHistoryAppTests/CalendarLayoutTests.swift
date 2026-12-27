@@ -101,7 +101,9 @@ final class CalendarLayoutTests: XCTestCase {
     func testTheMonthKeepsThreeLines() {
         let four = CalendarDay(key: "k", date: date(10, 23), blocks: (0..<4).map { block("\($0)", 540 + $0 * 60, 570 + $0 * 60) } + [block("r", 400, 420, kind: .routine)])
         XCTAssertEqual(CalendarLayout.monthItems(four).shown.count, 2)
-        XCTAssertEqual(CalendarLayout.monthItems(four).more, 2)
+        XCTAssertEqual(CalendarLayout.monthItems(four).shown.map(\.id), ["0", "1"], "what comes back every day never takes the line of the rest")
+        XCTAssertEqual(CalendarLayout.monthItems(four).more, 3)
+        XCTAssertEqual(CalendarLayout.monthItems(CalendarTypicalDay.hiding(four)).more, 2)
         XCTAssertEqual(CalendarLayout.monthItems(CalendarDay(key: "k", date: date(10, 23), blocks: Array(four.blocks.prefix(3)))).more, 0)
     }
 

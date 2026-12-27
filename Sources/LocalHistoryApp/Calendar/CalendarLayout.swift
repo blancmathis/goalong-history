@@ -48,9 +48,13 @@ struct CalendarBlock: Identifiable, Equatable {
     var calendarName: String?
     /// A routine of « Habitudes », not a slot of the plan.
     var routine: UUID?
+    /// An event of macOS repeated every day, or nearly.
+    var isDaily = false
 
+    /// Comes back every day: hidden until « Journée type » is on.
+    var isTypical: Bool { kind == .routine || isDaily }
     /// Takes its time: another block cannot be placed there.
-    var occupies: Bool { kind != .routine && !isFree && !isDone }
+    var occupies: Bool { !isTypical && !isFree && !isDone }
     func isOver(_ now: CalendarNow) -> Bool { day < now.key || (day == now.key && end <= now.minute) }
     static func id(slot: UUID, day: String) -> String { "\(day)|\(slot.uuidString)" }
 }
@@ -60,6 +64,7 @@ struct CalendarAnytime: Identifiable, Equatable {
     let id: String
     let title: String
     let calendarName: String?
+    var isDaily = false
 }
 
 struct CalendarDay: Identifiable, Equatable {
@@ -69,6 +74,8 @@ struct CalendarDay: Identifiable, Equatable {
     var anytime: [CalendarAnytime] = []
     /// The plan of this day exists and cannot be read: said on the page, never written over.
     var isUnreadable = false
+    /// How many blocks and lines « Journée type » would show.
+    var hidden = 0
     var id: String { key }
 }
 
@@ -138,29 +145,37 @@ enum CalendarLayout {
 
     // MARK: Build
 
-    /// The days of the page from the plans, the repeated slots and the events already read.
+    /// The days of the page from the plans, the slots of the repeated day and the events already read. To know the events that
+    /// come back every day, `events` goes six days further than `dates` on both sides. `today`: its key.
     static func build(_ dates: [Date], plans: [String: FocusPlan], unreadable: Set<String> = [], events: [GoalongCalendarEvent],
-                      routines: Set<UUID> = [], calendar: Calendar = .current) -> [CalendarDay] {
-        dates.map { date in
+                      template: [FocusAgendaSlot] = [], today: String? = nil, calendar: Calendar = .current) -> [CalendarDay] {
+        let daily = CalendarTypicalDay.daily(events, calendar: calendar)
+        return dates.map { date in
             let key = FocusCalendar.dayKey(date, calendar: calendar), next = add(1, to: date, calendar)
             var day = CalendarDay(key: key, date: date, isUnreadable: unreadable.contains(key))
-            for slot in plans[key]?.agenda?.slots ?? [] where slot.state != .skipped && slot.state != .unscheduled {
+            let agenda = plans[key]?.agenda, hasBegun = today.map { key <= $0 } ?? false
+            for slot in agenda?.slots ?? [] where slot.state != .skipped && slot.state != .unscheduled {
+                let isTypical = agenda.map { CalendarTypicalDay.isTypical(slot, in: $0, template: template, hasBegun: hasBegun) } ?? false
                 let item = plans[key]?.items.first { $0.id == slot.itemID }
                 day.blocks.append(CalendarBlock(id: CalendarBlock.id(slot: slot.id, day: key), day: key, date: date, start: slot.startMinute,
-                                                end: slot.endMinute, title: slot.title, kind: routines.contains(slot.id) ? .routine : .own,
+                                                end: slot.endMinute, title: slot.title, kind: isTypical ? .routine : .own,
                                                 isDone: slot.state == .done, isRunning: slot.state == .active, slot: slot, project: item?.project))
             }
             for event in events where event.start < next && event.end > date {
                 let title = event.title.isEmpty ? "Sans titre" : event.title
                 let name = event.calendarName.isEmpty ? nil : event.calendarName
+                let isDaily = daily.contains(.init(id: event.id, start: event.start))
                 if event.allDay {
-                    day.anytime.append(CalendarAnytime(id: "\(key)|\(event.id)", title: title, calendarName: name)); continue
+                    // Two calendars of public holidays give the same day twice.
+                    let said = CalendarTypicalDay.name(event.title)
+                    if !said.isEmpty, day.anytime.contains(where: { CalendarTypicalDay.name($0.title) == said }) { continue }
+                    day.anytime.append(CalendarAnytime(id: "\(key)|\(event.id)", title: title, calendarName: name, isDaily: isDaily)); continue
                 }
                 let start = event.start <= date ? 0 : minute(event.start, calendar)
                 let end = event.end >= next ? dayMinutes : minute(event.end, calendar)
                 // The hour that repeats when the clocks go back can end « before » it starts.
                 day.blocks.append(CalendarBlock(id: "\(key)|\(event.id)|\(start)", day: key, date: date, start: start, end: max(end, start + 1),
-                                                title: title, kind: .agenda, isFree: !event.isPlannedBusy, calendarName: name))
+                                                title: title, kind: .agenda, isFree: !event.isPlannedBusy, calendarName: name, isDaily: isDaily))
             }
             day.blocks.sort { ($0.start, $0.end, $0.id) < ($1.start, $1.end, $1.id) }
             return day
@@ -171,8 +186,9 @@ enum CalendarLayout {
         return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
     }
 
-    /// Today's open actions with time still to place, then the slots to place again.
-    static func waiting(_ plan: FocusPlan?, running: UUID? = nil) -> [CalendarWaiting] {
+    /// Today's open actions with time still to place, then the slots to place again. `hidden`: the slots of the repeated day,
+    /// when it is not shown.
+    static func waiting(_ plan: FocusPlan?, running: UUID? = nil, hidden: Set<UUID> = []) -> [CalendarWaiting] {
         guard let plan else { return [] }
         let slots = plan.agenda?.slots ?? []
         let items: [CalendarWaiting] = plan.items.filter { $0.status == .open && $0.id != running }.compactMap { item in
@@ -184,7 +200,7 @@ enum CalendarLayout {
             return CalendarWaiting(id: item.id, title: item.title, minutes: item.estimateMinutes.map { $0 - placed }, isSlot: false,
                                    project: item.project, contextURL: item.contextURL)
         }
-        let again = slots.filter { $0.state == .unscheduled }.map { slot in
+        let again = slots.filter { $0.state == .unscheduled && ($0.itemID != nil || !hidden.contains($0.id)) }.map { slot in
             CalendarWaiting(id: slot.id, title: slot.title, minutes: slot.durationMinutes, isSlot: true, contextURL: slot.contextURL)
         }
         return items + again
@@ -229,7 +245,7 @@ enum CalendarLayout {
 
     static func ceilQuarter(_ minute: Int) -> Int { (minute + 14) / 15 * 15 }
 
-    /// The block already there, routines and « Libre » events aside.
+    /// The block already there. What comes back every day and « Libre » events leave their time.
     static func clash(_ blocks: [CalendarBlock], start: Int, end: Int, except id: String? = nil) -> CalendarBlock? {
         blocks.filter { $0.occupies && $0.id != id && $0.start < end && $0.end > start }.min { $0.start < $1.start }
     }
@@ -254,9 +270,9 @@ enum CalendarLayout {
 
     // MARK: Month
 
-    /// Three lines fit in a cell: over three, two and « +N de plus ». Routines are every day: not in the month.
+    /// Three lines fit in a cell: over three, two and « +N de plus ». What comes back every day never takes the line of the rest.
     static func monthItems(_ day: CalendarDay) -> (shown: [CalendarBlock], more: Int) {
-        let all = day.blocks.filter { $0.kind != .routine }
+        let all = day.blocks.filter { !$0.isTypical } + day.blocks.filter(\.isTypical)
         return all.count > 3 ? (Array(all.prefix(2)), all.count - 2) : (all, 0)
     }
 }
@@ -300,7 +316,7 @@ enum CalendarText {
         if block.isDone { parts.append("fait") } else if block.isRunning { parts.append("en cours") } else if block.isOver(now) { parts.append("passé") }
         switch block.kind {
         case .agenda: parts.append("vient de ton calendrier")
-        case .routine: parts.append("routine")
+        case .routine: parts.append(block.routine == nil ? "journée type" : "routine")
         case .own: break
         }
         return parts.joined(separator: ", ")

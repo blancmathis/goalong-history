@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppleScreenTime
 import Combine
 import EventKit
 import Foundation
@@ -93,6 +94,10 @@ enum CalendarRefusal: Equatable {
     /// The days shown are not all read yet: « rien de prévu » waits.
     @Published private(set) var isReading = true
     @Published private(set) var waiting: [CalendarWaiting] = []
+    /// « Journée type »: what comes back every day is shown too.
+    @Published private(set) var showsTypical = false
+    /// There is something for « Journée type » to show.
+    @Published private(set) var hasTypical = false
     @Published private(set) var agenda = Agenda.notLinked
     @Published private(set) var canPlan = false
     @Published private(set) var panel: Panel?
@@ -115,6 +120,7 @@ enum CalendarRefusal: Equatable {
         var concentration: ConcentrationController?
         var store: FocusStore?
         var span = CalendarSpan.week
+        var showsTypical = false
         var opens: ((CalendarModel) -> Void)?
     }
     static var gallery: Gallery?
@@ -126,6 +132,7 @@ enum CalendarRefusal: Equatable {
     private let source: GoalongCalendarSource
     private let clock: () -> Date
     private let calendar: Calendar
+    private let defaults: UserDefaults?
     private var plans: [String: FocusPlan] = [:]
     /// Days without a plan of their own: they show the repeated day, and follow it.
     private var repeated: Set<String> = []
@@ -146,19 +153,23 @@ enum CalendarRefusal: Equatable {
             && !GoalongPrivacyPolicy.load(in: AppPaths.applicationSupportDirectory).blocked
     }
 
-    /// `controller`: tests give theirs; nil follows the one of the app.
+    /// `controller`: tests give theirs; nil follows the one of the app. `defaults` nil: « Journée type » is not kept.
     init(controller: ConcentrationController? = nil, directory: URL? = nil, source: GoalongCalendarSource = .shared,
          agendaEnabled: @escaping () -> Bool = CalendarModel.readsAgenda, clock: @escaping () -> Date = { GoalongToday.now },
-         calendar: Calendar = .current, span: CalendarSpan = .week) {
+         calendar: Calendar = .current, span: CalendarSpan = .week, defaults: @autoclosure () -> UserDefaults? = GoalongDefaults.standard) {
         self.source = source; self.agendaEnabled = agendaEnabled; self.clock = clock; self.calendar = calendar
         let now = CalendarNow(clock(), calendar: calendar)
         self.now = now
         var given = controller, folder = directory, first = span, standsAlone = controller != nil
+        // The gallery says itself what is shown: the preferences are not read.
+        var kept: UserDefaults?, shows = false, readsKept = true
         #if DEBUG
-        if let gallery = Self.gallery { given = gallery.concentration; folder = gallery.store?.directory; first = gallery.span; standsAlone = true }
+        if let gallery = Self.gallery { readsKept = false; given = gallery.concentration; folder = gallery.store?.directory; first = gallery.span; standsAlone = true; shows = gallery.showsTypical }
         #endif
+        if readsKept { kept = defaults(); shows = kept?.bool(forKey: CalendarTypicalDay.key) ?? false }
+        self.defaults = kept
         storeDirectory = { folder ?? FocusStore.standard.directory }
-        self.span = first
+        self.span = first; showsTypical = shows
         start = CalendarLayout.start(first, showing: now.date, today: now.date, calendar: calendar)
         if standsAlone { follow(given) } else {
             ConcentrationRuntime.shared.$controller.sink { [weak self] in self?.follow($0) }.store(in: &subscriptions)
@@ -201,7 +212,8 @@ enum CalendarRefusal: Equatable {
     private func read(_ dates: [Date]) async -> Reading {
         var reading = Reading()
         guard let first = dates.first, let last = dates.last else { return reading }
-        let events = await source.read(from: first, to: CalendarLayout.add(1, to: last, calendar), enabled: agendaEnabled(), calendar: calendar)
+        // Six days more on both sides: an event of every day is known by its other days, whatever the days shown.
+        let events = await source.read(from: CalendarLayout.add(-6, to: first, calendar), to: CalendarLayout.add(7, to: last, calendar), enabled: agendaEnabled(), calendar: calendar)
         reading.span = events
         guard controller != nil else { return reading }
         // The plans are files: read off the main thread. A day without a file shows the repeated day.
@@ -222,10 +234,11 @@ enum CalendarRefusal: Equatable {
         return reading
     }
     private func build(_ dates: [Date], _ reading: Reading) -> [CalendarDay] {
-        CalendarLayout.build(dates, plans: reading.plans, unreadable: reading.unreadable, events: reading.span.events, routines: routines, calendar: calendar)
+        CalendarLayout.build(dates, plans: reading.plans, unreadable: reading.unreadable, events: reading.span.events, template: template,
+                             today: now.key, calendar: calendar)
             .map { RoutineCalendar.adding(RoutinesCenter.current.rules, to: $0, now: now) }
     }
-    private var routines: Set<UUID> { Set(controller?.settings.agendaTemplate?.slots.map(\.id) ?? []) }
+    private var template: [FocusAgendaSlot] { controller?.settings.agendaTemplate?.slots ?? [] }
 
     func load() async {
         tick()
@@ -256,10 +269,14 @@ enum CalendarRefusal: Equatable {
         }
     }
     private func rebuild() {
-        let next = CalendarLayout.build(dates, plans: plans, unreadable: unreadable, events: events, routines: routines, calendar: calendar)
-            .map { RoutineCalendar.adding(RoutinesCenter.current.rules, to: $0, now: now) }
+        let all = build(dates, Reading(plans: plans, unreadable: unreadable, span: .init(status: .ready, events: events)))
+        let next = showsTypical ? all : all.map(CalendarTypicalDay.hiding)
         if days != next { days = next }
-        let left = CalendarLayout.waiting(plans[now.key], running: controller?.currentSession?.planItemId)
+        let offers = !template.isEmpty || all.contains { $0.blocks.contains(where: \.isTypical) || $0.anytime.contains(where: \.isDaily) }
+            || RoutinesCenter.current.rules.book.routines.contains { $0.start != .mac && !$0.steps.isEmpty }
+        if hasTypical != offers { hasTypical = offers }
+        let left = CalendarLayout.waiting(plans[now.key], running: controller?.currentSession?.planItemId,
+                                          hidden: showsTypical ? [] : Set(template.map(\.id)))
         if waiting != left { waiting = left }
         switch panel {
         case .detail(let id) where block(id) == nil: close()
@@ -285,10 +302,17 @@ enum CalendarRefusal: Equatable {
 
     func block(_ id: String) -> CalendarBlock? { days?.lazy.flatMap(\.blocks).first { $0.id == id } }
     var unreadableDays: [CalendarDay] { days?.filter(\.isUnreadable) ?? [] }
-    /// Nothing planned from now on in the days shown.
+    /// Nothing planned from now on in the days shown, apart from what comes back every day.
     var isEmpty: Bool {
         guard let days, !isReading, unreadableDays.isEmpty else { return false }
-        return days.allSatisfy { day in day.anytime.isEmpty && day.blocks.allSatisfy { $0.isOver(now) } } && waiting.isEmpty
+        return days.allSatisfy { day in day.anytime.allSatisfy(\.isDaily) && day.blocks.allSatisfy { $0.isTypical || $0.isOver(now) } } && waiting.isEmpty
+    }
+    /// « Journée type »: kept for the next time. Nothing is written in a plan.
+    func showTypical(_ value: Bool) {
+        guard value != showsTypical else { return }
+        close(); showsTypical = value
+        defaults?.set(value, forKey: CalendarTypicalDay.key)
+        rebuild()
     }
 
     // MARK: Move in time
@@ -508,7 +532,8 @@ enum CalendarRefusal: Equatable {
         }
     }
     private func wrote(_ change: CalendarPlanWriter.Change, _ text: String) {
-        close(); reread(change.before.map(\.day)); tell(text, undoing: change)
+        close(); reread(change.before.map(\.day))
+        tell(change.madeRoom ? "\(text) Ta journée type s’adapte ce jour-là." : text, undoing: change)
     }
     /// The days just written, from the controller: on the page at once. The read that follows confirms them.
     private func reread(_ keys: [String]) {
