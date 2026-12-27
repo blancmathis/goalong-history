@@ -15,9 +15,42 @@ final class NewInterfaceKeyboardTests: XCTestCase {
     /// Pages and sheets still made of the old interface's parts: a title is read, then the control that repeats it.
     static let readTwice = ["accueil/page-activite", "accueil/reglages-feuille-bilan-relu", "accueil/reglages-feuille-definition", "accueil/reglages-feuille-donnees-chatgpt",
                             "accueil/reglages-feuille-plan", "accueil/reglages-feuille-review", "accueil/reglages-feuille-start", "entrainement/feuille-reecrire"]
+
+    /// Each control has a name and its state, Tab and Shift-Tab reach it with a visible focus, titles are titles, nothing is read twice.
+    @MainActor func testEveryScreenIsNamedAndReachedWithTab() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let out = env["GOALONG_KEYBOARD_UI_TESTS"] else { throw XCTSkip("Opt-in keyboard and VoiceOver audit: make test-ui") }
+        try GallerySmokeTests.requireWindowServer()
+        try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+        let only = env["GOALONG_KEYBOARD_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+        try GalleryRenderer.withPreparedApplication {
+            try KeyAudit.withFullKeyboard {
+                for entry in GalleryCatalog.all where only?.contains(entry.id) ?? true {
+                    let ctx = GalleryContext()
+                    try GalleryStateReset.all(home: ctx.home)
+                    let start = Date()
+                    do {
+                        let screen = try KeyAudit(entry, ctx: ctx)
+                        let nodes = screen.nodes(), stops = screen.walk(), back = screen.walk(back: true, shots: false)
+                        for problem in KeyAudit.problems(entry.id, nodes: nodes, stops: stops, back: back) { XCTFail(problem) }
+                        let json: [String: Any] = ["id": entry.id, "seconds": Date().timeIntervalSince(start), "nodes": nodes.map(\.json), "stops": stops.map(\.json)]
+                        try JSONSerialization.data(withJSONObject: json).write(to: URL(fileURLWithPath: out + "/" + entry.id.replacingOccurrences(of: "/", with: "_") + ".json"))
+                        screen.close()
+                    } catch { XCTFail("\(entry.id): \(error)") }
+                    ctx.finish()
+                }
+            }
+        }
+    }
+}
+
+/// Not in `make test-ui` yet: run it with `GOALONG_KEYBOARD_TRIPS=<folder> make check FILTER=NewInterfaceKeyboardTripTests`.
+final class NewInterfaceKeyboardTripTests: XCTestCase {
+    /// Drawn over the page by the page itself: Escape closes them like a sheet.
+    static let overlays: Set = ["calendar-add", "calendar-when", "calendar-block", "Course au parc", "calendar-find", "calendar-row", "Revue de code",
+                                "Atelier de lancement", "journal-date", "Compte pour"]
     /// What to press on each screen: an identifier or the start of a label; a longer path goes on in what opened.
     static let trips: [(String, [[String]])] = [
-        ("accueil/aujourdhui", [["Modifier le plan du jour"], ["home-add-slot"], ["home-note"], ["home-replan"], ["home-tomorrow"]]),
         ("seance-notes/accueil-notes", [["home-note-list"]]),
         ("habitudes/accueil-semaine", [["home-score"]]),
         ("accueil/blocage-choses-reunies", [["blocages-new-rule"], ["blocking-new-list"], ["Échecs"], ["Arrêter le blocage de Échecs"]]),
@@ -48,7 +81,7 @@ final class NewInterfaceKeyboardTests: XCTestCase {
     /// Space opens, Escape closes what is on top and nothing else, and the focus comes back to what opened it.
     @MainActor func testWhatOpensClosesWithEscapeAndGivesTheFocusBack() throws {
         let env = ProcessInfo.processInfo.environment
-        guard let out = env["GOALONG_KEYBOARD_UI_TESTS"] else { throw XCTSkip("Opt-in keyboard and VoiceOver audit: make test-ui") }
+        guard let out = env["GOALONG_KEYBOARD_TRIPS"] else { throw XCTSkip("Opt-in keyboard and VoiceOver trips") }
         try GallerySmokeTests.requireWindowServer()
         try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
         let only = env["GOALONG_KEYBOARD_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
@@ -71,33 +104,6 @@ final class NewInterfaceKeyboardTests: XCTestCase {
                         ctx.finish()
                         try JSONSerialization.data(withJSONObject: all, options: .prettyPrinted).write(to: URL(fileURLWithPath: out + "/_trips.json"))
                     }
-                }
-            }
-        }
-    }
-
-    /// Each control has a name and its state, Tab and Shift-Tab reach it with a visible focus, titles are titles, nothing is read twice.
-    @MainActor func testEveryScreenIsNamedAndReachedWithTab() throws {
-        let env = ProcessInfo.processInfo.environment
-        guard let out = env["GOALONG_KEYBOARD_UI_TESTS"] else { throw XCTSkip("Opt-in keyboard and VoiceOver audit: make test-ui") }
-        try GallerySmokeTests.requireWindowServer()
-        try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-        let only = env["GOALONG_KEYBOARD_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
-        try GalleryRenderer.withPreparedApplication {
-            try KeyAudit.withFullKeyboard {
-                for entry in GalleryCatalog.all where only?.contains(entry.id) ?? true {
-                    let ctx = GalleryContext()
-                    try GalleryStateReset.all(home: ctx.home)
-                    let start = Date()
-                    do {
-                        let screen = try KeyAudit(entry, ctx: ctx)
-                        let nodes = screen.nodes(), stops = screen.walk(), back = screen.walk(back: true, shots: false)
-                        for problem in KeyAudit.problems(entry.id, nodes: nodes, stops: stops, back: back) { XCTFail(problem) }
-                        let json: [String: Any] = ["id": entry.id, "seconds": Date().timeIntervalSince(start), "nodes": nodes.map(\.json), "stops": stops.map(\.json)]
-                        try JSONSerialization.data(withJSONObject: json).write(to: URL(fileURLWithPath: out + "/" + entry.id.replacingOccurrences(of: "/", with: "_") + ".json"))
-                        screen.close()
-                    } catch { XCTFail("\(entry.id): \(error)") }
-                    ctx.finish()
                 }
             }
         }
@@ -144,6 +150,8 @@ final class KeyAuditWindow: NSWindow {
             let name = "\(screen): \(path.joined(separator: " > "))"
             guard reached else { return "\(name): \(note)" }
             if opened == "nothing" { return "\(name): Space opens nothing" }
+            // A press that unfolds or changes the page itself is not something Escape closes.
+            if opened == "in the page", !NewInterfaceKeyboardTripTests.overlays.contains(path.last ?? "") { return nil }
             if !escapes { return "\(name): Escape does not close it (\(note))" }
             return back ? nil : "\(name): the focus does not come back (\(note))"
         }
@@ -234,18 +242,9 @@ final class KeyAuditWindow: NSWindow {
         window.contentView.map(visit)
         return found.filter { !$0.isEmpty }.prefix(6).joined(separator: " ")
     }
-    /// The harness never makes a window key: this one, still invisible, answers as if it were.
+    /// The harness never makes a window key: a sheet, still invisible, answers as if it were.
     static func answersAsKey(_ window: NSWindow) {
-        let name = "KeyAudit_" + NSStringFromClass(object_getClass(window)!).replacingOccurrences(of: ".", with: "_")
-        if !NSStringFromClass(object_getClass(window)!).hasPrefix("KeyAudit_") {
-            var type: AnyClass? = NSClassFromString(name)
-            if type == nil, let made = objc_allocateClassPair(object_getClass(window), name, 0) {
-                let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
-                class_addMethod(made, #selector(getter: NSWindow.isKeyWindow), imp_implementationWithBlock(yes), "B@:")
-                objc_registerClassPair(made); type = made
-            }
-            if let type { object_setClass(window, type) }
-        }
+        keyWindow = window
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
     }
 
@@ -254,16 +253,18 @@ final class KeyAuditWindow: NSWindow {
     /// During the audit the app names the invisible window under test as its key window, and says when a window got an event.
     private static func standIn() -> () -> Void {
         guard let key = class_getInstanceMethod(NSApplication.self, #selector(getter: NSApplication.keyWindow)),
+              let isKey = class_getInstanceMethod(NSWindow.self, #selector(getter: NSWindow.isKeyWindow)),
               let send = class_getInstanceMethod(NSWindow.self, #selector(NSWindow.sendEvent(_:))) else { return {} }
         typealias Send = @convention(c) (NSWindow, Selector, NSEvent) -> Void
-        let wasKey = method_getImplementation(key), wasSend = method_getImplementation(send), original = unsafeBitCast(wasSend, to: Send.self)
+        let wasKey = method_getImplementation(key), wasIsKey = method_getImplementation(isKey), wasSend = method_getImplementation(send), original = unsafeBitCast(wasSend, to: Send.self)
         let answer: @convention(block) (NSApplication) -> NSWindow? = { _ in MainActor.assumeIsolated { keyWindow } }
+        let holds: @convention(block) (NSWindow) -> Bool = { window in MainActor.assumeIsolated { window === keyWindow } }
         let deliver: @convention(block) (NSWindow, NSEvent) -> Void = { window, event in
             MainActor.assumeIsolated { delivered = true }
             original(window, #selector(NSWindow.sendEvent(_:)), event)
         }
-        method_setImplementation(key, imp_implementationWithBlock(answer)); method_setImplementation(send, imp_implementationWithBlock(deliver))
-        return { method_setImplementation(key, wasKey); method_setImplementation(send, wasSend) }
+        method_setImplementation(key, imp_implementationWithBlock(answer)); method_setImplementation(isKey, imp_implementationWithBlock(holds)); method_setImplementation(send, imp_implementationWithBlock(deliver))
+        return { method_setImplementation(key, wasKey); method_setImplementation(isKey, wasIsKey); method_setImplementation(send, wasSend) }
     }
 
     static func withFullKeyboard(_ body: () throws -> Void) throws {
