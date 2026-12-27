@@ -277,11 +277,11 @@ struct CalendarDayHead: View {
                 Text(HomeDate.text(day.date, "d")).homeText(17, isToday ? .semibold : .medium, HomeTheme.ink)
             }
             .fixedSize() // « Aujourd’hui 23 » runs over the margin of a narrow column, as in the mock-up
-            .padding(.vertical, 6).padding(.horizontal, 7).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6).padding(.horizontal, 7).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading) // 0: its column keeps its width
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovered ? HomeTheme.well : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { hovered = $0 }.padding(.horizontal, 3).frame(maxWidth: .infinity)
+        .buttonStyle(.plain).onHover { hovered = $0 }.padding(.horizontal, 3).frame(minWidth: 0, maxWidth: .infinity)
         .help("Voir ce jour").accessibilityLabel("Voir \(HomeDate.text(day.date, "EEEE d MMMM"))")
     }
 }

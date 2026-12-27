@@ -198,7 +198,7 @@ struct SettingsFilter: Equatable {
 
 /// The sheets of the page.
 enum SettingsSheet: Identifiable, Equatable {
-    case pause, exclusions, sources, details, privacy
+    case pause, exclusions, details, privacy
     case together, chatGPT, analysis(tab: Int), shareReport, siteRequest
     case definition, modules, work(SettingsWorkPart)
     case guidance
