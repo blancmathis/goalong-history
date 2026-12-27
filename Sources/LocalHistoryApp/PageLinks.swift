@@ -11,6 +11,7 @@ extension PracticesLinks {
         links.removeHabit = { HabitsLinks.remove(nom: $0) }
         links.showHabit = { _ in select(.habits) }
         links.openHabits = { select(.habits) }
+        links.openFood = { select(.food) }
         links.openBreathing = { select(.breathe) }
         return links
     }

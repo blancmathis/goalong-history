@@ -123,7 +123,7 @@ import SwiftUI
                 if store.save(draft) { onClose() } else { refused = true }
             }
             .buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
-            .disabled(problem != nil).opacity(problem == nil ? 1 : 0.4).accessibilityIdentifier("breathe-rule-save")
+            .disabled(problem != nil).accessibilityIdentifier("breathe-rule-save")
         }
         .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 18)
     }

@@ -227,6 +227,7 @@ extension DashboardSection {
         case .braise: return HomeIcons.screen
         case .practices: return HomeIcons.practices
         case .breathe: return HomeIcons.breathe
+        case .food: return HomeIcons.food
         case .settings: return HomeIcons.settings
         default: return HomeIcons.activity
         }

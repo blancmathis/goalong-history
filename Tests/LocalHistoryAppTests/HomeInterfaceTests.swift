@@ -175,7 +175,7 @@ import XCTest
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: []), [[.home, .calendar, .habits, .blocking, .history], [.braise, .practices], [.sources]])
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], showing: .ambiance)[1], [.ambiance, .braise, .practices],
                        "the open page of a module turned off keeps its entry")
-        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.breathe": true])[1], [.breathe, .braise, .practices], "a page turned on takes its place")
+        XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [], choices: ["goalong.page.breathe": true, "goalong.page.food": true])[1], [.food, .breathe, .braise, .practices], "pages turned on take its place")
         use(newInterface: true)
         XCTAssertEqual(DashboardSection.homeMenuGroups(modules: [.ambiance]).flatMap { $0 }.map(\.simpleTitle),
                        ["Accueil", "Calendrier", "Habitudes", "Blocage", "Journal", "Sons", "Écran", "Bonnes pratiques", "Sources"])

@@ -82,5 +82,50 @@ extension GalleryCatalog {
                     dashboard("accueil/respirer-fenetre", section: .breathe, prepare: { ctx in newLook(ctx, pages: ["goalong.page.breathe"]) })]
         return entries
     }
+
+    static var foodEntries: [GalleryEntry] {
+        let now = GalleryFixtures.blockingNow, start = Calendar.current.startOfDay(for: now)
+        func at(_ hour: Int, _ minute: Int) -> Date { start.addingTimeInterval(TimeInterval(hour * 3_600 + minute * 60)) }
+        @MainActor func journal(_ meals: [(Int, Int, String)] = [], coffees: [(Int, Int)] = [], targets: FoodTargets = FoodTargets()) -> FoodJournal {
+            let journal = FoodJournal(folder: folder("food"))
+            for (hour, minute, text) in meals { journal.add(text, at: at(hour, minute)) }
+            for (hour, minute) in coffees { journal.addCoffee(at: at(hour, minute)) }
+            journal.set(targets)
+            return journal
+        }
+        func page(_ id: String, widths: [CGFloat] = [1_240], _ make: @escaping @MainActor () -> FoodPageContent) -> [GalleryEntry] {
+            widths.map { width in
+                panel("accueil/repas-" + id + (widths.count > 1 ? "-\(Int(width))" : ""), width: width, height: 900, clock: .injected) { ctx in
+                    newLook(ctx, pages: ["goalong.page.food"])
+                    return try besideMenu(ctx, .food, width: width, make())
+                }
+            }
+        }
+        let meals = [(8, 25, "Flocons d’avoine, banane, yaourt"), (12, 45, "Poulet, riz, légumes"), (14, 10, "Pomme, amandes")]
+        // The figures of the mock-up, as a person could write them.
+        let targets = FoodTargets(energy: 2_600, protein: 130, carbs: 330, fiber: 30)
+
+        var entries = page("premier-jour", widths: [800, 1_240]) { FoodPageContent(journal: journal(), now: now) }
+        entries += page("journee", widths: [800, 900, 1_240, 1_720]) { FoodPageContent(journal: journal(meals, coffees: [(8, 30), (13, 10)]), now: now) }
+        entries += page("reperes", widths: [800, 900, 1_240]) { FoodPageContent(journal: journal(meals, coffees: [(8, 30), (13, 10)], targets: targets), now: now) }
+        entries += page("inconnu") {
+            FoodPageContent(journal: journal(meals + [(15, 5, "2 œufs, kimchi"), (15, 8, "Bibimbap")], coffees: [(8, 30), (14, 40)]), now: now)
+        }
+        entries += page("poids-comptes") {
+            let kept = journal(meals)
+            return FoodPageContent(journal: kept, now: now, text: "150 g de saumon", open: Set(kept.document.meals.prefix(2).map(\.id)))
+        }
+        entries += page("fichier-abime") {
+            let kept = journal(meals); kept.problem = FoodJournal.damaged
+            return FoodPageContent(journal: kept, now: now)
+        }
+        entries += [panel("accueil/repas-feuille-reperes", width: BlockRuleEditor.sheetWidth, clock: .injected) { ctx in
+                        newLook(ctx, pages: [])
+                        var some = FoodTargets(); some.protein = 130
+                        return AnyView(FoodTargetsSheet(journal: journal(targets: some)) {})
+                    },
+                    dashboard("accueil/repas-fenetre", section: .food, prepare: { ctx in newLook(ctx, pages: ["goalong.page.food"]) })]
+        return entries
+    }
 }
 #endif

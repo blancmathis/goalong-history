@@ -16,7 +16,7 @@ import SwiftUI
         entries += calendarEntries
         entries += sourcesPageEntries
         entries += practicesEntries
-        entries += breatheEntries
+        entries += breatheEntries + foodEntries
         return entries + newLookEntries(of: entries)
     }
 
