@@ -79,10 +79,10 @@ struct MenuBarRoutineRoom: View {
                     ForEach(Array(next.routine.steps.enumerated()), id: \.element.id) { index, step in
                         if index > 0 { MenuBarRule() }
                         HStack(spacing: 12) {
-                            Text(step.name).homeText(14, HomeTheme.ink).lineLimit(1)
+                            Text(step.name).homeText(15, HomeTheme.ink).lineLimit(1)
                             Spacer(minLength: 8)
                             Text(RoutineText.length(step.seconds)).homeText(13, HomeTheme.soft).monospacedDigit()
-                        }.frame(height: 42).accessibilityElement(children: .combine)
+                        }.frame(height: 49).accessibilityElement(children: .combine)
                     }
                 }
             }

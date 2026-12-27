@@ -167,9 +167,12 @@ struct HomePage: View {
         let score = habits.digest.value(period)
         // With habits, the series and the score are theirs, and their card takes the place of the commitments.
         let series = hasHabits ? (days > 0 ? FrenchCount.count(days, "jour", "jours") : nil) : home.series
+        // The chart grows with the card of the habits beside it.
+        let rows = min(HomeHabitsCard.shown, habits.habits.count + routines.routines.count)
+        let tall: CGFloat = rows > 7 ? 238 : rows == 7 ? 205 : rows == 6 ? 162 : 150
         let time = HomeTimeCard(summary: home.summary, period: period, series: series,
                                 score: hasHabits ? HomeScoreRow(value: score, period: period) { scoreIsOpen = true } : nil, paused: home.paused, error: home.readError,
-                                chartHeight: layout.isWide ? 150 : 136) { date in
+                                chartHeight: layout.isWide ? tall : 136) { date in
             model.selectDay(date)
             model.selectSection(.history)
         }
