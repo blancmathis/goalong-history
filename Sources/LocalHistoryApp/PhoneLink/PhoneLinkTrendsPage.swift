@@ -20,6 +20,7 @@ import LocalHistoryCore
     private struct Measured: Sendable { var weeks: [GoalongTrendWeek?]; var health: Health? }
     private let weeks: PhoneLinkReading<Key, Measured>
     private var verdicts: GoalongWorkVerdicts?
+    private var trainingReadAt: Date?
 
     init(_ environment: PhoneLinkService.Environment) {
         self.environment = environment
@@ -48,7 +49,10 @@ import LocalHistoryCore
             let state: PhoneLinkPhoto.State = answer.failure == .paused ? .off : answer.failure == .unreadable ? .error : .reading
             return PhoneLinkPhoto(state, day: today.key, asOf: answer.at ?? now)
         }
-        let training = sources.training(), book = training.book, runs = training.runs
+        let training = sources.training()
+        // Only its pages read its two small files: with the window closed since the launch it would be empty.
+        if trainingReadAt.map({ now.throttleElapsed(since: $0) >= PhoneLinkMeasureSources.freshness }) ?? true { trainingReadAt = now; training.reload() }
+        let book = training.book, runs = training.runs
         return await Task.detached(priority: .userInitiated) {
             let history = TrainingHistory(book: book, runs: runs, starts: starts, now: now, calendar: calendar).weeks
             let days = measured.weeks.compactMap { $0 }.flatMap(\.days)

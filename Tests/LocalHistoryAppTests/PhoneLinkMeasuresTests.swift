@@ -219,6 +219,36 @@ import XCTest
         let refused = await world.send("GET", "/v2/trends?weeks=5"); XCTAssertEqual(refused.status, 400)
     }
 
+    // MARK: The window closed
+
+    /// No page of the Mac was opened since the launch: what only a page reads or turns at midnight is read for the phone.
+    func testWithTheWindowClosedTheHabitsAndTheWorkoutsAreRead() async throws {
+        let written = TrainingStore(folder: { [root = world.root] in root.appendingPathComponent("Training", isDirectory: true) })
+        XCTAssertTrue(written.save(Workout(name: "Course", steps: []), days: [1, 3, 5], now: date(-10)))
+        let trends = try await page("/v2/trends?weeks=4").data, weeks = try XCTUnwrap(trends["weeks"] as? [[String: Any]])
+        let mac = TrainingHistory(book: written.book, runs: written.runs, starts: GoalongTrends.weekStarts(count: 4, now: world.clock.now, calendar: calendar), now: world.clock.now).weeks
+        XCTAssertEqual(weeks.map { ($0["workouts"] as? [String: Int])?["planned"] }, mac.map { $0?.total }); XCTAssertGreaterThan(mac.last??.total ?? 0, 0)
+
+        XCTAssertTrue(world.habits.save(.time("Travail", minutes: 60, days: Habit.everyDay, from: HabitDay(date(-3))))); XCTAssertTrue(world.habits.save(.simple("Lire", from: HabitDay(date(-3)))))
+        let home = try await page("/v2/home")
+        XCTAssertEqual(home.state, "ready"); XCTAssertEqual((home.data["habits"] as? [[String: Any]])?.map { $0["today"] as? String }, ["done", "open"])
+        world.clock.now = date(1).addingTimeInterval(9 * 3_600)
+        let journal = try await page("/v2/journal?day=\(key(0))").data
+        XCTAssertEqual((journal["habits"] as? [[String: Any]])?.map { $0["m"] as? String }, ["done", "open"], "the day turned, no page was there")
+    }
+
+    func testAPhoneThatLooksWritesNothing() async throws {
+        let routine = Routine(name: "Matin", minute: 420, start: .time, days: Habit.everyDay, steps: [.init(name: "A", seconds: 60), .init(name: "B", seconds: 60)], created: HabitDay(date(-9)))
+        XCTAssertTrue(world.routines.save(routine))
+        let player = RoutinePlayer(centers: { [routines = world.routines, checkin = world.checkin] in (routines, checkin) }, uptime: { 0 }, flashes: 0, sound: { _, _ in })
+        player.start(routine.id); player.done(); player.close()
+        let book = world.routines.book; XCTAssertNotNil(book.place)
+        world.clock.now = date(1).addingTimeInterval(9 * 3_600)
+        for name in ["home", "calendar", "journal", "trends"] { _ = await world.settled("/v2/" + name) }
+        XCTAssertEqual(world.routines.book, book, "the place left yesterday is closed by the Mac, not by a phone")
+        let home = try await page("/v2/home").data; XCTAssertEqual(home["routinesToday"] as? [String: Int], ["done": 0, "due": 1])
+    }
+
     // MARK: Rights
 
     func testWhatIsNotSharedIsNull() async throws {

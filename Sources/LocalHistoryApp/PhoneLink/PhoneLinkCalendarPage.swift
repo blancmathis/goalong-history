@@ -45,16 +45,16 @@ import LocalHistoryCore
             // As `CalendarModel.read`: six days more on both sides, for the events of every day.
             await source.read(from: (from - 6).start(calendar: calendar), to: (last + 7).start(calendar: calendar), enabled: enabled, calendar: calendar)
         }
-        async let written = files.answer(Key(from: from, days: count, today: today, other: controller != nil), waits: ask.waits) { _ in
+        async let written = files.answer(Key(from: from, days: count, today: today, other: controller != nil), waits: true) { _ in
+            // A tag waits for these small files too, or it would miss a change just made.
             await Self.read(dates.contains(now.date) ? dates : dates + [now.date], calendar, controller: controller, directory: directory)
         }
         let answer = await seen, plans = await written
         guard let span = answer.value, let files = plans.value else {
             return PhoneLinkPhoto(.reading, day: today.key, asOf: answer.at ?? date)
         }
-        let routines = sources.routines(); routines.refresh()
         let template = controller?.settings.agendaTemplate?.slots ?? [], session = controller?.currentSession?.planItemId, hasSession = controller?.currentSession != nil
-        let rules = routines.rules, goals = goals().book.goals.filter { $0.status == .active && $0.due != nil }
+        let rules = PhoneLinkMeasures.routines(sources.routines(), date), goals = goals().book.goals.filter { $0.status == .active && $0.due != nil }
         let access = CalendarModel.state(of: span.status), canPlan = controller != nil
         let isPartial = access == .failed || !files.unreadable.isEmpty
         return await Task.detached(priority: .userInitiated) {

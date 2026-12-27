@@ -160,8 +160,29 @@ extension PhoneLinkMeasuredPage {
     }
 }
 
+/// With the window closed nobody asks for the measures of the habits, nor turns their day at midnight: once a minute at
+/// most, when a phone looks.
+@MainActor struct PhoneLinkHabitsAsk {
+    private var askedAt: Date?
+    mutating func ask(_ habits: HabitsCenter, _ now: Date) {
+        guard askedAt.map({ now.throttleElapsed(since: $0) >= PhoneLinkMeasureSources.freshness }) ?? true || habits.rules.today != HabitDay(now) else { return }
+        askedAt = now
+        habits.refresh()
+    }
+    /// Measured habits not read yet, or not since the day turned: their marks would say « not measured ».
+    static func isWaiting(_ habits: HabitsCenter) -> Bool {
+        let measures = habits.rules.measures, isRead = measures.isLoaded && measures.first == habits.rules.today - (HabitsCenter.window - 1)
+        return !habits.isReadOnly && !isRead && habits.habits.contains { $0.kind != .simple }
+    }
+}
+
 /// The parts the pages share.
 enum PhoneLinkMeasures {
+    /// The routines as they stand. Not `RoutinesCenter.refresh`: it closes a place left yesterday, and a phone that looks writes nothing.
+    @MainActor static func routines(_ center: RoutinesCenter, _ now: Date) -> RoutineRules {
+        let moment = RoutinesCenter.moment(now)
+        return RoutineRules(book: center.book, today: moment.day, minute: moment.minute)
+    }
     static let titleLimit = 140
     static func title(_ text: String) -> String { String(text.prefix(titleLimit)) }
     /// Whole seconds.

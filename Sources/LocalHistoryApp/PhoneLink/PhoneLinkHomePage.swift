@@ -17,7 +17,7 @@ import LocalHistoryCore
     private let summaries: PhoneLinkReading<Key, HomeSummary>
     private let tomorrows: PhoneLinkReading<HabitDay, Tomorrow?>
     private var verdicts: GoalongWorkVerdicts?
-    private var habitsAskedAt: Date?
+    private var habitsAsk = PhoneLinkHabitsAsk()
 
     /// The first thing of tomorrow, as `HomeTomorrow` names it, with its minutes.
     struct Tomorrow: Equatable, Sendable {
@@ -44,7 +44,7 @@ import LocalHistoryCore
         let next = sources.verdicts(), reader = sources.days
         if verdicts != next { verdicts = next; summaries.expire() }
         let habits = sources.habits()
-        askHabits(habits, now)
+        habitsAsk.ask(habits, now)
         let measured = await summaries.answer(Key(period: period, today: today), waits: ask.waits) { publish in
             var payload = try await reader.read(ending: now, count: period.rawValue, force: false, preview: false, verdicts: next)
             if payload.comparisonPending {
@@ -57,20 +57,19 @@ import LocalHistoryCore
         var tomorrow: Tomorrow?
         if controller != nil {
             let directory = sources.plans(), key = (today + 1).key
-            tomorrow = await tomorrows.answer(today, waits: ask.waits) { _ in Tomorrow((try? FocusStore(directory: directory).plan(key)) ?? nil) }.value ?? nil
+            // One small file: a tag waits for it too, or it would miss a change just made.
+            tomorrow = await tomorrows.answer(today, waits: true) { _ in Tomorrow((try? FocusStore(directory: directory).plan(key)) ?? nil) }.value ?? nil
         }
 
         // Copied here, written off the main thread.
         let goals = environment.goals(); goals.refresh()
-        let routines = sources.routines(); routines.refresh()
         let blocking = environment.blocking(), plan = controller?.plan, session = controller?.currentSession, phase = controller?.phase
         let lockedUntil = controller?.lockedPhaseBlockEnd.map { blocking?.wallFrame($0) ?? $0 }
         let limits = blocking.map { HomeLimit.make($0.lists, usage: $0.todayUsage()) } ?? []
         let series = controller.map { HomeSeries(today: $0.todayCommitment?.series, week: $0.weekCommitment?.series) } ?? HomeSeries()
         let goalRules = goals.rules, goalsAreRead = !goals.isReadOnly, habitRules = habits.rules, digest = habits.digest, habitsAreRead = !habits.isReadOnly
-        let steps = routines.rules.count, zone = environment.timeZone(), showsUsage = ask.sharing.journal
-        // Measured habits not read yet: their figures would say « not measured ».
-        let waitsForHabits = habitsAreRead && !habitRules.measures.isLoaded && habitRules.book.habits.contains { $0.kind != .simple } && measured.failure == nil
+        let steps = PhoneLinkMeasures.routines(sources.routines(), now).count, zone = environment.timeZone(), showsUsage = ask.sharing.journal
+        let waitsForHabits = measured.failure == nil && PhoneLinkHabitsAsk.isWaiting(habits)
         return await Task.detached(priority: .userInitiated) {
             var object: [String: Any] = ["period": ask.query["period"] ?? "today", "days": period.rawValue]
             object.merge(Self.time(measured.value, showsUsage: showsUsage, calendar)) { _, new in new }
@@ -85,13 +84,6 @@ import LocalHistoryCore
             let state: PhoneLinkPhoto.State = measured.isReading || waitsForHabits ? .reading : isPartial ? .partial : .ready
             return PhoneLinkPhoto(state, day: today.key, asOf: measured.at ?? now, data: PhoneLinkPhoto.fit(object, list: "slots", maximum: Self.maximumBytes))
         }.value
-    }
-
-    /// With the window closed nobody asks for the measures of the habits: once a minute at most, when a phone looks.
-    private func askHabits(_ habits: HabitsCenter, _ now: Date) {
-        guard habitsAskedAt.map({ now.throttleElapsed(since: $0) >= PhoneLinkMeasureSources.freshness }) ?? true else { return }
-        habitsAskedAt = now
-        habits.refresh()
     }
 
     // MARK: Parts

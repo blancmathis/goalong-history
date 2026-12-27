@@ -48,7 +48,7 @@ import XCTest
         goals = GoalsCenter(store: .init(directory: folder, name: "goals"), clock: { clock.now })
         notes = QuickNotes(folder: root.appendingPathComponent("Notes"), clock: { clock.now })
         checkin = CheckinCenter(store: .init(directory: root.appendingPathComponent("Checkin"), name: "checkin"), clock: { clock.now }, plan: { _, _ in })
-        habits = HabitsCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "habits"), clock: { clock.now })
+        habits = HabitsCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "habits"), reader: { _, _ in .init(work: .init(value: 90)) }, clock: { clock.now })
         routines = RoutinesCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "routines"), clock: { clock.now })
         service = makeService(pages: pages)
     }

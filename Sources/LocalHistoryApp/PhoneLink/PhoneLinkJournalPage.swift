@@ -21,6 +21,7 @@ import LocalHistoryCore
     }
     private let days: PhoneLinkReading<HabitDay, Measured>
     private var verdicts: GoalongWorkVerdicts?
+    private var habitsAsk = PhoneLinkHabitsAsk()
 
     init(_ environment: PhoneLinkService.Environment) {
         self.environment = environment
@@ -32,6 +33,8 @@ import LocalHistoryCore
         let day = try ask.day("day", today, in: Self.window)
         let next = sources.verdicts(), reader = sources.days
         if verdicts != next { verdicts = next; days.expire() }
+        let habits = sources.habits()
+        habitsAsk.ask(habits, now)
         let answer = await days.answer(day, waits: ask.waits) { _ in
             let value = try await reader.focusDay(day.start(calendar: calendar), verdicts: next)
             return Measured(day: JournalDay(value), isMeasured: value.state != .noSource)
@@ -40,7 +43,7 @@ import LocalHistoryCore
             let state: PhoneLinkPhoto.State = answer.failure == .paused ? .off : answer.failure == .unreadable ? .error : .reading
             return PhoneLinkPhoto(state, day: day.key, asOf: answer.at ?? now)
         }
-        let blocking = environment.blocking(), habits = sources.habits()
+        let blocking = environment.blocking(), waitsForHabits = PhoneLinkHabitsAsk.isWaiting(habits)
         let limits = day == today ? blocking.map { HomeLimit.make($0.lists, usage: $0.todayUsage()) } ?? [] : []
         let checkins = ask.sharing.checkins ? environment.now.checkin().records(on: day) : nil
         let rules = habits.isReadOnly ? nil : habits.rules, zone = environment.timeZone()
@@ -52,7 +55,7 @@ import LocalHistoryCore
                 rules.book.habits.map { ["id": $0.id.uuidString, "name": $0.name, "m": PhoneLinkMeasures.mark(rules.mark($0, day))] as [String: Any] }
             })
             object["limits"] = PhoneLinkMeasures.limits(limits)
-            let state: PhoneLinkPhoto.State = answer.isReading ? .reading : answer.failure != nil ? .partial : .ready
+            let state: PhoneLinkPhoto.State = answer.isReading || waitsForHabits ? .reading : answer.failure != nil ? .partial : .ready
             return PhoneLinkPhoto(state, day: day.key, asOf: answer.at ?? now, data: PhoneLinkPhoto.fit(object, list: "rows", maximum: Self.maximumBytes))
         }.value
     }
