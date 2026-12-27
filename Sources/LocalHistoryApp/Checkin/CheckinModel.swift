@@ -31,7 +31,11 @@ enum CheckinKind: String, Codable, CaseIterable, Identifiable, Hashable {
 }
 
 struct CheckinQuestion: Equatable, Identifiable {
-    enum Form: Equatable { case scale(String, String), text }
+    enum Form: Equatable {
+        case scale(String, String), text
+        /// Written by the person (`QuestionSet`).
+        case own(OwnQuestion)
+    }
     /// The first thing of tomorrow.
     static let first = "tomorrow"
     let id: String
@@ -41,12 +45,20 @@ struct CheckinQuestion: Equatable, Identifiable {
     let form: Form
     var side = GoalSide.time
     var why: String?
+
+    /// Nil: not an answer to this question.
+    func clean(_ answer: CheckinAnswer?) -> CheckinAnswer? {
+        if case .own(let own) = form { return answer.flatMap(own.clean) }
+        return answer?.clean
+    }
 }
 
 enum CheckinAnswer: Codable, Equatable {
     static let limit = 160
     case scale(Int)
     case text(String)
+    /// Several choices: only in the questions the person wrote, never in this file.
+    case picks([String])
 
     private enum Key: String, CodingKey { case scale, text }
     init(from decoder: Decoder) throws {
@@ -58,6 +70,7 @@ enum CheckinAnswer: Codable, Equatable {
         switch self {
         case .scale(let value): try values.encode(value, forKey: .scale)
         case .text(let value): try values.encode(value, forKey: .text)
+        case .picks: try values.encode(words, forKey: .text)
         }
     }
     /// Nil: nothing to keep.
@@ -67,12 +80,14 @@ enum CheckinAnswer: Codable, Equatable {
         case .text(let value):
             let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
             return text.isEmpty ? nil : .text(String(text.prefix(Self.limit)))
+        case .picks: return nil
         }
     }
     var words: String {
         switch self {
         case .scale(let value): return "\(value)/5"
         case .text(let value): return value
+        case .picks(let values): return values.joined(separator: ", ")
         }
     }
 }
@@ -129,22 +144,32 @@ enum CheckinRules {
 
 /// The questions being answered, one after the other. Nothing is written before the last one.
 struct CheckinRun: Equatable {
-    let kind: CheckinKind
+    /// Nil for the questions the person wrote (`set`).
+    let kind: CheckinKind?
+    let set: QuestionSet?
+    /// For a set: the day and the session these answers are about, as they were when it was opened.
+    let day: HabitDay?
+    let session: UUID?
     let questions: [CheckinQuestion]
     private(set) var index = 0
     private(set) var answers: [String: CheckinAnswer] = [:]
     private(set) var isOver = false
 
     init(_ kind: CheckinKind, without: Set<String> = []) {
-        self.kind = kind; questions = kind.questions.filter { !without.contains($0.id) }
+        self.kind = kind; set = nil; day = nil; session = nil
+        questions = kind.questions.filter { !without.contains($0.id) }
+    }
+    init(_ set: QuestionSet, day: HabitDay, session: UUID? = nil) {
+        kind = nil; self.set = set; self.day = day; self.session = session
+        questions = set.questions.map { .init(id: $0.id.uuidString, name: $0.text, title: $0.text, form: .own($0), side: $0.theme == .health ? .health : .time, why: $0.why) }
     }
     var question: CheckinQuestion { questions[min(index, questions.count - 1)] }
     var isLast: Bool { index >= questions.count - 1 }
     var answer: CheckinAnswer? { answers[question.id] }
-    var canGoOn: Bool { answer?.clean != nil }
+    var canGoOn: Bool { question.clean(answer) != nil }
 
     mutating func give(_ value: CheckinAnswer) { answers[question.id] = value }
-    mutating func next() { answers[question.id] = answer?.clean; step() }
+    mutating func next() { answers[question.id] = question.clean(answer); step() }
     mutating func skip() { answers[question.id] = nil; step() }
     mutating func back() { if index > 0 { index -= 1 } }
     private mutating func step() { if isLast { isOver = true } else { index += 1 } }

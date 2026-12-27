@@ -4,9 +4,9 @@ import Combine
 import LocalHistoryCore
 import SwiftUI
 
-/// What takes the whole window for a moment: the questions of the morning or of the evening, or a routine.
+/// What takes the whole window for a moment: questions, or a routine.
 @MainActor final class MomentStage: ObservableObject {
-    enum Moment: Equatable { case questions(CheckinKind), routine(UUID) }
+    enum Moment: Equatable { case questions(CheckinKind), set(UUID), routine(UUID) }
     static let shared = MomentStage()
 
     @Published private(set) var moment: Moment?
@@ -15,6 +15,11 @@ import SwiftUI
     private var watch: AnyCancellable?
 
     func ask(_ kind: CheckinKind, go: @escaping (DashboardSection, Date?) -> Void) { self.go = go; moment = .questions(kind) }
+    /// The questions the person wrote.
+    func ask(_ id: UUID, go: @escaping (DashboardSection, Date?) -> Void) {
+        guard QuestionSetCenter.current.set(id) != nil else { return }
+        self.go = go; moment = .set(id)
+    }
     func play(_ id: UUID, again: Bool = false, go: @escaping (DashboardSection, Date?) -> Void) {
         RoutinePlayer.current.start(id, again: again)
         guard RoutinePlayer.current.routine != nil else { return }
@@ -48,6 +53,10 @@ struct MomentView: View {
             switch stage.moment {
             case .questions(let kind)?:
                 CheckinPage(kind: kind, onHome: { leave(.home, nil) }, onJournal: { leave(.history, $0) }).id(kind)
+            case .set(let id)?:
+                if let set = QuestionSetCenter.current.set(id) {
+                    CheckinPage(set: set, onHome: { leave(.home, nil) }, onJournal: { leave(.history, $0) }).id(id)
+                }
             case .routine?:
                 RoutinePlayerView(player: .current, onClose: stage.close).background(HomeTheme.canvas)
             case nil: EmptyView()

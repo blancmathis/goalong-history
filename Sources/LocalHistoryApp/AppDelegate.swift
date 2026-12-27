@@ -446,6 +446,15 @@ import AppleScreenTime
                 PhoneLinkRuntime.shared.start()
                 KeyboardBacklightLimiter.shared.start()
                 BreatheRuntime.shared.start()
+                MomentNoticeCenter.shared.start(presenter: MomentNoticePanel()) { [weak self] what in
+                    guard let self else { return }
+                    let open = self.dashboardViewModel.openPage
+                    switch what {
+                    case .routine(let id): self.dashboardWindowController.show(section: .habits); MomentStage.shared.play(id, go: open)
+                    case .questions(let kind): self.dashboardWindowController.show(section: .home); MomentStage.shared.ask(kind, go: open)
+                    case .set(let id): self.dashboardWindowController.show(section: .home); MomentStage.shared.ask(id, go: open)
+                    }
+                }
                 let panel = MenuBarPanelModel(
                     state: captureState, modules: .shared, concentration: { ConcentrationRuntime.shared.controller },
                     ambianceModule: dashboardViewModel.ambianceModule,

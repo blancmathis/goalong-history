@@ -25,6 +25,8 @@ import SwiftUI
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?)
     func clearCover()
     var coveredTarget: BlockingObservation? { get }
+    /// A screen of Blocage is up: a cover, a veil, a pause to wait, or the whole Mac.
+    var showsScreen: Bool { get }
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void)
     /// T-060 L3: the same veil, with « Finir en cours » when the presentation offers the day's grace.
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void,
@@ -63,6 +65,7 @@ extension BlockingEnforcementBackend {
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {}
     func clearCover() {}
     var coveredTarget: BlockingObservation? { nil }
+    var showsScreen: Bool { coveredTarget != nil }
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void) {}
     func clearSlowDown() {}
     func renounceSlowDown(_ target: BlockingObservation) {}
@@ -304,6 +307,7 @@ enum BlockingAppQuit {
     private var coverTokens: [NSObjectProtocol] = []
     private var coverInputs: (app: BlockAppRule, block: BlockingActiveBlock, listName: String)?
     var coveredTarget: BlockingObservation? { coverTarget }
+    var showsScreen: Bool { coverTarget != nil || veil != nil || frictionPanel != nil || !shields.isEmpty }
 
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
         guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
