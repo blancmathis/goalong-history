@@ -16,7 +16,7 @@ import XCTest
         try await value.pair(sharing: PhoneLinkSharing(allowedAt: value.clock.now))
         return value
     }
-    private func hour(_ hour: Int, _ minute: Int = 0, _ world: PhoneLinkV2World) {
+    private func hour(_ hour: Int, _ world: PhoneLinkV2World, minute: Int = 0) {
         world.clock.now = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: world.clock.now)!
     }
     private func focus(_ world: PhoneLinkV2World) throws -> ConcentrationController {
@@ -29,8 +29,14 @@ import XCTest
     private func state(_ world: PhoneLinkV2World, _ path: String) async throws -> String? {
         try PhoneLinkV2World.object(await world.send("GET", path))["state"] as? String
     }
+    private func session(_ world: PhoneLinkV2World) async throws -> [String: Any] {
+        let data = try await world.data("/v2/focus")
+        return try XCTUnwrap(data["session"] as? [String: Any])
+    }
     private func rows(_ value: Any?) throws -> [[String: Any]] { try XCTUnwrap(value as? [[String: Any]]) }
     private func json(_ value: Any?) -> String { String(decoding: PhoneLinkJSON.data(value ?? NSNull()), as: UTF8.self) }
+    /// The same after a trip through a phone's reader, where 0.55 is a Double again.
+    private func read(_ value: Any) throws -> String { json(try JSONSerialization.jsonObject(with: PhoneLinkJSON.data(value))) }
     private func steps(_ routine: Routine, by: RoutineRun.By? = .you) -> [RoutineRun.Step] { routine.steps.map { .init(id: $0.id, name: $0.name, by: by) } }
 
     // MARK: Habits
@@ -50,11 +56,11 @@ import XCTest
         let rows = try rows(data["habits"])
         XCTAssertEqual(rows.map { $0["name"] as? String }, ["S’étirer", "Travail", "Séances"])
         for (row, habit) in zip(rows, [stretch, work, times]) {
-            XCTAssertEqual(json(row["week"]), json(today.week.map { PhoneLinkHabitsPage.mark(rules.mark(habit, $0)) }), habit.name)
+            XCTAssertEqual(json(row["week"]), try read(today.week.map { PhoneLinkHabitsPage.mark(rules.mark(habit, $0)) }), habit.name)
             XCTAssertEqual((row["month"] as? [Any])?.count, 30); XCTAssertEqual(row["streak"] as? Int, rules.streak(habit)?.days)
         }
         XCTAssertEqual(rows[0]["today"] as? String, "done"); XCTAssertEqual(rows.map { $0["canTick"] as? Bool }, [true, false, false], "a measured habit is never ticked")
-        XCTAssertEqual(json(rows[1]["today"]), #"{"m":"part","share":0.55}"#)
+        XCTAssertTrue(String(decoding: first.body, as: UTF8.self).contains(#""today":{"m":"part","share":0.55}"#), "written without a binary tail")
         XCTAssertEqual(json(rows[1]["amount"]), #"{"aim":21600,"got":12000}"#); XCTAssertEqual(json(rows[1]["target"]), #"{"seconds":21600,"weekdays":[1,2,3,4,5,6,7]}"#)
         let total = try XCTUnwrap(rules.week(work, of: today)); XCTAssertEqual((rows[1]["weekTotal"] as? [String: Any])?["got"] as? Int, Int(total.got * 60))
         XCTAssertEqual(rows[2]["today"] as? String, "unmeasured"); XCTAssertTrue(rows[2]["amount"] is NSNull, "not measured is null, never 0"); XCTAssertTrue(rows[2]["weekTotal"] is NSNull)
@@ -152,7 +158,7 @@ import XCTest
                               steps: [.init(name: "Lire", seconds: 600), .init(name: "Questions", seconds: 120, kind: .evening)], created: today - 3)
         world.routines.save(routine)
         for minute in [0, 40] {
-            hour(minute == 0 ? 19 : 21, minute, world)
+            hour(minute == 0 ? 19 : 21, world, minute: minute)
             asked = try await world.data("/v2/now")["checkin"]; XCTAssertTrue(asked is NSNull, "later today, then due")
         }
         world.routines.finish(RoutineRun(day: today, minute: 1_320, seconds: 60, steps: steps(routine), total: 2), of: routine.id)
@@ -200,33 +206,37 @@ import XCTest
         // Free, with a pause behind the password.
         try controller.startSession(intent: "Finir la RFC", mode: FocusMode(minutes: 45), blockListIds: [list.id],
                                     pause: PausePolicy(budgetMinutes: 10, maxPauseMinutes: 6, gate: .password))
-        var session = try XCTUnwrap(try await world.data("/v2/focus")["session"] as? [String: Any])
+        var session = try await self.session(world)
         XCTAssertEqual(json(session["pause"]), #"{"gate":"password","kind":"lists","listId":"\#(list.id.uuidString)","minutes":6,"needsPassword":true}"#)
         XCTAssertEqual(session["stoppable"] as? Bool, true); XCTAssertEqual(session["canExtend"] as? Bool, true); XCTAssertTrue(session["lockedUntil"] is NSNull)
         let now = try await world.data("/v2/now"); XCTAssertEqual(json(now["session"]), json(session), "the same in the loop")
         controller.surveillanceLock = { _ in .password }
-        session = try XCTUnwrap(try await world.data("/v2/focus")["session"] as? [String: Any]); XCTAssertEqual(session["stoppable"] as? Bool, false)
+        session = try await self.session(world); XCTAssertEqual(session["stoppable"] as? Bool, false)
         controller.surveillanceLock = { _ in .free }
         try controller.stopSession()
         let review = try await world.data("/v2/focus"); XCTAssertEqual((review["toReview"] as? [String: Any])?["intent"] as? String, "Finir la RFC")
 
         // Locked, with a free pause: it cannot be stopped, it can rest.
         try controller.startSession(intent: "Écrire", mode: FocusMode(minutes: 30), blockListIds: [list.id], lock: true, pause: PausePolicy(budgetMinutes: 5))
-        session = try XCTUnwrap(try await world.data("/v2/focus")["session"] as? [String: Any])
+        session = try await self.session(world)
         XCTAssertEqual(session["stoppable"] as? Bool, false); XCTAssertEqual(session["lockedUntil"] as? String, session["endsAt"] as? String)
         XCTAssertEqual((session["pause"] as? [String: Any])?["needsPassword"] as? Bool, false); XCTAssertThrowsError(try controller.stopSession(), "as the Mac refuses it")
         XCTAssertNil(FocusSessionControls.takePause(controller, world.blocking))
-        let resting = await world.send("GET", "/v2/focus"); session = try XCTUnwrap(try await world.data("/v2/focus")["session"] as? [String: Any])
+        let resting = await world.send("GET", "/v2/focus"); session = try await self.session(world)
         XCTAssertEqual(session["resting"] as? String, "lists"); XCTAssertEqual(session["restingUntil"] as? String, "2026-11-25T10:05:00Z"); XCTAssertTrue(session["pause"] is NSNull)
         world.clock.now += 15
         let still = await world.send("GET", "/v2/focus", headers: ["if-none-match": PhoneLinkV2World.tag(resting) ?? ""]); XCTAssertEqual(still.status, 304, "a rest that runs moves nothing")
     }
 
     func testThePlannedSessionsAreThoseTheMacCanStart() throws {
-        let item = UUID()
+        let item = UUID(), first = UUID(), closed = UUID()
         var plan = FocusPlan(day: "2026-11-25")
+        plan.items = [(item, .open), (first, .open), (closed, .done)].map { (id: UUID, status: FocusPlanItem.Status) in
+            var value = FocusPlanItem(title: "Tâche"); value.id = id; value.status = status; return value
+        }
         plan.agenda = FocusAgenda(timeZoneID: "UTC", slots: [
-            .init(itemID: item, title: "Deuxième", startMinute: 700, endMinute: 760), .init(itemID: UUID(), title: "Première", startMinute: 600, endMinute: 630),
+            .init(itemID: item, title: "Deuxième", startMinute: 700, endMinute: 760), .init(itemID: first, title: "Première", startMinute: 600, endMinute: 630),
+            .init(itemID: closed, title: "Tâche finie", startMinute: 800, endMinute: 830), .init(itemID: UUID(), title: "Effacée", startMinute: 840, endMinute: 860),
             .init(title: "Pause", startMinute: 640, endMinute: 650), .init(itemID: UUID(), title: "Finie", startMinute: 500, endMinute: 530, state: .done)])
         let rows = PhoneLinkFocusPage.planned(plan)
         XCTAssertEqual(rows.map { $0["title"] as? String }, ["Première", "Deuxième"]); XCTAssertEqual(rows[1]["minutes"] as? Int, 60)
@@ -261,7 +271,8 @@ import XCTest
         guard case .ok = world.blocking.takeBreak(listID: social.id) else { return XCTFail("the pause starts") }
         let taken = await world.send("GET", "/v2/blocking"); world.clock.now += 30
         let same = await world.send("GET", "/v2/blocking", headers: ["if-none-match": PhoneLinkV2World.tag(taken) ?? ""]); XCTAssertEqual(same.status, 304, "a pause that runs moves nothing")
-        XCTAssertEqual(json(try self.rows(try await world.data("/v2/blocking")["rules"]).first?["pauses"]), #"{"gate":"none","left":1,"minutes":5,"minutesLeft":5,"period":"day"}"#)
+        let after = try self.rows(try await world.data("/v2/blocking")["rules"])
+        XCTAssertEqual(json(after.first?["pauses"]), #"{"gate":"none","left":1,"minutes":5,"minutesLeft":5,"period":"day"}"#)
     }
 
     // MARK: Settings

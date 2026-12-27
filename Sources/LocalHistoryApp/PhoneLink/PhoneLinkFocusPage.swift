@@ -69,7 +69,7 @@ import Foundation
 
     /// The slots of today that start a session. The Mac starts them without a list and without a lock.
     static func planned(_ plan: FocusPlan) -> [[String: Any]] {
-        (plan.agenda?.slots ?? []).filter { $0.itemID != nil && $0.state == .planned }.sorted { $0.startMinute < $1.startMinute }.map {
+        (plan.agenda?.slots ?? []).filter { slot in slot.state == .planned && plan.items.contains { $0.id == slot.itemID && $0.status == .open } }.sorted { $0.startMinute < $1.startMinute }.map {
             ["slotId": $0.id.uuidString, "itemId": $0.itemID!.uuidString, "title": String($0.title.prefix(140)), "start": $0.startMinute, "end": $0.endMinute,
              "minutes": $0.durationMinutes, "listIds": [String](), "willLock": false]
         }
