@@ -20,7 +20,7 @@ extension PracticesLinks {
 
 extension CalendarLinks {
     @MainActor static func pages(_ select: @escaping (DashboardSection) -> Void) -> CalendarLinks {
-        CalendarLinks(openGoal: { GoalsLinks.show($0, select) }, openRoutine: { RoutinesCenter.current.unfolded = $0; select(.habits) }, habitsArrive: true)
+        CalendarLinks(openGoal: { GoalsLinks.show($0, select) }, openRoutine: { RoutinesCenter.current.unfolded = $0; select(.habits) })
     }
 }
 

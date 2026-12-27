@@ -8,6 +8,8 @@ import Foundation
     struct Change: Equatable {
         let before: [FocusPlan]
         let revisions: [String: Int]
+        /// The repeated day made room, on these days only.
+        var madeRoom = false
     }
     enum Failure: Error, Equatable {
         /// The block, or the action it is about, is running now.
@@ -31,7 +33,7 @@ import Foundation
         let old = try controller.plan(on: day)
         var next = old
         // A block with a time is « fixe »: the automatic adjustment of the day moves flexible slots only.
-        append(FocusAgendaSlot(title: fields.title, startMinute: fields.start, endMinute: fields.end, fixed: true,
+        try append(FocusAgendaSlot(title: fields.title, startMinute: fields.start, endMinute: fields.end, fixed: true,
                                instructions: fields.instructions, reminder: fields.reminder), to: &next)
         return try save([(old, next)], reason: "Bloc ajouté dans Calendrier")
     }
@@ -41,6 +43,7 @@ import Foundation
         let old = try controller.plan(on: day)
         guard var slot = old.agenda?.slots.first(where: { $0.id == id }) else { throw FocusFailure.notFound }
         guard slot.state != .active else { throw Failure.running }
+        let gone = slot, moves = target != day || slot.startMinute != fields.start || slot.endMinute != fields.end
         slot.title = fields.title; slot.startMinute = fields.start; slot.endMinute = fields.end
         slot.instructions = fields.instructions; slot.reminder = fields.reminder
         slot.fixed = true
@@ -51,11 +54,13 @@ import Foundation
         guard target != day else {
             var next = old
             next.agenda?.slots.removeAll { $0.id == id }
-            append(slot, to: &next)
+            if moves { takeBack(from: gone, in: &next) }
+            try append(slot, to: &next, makingRoom: moves)
             return try save([(old, next)], reason: "Bloc modifié dans Calendrier")
         }
         var source = old
         source.agenda?.slots.removeAll { $0.id == id }
+        takeBack(from: gone, in: &source)
         return try move(slot, from: (old, source), to: target, reason: "Bloc déplacé dans Calendrier")
     }
 
@@ -65,6 +70,7 @@ import Foundation
         guard slot.state != .active else { throw Failure.running }
         var next = old
         next.agenda?.slots.removeAll { $0.id == id }
+        takeBack(from: slot, in: &next)
         return try save([(old, next)], reason: "Bloc retiré dans Calendrier")
     }
 
@@ -80,7 +86,7 @@ import Foundation
         let slot = FocusAgendaSlot(itemID: item.id, title: item.title, startMinute: start, endMinute: start + length, fixed: true)
         guard target != day else {
             var next = old
-            append(slot, to: &next)
+            try append(slot, to: &next)
             return try save([(old, next)], reason: "Créneau trouvé dans Calendrier")
         }
         return try move(slot, from: (old, old), to: target, reason: "Créneau trouvé dans Calendrier")
@@ -97,11 +103,25 @@ import Foundation
 
     // MARK: Steps
 
-    private func append(_ slot: FocusAgendaSlot, to plan: inout FocusPlan) {
+    private var template: [FocusAgendaSlot] { controller.settings.agendaTemplate?.slots ?? [] }
+    private func hasBegun(_ plan: FocusPlan) -> Bool { plan.day <= controller.plan.day }
+
+    /// The slots of the repeated day make room for the new one, in this plan and never in the repeated day itself.
+    private func append(_ slot: FocusAgendaSlot, to plan: inout FocusPlan, makingRoom: Bool = true) throws {
         var agenda = plan.agenda ?? FocusAgenda(timeZoneID: timeZoneID)
         agenda.slots.append(slot)
+        if makingRoom { try CalendarTypicalDay.makeRoom(in: &agenda, for: slot.id, template: template, hasBegun: hasBegun(plan)) }
+        plan.agenda = sorted(agenda)
+    }
+    private func takeBack(from gone: FocusAgendaSlot, in plan: inout FocusPlan) {
+        guard var agenda = plan.agenda else { return }
+        CalendarTypicalDay.takeBack(in: &agenda, from: gone, template: template, hasBegun: hasBegun(plan))
+        plan.agenda = sorted(agenda)
+    }
+    private func sorted(_ agenda: FocusAgenda) -> FocusAgenda {
+        var agenda = agenda
         agenda.slots.sort { ($0.startMinute, $0.endMinute) < ($1.startMinute, $1.endMinute) }
-        plan.agenda = agenda
+        return agenda
     }
 
     /// The day of arrival first, then the day of departure: a failure in between leaves two copies, never none, and the
@@ -132,7 +152,7 @@ import Foundation
             } else { slot.itemID = nil }
         }
         if arrival.agenda?.slots.contains(where: { $0.id == slot.id }) == true { slot.id = UUID() }
-        append(slot, to: &arrival)
+        try append(slot, to: &arrival)
         return try save([(old, arrival), (source.old, departure)], reason: reason)
     }
 
@@ -149,7 +169,8 @@ import Foundation
         }
         var revisions: [String: Int] = [:]
         for value in values { revisions[value.old.day] = try controller.plan(on: value.old.day).effectiveRevision }
-        return Change(before: values.map(\.old), revisions: revisions)
+        let madeRoom = values.contains { CalendarTypicalDay.madeRoom($0.old.agenda, $0.next.agenda, template: template, hasBegun: hasBegun($0.old)) }
+        return Change(before: values.map(\.old), revisions: revisions, madeRoom: madeRoom)
     }
 
     private func restore(_ old: FocusPlan) throws {

@@ -29,7 +29,7 @@ import XCTest
 
     private func page(_ span: CalendarSpan = .week, agenda: Bool = true) async -> CalendarModel {
         let model = CalendarModel(controller: focus, directory: root.appendingPathComponent("Focus"), source: GoalongCalendarSource(backend: backend),
-                                  agendaEnabled: { agenda }, clock: { [unowned self] in now }, calendar: calendar, span: span)
+                                  agendaEnabled: { agenda }, clock: { [unowned self] in now }, calendar: calendar, span: span, defaults: nil)
         await model.load()
         return model
     }
@@ -145,16 +145,17 @@ import XCTest
         XCTAssertEqual(try slots(today).count, 2)
     }
 
-    func testARoutineIsShownAndABlockAddedThatDayKeepsIt() async throws {
+    func testARoutineIsShownWithTheSwitchAndMakesRoomThatDayOnly() async throws {
         var template = FocusAgenda(timeZoneID: "Europe/Paris")
         template.slots = [FocusAgendaSlot(title: "Marche", startMinute: 450, endMinute: 480)]
         try focus.updateAgendaTemplate(template)
         let model = await page()
+        model.showTypical(true)
         XCTAssertEqual(model.days?[1].blocks.map(\.kind), [.routine])
         model.draft = CalendarDraft(title: "Lire", date: day(1), start: 465, end: 525)
         await model.save()
         XCTAssertNil(model.refusal, "a routine leaves its time")
-        XCTAssertEqual(try slots(tomorrow).map(\.title), ["Marche", "Lire"])
+        XCTAssertEqual(try slots(tomorrow).map { [$0.startMinute, $0.endMinute] }, [[450, 465], [465, 525]])
         XCTAssertEqual(model.days?[1].blocks.map(\.kind), [.routine, .own])
         XCTAssertEqual(model.days?[2].blocks.map(\.kind), [.routine], "the other days still follow the repeated day")
     }

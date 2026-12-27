@@ -111,7 +111,7 @@ extension GalleryCatalog {
                 GoalongCalendarBackends.install(backend)
                 GoalongCapabilityConsentStore.shared.set(.calendar, enabled: true, surface: .settings)
                 calendar = nil
-                CalendarModel.gallery = .init(concentration: focus?.controller, store: focus?.store, span: .week, opens: { model in
+                CalendarModel.gallery = .init(concentration: focus?.controller, store: focus?.store, span: .week, showsTypical: true, opens: { model in
                     calendar = model
                     if let block = model.days?.dropFirst().lazy.flatMap(\.blocks).first(where: { $0.routine != nil }) { model.open(block) }
                 })

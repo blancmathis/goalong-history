@@ -5,10 +5,11 @@ import SwiftUI
 enum CalendarTheme {
     static let meeting = HomeTone(0xF3F3F3, 0x2B2B2B, high: (0xE2E2E2, 0x3A3A3A)).color
     static let past = HomeTone(0xFCFCFC, 0x1F1F1F, high: (0xF1F1F1, 0x2A2A2A)).color
-    static let routine = HomeTone(0xE4E4E4, 0x3E3E3E, high: (0xD2D2D2, 0x4C4C4C)).color
+    /// What comes back every day: lighter than the rest, so what happens once stands out.
+    static let routine = HomeTone(0xF9F9F9, 0x222222, high: (0xEEEEEE, 0x303030)).color
     static let routineRing = HomeTone(0xC4C4C4, 0x6A6A6A, high: (0x4A4A4A, 0xBDBDBD)).color
     static let hourColumn: CGFloat = 52
-    static func ground(_ block: CalendarBlock, over: Bool) -> Color { block.kind == .routine ? routine : over ? past : meeting }
+    static func ground(_ block: CalendarBlock, over: Bool) -> Color { block.isTypical ? routine : over ? past : meeting }
 }
 
 /// Where the popover opens: `open` is the block, the row or the draft it is about; `add` the button of the header.
@@ -75,6 +76,19 @@ struct CalendarArrow: View {
     }
 }
 
+/// « Journée type »: shows what comes back every day.
+struct CalendarTypicalSwitch: View {
+    @ObservedObject var calendar: CalendarModel
+    var body: some View {
+        Toggle(isOn: Binding(get: { calendar.showsTypical }, set: calendar.showTypical)) {
+            Text("Journée type").homeText(12, HomeTheme.soft).lineLimit(1).fixedSize()
+        }
+        .toggleStyle(.goalongSwitchInline).controlSize(.small).fixedSize()
+        .help("Montrer aussi ce qui revient chaque jour : ta journée type, tes routines, les événements répétés")
+        .accessibilityHint("Montre aussi ce qui revient chaque jour").accessibilityIdentifier("calendar-typical")
+    }
+}
+
 /// Otto, what he says, and one button at most.
 struct CalendarOttoLine: View {
     let title: String
@@ -129,7 +143,7 @@ struct CalendarWeek: View {
             ForEach(days) { day in
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(day.anytime.prefix(3)) { item in
-                        Text(item.title).homeText(12, HomeTheme.soft).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        Text(item.title).homeText(12, item.isDaily ? HomeTheme.muted : HomeTheme.soft).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                             .padding(.vertical, 4).padding(.horizontal, 7).frame(maxWidth: .infinity, alignment: .leading)
                             .help([item.title, item.calendarName].compactMap { $0 }.joined(separator: " · "))
                             .accessibilityLabel("\(item.title), toute la journée, vient de ton calendrier")
@@ -328,8 +342,8 @@ struct CalendarBlockLabel: View {
     @State private var hovered = false
 
     var body: some View {
-        let quiet = block.kind == .routine || over || block.isDone, shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        let name = Text((block.isDone ? "✓ " : "") + block.title).homeText(12, block.kind == .routine ? .regular : .medium, quiet ? HomeTheme.soft : HomeTheme.ink)
+        let quiet = block.isTypical || over || block.isDone, shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let name = Text((block.isDone ? "✓ " : "") + block.title).homeText(12, block.isTypical ? .regular : .medium, quiet ? HomeTheme.soft : HomeTheme.ink)
         Group {
             if height < CalendarLayout.shortHeight {
                 name.lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -344,7 +358,7 @@ struct CalendarBlockLabel: View {
         .padding(.horizontal, 7)
         .background(shape.fill(CalendarTheme.ground(block, over: over || block.isDone)))
         .overlay(shape.strokeBorder(block.isRunning ? HomeTheme.ink : hovered || isOpen
-            ? (block.kind == .routine ? CalendarTheme.routineRing : HomeTheme.lineStrong) : .clear, lineWidth: 1))
+            ? (block.isTypical ? CalendarTheme.routineRing : HomeTheme.lineStrong) : .clear, lineWidth: 1))
         .clipShape(shape).contentShape(shape).onHover { hovered = $0 }
     }
 }
@@ -360,7 +374,14 @@ struct CalendarDayList: View {
         VStack(alignment: .leading, spacing: 0) {
             if day.blocks.isEmpty {
                 HomeLine()
-                Text("Rien à heure fixe.").homeText(13, HomeTheme.soft).frame(minHeight: 46)
+                HStack(spacing: 12) {
+                    Text(day.hidden > 0 ? "Rien de prévu en plus de ta journée type." : "Rien à heure fixe.").homeText(13, HomeTheme.soft)
+                    Spacer(minLength: 0)
+                    if day.key >= calendar.now.key, !day.isUnreadable {
+                        Button("Ajouter un créneau") { calendar.add() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-first")
+                    }
+                }
+                .frame(minHeight: 46)
                 if day.key == calendar.now.key { nowRow }
             }
             ForEach(Array(day.blocks.enumerated()), id: \.element.id) { index, block in
@@ -401,7 +422,7 @@ struct CalendarDayList: View {
         let isOpen = calendar.panel == .detail(block.id) || (calendar.panel == .editor && calendar.draft?.editing?.id == block.id)
         return Button { calendar.open(block) } label: {
             line(when: CalendarText.hours(block.start, block.end), title: (block.isDone ? "✓ " : "") + block.title,
-                 quiet: block.isDone || block.isOver(calendar.now), note: note(block)).calendarAnchor(isOpen)
+                 quiet: block.isTypical || block.isDone || block.isOver(calendar.now), note: note(block)).calendarAnchor(isOpen)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).focused(focus, equals: block.id)
         .accessibilityLabel(CalendarText.spoken(block, now: calendar.now)).accessibilityIdentifier("calendar-row")
@@ -409,7 +430,7 @@ struct CalendarDayList: View {
     private func note(_ block: CalendarBlock) -> String? {
         switch block.kind {
         case .agenda: return "Vient de ton calendrier"
-        case .routine: return nil
+        case .routine: return block.routine == nil ? "Journée type" : "Routine"
         case .own: return block.isRunning ? "En cours" : block.project
         }
     }
@@ -475,11 +496,11 @@ struct CalendarMonth: View {
     }
 
     private func item(_ block: CalendarBlock) -> some View {
-        let quiet = block.isDone || block.isOver(calendar.now)
+        let quiet = block.isTypical || block.isDone || block.isOver(calendar.now)
         let isOpen = calendar.panel == .detail(block.id) || (calendar.panel == .editor && calendar.draft?.editing?.id == block.id)
         return Button { calendar.open(block) } label: {
             HStack(spacing: 6) {
-                if block.day >= calendar.now.key { Circle().fill(HomeTheme.rest).frame(width: 7, height: 7) }
+                if block.day >= calendar.now.key, !block.isTypical { Circle().fill(HomeTheme.rest).frame(width: 7, height: 7) }
                 Text((block.isDone ? "✓ " : "") + block.title).homeText(11.5, quiet ? HomeTheme.muted : HomeTheme.ink).lineLimit(1)
                 Spacer(minLength: 0)
             }

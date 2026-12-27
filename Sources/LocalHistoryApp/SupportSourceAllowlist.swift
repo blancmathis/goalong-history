@@ -93,6 +93,7 @@ enum SupportSourceAllowlist {
         "CalendarPage.swift",
         "CalendarPlanWriter.swift",
         "CalendarPopover.swift",
+        "CalendarTypicalDay.swift",
         "CalendarViews.swift",
         "CapabilityConsentStore.swift",
         "CaptureHealthPresentation.swift",
