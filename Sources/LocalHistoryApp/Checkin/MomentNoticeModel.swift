@@ -4,23 +4,26 @@ import LocalHistoryCore
 
 /// Something with an hour of its own: a routine, or questions. Goalong says it once, in a small banner.
 struct MomentNotice: Equatable {
-    enum What: Equatable { case routine(UUID), questions(CheckinKind) }
+    enum What: Equatable { case routine(UUID), questions(CheckinKind), set(UUID) }
     let what: What
     /// The day it is for: with its name, one moment, whatever the clock does.
     let day: HabitDay
     let due: Date
     let title: String
     let detail: String
+    /// « Après chaque séance »: the one that just ended. Each has its own banner.
+    var session: UUID?
 
     static func id(_ what: What) -> String {
         switch what {
         case .routine(let id): return id.uuidString
         case .questions(let kind): return kind.rawValue
+        case .set(let id): return id.uuidString
         }
     }
-    static func key(_ id: String, _ day: HabitDay) -> String { "\(id)|\(day.key)" }
+    static func key(_ id: String, _ day: HabitDay, session: UUID? = nil) -> String { "\(id)\(session.map { "#\($0.uuidString)" } ?? "")|\(day.key)" }
     var id: String { Self.id(what) }
-    var key: String { Self.key(id, day) }
+    var key: String { Self.key(id, day, session: session) }
     var isRoutine: Bool { if case .routine = what { return true }; return false }
     /// Never later than one hour after its moment.
     var end: Date { due.addingTimeInterval(MomentNoticeRules.life) }
@@ -70,11 +73,12 @@ enum MomentNoticeRules {
 
     /// Every moment of today and of the evening before that is still to do. `lastSlot`: the end of the plan of a day.
     static func all(at now: Date, calendar: Calendar, routines: RoutineRules, checkin: CheckinBook?, opened: [String: MomentNoticeBook.Opening],
-                    lastSlot: (HabitDay) -> Int?) -> [MomentNotice] {
+                    sets: QuestionSetBook? = nil, session: EndedSession? = nil, lastSlot: (HabitDay) -> Int?) -> [MomentNotice] {
         let today = HabitDay(now, calendar: calendar)
         return [today - 1, today].flatMap { day in
             routines.ordered.compactMap { notice($0, day, routines, opened, calendar) }
                 + (checkin.map { book in CheckinKind.allCases.compactMap { notice($0, day, book, routines, lastSlot(day), calendar) } } ?? [])
+                + (sets.map { book in book.sets.compactMap { notice($0, day, book, session, lastSlot(day), calendar) } } ?? [])
         }
     }
 
@@ -96,10 +100,28 @@ enum MomentNoticeRules {
         guard !book.paused.contains(kind), book.record(kind, day) == nil,
               // The routine of that day asks them.
               !rules.book.routines.contains(where: { $0.asks(kind) && rules.isAsked($0, day) }) else { return nil }
-        let minute = kind == .morning ? CheckinRules.morning.lowerBound
-            : min(CheckinRules.evening, max(CheckinRules.morning.upperBound, lastSlot ?? CheckinRules.evening))
+        let minute = kind == .morning ? CheckinRules.morning.lowerBound : evening(lastSlot)
         return MomentNotice(what: .questions(kind), day: day, due: date(day, minute, calendar), title: kind.title,
                             detail: FrenchCount.count(kind.questions.count, "question", "questions"))
+    }
+
+    /// The end of the plan, never before 14:00 nor after 18:30.
+    private static func evening(_ lastSlot: Int?) -> Int { min(CheckinRules.evening, max(CheckinRules.morning.upperBound, lastSlot ?? CheckinRules.evening)) }
+
+    private static func notice(_ set: QuestionSet, _ day: HabitDay, _ book: QuestionSetBook, _ session: EndedSession?, _ lastSlot: Int?, _ calendar: Calendar) -> MomentNotice? {
+        guard !set.paused else { return nil }
+        var due: Date, about: UUID?
+        switch set.when {
+        case .daily, .weekdays:
+            guard set.when == .daily || day.weekday <= 5 else { return nil }
+            due = date(day, set.minute, calendar)
+        case .last: due = date(day, evening(lastSlot), calendar)
+        case .focus:
+            guard let session, HabitDay(session.end, calendar: calendar) == day, set.since.map({ session.end >= $0 }) != false else { return nil }
+            due = session.end; about = session.id
+        }
+        guard !book.isAnswered(set.id, day, session: about) else { return nil }
+        return MomentNotice(what: .set(set.id), day: day, due: due, title: set.name, detail: set.size, session: about)
     }
 
     /// The one to show now, and those it stands for: at the same minute, one banner, the routine first.

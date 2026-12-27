@@ -230,21 +230,34 @@ struct RoutineStarters: View {
     }
 }
 
-/// « Mes questions »: the two lists, when they are asked, and their answers.
+/// « Mes questions »: the two lists of Goalong, then the ones the person wrote; when they are asked, and their answers.
 struct CheckinQuestionsCard: View {
     @ObservedObject var center: CheckinCenter
     @ObservedObject var routines: RoutinesCenter
+    @ObservedObject var sets: QuestionSetCenter
     let onAsk: (CheckinKind) -> Void
+    let onAskSet: (UUID) -> Void
+    let onSheet: (QuestionSheet) -> Void
     let onAnswers: () -> Void
     @ObservedObject private var notices = MomentNoticeCenter.current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Mes questions").homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 12) {
+                Text("Mes questions").homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if !sets.isReadOnly {
+                    Button("+ Nouvelles questions") { onSheet(.new) }.buttonStyle(HomeLinkButtonStyle()).disabled(!sets.canAdd).accessibilityIdentifier("checkin-new-set")
+                }
+            }
             VStack(spacing: 0) {
                 ForEach(CheckinKind.allCases) { kind in
                     if kind != .morning { HomeLine().padding(.horizontal, -24) }
                     row(kind)
+                }
+                ForEach(sets.sets) { set in
+                    HomeLine().padding(.horizontal, -24)
+                    row(set)
                 }
             }
             .padding(.horizontal, 24).homeCard(shadow: true)
@@ -275,6 +288,23 @@ struct CheckinQuestionsCard: View {
                 .accessibilityLabel("\(paused ? "Reprendre" : "Mettre en pause") : \(kind.title)").accessibilityIdentifier("checkin-pause-\(kind.rawValue)")
             Button("Réponses →", action: onAnswers).buttonStyle(HomeLinkButtonStyle()).accessibilityLabel("Réponses : \(kind.title)")
                 .accessibilityIdentifier("checkin-answers-\(kind.rawValue)")
+        }
+    }
+    private func row(_ set: QuestionSet) -> some View {
+        HStack(spacing: 20) {
+            Button { onAskSet(set.id) } label: {
+                HStack(spacing: 12) {
+                    Text(set.name).homeText(13, HomeTheme.active).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    Text(set.paused ? "En pause" : "\(set.moment) · \(set.size)").homeText(12, HomeTheme.muted).lineLimit(1).layoutPriority(1)
+                }.frame(height: 45)
+            }
+            .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityHint("Ouvre les questions").accessibilityIdentifier("checkin-open-set")
+            Button("Modifier") { onSheet(.edit(set)) }.buttonStyle(HomeLinkButtonStyle()).accessibilityLabel("Modifier : \(set.name)").accessibilityIdentifier("checkin-edit-set")
+            if !set.paused, !notices.isReadOnly { MomentNoticeBell(id: set.id.uuidString, title: set.name, center: notices) }
+            Button(set.paused ? "Reprendre" : "Pause") { sets.pause(set.id, !set.paused) }.buttonStyle(HomeLinkButtonStyle())
+                .accessibilityLabel("\(set.paused ? "Reprendre" : "Mettre en pause") : \(set.name)")
+            Button("Réponses →", action: onAnswers).buttonStyle(HomeLinkButtonStyle()).accessibilityLabel("Réponses : \(set.name)")
         }
     }
 }

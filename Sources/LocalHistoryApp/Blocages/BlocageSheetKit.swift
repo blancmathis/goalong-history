@@ -76,7 +76,7 @@ struct BlocageFoldRow<Content: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { toggle?() } label: {
                 HStack(spacing: 8) {
-                    Text(title).homeText(13, HomeTheme.body)
+                    Text(title).homeText(13, HomeTheme.body).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 12)
                     if locked { Image(systemName: "lock").font(.system(size: 10, weight: .semibold)).foregroundStyle(HomeTheme.muted).accessibilityHidden(true) }
                     Text(value).homeText(13, .medium, HomeTheme.ink).lineLimit(1).truncationMode(.tail)

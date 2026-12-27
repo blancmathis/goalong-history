@@ -18,6 +18,7 @@ struct HomePage: View {
     @ObservedObject private var routines = RoutinesCenter.current
     @ObservedObject private var rounds = RoundsCenter.current
     @ObservedObject private var checkin = CheckinCenter.current
+    @ObservedObject private var questionSets = QuestionSetCenter.current
     @State private var scoreIsOpen = false
     @StateObject private var home: HomeModel
     @StateObject private var workStates = GoalongWorkStateModel()
@@ -208,11 +209,12 @@ struct HomePage: View {
 
     /// The questions, or the routine that asks them, when it is their time.
     private var moment: HomeMomentLine? {
-        HomeMoment.now(checkin: checkin, routines: routines.rules, today: home.today).map { HomeMomentLine(moment: $0, onOpen: open) }
+        HomeMoment.now(checkin: checkin, routines: routines.rules, today: home.today, sets: questionSets).map { HomeMomentLine(moment: $0, onOpen: open) }
     }
     private func open(_ moment: HomeMoment) {
         switch moment {
         case .questions(let kind): MomentStage.shared.ask(kind, go: model.openPage)
+        case .set(let set): MomentStage.shared.ask(set.id, go: model.openPage)
         case .routine(let routine, _): MomentStage.shared.play(routine.id, go: model.openPage)
         }
     }

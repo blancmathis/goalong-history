@@ -452,6 +452,7 @@ import AppleScreenTime
                     switch what {
                     case .routine(let id): self.dashboardWindowController.show(section: .habits); MomentStage.shared.play(id, go: open)
                     case .questions(let kind): self.dashboardWindowController.show(section: .home); MomentStage.shared.ask(kind, go: open)
+                    case .set(let id): self.dashboardWindowController.show(section: .home); MomentStage.shared.ask(id, go: open)
                     }
                 }
                 let panel = MenuBarPanelModel(

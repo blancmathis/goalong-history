@@ -60,9 +60,12 @@ enum MomentNoticeAnswer { case start, later, gone }
 
     func notifies(_ id: String) -> Bool { !book.silent.contains(id) }
     @discardableResult func set(_ id: String, notifies: Bool) -> Bool {
-        change { book in
+        // What is already past when it is turned on is not said late.
+        let now = clock(), past = notifies ? source(now, book.opened).filter { $0.id == id && $0.due <= now } : []
+        return change { book in
             book.silent.removeAll { $0 == id }
             if !notifies { book.silent.append(id) }
+            for value in past { book.shown[value.key, default: .init()].closed = true }
         }
     }
 
@@ -80,8 +83,9 @@ enum MomentNoticeAnswer { case start, later, gone }
 
     /// Everything Goalong knows with an hour.
     static func live(_ now: Date, _ calendar: Calendar, _ opened: [String: MomentNoticeBook.Opening]) -> [MomentNotice] {
-        let routines = RoutinesCenter.current, checkin = CheckinCenter.current
-        return MomentNoticeRules.all(at: now, calendar: calendar, routines: routines.rules, checkin: checkin.isReadOnly ? nil : checkin.book, opened: opened) { day in
+        let routines = RoutinesCenter.current, checkin = CheckinCenter.current, sets = QuestionSetCenter.current
+        return MomentNoticeRules.all(at: now, calendar: calendar, routines: routines.rules, checkin: checkin.isReadOnly ? nil : checkin.book, opened: opened,
+                                      sets: sets.isReadOnly ? nil : sets.book, session: QuestionSetCenter.lastSession()) { day in
             guard let plan = ConcentrationRuntime.shared.controller?.plan, plan.day == day.key else { return nil }
             return plan.agenda?.slots.filter { $0.state != .skipped && $0.state != .unscheduled }.map(\.endMinute).max()
         }
@@ -100,7 +104,7 @@ enum MomentNoticeAnswer { case start, later, gone }
         if let showing, held || !values.contains(where: { $0.key == showing.key }) { hide() }
         let live = values.filter { now >= $0.due && now < $0.end && book.shown[$0.key]?.closed != true }
         // Passed before Goalong was told of it (a new routine, another hour, the setting turned on): not said late.
-        let late = live.filter { value in book.shown[value.key] == nil && !known.contains(value.key) && before.map { value.due <= $0 } == true }
+        let late = live.filter { value in value.session == nil && book.shown[value.key] == nil && !known.contains(value.key) && before.map { value.due <= $0 } == true }
         if !late.isEmpty { change { book in for value in late { book.shown[value.key] = .init(closed: true) } } }
         let ready = live.filter { !late.contains($0) }
         known = Set(ready.map(\.key))
@@ -134,8 +138,8 @@ enum MomentNoticeAnswer { case start, later, gone }
     }
 
     /// Started by hand, or from the menu bar: there is nothing left to say, even if it is closed at once.
-    func began(_ what: MomentNotice.What, day: HabitDay) {
-        let key = MomentNotice.key(MomentNotice.id(what), day)
+    func began(_ what: MomentNotice.What, day: HabitDay, session: UUID? = nil) {
+        let key = MomentNotice.key(MomentNotice.id(what), day, session: session)
         change { $0.shown[key, default: .init()].closed = true }
         if showing?.key == key { hide() }
     }
@@ -175,7 +179,13 @@ enum MomentNoticeAnswer { case start, later, gone }
             if let id { self?.began(.routine(id), day: RoutinePlayer.current.runDay) } else { self?.look() }
         }.store(in: &links)
         MomentStage.shared.$moment.receive(on: DispatchQueue.main).sink { [weak self] moment in
-            if case .questions(let kind)? = moment { self?.began(.questions(kind), day: CheckinCenter.current.day(kind)) } else { self?.look() }
+            switch moment {
+            case .questions(let kind)?: self?.began(.questions(kind), day: CheckinCenter.current.day(kind))
+            case .set(let id)?:
+                let sets = QuestionSetCenter.current
+                if let set = sets.set(id) { self?.began(.set(id), day: sets.day(set), session: sets.about(set)) }
+            case .routine?, nil: self?.look()
+            }
         }.store(in: &links)
         let timer = Timer(timeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
         timer.tolerance = 5
