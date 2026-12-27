@@ -15,7 +15,7 @@ import SwiftUI
     private let clock: () -> Date
     private let calendar: Calendar
     /// The new interface, an unlocked Mac, and no workout being followed.
-    private let canShow: () -> Bool
+    private let canShow: @MainActor () -> Bool
     private let presenter: BreathePresenting
     private var lastCheck: Date
     private var timer: Timer?
@@ -24,12 +24,17 @@ import SwiftUI
     static let startGrace: TimeInterval = 10
 
     init(store: BreatheRuleStore? = nil, clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent,
-         canShow: @escaping () -> Bool = { GoalongNewInterface.current && ForegroundSessionAvailability.isAvailable() && !TrainingLive.shared.isOpen },
+         canShow: @escaping @MainActor () -> Bool = { BreatheRuntime.isFree },
          presenter: BreathePresenting? = nil) {
         self.store = store ?? BreatheRuleStore()
         (self.clock, self.calendar, self.canShow) = (clock, calendar, canShow)
         self.presenter = presenter ?? BreathePresenter()
         lastCheck = clock()
+    }
+
+    private static var isFree: Bool {
+        if TrainingLive.shared.isOpen { return false }
+        return GoalongNewInterface.current && ForegroundSessionAvailability.isAvailable()
     }
 
     /// From the app at launch, once.
