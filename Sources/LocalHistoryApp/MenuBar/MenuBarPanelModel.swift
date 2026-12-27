@@ -769,6 +769,7 @@ import LocalHistoryCore
     func openDay() { onOpenDay() }
     func openApp() { onOpenSection(GoalongNewInterface.startSection(on: GoalongNewInterface.current)) }
     func openSounds() { onOpenSection(.ambiance) }
+    func openHabits() { onOpenSection(.habits) }
     func openSettings() { onOpenSection(.settings) }
     func showClassicMenu() { onShowClassicMenu() }
 }

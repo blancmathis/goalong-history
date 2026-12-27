@@ -15,6 +15,8 @@ struct HomePage: View {
     @ObservedObject private var goals = GoalsCenter.current
     @ObservedObject private var notes = QuickNotes.current
     @ObservedObject private var questions = OttoQuestions.current
+    @ObservedObject private var routines = RoutinesCenter.current
+    @ObservedObject private var checkin = CheckinCenter.current
     @State private var scoreIsOpen = false
     @StateObject private var home: HomeModel
     @StateObject private var workStates = GoalongWorkStateModel()
@@ -59,7 +61,7 @@ struct HomePage: View {
         .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
         .sheet(isPresented: $notes.sheetIsOpen) { QuickNotesSheet(notes: notes, plan: home.plan) { notes.sheetIsOpen = false }.goalongControls() }
         .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
-        .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh() }
+        .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh() }
         .taskWhenShown(id: request) {
             let request = request
             guard request.permitsLoading else { return }
@@ -72,7 +74,7 @@ struct HomePage: View {
             }
         }
         .taskWhenShown(id: "\(day)|\(isPausedByHand)") { await home.readPause(isPausedByHand) }
-        .taskWhenShown(id: "\(day)|\(home.today?.sessionRuns == true)|\(runtimeStore.dashboardIsVisible)") { await home.readTomorrow() }
+        .taskWhenShown(id: "\(day)|\(home.today?.sessionRuns == true)|\(runtimeStore.dashboardIsVisible)|\(checkin.book.records.count)") { await home.readTomorrow() }
         .taskWhenShown(id: "\(day)|\(period.rawValue)|\(home.summary?.toClassify != nil)|\(work.revision)") {
             if home.summary?.toClassify != nil { workStates.load(day: day.start(), period: period.rawValue) }
         }
@@ -89,6 +91,7 @@ struct HomePage: View {
         .onReceiveWhileShown(refreshTimer) { _ in
             followDay()
             home.tick()
+            routines.refresh()
             guard runtimeStore.dashboardIsVisible, !home.analytics.busy,
                   Date().throttleElapsed(since: lastAutomaticRefresh) >= max(30, lastReadSeconds * 10) else { return }
             lastAutomaticRefresh = Date()
@@ -99,7 +102,7 @@ struct HomePage: View {
         .onDisappear { classifying = false; scoreIsOpen = false; notes.sheetIsOpen = false }
     }
 
-    private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); revision += 1 }
+    private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); revision += 1 }
     /// The page is always about today.
     private func followDay() {
         let today = GoalongCalendarDay(GoalongToday.now)
@@ -128,8 +131,9 @@ struct HomePage: View {
                               onBlocks: { model.selectSection(.blocking) },
                               controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
                               onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession, notes: notes,
-                              pills: habitPills(layout))
+                              pills: habitPills(layout), moment: moment)
             } else {
+                if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 HomeNoteBar(notes: notes)
             }
@@ -170,22 +174,25 @@ struct HomePage: View {
     }
 
     @ViewBuilder private func timeRow(_ layout: HomeLayout) -> some View {
-        let hasHabits = !habits.habits.isEmpty, days = habits.digest.series
+        let hasHabits = !habits.habits.isEmpty, hasCard = hasHabits || !routines.routines.isEmpty, days = habits.digest.series
         let score = habits.digest.value(period)
         // With habits, the series and the score are theirs, and their card takes the place of the commitments.
         let series = hasHabits ? (days > 0 ? FrenchCount.count(days, "jour", "jours") : nil) : home.series
+        // The chart grows with the card of the habits beside it.
+        let rows = min(HomeHabitsCard.shown, habits.habits.count + routines.routines.count)
+        let tall: CGFloat = rows > 7 ? 238 : rows == 7 ? 205 : rows == 6 ? 162 : 150
         let time = HomeTimeCard(summary: home.summary, period: period, series: series,
                                 score: hasHabits ? HomeScoreRow(value: score, period: period) { scoreIsOpen = true } : nil, paused: home.paused, error: home.readError,
-                                chartHeight: layout.isWide ? 150 : 136) { date in
+                                chartHeight: layout.isWide ? tall : 136) { date in
             model.selectDay(date)
             model.selectSection(.history)
         }
         let commitments = HomeCommitmentsCard(values: home.commitments) { model.openWorkFold(.commitments) }
-        if hasHabits {
+        if hasCard {
             if layout.isWide {
                 HStack(alignment: .top, spacing: 20) {
                     time
-                    HomeHabitsCard(center: habits) { model.selectSection(.habits) }.frame(width: 264)
+                    HomeHabitsCard(center: habits, routines: routines) { model.selectSection(.habits) }.frame(width: 264)
                 }.fixedSize(horizontal: false, vertical: true)
             } else { time.fixedSize(horizontal: false, vertical: true) }
         } else if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
@@ -194,6 +201,17 @@ struct HomePage: View {
             time.fixedSize(horizontal: false, vertical: true)
             HomeCommitmentsCard(values: home.commitments, spread: true) { model.openWorkFold(.commitments) }
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The questions, or the routine that asks them, when it is their time.
+    private var moment: HomeMomentLine? {
+        HomeMoment.now(checkin: checkin, routines: routines.rules, today: home.today).map { HomeMomentLine(moment: $0, onOpen: open) }
+    }
+    private func open(_ moment: HomeMoment) {
+        switch moment {
+        case .questions(let kind): MomentStage.shared.ask(kind, go: model.openPage)
+        case .routine(let routine, _): MomentStage.shared.play(routine.id, go: model.openPage)
         }
     }
 

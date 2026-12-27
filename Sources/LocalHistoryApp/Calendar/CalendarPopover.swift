@@ -57,8 +57,8 @@ struct CalendarPopover: View {
                 }
                 .padding(.top, acts(block) ? 10 : 16)
             }
-            if let slot = block.slot, block.kind == .routine, let open = links.openRoutine {
-                link("Ouvrir la routine →") { calendar.close(); open(slot.id) }
+            if let id = block.routine, let open = links.openRoutine {
+                link("Ouvrir la routine →") { calendar.close(); open(id) }
             } else if block.slot != nil, !past {
                 link("Tout le plan du jour →") { calendar.close(); onPlan() }
             }

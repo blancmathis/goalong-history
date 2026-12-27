@@ -8,7 +8,10 @@ struct HabitsPage: View {
     @ObservedObject private var runtimeStore: DashboardRuntimeState
     @ObservedObject private var navigationStore: DashboardNavigation
     @ObservedObject private var center: HabitsCenter
+    @ObservedObject private var routines: RoutinesCenter
+    @ObservedObject private var checkin: CheckinCenter
     @ObservedObject private var work = GoalongWorkStore.shared
+    @State private var routineSheet: RoutineSheet?
     @State private var adding = false
     @State private var sentence = ""
     @State private var editing: HabitDraft?
@@ -24,6 +27,8 @@ struct HabitsPage: View {
         _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
         _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
         _center = ObservedObject(wrappedValue: HabitsCenter.current)
+        _routines = ObservedObject(wrappedValue: RoutinesCenter.current)
+        _checkin = ObservedObject(wrappedValue: CheckinCenter.current)
         #if DEBUG
         _adding = State(initialValue: Self.galleryAdding)
         #endif
@@ -36,14 +41,25 @@ struct HabitsPage: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                     if let notice = center.notice { PageNotice(text: notice) }
+                    if let notice = routines.notice { PageNotice(text: notice) }
+                    if let notice = checkin.notice { PageNotice(text: notice) }
                     if !center.isReadOnly {
-                        if adding || center.habits.isEmpty { field }
-                        if center.habits.isEmpty {
+                        if adding || isBlank {
+                            field
+                            if !routines.isReadOnly { orRoutine.padding(.top, -8) }
+                        }
+                        if isBlank {
                             Text("Tes habitudes s’affichent ici. Écris la première ci-dessus, avec tes mots.")
                                 .homeText(13, HomeTheme.soft).frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 24).padding(.vertical, 22).homeCard()
                                 .accessibilityIdentifier("habits-empty")
-                        } else { list(narrow: narrow) }
+                        }
+                    }
+                    if !isBlank { list(narrow: narrow) }
+                    if routines.routines.isEmpty, center.habits.isEmpty, !routines.isReadOnly { RoutineStarters(center: routines) }
+                    if !checkin.isReadOnly {
+                        CheckinQuestionsCard(center: checkin, routines: routines, onAsk: { MomentStage.shared.ask($0, go: model.openPage) },
+                                             onAnswers: { model.selectDay(GoalongToday.now); model.selectSection(.history) })
                     }
                 }
                 .frame(maxWidth: 1_024)
@@ -52,19 +68,20 @@ struct HabitsPage: View {
             }
         }
         .background(HomeTheme.canvas)
-        .overlay(alignment: .bottom) { PageUndoBar(undo: $center.undo) }
+        .overlay(alignment: .bottom) { if routines.undo != nil { PageUndoBar(undo: $routines.undo) } else { PageUndoBar(undo: $center.undo) } }
+        .sheet(item: $routineSheet) { sheet in RoutineSheetView(sheet: sheet, center: routines) { routineSheet = nil }.goalongControls() }
         .sheet(item: $editing) { draft in
             HabitEditor(draft: draft, center: center) { editing = nil }.goalongControls()
         }
         // The goals tell the habits their names and their sides: read even when the window reopens here.
-        .onAppearWhenShown { _ = GoalsCenter.current; center.refresh() }
-        .onReceiveWhileShown(timer) { _ in if runtimeStore.dashboardIsVisible { center.refresh() } }
+        .onAppearWhenShown { _ = GoalsCenter.current; center.refresh(); routines.refresh() }
+        .onReceiveWhileShown(timer) { _ in if runtimeStore.dashboardIsVisible { center.refresh(); routines.refresh() } }
         .onChange(of: work.verdicts) { _ in center.refresh() }
         .onChange(of: runtimeStore.dashboardIsVisible) { if $0 { center.refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
             if navigationStore.selectedSection == .habits { center.refresh(force: true) }
         }
-        .onDisappear { editing = nil }
+        .onDisappear { editing = nil; routineSheet = nil }
         .accessibilityIdentifier("habits-page")
     }
 
@@ -72,7 +89,7 @@ struct HabitsPage: View {
         HStack(alignment: .center, spacing: 12) {
             Text("Habitudes").homeText(26, .medium, tracking: -0.6, HomeTheme.ink).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            if !center.habits.isEmpty, !center.isReadOnly {
+            if !isBlank, !center.isReadOnly {
                 Button { adding.toggle(); sentence = "" } label: {
                     HStack(spacing: 7) {
                         HomeIcon(path: adding ? HomeIcons.close : HomeIcons.plus, size: 12, stroke: 2.2)
@@ -84,9 +101,19 @@ struct HabitsPage: View {
         }.frame(height: 34)
     }
 
+    private var isBlank: Bool { center.habits.isEmpty && routines.routines.isEmpty }
+    private func play(_ id: UUID, _ again: Bool) { MomentStage.shared.play(id, again: again, go: model.openPage) }
+
+    private var orRoutine: some View {
+        HStack(spacing: 18) {
+            Text("Ou").homeText(12, HomeTheme.muted).accessibilityHidden(true)
+            Button("+ Une routine, en étapes") { adding = false; routineSheet = .new }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("habits-new-routine")
+        }.padding(.horizontal, 24)
+    }
+
     private var field: some View {
         PageSentenceField(lead: "Chaque semaine, je", placeholder: "écris une habitude avec tes mots…", button: "Ajouter une habitude",
-                          text: $sentence, limit: Habit.nameLimit, id: "habits-add", takesFocus: !center.habits.isEmpty) {
+                          text: $sentence, limit: Habit.nameLimit, id: "habits-add", takesFocus: !isBlank) {
             let name = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
             editing = HabitDraft(new: name.prefix(1).uppercased() + name.dropFirst()) {
                 sentence = ""; adding = false
@@ -98,28 +125,39 @@ struct HabitsPage: View {
     // MARK: The list
 
     private func list(narrow: Bool) -> some View {
-        let rules = center.rules, digest = center.digest, advice = rules.advice
+        let rules = center.rules, digest = center.digest, advice = rules.advice, count = routines.rules.count
+        let done = digest.done + count.done, due = digest.due + count.due, first = routines.rules.mornings, last = routines.rules.others
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
                 Group {
-                    if digest.due == 0 { Text("Rien de prévu aujourd’hui") } else {
-                        Text("\(digest.done) sur \(digest.due) \(FrenchCountWords.done(digest.done)) aujourd’hui")
+                    if due == 0 { Text("Rien de prévu aujourd’hui") } else {
+                        Text("\(done) sur \(due) \(FrenchCountWords.done(done)) aujourd’hui")
                     }
                 }
                 .homeText(17, .semibold, tracking: -0.2, HomeTheme.ink).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Text("Cette semaine").homeText(12, HomeTheme.muted)
             }.frame(height: 24).padding(.bottom, 10)
+            routineRows(first, narrow, after: false)
             ForEach(Array(center.habits.enumerated()), id: \.element.id) { index, habit in
-                if index > 0 { HomeLine() }
+                if index > 0 || !first.isEmpty { HomeLine() }
                 HabitRow(habit: habit, center: center, narrow: narrow, note: center.goalNote(habit), onOpen: { editing = HabitDraft(habit) },
                          onClassify: { model.openSettingsPane(.work) })
                 if let advice, advice.habit.id == habit.id { adviceRow(advice.habit, advice.minutes) }
             }
+            routineRows(last, narrow, after: !first.isEmpty || !center.habits.isEmpty)
         }
         .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading).homeCard(shadow: true)
         .accessibilityElement(children: .contain).accessibilityIdentifier("habits-list")
+    }
+
+    /// The routines of the morning come before the habits, the others after them: the order of the day.
+    private func routineRows(_ values: [Routine], _ narrow: Bool, after: Bool) -> some View {
+        ForEach(Array(values.enumerated()), id: \.element.id) { index, routine in
+            if index > 0 || after { HomeLine() }
+            RoutineRow(routine: routine, center: routines, narrow: narrow, onPlay: play, onSheet: { routineSheet = $0 })
+        }
     }
 
     private func adviceRow(_ habit: Habit, _ minutes: Int) -> some View {

@@ -46,6 +46,8 @@ struct CalendarBlock: Identifiable, Equatable {
     var slot: FocusAgendaSlot?
     var project: String?
     var calendarName: String?
+    /// A routine of « Habitudes », not a slot of the plan.
+    var routine: UUID?
 
     /// Takes its time: another block cannot be placed there.
     var occupies: Bool { kind != .routine && !isFree && !isDone }

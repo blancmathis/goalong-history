@@ -163,6 +163,9 @@ enum CalendarRefusal: Equatable {
         if standsAlone { follow(given) } else {
             ConcentrationRuntime.shared.$controller.sink { [weak self] in self?.follow($0) }.store(in: &subscriptions)
         }
+        // The change is published before it is made: read just after.
+        RoutinesCenter.current.$rules.dropFirst().debounce(for: .milliseconds(50), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in if self?.days != nil { self?.rebuild() } }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: .EKEventStoreChanged).debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.agendaChanged() }.store(in: &subscriptions)
     }
@@ -220,6 +223,7 @@ enum CalendarRefusal: Equatable {
     }
     private func build(_ dates: [Date], _ reading: Reading) -> [CalendarDay] {
         CalendarLayout.build(dates, plans: reading.plans, unreadable: reading.unreadable, events: reading.span.events, routines: routines, calendar: calendar)
+            .map { RoutineCalendar.adding(RoutinesCenter.current.rules, to: $0, now: now) }
     }
     private var routines: Set<UUID> { Set(controller?.settings.agendaTemplate?.slots.map(\.id) ?? []) }
 
@@ -253,6 +257,7 @@ enum CalendarRefusal: Equatable {
     }
     private func rebuild() {
         let next = CalendarLayout.build(dates, plans: plans, unreadable: unreadable, events: events, routines: routines, calendar: calendar)
+            .map { RoutineCalendar.adding(RoutinesCenter.current.rules, to: $0, now: now) }
         if days != next { days = next }
         let left = CalendarLayout.waiting(plans[now.key], running: controller?.currentSession?.planItemId)
         if waiting != left { waiting = left }

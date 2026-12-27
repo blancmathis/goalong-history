@@ -1,0 +1,243 @@
+#if os(macOS)
+import Darwin
+import XCTest
+@testable import LocalHistoryApp
+@testable import LocalHistoryCore
+
+/// T-portage D1: the routines, their file, and what plays them. A throwaway folder, no sound, a clock given by the test.
+@MainActor final class RoutinesTests: XCTestCase {
+    private var directory: URL!
+    /// Friday.
+    private let friday = HabitDay(key: "2026-10-23")!
+    private var now = Date()
+    private var seconds = 0.0
+    private var heard: [String] = []
+    private var planned: [String] = []
+
+    override func setUpWithError() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("routines-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let real = try XCTUnwrap(realpath(base.path, nil)); defer { free(real) }
+        directory = URL(fileURLWithPath: String(cString: real)).appendingPathComponent("Habits")
+        now = at(9)
+    }
+    override func tearDown() { try? FileManager.default.removeItem(at: directory.deletingLastPathComponent()) }
+
+    private func at(_ hour: Int, _ minute: Int = 0, day: Int = 0) -> Date {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: (friday + day).start())!
+    }
+    private var store: PageFileStore<RoutineBook> { .init(directory: directory, name: "routines") }
+    private func center() -> RoutinesCenter { RoutinesCenter(store: store, clock: { self.now }) }
+    private func checkin() -> CheckinCenter {
+        CheckinCenter(store: .init(directory: directory, name: "checkin"), clock: { self.now }, plan: { title, day in self.planned.append("\(day.key) \(title)") })
+    }
+    private func player(_ routines: RoutinesCenter, _ checkin: CheckinCenter) -> RoutinePlayer {
+        RoutinePlayer(centers: { (routines, checkin) }, uptime: { self.seconds }, flashes: 0, sound: { _, next in self.heard.append(next) })
+    }
+    private func routine(_ name: String, _ minute: Int, days: [Int] = Habit.everyDay, start: Routine.Start = .time) -> Routine {
+        Routine(name: name, minute: minute, start: start, days: days, steps: [.init(name: "A", seconds: 60), .init(name: "B", seconds: 60)], created: friday - 30)
+    }
+    private func rules(_ book: RoutineBook, _ hour: Int, _ minute: Int = 0, day: Int = 0) -> RoutineRules {
+        RoutineRules(book: book, today: friday + day, minute: hour * 60 + minute)
+    }
+    private func run(_ routine: Routine, _ day: HabitDay, done: Int = 2) -> RoutineRun {
+        RoutineRun(day: day, minute: 420, seconds: 100, steps: routine.steps.enumerated().map { .init(id: $1.id, name: $1.name, by: $0 < done ? .you : nil) }, total: 2)
+    }
+
+    // MARK: The file
+
+    func testNothingIsWrittenBeforeTheFirstRoutine() {
+        XCTAssertTrue(center().routines.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+    }
+    func testTheReadyOnesAreSavedAndNoLongerOffered() throws {
+        let center = center()
+        XCTAssertTrue(center.add(.morning, training: false)); XCTAssertTrue(center.add(.evening, training: true))
+        let saved = self.center().routines
+        XCTAssertEqual(saved, center.routines); XCTAssertEqual(saved.map(\.steps.count), [6, 6]); XCTAssertTrue(saved.allSatisfy(\.isValid))
+        XCTAssertTrue(center.templates.isEmpty)
+        XCTAssertEqual(Routine.ready(.morning, training: true, today: friday).steps.count, 7, "the workout is there only with its page")
+        XCTAssertEqual(RoutineText.size(saved[1]).replacingOccurrences(of: "\u{a0}", with: " ").replacingOccurrences(of: "\u{202f}", with: " "), "6 étapes · 16 min")
+    }
+    func testADamagedFileIsKeptBesideAndANewerOneIsNotTouched() throws {
+        _ = center().add(.evening, training: false)
+        let file = directory.appendingPathComponent("routines.json")
+        try Data("{".utf8).write(to: file)
+        let center = center()
+        XCTAssertNotNil(center.notice)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: directory.path).contains {
+            $0 != "routines.json" && FileManager.default.contents(atPath: directory.appendingPathComponent($0).path) == Data("{".utf8)
+        }, "kept beside")
+        let newer = Data("{\"version\":99,\"routines\":[]}".utf8)
+        try newer.write(to: file)
+        let locked = self.center()
+        XCTAssertTrue(locked.isReadOnly); XCTAssertFalse(locked.add(.morning, training: false))
+        XCTAssertEqual(try Data(contentsOf: file), newer)
+    }
+    func testADeletedRoutineComesBackWithItsDays() {
+        let center = center(); _ = center.add(.morning, training: false)
+        let value = center.routines[0]
+        center.finish(RoutineRun(day: friday, minute: 420, seconds: 9, steps: [.init(id: value.steps[0].id, name: "A", by: .you)], total: 6), of: value.id)
+        center.delete(value.id)
+        XCTAssertTrue(self.center().routines.isEmpty); XCTAssertTrue(self.center().book.runs(value.id).isEmpty)
+        center.undo?.restore()
+        XCTAssertEqual(self.center().routines, [value]); XCTAssertEqual(self.center().book.runs(value.id).count, 1)
+    }
+    func testAStepIsAddedMovedAndPutBack() {
+        let center = center(); _ = center.add(.evening, training: false)
+        let id = center.routines[0].id, step = Routine.Step(name: "Lire", seconds: 900)
+        XCTAssertTrue(center.add(step, to: id))
+        XCTAssertEqual(center.routines[0].steps.suffix(2).map(\.name), ["Lire", "Range ton téléphone"], "the phone stays last")
+        center.move(step.id, in: id, by: -1)
+        XCTAssertEqual(center.routines[0].steps[4], step)
+        center.remove(step.id, from: id); XCTAssertFalse(center.routines[0].steps.contains(step))
+        center.undo?.restore()
+        XCTAssertEqual(self.center().routines[0].steps[4], step)
+    }
+
+    // MARK: Which one, and when
+
+    func testTheNextOneFollowsTheDay() {
+        let morning = routine("Matin", 420), evening = routine("Soir", 1_320)
+        var book = RoutineBook(routines: [evening, morning])
+        XCTAssertEqual(rules(book, 5).next, .init(routine: morning, days: 0, isDue: false, isLive: false))
+        XCTAssertEqual(rules(book, 6).due?.routine, morning, "from one hour before")
+        XCTAssertEqual(rules(book, 13, 59).due?.routine, morning, "to seven hours after")
+        XCTAssertEqual(rules(book, 14).next, .init(routine: evening, days: 0, isDue: false, isLive: false), "a morning missed is not asked in the afternoon")
+        book.record(run(morning, friday), of: morning.id)
+        XCTAssertEqual(rules(book, 9).next?.routine, evening); XCTAssertNil(rules(book, 9).due)
+        book.record(run(evening, friday), of: evening.id)
+        XCTAssertEqual(rules(book, 23).next, .init(routine: morning, days: 1, isDue: false, isLive: false))
+        XCTAssertEqual(rules(book, 23).count.done, 2); XCTAssertEqual(rules(book, 23).count.due, 2)
+    }
+    func testAnEveningGoesOnAfterMidnight() {
+        let evening = routine("Soir", 1_320), book = RoutineBook(routines: [evening])
+        XCTAssertEqual(rules(book, 1, day: 1).due?.routine, evening)
+        XCTAssertEqual(rules(book, 1, day: 1).day(evening), friday)
+        XCTAssertEqual(rules(book, 4, day: 1).day(evening), friday + 1)
+    }
+    func testTheDaysOffAreNotMissed() {
+        let work = routine("Matin", 420, days: Habit.workDays), rules = rules(RoutineBook(routines: [work]), 9, day: 1)
+        XCTAssertNil(rules.next.flatMap { $0.days == 0 ? $0 : nil }); XCTAssertEqual(rules.next?.days, 2, "Saturday: Monday is next")
+        XCTAssertEqual(rules.mark(work, friday + 1), .rest); XCTAssertEqual(rules.mark(work, friday), .missed)
+        XCTAssertEqual(rules.count.due, 0)
+    }
+    func testTheFortnightCountsWhatWasFollowed() {
+        let value = routine("Soir", 1_320)
+        var book = RoutineBook(routines: [value])
+        for day in [1, 2, 4] { book.record(run(value, friday - day, done: 1), of: value.id) }
+        let rules = rules(book, 9), fortnight = rules.fortnight(value)
+        XCTAssertEqual(fortnight.kept, 3); XCTAssertEqual(fortnight.asked, 13, "today is not over"); XCTAssertEqual(fortnight.seconds, 100)
+        XCTAssertEqual(rules.skipped(value)?.step, value.steps[1]); XCTAssertEqual(rules.skipped(value)?.times, 3)
+        XCTAssertEqual(rules.mark(value, friday - 1), .part(0.5))
+    }
+
+    // MARK: Playing
+
+    func testARoutineIsFollowedToItsEnd() throws {
+        let center = center(), checkin = checkin(), player = player(center, checkin)
+        var value = routine("Matin", 420); value.steps[1].check = .timer
+        center.save(value)
+        player.start(value.id)
+        XCTAssertEqual(player.step?.name, "A"); XCTAssertEqual(player.left, 60)
+        seconds = 20; player.tick(); XCTAssertEqual(player.left, 40)
+        player.pause(); seconds = 500; player.tick(); XCTAssertEqual(player.left, 40, "a pause stops the time")
+        player.togglePause(); seconds = 510; player.done()
+        XCTAssertEqual(heard, ["B"])
+        seconds = 569; player.tick(); XCTAssertNil(player.ending)
+        seconds = 570; player.tick()
+        let run = try XCTUnwrap(player.ending?.run)
+        XCTAssertEqual(run.steps.map(\.by), [.you, .timer]); XCTAssertEqual(run.seconds, 90); XCTAssertEqual(run.day, friday)
+        XCTAssertEqual(self.center().book.run(value.id, friday), run); XCTAssertNil(self.center().book.place)
+        player.close(); XCTAssertNil(player.routine); XCTAssertNil(center.rules.due)
+    }
+    func testClosingKeepsThePlaceForTheDay() {
+        let center = center(), player = player(center, checkin()), value = routine("Matin", 420)
+        center.save(value)
+        player.start(value.id); player.close()
+        XCTAssertNil(center.book.place, "nothing was done: there is no place to keep")
+        player.start(value.id); player.done(); player.close()
+        XCTAssertEqual(center.rules.next?.isLive, true); XCTAssertEqual(center.rules.mark(value, friday), .part(0.5))
+        player.start(value.id); XCTAssertEqual(player.step?.name, "B")
+        player.close(); player.start(value.id, again: true); XCTAssertEqual(player.step?.name, "A")
+        player.done(); player.close()
+        now = at(8, day: 1); center.refresh()
+        XCTAssertNil(center.book.place); XCTAssertEqual(center.book.run(value.id, friday)?.done, 1, "the day before keeps what was done")
+    }
+    func testARoutineWithEveryStepPassedIsNotADay() {
+        let center = center(), player = player(center, checkin()), value = routine("Matin", 420)
+        center.save(value); player.start(value.id); player.skip(); player.skip()
+        XCTAssertNotNil(player.ending); XCTAssertNil(center.book.run(value.id, friday))
+    }
+    func testTheEveningWritesTheLinesTheAnswersAndTomorrow() {
+        now = at(0, 30, day: 1)
+        let center = center(), checkin = checkin(), player = player(center, checkin)
+        var value = Routine.ready(.evening, training: false, today: friday - 1); value.steps = Array(value.steps.prefix(3))
+        center.save(value); player.start(value.id)
+        XCTAssertEqual(player.runDay, friday, "half past midnight is still Friday evening")
+        player.keep(line: " Appeler Léa "); player.keep(line: "  "); player.done()
+        XCTAssertEqual(checkin.lines(on: friday), ["Appeler Léa"])
+        player.setFirst("Écrire l’intro")
+        XCTAssertEqual(planned, ["2026-10-24 Écrire l’intro"])
+        XCTAssertEqual(player.questions?.questions.contains { $0.id == CheckinQuestion.first }, false, "already chosen: not asked again")
+        player.answer { $0.give(.scale(4)); $0.next() }
+        player.answer { $0.skip() }; player.answer { $0.skip() }
+        XCTAssertEqual(player.ending?.isTomorrowReady, true)
+        XCTAssertEqual(checkin.book.record(.evening, friday)?.answers, ["energy": .scale(4), CheckinQuestion.first: .text("Écrire l’intro")])
+        XCTAssertEqual(checkin.book.first(for: friday + 1), "Écrire l’intro")
+    }
+
+    /// Over the whole window; closed from the menu bar, it leaves the window too.
+    func testTheStageShowsOneMomentAndLeavesWithIt() {
+        let center = center(), player = player(center, checkin()), value = routine("Matin", 420), stage = MomentStage()
+        center.save(value)
+        RoutinesCenter.gallery = center; RoutinePlayer.gallery = player
+        defer { RoutinesCenter.gallery = nil; RoutinePlayer.gallery = nil }
+        let layer = MomentLayer.make(stage)
+        XCTAssertTrue(layer.isHidden, "hidden, it takes no click")
+        stage.play(UUID(), go: { _, _ in }); XCTAssertNil(stage.moment, "a routine that is gone opens nothing")
+        stage.play(value.id, go: { _, _ in })
+        XCTAssertEqual(stage.moment, .routine(value.id)); XCTAssertFalse(layer.isHidden)
+        player.done(); player.close()
+        XCTAssertNil(stage.moment); XCTAssertTrue(layer.isHidden); XCTAssertEqual(center.rules.next?.isLive, true)
+        stage.play(value.id, go: { _, _ in }); XCTAssertEqual(player.step?.name, "B")
+        stage.close(); XCTAssertNil(player.routine); XCTAssertNotNil(center.book.place)
+        stage.ask(.evening, go: { _, _ in }); XCTAssertFalse(layer.isHidden); stage.close(); XCTAssertTrue(layer.isHidden)
+    }
+
+    // MARK: Elsewhere
+
+    func testTheCalendarShowsTheRoutinesFromTodayOn() throws {
+        let value = routine("Soir", 1_320, days: Habit.workDays)
+        let dates = (-1...2).map { (friday + $0).start() }, days = CalendarLayout.build(dates, plans: [:], events: [], calendar: .current)
+        let rules = rules(RoutineBook(routines: [value, routine("Mac", 420, start: .mac)]), 9)
+        let blocks = days.map { RoutineCalendar.adding(rules, to: $0, now: CalendarNow(self.now)).blocks }
+        XCTAssertEqual(blocks.map(\.count), [0, 1, 0, 0], "yesterday, then a weekend off")
+        let block = try XCTUnwrap(blocks[1].first)
+        XCTAssertEqual([block.start, block.end], [1_320, 1_330]); XCTAssertEqual(block.routine, value.id); XCTAssertEqual(block.title, "Routine du soir")
+        XCTAssertFalse(block.occupies, "a routine takes the place of nothing")
+    }
+    func testHomeOffersOneThing() {
+        let checkin = checkin(), morning = Routine.ready(.morning, training: false, today: friday - 5)
+        func moment(_ book: RoutineBook) -> HomeMoment? {
+            HomeMoment.now(checkin: checkin, routines: RoutineRules(book: book, today: HabitDay(now), minute: RoutinesCenter.moment(now).minute), today: nil)
+        }
+        XCTAssertEqual(moment(RoutineBook()), .questions(.morning))
+        var book = RoutineBook(routines: [morning])
+        XCTAssertEqual(moment(book), .routine(morning, isLive: false), "the routine asks its own questions")
+        book.record(RoutineRun(day: friday, minute: 420, seconds: 9, steps: [.init(id: morning.steps[0].id, name: "A", by: .you)], total: 6), of: morning.id)
+        XCTAssertEqual(moment(book), .questions(.morning), "the questions were passed over")
+        now = at(16); XCTAssertNil(moment(book))
+        now = at(19); XCTAssertEqual(moment(book), .questions(.evening))
+        XCTAssertNil(moment(RoutineBook(routines: [Routine.ready(.evening, training: false, today: friday)])), "the routine of 22 h will ask them")
+    }
+    func testTheWordsOfAMoment() {
+        let morning = routine("Matin", 420, start: .wake), own = routine("Sport", 1_000, start: .mac)
+        XCTAssertEqual(RoutineText.start(morning), "Au réveil, vers 07:00"); XCTAssertEqual(MenuBarRoutine.name(morning), "la routine du matin")
+        XCTAssertEqual(MenuBarRoutine.name(own), "« Sport »"); XCTAssertEqual(RoutineText.title(own), "Sport")
+        XCTAssertEqual(RoutineText.when(.init(routine: morning, days: 1, isDue: false, isLive: false), today: friday), "Demain à 07:00")
+        XCTAssertEqual(RoutineText.when(.init(routine: morning, days: 3, isDue: false, isLive: false), today: friday), "Lundi à 07:00")
+        XCTAssertEqual(RoutineText.length(30), "30 s"); XCTAssertEqual(RoutineText.length(0), "–")
+    }
+}
+#endif

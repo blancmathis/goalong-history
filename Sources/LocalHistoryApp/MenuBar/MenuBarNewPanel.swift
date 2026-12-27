@@ -45,6 +45,7 @@ struct MenuBarNewPanel: View {
                 case .today: MenuBarTodayRoom(model: model)
                 case .note: MenuBarNoteRoom(model: model, notes: .current)
                 case .ask: MenuBarAskRoom(model: model, center: .current)
+                case .routine: MenuBarRoutineRoom(model: model)
                 }
             }
             .modifier(MenuBarTurn(from: model.turn))
@@ -215,6 +216,7 @@ private struct MenuBarMainRoom: View {
     @ObservedObject var model: MenuBarPanelModel
     @ObservedObject var store: PreparedSessionStore
     @ObservedObject private var questions = OttoQuestions.current
+    @ObservedObject private var routines = RoutinesCenter.current
 
     private var hasPrepared: Bool { store.document.last != nil || !store.document.sessions.isEmpty }
 
@@ -226,7 +228,9 @@ private struct MenuBarMainRoom: View {
             } else {
                 let face = model.face
                 head(face.eyebrow)
-                MenuBarProposal(face: face, model: model, hasPrepared: hasPrepared)
+                if let due = MenuBarRoutine.due(face, model, routines.rules) { MenuBarRoutineProposal(next: due, model: model) } else {
+                    MenuBarProposal(face: face, model: model, hasPrepared: hasPrepared)
+                }
             }
             if let calm = model.calm { MenuBarCalmRow(calm: calm, perform: model.perform) }
             if let question = model.question { MenuBarAskedRow(question: question) { model.show(.ask) } }
@@ -594,18 +598,22 @@ struct MenuBarSoundError: View {
 /// Lumière and Aujourd’hui: a round button and its name.
 private struct MenuBarDials: View {
     @ObservedObject var model: MenuBarPanelModel
+    @ObservedObject private var routines = RoutinesCenter.current
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             if model.hasLight { dial("Lumière", MenuBarIcons.light, lit: model.redScreen.on, id: "menubar-light") { model.show(.light) } }
+            if let next = routines.rules.next {
+                dial(next.routine.name, MenuBarRoutine.icon(next.routine), lit: next.isLive, value: next.isLive ? "En cours" : "", id: "menubar-routine") { model.show(.routine) }
+            }
             dial("Aujourd’hui", MenuBarIcons.today, lit: false, id: "menubar-today") { model.show(.today) }
         }
         .padding(.top, 28)
     }
 
-    private func dial(_ title: String, _ path: Path, lit: Bool, id: String, _ action: @escaping () -> Void) -> some View {
+    private func dial(_ title: String, _ path: Path, lit: Bool, value: String? = nil, id: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) { HomeIcon(path: path, size: 23) }
-            .buttonStyle(Dial(title: title, lit: lit)).accessibilityLabel(title).accessibilityValue(lit ? "Écran rouge allumé" : "")
+            .buttonStyle(Dial(title: title, lit: lit)).accessibilityLabel(title).accessibilityValue(value ?? (lit ? "Écran rouge allumé" : ""))
             .accessibilityIdentifier(id).frame(maxWidth: .infinity)
     }
 

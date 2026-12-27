@@ -1,0 +1,174 @@
+#if os(macOS)
+import Foundation
+import LocalHistoryCore
+
+/// The routines of the person and the days they followed them. One for the whole app.
+@MainActor final class RoutinesCenter: ObservableObject {
+    static let shared = RoutinesCenter(store: .standard(folder: "Habits", name: "routines"))
+    /// Read by every view: the gallery puts its own here.
+    static var current: RoutinesCenter {
+        #if DEBUG
+        if let gallery { return gallery }
+        #endif
+        return shared
+    }
+    #if DEBUG
+    static var gallery: RoutinesCenter?
+    #endif
+
+    @Published private(set) var rules: RoutineRules
+    @Published private(set) var notice: String?
+    @Published var undo: PageUndo?
+    /// The one open in the page Habitudes.
+    @Published var unfolded: UUID?
+    private(set) var isReadOnly = false
+
+    var book: RoutineBook { rules.book }
+    var routines: [Routine] { rules.book.routines }
+    private let store: PageFileStore<RoutineBook>
+    private let clock: () -> Date
+
+    init(store: PageFileStore<RoutineBook>, clock: @escaping () -> Date = { GoalongToday.now }) {
+        self.store = store; self.clock = clock
+        var book = RoutineBook()
+        do {
+            let loaded = try store.load()
+            book = loaded.book
+            switch loaded.origin {
+            case .file, .none: break
+            case .previous: notice = "Le fichier de tes routines était abîmé. Voici la copie d’avant ; l’autre est gardée à côté."
+            case .lost: notice = "Le fichier de tes routines était abîmé. Il est gardé à côté, et tes routines repartent de zéro."
+            }
+        } catch {
+            isReadOnly = true
+            notice = error as? PageFileStore<RoutineBook>.Failure == .newer
+                ? "Tes routines ont été écrites par une version plus récente de Goalong. Mets Goalong à jour pour les voir."
+                : "Goalong n’a pas pu lire tes routines. Le fichier n’a pas été touché."
+        }
+        let now = Self.moment(clock())
+        rules = RoutineRules(book: book, today: now.day, minute: now.minute)
+    }
+
+    static func moment(_ date: Date) -> (day: HabitDay, minute: Int) {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (HabitDay(date), (parts.hour ?? 0) * 60 + (parts.minute ?? 0))
+    }
+    private func publish(_ book: RoutineBook) {
+        let now = Self.moment(clock()), next = RoutineRules(book: book, today: now.day, minute: now.minute)
+        if next != rules { rules = next }
+    }
+    /// The day and the minute move; a place left yesterday becomes its run.
+    func refresh() {
+        let today = Self.moment(clock()).day
+        // An evening goes on after midnight: its place is still good.
+        if let place = book.place, let routine = rules.routine(place.routineID) {
+            let now = Self.moment(clock())
+            let day = RoutineRules(book: book, today: now.day, minute: now.minute).day(routine)
+            if place.day < day { change { $0.closePlace(before: day) } }
+        } else if book.place != nil { change { $0.closePlace(before: today + 1) } }
+        publish(book)
+    }
+
+    // MARK: Writing
+
+    /// False: nothing was saved, and the page says it.
+    @discardableResult func change(_ edit: (inout RoutineBook) -> Void) -> Bool {
+        guard !isReadOnly else { return false }
+        var next = book
+        edit(&next)
+        guard next != book else { return true }
+        do { try store.save(next) } catch {
+            notice = "Goalong n’a pas pu enregistrer ce changement. Rien n’a été perdu ; réessaie."
+            return false
+        }
+        if notice?.hasPrefix("Goalong n’a pas pu enregistrer") == true { notice = nil }
+        publish(next)
+        return true
+    }
+
+    @discardableResult func save(_ routine: Routine) -> Bool {
+        change { book in
+            if let index = book.routines.firstIndex(where: { $0.id == routine.id }) {
+                if book.routines[index].steps != routine.steps, book.place?.routineID == routine.id { book.place = nil }
+                book.routines[index] = routine
+            } else { book.routines.append(routine) }
+        }
+    }
+    /// Adds the ready one, open: the person sees at once what they can change.
+    @discardableResult func add(_ template: Routine.Template, training: Bool) -> Bool {
+        let routine = Routine.ready(template, training: training, today: HabitDay(clock()))
+        guard save(routine) else { return false }
+        unfolded = routine.id
+        return true
+    }
+    /// The ones that are not there yet.
+    var templates: [Routine.Template] {
+        Routine.Template.allCases.filter { template in !routines.contains { $0.name.compare(template.name, options: .caseInsensitive) == .orderedSame } }
+    }
+
+    func delete(_ id: UUID) {
+        guard let index = routines.firstIndex(where: { $0.id == id }) else { return }
+        let routine = routines[index], runs = book.runs[id.uuidString]
+        guard change({ book in
+            book.routines.remove(at: index); book.runs[id.uuidString] = nil
+            if book.place?.routineID == id { book.place = nil }
+        }) else { return }
+        if unfolded == id { unfolded = nil }
+        undo = PageUndo(text: "« \(RoutineText.title(routine)) » : supprimée.") { [weak self] in
+            self?.change { book in
+                guard !book.routines.contains(where: { $0.id == id }) else { return }
+                book.routines.insert(routine, at: min(index, book.routines.count)); book.runs[id.uuidString] = runs
+            }
+        }
+    }
+
+    // MARK: Steps
+
+    private func edit(_ id: UUID, _ edit: (inout Routine) -> Void) -> Bool {
+        change { book in
+            guard let index = book.routines.firstIndex(where: { $0.id == id }) else { return }
+            edit(&book.routines[index])
+            // The steps changed under a place left open: it starts again.
+            if book.place?.routineID == id { book.place = nil }
+        }
+    }
+    /// Before « Range ton téléphone », which stays last.
+    @discardableResult func add(_ step: Routine.Step, to id: UUID) -> Bool {
+        edit(id) { routine in
+            guard routine.steps.count < Routine.stepLimit else { return }
+            let last = routine.steps.last?.name == "Range ton téléphone" || routine.steps.last?.kind == .first
+            routine.steps.insert(step, at: last ? routine.steps.count - 1 : routine.steps.count)
+        }
+    }
+    @discardableResult func save(_ step: Routine.Step, in id: UUID) -> Bool {
+        edit(id) { routine in if let index = routine.steps.firstIndex(where: { $0.id == step.id }) { routine.steps[index] = step } }
+    }
+    func move(_ step: UUID, in id: UUID, by offset: Int) {
+        _ = edit(id) { routine in
+            guard let index = routine.steps.firstIndex(where: { $0.id == step }), routine.steps.indices.contains(index + offset) else { return }
+            routine.steps.swapAt(index, index + offset)
+        }
+    }
+    func remove(_ step: UUID, from id: UUID) {
+        guard let routine = rules.routine(id), let index = routine.steps.firstIndex(where: { $0.id == step }) else { return }
+        let value = routine.steps[index]
+        guard edit(id, { $0.steps.remove(at: index) }) else { return }
+        undo = PageUndo(text: "« \(value.name) » : retirée.") { [weak self] in
+            _ = self?.edit(id) { routine in
+                guard !routine.steps.contains(where: { $0.id == step }) else { return }
+                routine.steps.insert(value, at: min(index, routine.steps.count))
+            }
+        }
+    }
+
+    // MARK: Following
+
+    func keep(_ place: RoutinePlace?) { change { $0.place = place } }
+    @discardableResult func finish(_ run: RoutineRun, of id: UUID) -> Bool {
+        change { $0.record(run, of: id); $0.place = nil }
+    }
+
+    /// The page « Entraînement » is in the menu: its step has a meaning.
+    static var hasTraining: Bool { ExtraPage.of(.training)?.isInMenu(modules: [], choices: ExtraPageStore.shared.choices) == true }
+}
+#endif
