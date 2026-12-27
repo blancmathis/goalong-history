@@ -11,17 +11,22 @@ enum FocusPhases {
     static func phase(_ session: FocusSession, at now: Date) -> FocusPhase {
         if let end = session.endedAt, end <= now { return FocusPhase(kind: .ended, cycle: 0, startedAt: end) }
         guard session.mode.kind == .pomodoro else {
-            let end = session.mode.minutes.map { session.startedAt.addingTimeInterval(Double($0 * 60)) }
+            let end = session.mode.minutes.map { session.startedAt.addingTimeInterval(Double($0 * 60) + session.pausedSeconds()) }
             return FocusPhase(kind: end.map { now >= $0 } == true ? .ended : .work, cycle: 1,
                               startedAt: end.map { now >= $0 ? $0 : session.startedAt } ?? session.startedAt, endsAt: end)
         }
         let mode = session.mode
         var index = 0, start = session.startedAt
+        let pauses = session.timerPauses?.isEmpty == false
+        /// A work phase lasts as long as the pauses that stopped its timer, too.
+        func duration(_ index: Int, mode: FocusMode) -> Double {
+            Self.duration(index, mode: mode) + (pauses && index % 2 == 0 ? session.pausedSeconds(cycle: index / 2 + 1) : 0)
+        }
         func advance(to date: Date) {
             let groupPhases = mode.longBreakEvery * 2
             let groupSeconds = Double((mode.workMinutes * mode.longBreakEvery + mode.shortBreakMinutes * (mode.longBreakEvery - 1) + mode.longBreakMinutes) * 60)
             if let cycles = mode.cycles, index >= cycles * 2 - 1 { return }
-            let groups = mode.cycles == nil ? max(0, Int(date.timeIntervalSince(start) / groupSeconds) - 1) : 0
+            let groups = mode.cycles == nil && !pauses ? max(0, Int(date.timeIntervalSince(start) / groupSeconds) - 1) : 0
             if groups > 0 { index += groups * groupPhases; start = start.addingTimeInterval(Double(groups) * groupSeconds) }
             while start.addingTimeInterval(duration(index, mode: mode)) <= date {
                 if let cycles = mode.cycles, index >= cycles * 2 - 2 { start = start.addingTimeInterval(duration(index, mode: mode)); index = cycles * 2 - 1; return }
@@ -39,13 +44,13 @@ enum FocusPhases {
         return FocusPhase(kind: kind, cycle: index / 2 + 1, startedAt: start, endsAt: start.addingTimeInterval(duration(index, mode: mode)))
     }
     static func plannedEnd(_ session: FocusSession) -> Date? {
-        if session.mode.kind == .free { return session.mode.minutes.map { session.startedAt.addingTimeInterval(Double($0 * 60)) } }
+        if session.mode.kind == .free { return session.mode.minutes.map { session.startedAt.addingTimeInterval(Double($0 * 60) + session.pausedSeconds()) } }
         guard let cycles = session.mode.cycles else { return nil }
         let mode = session.mode
         let breaks = cycles - 1, longs = breaks / mode.longBreakEvery
         let seconds = Double((cycles * mode.workMinutes + longs * mode.longBreakMinutes + (breaks - longs) * mode.shortBreakMinutes) * 60)
         // A far-future evaluation computes the actual end, including any skips.
-        return phase(session, at: session.startedAt.addingTimeInterval(seconds + 1)).startedAt
+        return phase(session, at: session.startedAt.addingTimeInterval(seconds + session.pausedSeconds() + 1)).startedAt
     }
 }
 
@@ -151,7 +156,10 @@ enum FocusMeasurement {
             if phase.isWork { intervals.append(DateInterval(start: cursor, end: next)) }
             cursor = next
         }
-        return intervals
+        // A pause that stopped the timer is not work.
+        guard let pauses = session.timerPauses, !pauses.isEmpty else { return intervals }
+        let stopped = FocusTimerPause.merged(pauses)
+        return intervals.flatMap { FocusTimerPause.cut($0, by: stopped) }
     }
     static func unionSeconds(_ intervals: [DateInterval]) -> Double {
         var end = Date.distantPast, seconds = 0.0

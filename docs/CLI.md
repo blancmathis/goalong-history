@@ -514,7 +514,8 @@ Unknown fields, duplicate IDs, out-of-bounds values and malformed rules are refu
 coverage arithmetic. At most 128 ranges can be configured in one list through this route.
 
 Pause policies use a stable id, budgetMinutes (1…1440), period (day/week/month), optional
-maxPauseMinutes/maxPauses (1…1440), gate (native tagged enum), and extraPerPeriod (0…10 or null).
+maxPauseMinutes/maxPauses (1…1440), gate (native tagged enum), extraPerPeriod (0…10 or null), and
+stopsTimer (true: the timer of a focus session stops during the pause; absent: it goes on). breaks take stopsTimer too.
 The wait gate bounds minutes to 1…1440. Native protection rules still decide whether a change is allowed.
 
 Without `--password-stdin` the route cannot provide a password, acquire a stop grant, edit sessions,

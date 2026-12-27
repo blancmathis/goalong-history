@@ -136,12 +136,16 @@ import LocalHistoryQueryCLI
         let now = Date() // wall: menu bar display
         guard let session, let phase, phase.kind != .ended, phase.endsAt.map({ $0 > now }) ?? true else { onMenuBarText?(nil); return }
         let text: String, next: TimeInterval
-        if let end = phase.endsAt {
+        if let until = session.frozenUntil(phase, at: now) {
+            // The timer waits: « En pause · 14 min » does not move.
+            text = FocusPauseText.paused + (session.remaining(phase, at: now).map { " · \(max(1, Int(($0 / 60).rounded(.up)))) min" } ?? "")
+            next = until.timeIntervalSince(now)
+        } else if let end = phase.endsAt {
             let left = max(0, end.timeIntervalSince(now)), minutes = max(1, Int((left / 60).rounded(.up)))
             text = (phase.isWork ? "" : "Repos ") + "\(minutes) min"
             next = left - Double(minutes - 1) * 60
         } else {
-            let elapsed = max(0, now.timeIntervalSince(session.startedAt))
+            let elapsed = session.elapsed(phase, at: now)
             text = "+\(Int(elapsed / 60)) min"
             next = 60 - elapsed.truncatingRemainder(dividingBy: 60)
         }

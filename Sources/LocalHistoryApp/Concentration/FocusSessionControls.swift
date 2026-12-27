@@ -29,13 +29,22 @@ struct FocusSessionControls: Equatable {
     /// « Pauses : 2 restantes »: the engine's own words.
     var budget: String?
     var session: UUID?
+    /// T-portage E1: the pause (offered, or in progress) stops the timer. `endsAt`: the end of the session, only then.
+    var stopsTimer = false
+    var endsAt: Date?
+
+    /// Under the buttons, while the lists rest.
+    var restingText: String? {
+        guard case .lists? = resting else { return nil }
+        return stopsTimer ? FocusPauseText.end(endsAt).map { $0 + "." } ?? "Le minuteur est arrêté." : "La séance continue."
+    }
 
     var pauseTitle: String { if case .lists(_, _, asks: true)? = pause { return "Pause…" }; return "Pause" }
     /// What the click does, for the tooltip and VoiceOver.
     var pauseHelp: String {
         switch pause {
         case .lists(_, let minutes, let asks):
-            let what = "Pause de \(BlockingFormat.duration(minutes: minutes))" + (listName.map { " : « \($0) » seulement" } ?? "") + ". La séance continue."
+            let what = "Pause de \(BlockingFormat.duration(minutes: minutes))" + (listName.map { " : « \($0) » seulement" } ?? "") + ". " + FocusPauseText.effect(stopsTimer: stopsTimer, hasEnd: endsAt != nil)
             return asks ? what + " Blocage demande d’abord ta preuve." : what
         case .rest: return "Passer au repos maintenant"
         case nil: return ""
@@ -50,11 +59,20 @@ struct FocusSessionControls: Equatable {
             value.canExtend = false
             return value
         }
+        let sessionEnd = FocusPhases.plannedEnd(session) ?? phase.endsAt
         if let blocking, let owned = controller.ownedPhaseBlockID, let block = blocking.activeBlocks.first(where: { $0.id == owned }) {
             let now = blocking.now
             if let (list, end) = block.listIDs.compactMap({ id in block.breakEnds[id].map { (id, $0) } }).filter({ $0.1 > now }).min(by: { $0.1 < $1.1 }) {
                 value.resting = .lists(list, until: blocking.wallFrame(end))
                 value.budget = blocking.pauseBudget(listID: list)
+                value.stopsTimer = controller.timerFrozenUntil != nil
+                if value.stopsTimer { value.endsAt = sessionEnd }
+                return value
+            }
+            // The pause of another rule stopped the timer: « Continuer » ends it too.
+            if let until = controller.timerFrozenUntil, let pause = session.timerPauses?.last(where: { $0.end >= until }) {
+                value.resting = .lists(pause.listID, until: until); value.stopsTimer = true; value.endsAt = sessionEnd
+                value.budget = blocking.pauseBudget(listID: pause.listID)
                 return value
             }
             for list in block.listIDs {
@@ -66,6 +84,8 @@ struct FocusSessionControls: Equatable {
                 value.pause = .lists(list, minutes: extra ? policy.extraMinutes : minutes, asks: asks)
                 value.budget = blocking.pauseBudget(listID: list)
                 if block.listIDs.contains(where: { block.pauses[$0]?.id != policy.id }) { value.listName = blocking.list(list)?.name }
+                value.stopsTimer = blocking.pauseStopsTimer(listID: list)
+                if value.stopsTimer { value.endsAt = sessionEnd }
                 return value
             }
         }

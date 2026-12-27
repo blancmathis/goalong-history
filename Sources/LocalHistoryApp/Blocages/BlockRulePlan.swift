@@ -50,7 +50,9 @@ struct BlockRuleDraft: Equatable {
         if let original = originalPause {
             var same = value; same.id = original.id
             if same == original { pause = original; return }
-            if originalLegacy, value.id == original.id { value.id = UUID() }
+            // The timer's choice (T-portage E1) changes no budget: the former pauses keep their pool.
+            same.stopsTimer = original.stopsTimer
+            if originalLegacy, value.id == original.id, same != original { value.id = UUID() }
         }
         pause = value
     }
@@ -59,6 +61,12 @@ struct BlockRuleDraft: Equatable {
     mutating func loadPause(_ value: PausePolicy?) { pause = value; originalPause = value; originalLegacy = false }
 
     var pauseChanged: Bool { pause != originalPause }
+    /// Only « Pendant une pause, le minuteur » changed: each list keeps its own pauses.
+    var pauseTimerOnly: Bool {
+        guard var value = pause, let original = originalPause, value != original else { return false }
+        value.stopsTimer = original.stopsTimer
+        return value == original
+    }
 
     var hasRedPart: Bool { red || brightness != nil }
     /// The password profile the ranges get: only for « Mot de passe ».
@@ -103,12 +111,15 @@ enum BlockRulePlan {
         var result = Writes()
         let carried = Dictionary((rule?.lists ?? []).map { ($0.id, Set($0.rangeIDs)) }, uniquingKeysWith: { $0.union($1) })
         let changed = draft.map { rule == nil || $0.pauseChanged } ?? false
+        let timerOnly = draft?.pauseTimerOnly ?? false
         let shared = draft.map { $0.pause.map { lists.map(\.id).contains($0.id) } != true } ?? false
         /// The pause of a new range: the rule's when it is changed or its own pool; else the list's former pauses, as
         /// before (T-050 D1).
         func newPause(_ list: BlockList, _ draft: BlockRuleDraft) -> PausePolicy? {
-            if changed || shared { return draft.pause }
-            return list.breaks.map { PausePolicy.migrated($0, listID: list.id, lock: draft.lock) }
+            if (changed && !timerOnly) || shared { return draft.pause }
+            var own = list.breaks.map { PausePolicy.migrated($0, listID: list.id, lock: draft.lock) }
+            if timerOnly { own?.timerStops = draft.pause?.timerStops == true }
+            return own
         }
         for list in lists {
             let own = carried[list.id] ?? []
@@ -124,7 +135,7 @@ enum BlockRulePlan {
                     next.program.ranges = next.program.ranges.map { range in
                         guard own.contains(range.id) else { return range }
                         var value = edited(range, draft)
-                        if changed { value.pause = draft.pause }
+                        if timerOnly { value.pause?.timerStops = draft.pause?.timerStops == true } else if changed { value.pause = draft.pause }
                         return value
                     }
                 }

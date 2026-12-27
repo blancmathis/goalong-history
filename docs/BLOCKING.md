@@ -166,6 +166,12 @@ foreground, unlocked screen, not idle more than 2 min. Day boundary: local midni
 each). During a break the list blocks nothing. Breaks are allowed even when locked: they were chosen
 before the lock. A break cannot start inside a freeze.
 
+**The session timer during a pause (T-portage E1).** A pause policy and a list's `breaks` carry an optional
+`stopsTimer` (absent = the timer goes on). When true, a pause taken during a Concentration session moves the end of
+the session and of its block later by the whole granted time, in the same commit (`timerPauses` in the document);
+« Continuer » gives back only the untaken part, so the block never ends before its first end. Going back from
+« S'arrête » to « Continue » is a weakening.
+
 **Lock kinds (manual sessions).**
 - `free`: « Arrêter » ends it.
 - `typing`: « Arrêter » asks to retype a random 120-character text (letters and digits, no

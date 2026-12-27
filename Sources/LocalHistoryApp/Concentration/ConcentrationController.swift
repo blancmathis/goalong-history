@@ -107,6 +107,64 @@ struct FocusPanel: Equatable {
     private var phaseBlockKey: String?
     /// The Blocking session this focus session owns now (« + 15 min » leaves it to the focus timer).
     var ownedPhaseBlockID: UUID? { phaseBlockID }
+    /// T-portage E1: the work phase a pause may stop (`BlockingController.focusWork`).
+    var runningWork: FocusWork? {
+        guard let value = currentSession, value.endedAt == nil, !value.blockListIds.isEmpty else { return nil }
+        let p = FocusPhases.phase(value, at: clock())
+        guard p.isWork else { return nil }
+        return FocusWork(sessionID: value.id, blockID: phaseBlockKey == phaseKey(p) ? phaseBlockID : nil, cycle: p.cycle,
+                         hasEnd: p.endsAt != nil, listIDs: Set(value.blockListIds))
+    }
+    /// Until when the timer waits (a pause that stops it). Nil: it runs, or there is no session. Published: the views change
+    /// when the pause ends too.
+    @Published private(set) var timerFrozenUntil: Date?
+    private func followFreeze() {
+        let next = currentSession.flatMap { value in phase.flatMap { value.frozenUntil($0, at: clock()) } }
+        if timerFrozenUntil != next { timerFrozenUntil = next }
+    }
+    /// The session with the pauses Blocking saved for it, or itself.
+    private func withTimerPauses(_ value: FocusSession) -> FocusSession {
+        guard let b = blocking(), let pauses = FocusTimerPause.adopted(value.timerPauses, journal: b.focusTimerPauses(of: value.id), date: b.wallFrame) else { return value }
+        var next = value
+        next.timerPauses = pauses; next.plannedEndAt = FocusPhases.plannedEnd(next)
+        return next.valid ? next : value
+    }
+    /// A pause stopped the timer, or gave time back: the session is saved with it and its slot follows. Not saved, it is
+    /// read again from Blocking at the next launch.
+    private func adoptTimerPauses() {
+        guard let old = currentSession, old.endedAt == nil else { return }
+        let value = withTimerPauses(old)
+        guard value != old else { return }
+        currentSession = value
+        do { try persist(value) } catch { Self.logger.error("timer pause not saved with its session: \(String(describing: error), privacy: .public)") }
+        slideSlot(of: value, from: old)
+    }
+    static let pauseShiftReason = "Pause de la séance : créneau décalé"
+    /// The slot of the session follows its end, as with « + 15 min ». A fixed slot, or one held by the next fixed one, keeps
+    /// its hours.
+    private func slideSlot(of value: FocusSession, from old: FocusSession) {
+        guard let item = value.planItemId, let before = FocusPhases.plannedEnd(old), let after = FocusPhases.plannedEnd(value), before != after,
+              let slot = plan.agenda?.slots.first(where: { $0.itemID == item && $0.state == .active }), !slot.fixed else { return }
+        let delta = after.timeIntervalSince(before)
+        func minutes(_ seconds: Double) -> Int { Int((max(0, seconds) / 60 - 0.001).rounded(.up)) }
+        if delta > 0 { try? shiftAgendaSlot(slot.id, minutes: min(180, minutes(delta)), reason: Self.pauseShiftReason); return }
+        // Time given back: the shift of this pause is done again with the time really taken.
+        guard let last = plan.changes?.last(where: { $0.reason == Self.pauseShiftReason }), last.at >= value.startedAt.addingTimeInterval(-1) else { return }
+        let changed = Set(value.timerPauses ?? []).subtracting(old.timerPauses ?? []).map(\.id)
+        let taken = value.pausedSeconds() - FocusTimerPause.total((value.timerPauses ?? []).filter { !changed.contains($0.id) })
+        if plan.changes?.last?.id == last.id, let base = plan.previousAgenda {
+            if minutes(taken) > 0 { try? shiftAgendaSlot(slot.id, minutes: min(180, minutes(taken)), from: base, reason: Self.pauseShiftReason) } else {
+                var next = plan; next.agenda = base; next.previousAgenda = nil
+                try? applyDayPlan(next, expectedRevision: plan.effectiveRevision, reason: Self.pauseShiftReason)
+            }
+        } else if var agenda = plan.agenda, let i = agenda.slots.firstIndex(where: { $0.id == slot.id }) {
+            // The plan changed since: only the slot of the session gives its time back.
+            let now = FocusDayPlanner.localMinute(at: clock(), timeZoneID: agenda.timeZoneID) ?? 0
+            agenda.slots[i].endMinute = min(slot.endMinute, max(slot.endMinute - Int(-delta / 60), now, slot.startMinute + 1))
+            var next = plan; next.agenda = agenda
+            try? applyDayPlan(next, expectedRevision: plan.effectiveRevision, reason: Self.pauseShiftReason)
+        }
+    }
     private var storageFailed = false
     /// A stop that could not be saved. `retryStorage` writes it before it clears the latch.
     private var pendingStop: (session: FocusSession, end: Date, reason: FocusSession.Event.Reason)?
@@ -151,8 +209,8 @@ struct FocusPanel: Equatable {
     }
     var menuBarText: String {
         guard let phase else { return status.state }
-        let seconds = phase.endsAt.map { max(0, Int($0.timeIntervalSince(clock()))) }
-        return (phase.isWork ? "Concentration" : "Repos") + (seconds.map { " \($0 / 60):\(String(format: "%02d", $0 % 60))" } ?? "")
+        let seconds = (currentSession?.remaining(phase, at: clock()) ?? phase.endsAt.map { $0.timeIntervalSince(clock()) }).map { max(0, Int($0)) }
+        return (currentSession?.frozenUntil(phase, at: clock()) != nil ? FocusPauseText.paused : phase.isWork ? "Concentration" : "Repos") + (seconds.map { " \($0 / 60):\(String(format: "%02d", $0 % 60))" } ?? "")
     }
 
     init(store: FocusStore, clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent, // wall: the raw clock; stake decisions read `stakeNow()`
@@ -210,8 +268,11 @@ struct FocusPanel: Equatable {
         try repairDuplicateSessions()
         for date in sessionCache.keys.sorted() {
             for var value in sessionCache[date] ?? [] where value.endedAt == nil {
-                let restored = FocusPhases.phase(value, at: clock())
+                // A pause saved with its block and not yet with the session still moves the end.
+                let paused = withTimerPauses(value)
+                let restored = FocusPhases.phase(paused, at: clock())
                 if restored.kind == .ended {
+                    value = paused
                     value.events.append(.init(kind: .stop, at: restored.startedAt, reason: .appClosed))
                     value.distractions?.finish(lists: blockLists, ignored: ignoredDistractionIDs)
                     try persist(value)
@@ -222,7 +283,7 @@ struct FocusPanel: Equatable {
         currentSession = running.first
         // Reconcile a previously saved Blocking phase by session-owned deterministic ID.
         if let value = currentSession {
-            let p = FocusPhases.phase(value, at: clock())
+            let p = FocusPhases.phase(withTimerPauses(value), at: clock())
             let id = blockID(value.id, phase: p)
             if blocking()?.activeBlocks.contains(where: { $0.id == id }) == true { phaseBlockID = id; phaseBlockKey = phaseKey(p) }
         }
@@ -764,11 +825,16 @@ struct FocusPanel: Equatable {
     private func facts(_ session: FocusSession) -> FocusFacts {
         var total = FocusFacts()
         for day in measuredDays.values.sorted(by: { $0.date < $1.date }) {
-            let f = FocusMeasurement.facts(day: day, from: session.startedAt, to: session.endedAt ?? clock())
+            // The parts a pause stopped do not count (one part without such a pause).
+            let parts = (session.timerPauses ?? []).isEmpty ? [DateInterval(start: session.startedAt, end: max(session.startedAt, session.endedAt ?? clock()))]
+                : session.countedParts(until: session.endedAt ?? clock())
             guard day.end > session.startedAt && day.date < (session.endedAt ?? clock()) else { continue }
+            for part in parts {
+            let f = FocusMeasurement.facts(day: day, from: part.start, to: part.end)
             total.available = total.available || f.available; total.activeSeconds += f.activeSeconds; total.workSeconds += f.workSeconds
             total.otherSeconds += f.otherSeconds; total.unclassifiedSeconds += f.unclassifiedSeconds; total.appSwitches += f.appSwitches
             total.longestStretchSeconds = max(total.longestStretchSeconds, f.longestStretchSeconds)
+            }
         }
         return total
     }
@@ -795,6 +861,7 @@ struct FocusPanel: Equatable {
         if day != currentDay {
             do { try loadDay(day); currentDay = day; promptState = FocusPromptState(day: day); measurementRefresh?() } catch { self.error = String(describing: error); storageFailed = true }
         }
+        adoptTimerPauses()
         if let value = currentSession {
             var p = FocusPhases.phase(value, at: now)
             // Blocking's clock protection may move a locked deadline. Focus cannot cut it short.
@@ -824,7 +891,7 @@ struct FocusPanel: Equatable {
         }
         if panel?.expiresAt.map({ $0 <= now }) == true { dismissPanel() }
         if now.throttleElapsed(since: lastCommitmentCardRefresh) >= 60 || commitmentCards.contains(where: { ($0.editMode == "free" && $0.editUntil <= now) || ($0.exitUntil.map { $0 <= now } == true && ($0.canUseJoker || $0.canDeclare)) }) { refreshCommitmentCards() }
-        checkPrompts(activity: false); checkLimits(); checkAgendaPrompt(); publishStatus(); scheduleTimer()
+        checkPrompts(activity: false); checkLimits(); checkAgendaPrompt(); followFreeze(); publishStatus(); scheduleTimer()
     }
     /// The last block failure published: a member who closed it is not shown the same one again.
     private var lastSyncErrorShown: String?
@@ -930,7 +997,7 @@ struct FocusPanel: Equatable {
     private func scheduleTimer() {
         timer?.invalidate(); timer = nil; guard runsTimers else { return }
         let now = clock()
-        var boundaries = [phase?.endsAt, panel?.expiresAt, promptState.morningReminded ? nil : promptState.morningReminderAt,
+        var boundaries = [phase?.endsAt, timerFrozenUntil, panel?.expiresAt, promptState.morningReminded ? nil : promptState.morningReminderAt,
                           promptState.eveningReminded ? nil : promptState.eveningReminderAt].compactMap { $0 }
         boundaries += commitmentCards.compactMap(\.exitUntil)
         if settings.dayGuideSettings.enabled, let agenda = plan.agenda {
@@ -1271,8 +1338,9 @@ extension ConcentrationController {
         try applyDayPlan(value, expectedRevision: plan.effectiveRevision, reason: "Créneau terminé par déclaration")
         if panel?.kind == .sessionReview, let sessionID = panel?.sessionID { try recordOutcome(sessionID: sessionID, outcome: .done) }
     }
-    func shiftAgendaSlot(_ id: UUID, minutes: Int) throws {
-        guard (1...180).contains(minutes), var agenda = plan.agenda,
+    /// `base`: the agenda to shift instead of the plan's (a pause given back).
+    func shiftAgendaSlot(_ id: UUID, minutes: Int, from base: FocusAgenda? = nil, reason: String? = nil) throws {
+        guard (1...180).contains(minutes), var agenda = base ?? plan.agenda,
               let i = agenda.slots.firstIndex(where: { $0.id == id }), !agenda.slots[i].fixed,
               !agenda.slots[i].state.isFinished else { throw FocusFailure.invalidArgument }
         let old = agenda
@@ -1290,7 +1358,7 @@ extension ConcentrationController {
         var value = plan; value.agenda = agenda
         if agenda.autoAdjust { value = adjusted(value) }
         value.previousAgenda = old
-        try applyDayPlan(value, expectedRevision: plan.effectiveRevision, reason: "Créneau décalé de \(minutes) min ; repères fixes conservés")
+        try applyDayPlan(value, expectedRevision: plan.effectiveRevision, reason: reason ?? "Créneau décalé de \(minutes) min ; repères fixes conservés")
     }
     func answerProcess(_ id: UUID, answer: String) throws {
         guard FocusValidation.text(answer, maximum: 1000, required: true),

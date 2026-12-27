@@ -1145,6 +1145,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                 .accessibilityIdentifier("block-rule-pause")
             if let pause = draft.pause {
                 pauseSettings(pause)
+                pauseTimerChoice(chips: false)
             }
             if pausesHardenOnly {
                 greyed(PausePolicy.hardenOnlyReason, id: "pause")

@@ -385,6 +385,7 @@ extension BlockRuleEditor {
                 .disabled(!pauseAllows(draft.pause ?? draft.originalPause ?? PausePolicy())).accessibilityIdentifier("block-rule-pause-other")
             }
             if let pause = draft.pause, otherPause || quick == nil { pauseSettings(pause) }
+            pauseTimerChoice(chips: true)
             if pausesHardenOnly { BlocageHelp(PausePolicy.hardenOnlyReason).accessibilityIdentifier("block-rule-reason-pause") }
         }
     }

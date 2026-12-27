@@ -110,6 +110,22 @@ import LocalHistoryQueryCLI
     var focusSessionUsesList: (UUID) -> Bool = { _ in false }
     /// A block owned by the running focus session's phase (its timer moves it, « + 15 min » does not).
     var isFocusBlock: (UUID) -> Bool = { _ in false }
+    /// T-portage E1: the work phase that runs now, for a pause that stops its timer. Nil: no session, or its rest.
+    var focusWork: () -> FocusWork? = { nil }
+    /// A pause just stopped the timer, or gave time back: the focus session reads `focusTimerPauses`.
+    var onFocusTimerPause: (() -> Void)?
+    /// The pause a click on list `listID` would take stops the timer of the running session.
+    func pauseStopsTimer(listID: UUID) -> Bool { pausePool(for: listID)?.policy.timerStops ?? false }
+    /// The timer pauses of a focus session (trusted frame).
+    func focusTimerPauses(of session: UUID) -> [FocusTimerPause] { (document.timerPauses ?? []).filter { $0.sessionID == session } }
+    /// The pause of list `listID` just granted stops the timer of the running session, when it targets one of its lists.
+    /// Changes the document only: the caller's `commit` saves the pause, the pause of the timer and the longer block together.
+    private func stopTimer(policy: PausePolicy, listID: UUID, from start: Date, to end: Date?) -> Bool {
+        guard policy.timerStops, let end, let work = focusWork() else { return false }
+        let targeted = work.listIDs.contains(listID)
+            || activeBlocks.contains { block in block.listIDs.contains { work.listIDs.contains($0) && block.pauses[$0]?.id == policy.id } }
+        return targeted && document.startTimerPause(work, poolID: policy.id, listID: listID, from: start, to: end)
+    }
     private var observing = false
     private var quitAuthorization: (blocks: Set<BlockingActiveBlock>, keys: Set<UUID?>, expires: Date)?
     var hasTimer: Bool { timer != nil }
@@ -502,6 +518,7 @@ import LocalHistoryQueryCLI
             if breaks.count > old.count || breaks.minutes > old.minutes {
                 return (prefix + "les pauses peuvent seulement diminuer.")
             }
+            if old.timerStops, !breaks.timerStops { return prefix + PauseEngine.timerRefusal }
         }
         return nil
     }
@@ -1515,7 +1532,7 @@ import LocalHistoryQueryCLI
         let locks = activeBlocks.filter { $0.listIDs.contains(listID) && $0.pauses[listID]?.id == policy.id }.map(\.lock)
         let lock = locks.max { $0.strength < $1.strength } ?? ruling.lock
         if isLegacy(policy, listID: listID) {
-            policy = PausePolicy.migrated(BlockBreaks(count: policy.maxPauses ?? 0, minutes: policy.maxPauseMinutes ?? 0), listID: listID,
+            policy = PausePolicy.migrated(BlockBreaks(count: policy.maxPauses ?? 0, minutes: policy.maxPauseMinutes ?? 0, stopsTimer: policy.stopsTimer), listID: listID,
                                           lock: activeBlocks.contains { $0.listIDs.contains(listID) && $0.lock == .password } ? .password : lock)
         }
         return (policy, lock, ruling.passwordProfileID)
@@ -1663,7 +1680,7 @@ import LocalHistoryQueryCLI
         guard activeBlocks.contains(where: { $0.listIDs.contains(listID) }), let (policy, lock) = pausePool(for: listID) else {
             return refusePassword("Cette liste n’a pas de pause disponible.")
         }
-        if isLegacy(policy, listID: listID) { return takeLegacyBreak(listID: listID, minutes: policy.maxPauseMinutes ?? 0, count: policy.maxPauses ?? 0, password: password) }
+        if isLegacy(policy, listID: listID) { return takeLegacyBreak(policy, listID: listID, minutes: policy.maxPauseMinutes ?? 0, count: policy.maxPauses ?? 0, password: password) }
         let now = clock()
         // The gate is checked before the budget is touched; a wrong password is counted as for a stop.
         var proof = PauseProof.none
@@ -1687,7 +1704,10 @@ import LocalHistoryQueryCLI
         document.pauses = document.pauses ?? [:]
         document.pauses?[policy.id] = usage
         challenges[policy.id] = nil
+        var stopped = false
+        if case .granted(let end, _) = decision { stopped = stopTimer(policy: policy, listID: listID, from: now, to: end) }
         commit()
+        if stopped { onFocusTimerPause?() }
         switch decision {
         case .granted: return storeFailed ? .refused(reason: error ?? "La pause n’a pas pu être enregistrée.") : .ok
         case .waiting(let until): return refusePassword("Pause possible \(BlockingFormat.moment(wallFrame(until))), pendant 5 min.")
@@ -1697,7 +1717,7 @@ import LocalHistoryQueryCLI
     }
 
     /// The former list pauses, unchanged (count × minutes a day, one more with the password under « Mot de passe »).
-    private func takeLegacyBreak(listID: UUID, minutes: Int, count: Int, password: String?) -> BlockingPasswordResult {
+    private func takeLegacyBreak(_ policy: PausePolicy, listID: UUID, minutes: Int, count: Int, password: String?) -> BlockingPasswordResult {
         var usage = todayUsage()
         guard usage.breakEnds[listID].map({ $0 > clock() }) != true else { return refusePassword("Une pause est déjà en cours.") }
         let taken = usage.breaksTaken[listID] ?? 0
@@ -1713,7 +1733,9 @@ import LocalHistoryQueryCLI
         usage.breaksTaken[listID] = taken + 1
         usage.breakEnds[listID] = min(usageDayBounds(at: clock()).end, clock().addingTimeInterval(TimeInterval(minutes * 60)))
         document.usage = usage
+        let stopped = stopTimer(policy: policy, listID: listID, from: clock(), to: usage.breakEnds[listID])
         commit()
+        if stopped { onFocusTimerPause?() }
         return storeFailed ? .refused(reason: error ?? "La pause n’a pas pu être enregistrée.") : .ok
     }
 
@@ -1724,11 +1746,15 @@ import LocalHistoryQueryCLI
         var usage = todayUsage()
         usage.breakEnds[listID] = nil
         document.usage = usage
+        var ended: Set<UUID> = [listID]
         for block in activeBlocks where block.listIDs.contains(listID) {
             guard let policy = block.pauses[listID], !isLegacy(policy, listID: listID), let pool = document.pauses?[policy.id] else { continue }
             document.pauses?[policy.id] = PauseEngine.ended(pool, now: now)
+            ended.insert(policy.id)
         }
+        let givenBack = document.endTimerPauses(pools: ended, at: now)
         commit()
+        if givenBack { onFocusTimerPause?() }
     }
 
     /// Point 10, once: a list's `BlockBreaks` become the pauses of each of its ranges, same limits, same counter.
@@ -1759,7 +1785,11 @@ import LocalHistoryQueryCLI
             guard range.pause?.id == next.id || (switchedOn && range.pause == nil) else { continue }
             var pause = next.breaks.map { PausePolicy.migrated($0, listID: next.id, lock: range.effectiveLock) }
             // The « Pause en plus » of the former pauses follows the lock at the time of the pause, not this copy.
-            if let kept = range.pause { pause?.extraPerPeriod = kept.extraPerPeriod }
+            if let kept = range.pause {
+                pause?.extraPerPeriod = kept.extraPerPeriod
+                // A range keeps its own choice for the timer, unless the list's is the one that changed.
+                if next.breaks?.timerStops == (current?.breaks?.timerStops ?? false) { pause?.stopsTimer = kept.stopsTimer }
+            }
             next.program.ranges[index].pause = pause
         }
         return next
@@ -2062,6 +2092,9 @@ import LocalHistoryQueryCLI
         // finished one, moved back with the clock, must not run again (r2).
         for (id, end) in document.usage?.breakEnds ?? [:] where jump < 0 || end > oldWall { document.usage?.breakEnds[id] = end.addingTimeInterval(jump) }
         for (id, end) in document.passwordPasses ?? [:] where jump < 0 || end > oldWall { document.passwordPasses?[id] = end.addingTimeInterval(jump) }
+        for index in (document.timerPauses ?? []).indices {
+            if let pause = document.timerPauses?[index], jump < 0 || pause.end > oldWall { document.timerPauses?[index].start = pause.start.addingTimeInterval(jump) }
+        }
         for (id, pool) in document.pauses ?? [:] {
             var moved = pool
             if let end = pool.end, jump < 0 || end > oldWall { moved.end = end.addingTimeInterval(jump); moved.start = pool.start?.addingTimeInterval(jump) }
@@ -2832,6 +2865,8 @@ import LocalHistoryQueryCLI
             monitor?.blockingWindowTitleFilters = { [weak value] in value?.activeWindowTitleFilters ?? [:] }
             value.focusSessionUsesList = { id in ConcentrationRuntime.shared.controller?.currentSession?.blockListIds.contains(id) == true }
             value.isFocusBlock = { id in ConcentrationRuntime.shared.controller?.ownedPhaseBlockID == id }
+            value.focusWork = { ConcentrationRuntime.shared.controller?.runningWork }
+            value.onFocusTimerPause = { ConcentrationRuntime.shared.controller?.refresh() }
             monitor?.setBlockingObservationEnabled(value.needsObservation)
         } else if !enabled, let controller {
             controller.refresh(enforceLast: false)
