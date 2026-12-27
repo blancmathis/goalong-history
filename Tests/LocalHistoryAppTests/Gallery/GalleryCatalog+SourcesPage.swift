@@ -11,14 +11,14 @@ extension GalleryCatalog {
         let all: Set<SourceKind> = [.calendar, .conversations, .screenTime]
         let full = SourceFacts(enabled: all, access: [.conversations: .ready, .screenTime: .ready], lastHealthDay: "2026-10-22")
         let week = SourceWeek(meetings: 14, slots: 6, sleep: [7.2 * 3_600], conversations: [.claudeCode: 8, .codex: 3])
-        func phones(_ ctx: GalleryContext, linked: Bool, code: Bool = false) {
+        func phones(_ ctx: GalleryContext, linked: Bool, code: Bool = false, platform: String = "android", shares: Bool = false) {
             let now = GoalongToday.now
             var environment = PhoneLinkService.Environment()
             environment.wallClock = { now }; environment.macName = { "Mac" }; environment.usageRoot = ctx.home
             let service = PhoneLinkService(environment: environment, store: nil)
             service.showForGallery(code: code ? "K7QH3MZP" : "", expires: now.addingTimeInterval(code ? 600 : -1), devices: linked ? [
-                PhoneLinkDevice(id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", name: "Pixel 11", platform: "android", appVersion: "0.1.0", tokenHash: "",
-                                pairedAt: now.addingTimeInterval(-86_400), lastSeen: now.addingTimeInterval(-300)),
+                PhoneLinkDevice(id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", name: platform == "web" ? "iPhone (Safari)" : "Pixel 11", platform: platform, appVersion: "0.1.0", tokenHash: "",
+                                pairedAt: now.addingTimeInterval(-86_400), lastSeen: now.addingTimeInterval(-300), sharing: shares ? PhoneLinkSharing(allowedAt: now) : nil),
             ] : [])
             PhoneLinkRuntime.shared.showForGallery(address: "100.111.37.125", service: service)
             ctx.cleanups.append { PhoneLinkRuntime.shared.resetAfterGallery() }
@@ -70,13 +70,29 @@ extension GalleryCatalog {
                 phones(ctx, linked: true)
                 return AnyView(SourceDeviceSheet(phones: .shared, id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", onMore: {}, onClose: {}))
             },
+            sheet("telephone-autorise") { ctx in
+                phones(ctx, linked: true, shares: true)
+                return AnyView(SourceDeviceSheet(phones: .shared, id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", onMore: {}, onClose: {}))
+            },
+            sheet("telephone-navigateur") { ctx in
+                phones(ctx, linked: true, platform: "web")
+                return AnyView(SourceDeviceSheet(phones: .shared, id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", onMore: {}, onClose: {}))
+            },
+            sheet("lier-iphone-choix", width: 440) { ctx in
+                phones(ctx, linked: false)
+                return AnyView(SourcePairSheet(phones: .shared, onMore: {}, onClose: {}))
+            },
+            sheet("lier-android-choix", width: 440) { ctx in
+                phones(ctx, linked: false)
+                return AnyView(SourcePairSheet(phones: .shared, device: .android, onMore: {}, onClose: {}))
+            },
             sheet("lier-iphone", width: 440) { ctx in
                 phones(ctx, linked: false, code: true)
-                return AnyView(SourcePairSheet(phones: .shared, onMore: {}, onClose: {}))
+                return AnyView(SourcePairSheet(phones: .shared, asked: true, onMore: {}, onClose: {}))
             },
             sheet("lier-android", width: 440) { ctx in
                 phones(ctx, linked: false, code: true)
-                return AnyView(SourcePairSheet(phones: .shared, device: .android, onMore: {}, onClose: {}))
+                return AnyView(SourcePairSheet(phones: .shared, device: .android, asked: true, onMore: {}, onClose: {}))
             },
             sheet("lier-eteint", width: 440) { _ in AnyView(SourcePairSheet(phones: .shared, onMore: {}, onClose: {})) },
         ]

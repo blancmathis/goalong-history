@@ -246,6 +246,7 @@ struct SourceReads: View {
                         if seconds >= 60 { SourceLineText(title: "Écran aujourd’hui", value: DashboardFormatters.duration(minutes: seconds / 60)); HomeLine() }
                         SourceLineLink(title: "Ce que le téléphone voit et peut faire", id: "source-device-more", action: onMore)
                     }
+                    SourcePhoneShare(phones: phones, device: device)
                 }
             } footer: {
                 if removing {
@@ -267,6 +268,7 @@ struct SourceReads: View {
 
 // MARK: Connect a phone
 
+/// First what will leave, with its switches; the code after the click (T-mobile D5).
 /// The code and the drawing are those of Réglages › Téléphone (`PhoneLinkRuntime`): ten minutes, once.
 @MainActor struct SourcePairSheet: View {
     enum Device: String, CaseIterable { case iphone = "iPhone", ipad = "iPad", android = "Téléphone Android" }
@@ -276,12 +278,15 @@ struct SourceReads: View {
     @State private var device: Device
     @State private var byWifi = false
     @State private var known: Set<String>
-    @State private var asked = false
+    @State private var asked: Bool
+    @State private var sharing = PhoneLinkSharing(allowedAt: GoalongToday.now)
 
-    init(phones: PhoneLinkRuntime, device: Device = .iphone, onMore: @escaping () -> Void, onClose: @escaping () -> Void) {
+    /// `asked`: the gallery opens the sheet on its code.
+    init(phones: PhoneLinkRuntime, device: Device = .iphone, asked: Bool = false, onMore: @escaping () -> Void, onClose: @escaping () -> Void) {
         _phones = ObservedObject(wrappedValue: phones)
         self.onMore = onMore; self.onClose = onClose
         _device = State(initialValue: device)
+        _asked = State(initialValue: asked)
         _known = State(initialValue: Set(phones.devices.map(\.id)))
     }
 
@@ -298,33 +303,37 @@ struct SourceReads: View {
         VStack(alignment: .leading, spacing: 0) {
             BlocageSheetHeader(title: "Connecter un appareil", onClose: onClose).padding(.bottom, 16)
             if let linked { done(linked) } else {
-                SettingsSegments(title: "Appareil", options: Device.allCases.map { ($0, $0.rawValue) }, selection: device, id: "source-pair") { device = $0 }
+                SettingsSegments(title: "Appareil", options: Device.allCases.map { ($0, $0.rawValue) }, selection: device, id: "source-pair", onSelect: choose)
                 Group { if phones.isEnabled { TimelineView(.everyMinute) { _ in pairing } } else { off } }.padding(.top, 20)
             }
         }
         .padding(24).frame(width: 440).fixedSize(horizontal: false, vertical: true).background(HomeTheme.card).foregroundStyle(HomeTheme.body)
         .onExitCommand(perform: onClose).goalongDismissOnOutsideClick(onCancel: onClose)
-        .onAppearWhenShown { if phones.isEnabled { ask() } }
-        .onDisappear { if asked, phones.currentPairing != nil { phones.cancelPairing() } }
+        .onDisappear { if asked { phones.cancelPairing() } }
         .accessibilityIdentifier("source-sheet-pair")
     }
 
+    /// The code carries what this screen just said: the app's choices, or nothing of the full app for a browser.
     private func ask() {
-        guard phones.currentPairing == nil else { return }
         asked = true
-        phones.startPairing()
+        phones.startPairing(sharing: device == .android ? PhoneLinkSharing(allowedAt: GoalongToday.now, journal: sharing.journal, checkins: sharing.checkins, health: sharing.health) : nil)
+    }
+    /// From a browser to the app or back, other things leave: the code shown goes, and they are said again.
+    private func choose(_ value: Device) {
+        if asked, (value == .android) != (device == .android) { phones.cancelPairing(); asked = false }
+        device = value
     }
 
     private var off: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("La liaison est éteinte : rien n’écoute sur ce Mac. Allume-la pour connecter un téléphone. Goalong répond seulement aux appareils que tu connectes.")
                 .homeText(13, HomeTheme.body).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-            HStack { Spacer(); Button("Allumer la liaison") { phones.setEnabled(true); ask() }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("source-pair-enable") }
+            HStack { Spacer(); Button("Allumer la liaison") { phones.setEnabled(true) }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("source-pair-enable") }
         }
     }
 
     @ViewBuilder private var pairing: some View {
-        if let code = phones.currentPairing {
+        if !asked { choice } else if let code = phones.currentPairing {
             if let way { card(code, way) } else { noWay }
         } else {
             VStack(spacing: 14) {
@@ -332,6 +341,18 @@ struct SourceReads: View {
                 Button("Nouveau code", action: ask).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("source-pair-new-code")
             }
             .frame(maxWidth: .infinity, minHeight: 200)
+        }
+    }
+
+    private var choice: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(device == .android ? "Ce qui partira vers le téléphone" : "Ce qui partira vers l’\(device.rawValue)").homeText(14, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+            if device == .android { SourceShareLines(sharing: $sharing, id: "source-pair-share") } else {
+                Text(tu(PhoneLinkShare.simple)).homeText(13, HomeTheme.body).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                Text(PhoneLinkShare.browser).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            SourceShareNever()
+            HStack { Spacer(); Button("Afficher le code", action: ask).buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("source-pair-show-code") }
         }
     }
 

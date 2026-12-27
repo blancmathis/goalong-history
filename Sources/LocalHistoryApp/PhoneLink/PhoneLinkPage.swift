@@ -19,7 +19,7 @@ struct PhoneLinkPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                PageHeader(title: "Téléphone", subtitle: Self.subtitle)
+                PageHeader(title: "Téléphone", subtitle: tu(Self.subtitle))
                 linkGroup
                 if runtime.isEnabled {
                     pairingGroup
@@ -41,7 +41,7 @@ struct PhoneLinkPage: View {
             Button("Retirer", role: .destructive) { if let device = removing { runtime.remove(device.id) }; removing = nil }
             Button("Annuler", role: .cancel) { removing = nil }
         } message: {
-            Text("Il ne pourra plus lire vos données ni demander de pause. Vous pourrez le relier de nouveau.")
+            Text(tu("Il ne pourra plus lire vos données ni demander de pause. Vous pourrez le relier de nouveau."))
         }
     }
 
@@ -61,7 +61,7 @@ struct PhoneLinkPage: View {
             }
             .toggleStyle(.goalongSwitch)
             .accessibilityIdentifier("phone-link-switch")
-            Text("Par Tailscale : le téléphone et ce Mac doivent être sur le même réseau Tailscale. Goalong n’envoie rien de lui-même : il répond seulement aux téléphones que vous avez reliés.")
+            Text(tu("Par Tailscale : le téléphone et ce Mac doivent être sur le même réseau Tailscale. Goalong n’envoie rien de lui-même : il répond seulement aux téléphones que vous avez reliés."))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if runtime.isEnabled { wifiSwitch }
@@ -87,7 +87,7 @@ struct PhoneLinkPage: View {
             }
             .toggleStyle(.goalongSwitch)
             .accessibilityIdentifier("phone-link-wifi-switch")
-            Text(Self.wifiText).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+            Text(tu(Self.wifiText)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 6)
@@ -154,11 +154,9 @@ struct PhoneLinkPage: View {
                     pairingCard(pairing)
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Sur le téléphone, ouvrez l’app Goalong et touchez « Relier ce téléphone ». Goalong vous montre ici un QR code et un code à usage unique.")
+                        Text(tu("Sur le téléphone, ouvrez l’app Goalong et touchez « Relier ce téléphone ». Goalong montre ici un QR code et un code à usage unique."))
                             .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
-                        Button("Relier un téléphone") { runtime.startPairing() }
-                            .buttonStyle(LHPrimaryButtonStyle())
-                            .accessibilityIdentifier("phone-link-pair")
+                        PhoneLinkPairChoice(phones: runtime)
                     }
                 }
             }
@@ -200,15 +198,15 @@ struct PhoneLinkPage: View {
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
                 }
                 if shown?.wifi == true {
-                    Text("Wi-Fi : scannez le QR code avec l’app Goalong Android. Le code seul ne suffit pas : le QR code porte aussi le certificat de ce Mac.")
+                    Text(tu("Wi-Fi : scannez le QR code avec l’app Goalong Android. Le code seul ne suffit pas : le QR code porte aussi le certificat de ce Mac."))
                         .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("phone-link-wifi-pairing")
                 } else {
-                    Text("Scannez le QR code avec l’app Goalong du téléphone, ou tapez le code.")
+                    Text(tu("Scannez le QR code avec l’app Goalong du téléphone, ou tapez le code."))
                         .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                 }
                 if shown?.wifi != true, let address = Self.webAddress(runtime.status, port: runtime.port, https: runtime.httpsHost) {
-                    Text("iPhone ou autre navigateur : ouvrez \(address) dans Safari, puis tapez le code.")
+                    Text(tu(address) { "iPhone ou autre navigateur : ouvrez \($0) dans Safari, puis tapez le code." })
                         .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled).accessibilityIdentifier("phone-link-web-address")
                 }
@@ -243,6 +241,8 @@ struct PhoneLinkPage: View {
                         .accessibilityLabel("Retirer \(device.name)")
                 }
                 .padding(.horizontal, LHTheme.cardInset).frame(minHeight: 56)
+                PhoneLinkDeviceShare(phones: runtime, device: device)
+                    .padding(.leading, LHTheme.cardInset + 34).padding(.trailing, LHTheme.cardInset).padding(.bottom, 14)
                 if device.id != devices.last?.id { GoalongRowDivider() }
             }
         }
@@ -300,19 +300,19 @@ struct PhoneLinkPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let https = runtime.httpsHost {
-                    Text("Ouvrez \(PhoneLinkWeb.httpsOrigin(https)) dans Safari.")
+                    Text(tu(PhoneLinkWeb.httpsOrigin(https)) { "Ouvrez \($0) dans Safari." })
                         .font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("phone-link-https-address")
-                    Text(Self.httpsOnText).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    Text(tu(Self.httpsOnText)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Retirer l’adresse HTTPS") { Task { await runtime.disableHTTPS() } }
                         .buttonStyle(LHSecondaryButtonStyle()).disabled(runtime.httpsBusy)
                         .accessibilityIdentifier("phone-link-https-off")
                 } else {
-                    Label(Self.httpsOffText, systemImage: "exclamationmark.triangle")
+                    Label(tu(Self.httpsOffText), systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
                     if let target = runtime.httpsTarget {
-                        Text("Goalong lancera : \(Self.httpsCommand(httpsPort: runtime.httpsPort, target: target)). Réseau Tailscale seulement, jamais Funnel ; vos autres réglages Tailscale ne changent pas. Les navigateurs déjà reliés devront se relier de nouveau.")
+                        Text(tu(Self.httpsCommand(httpsPort: runtime.httpsPort, target: target)) { "Goalong lancera : \($0). Réseau Tailscale seulement, jamais Funnel ; vos autres réglages Tailscale ne changent pas. Les navigateurs déjà reliés devront se relier de nouveau." })
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
@@ -344,12 +344,14 @@ struct PhoneLinkPage: View {
         Right(symbol: "checklist", text: "Votre plan du jour : choses à faire, agenda et processus en cours."),
         Right(symbol: "pause.circle", text: "Une pause de 5 ou 15 min, ou « Arrêter cette fois », sur une plage « Mot de passe » : avec votre mot de passe, mêmes essais et mêmes attentes que l’écran de blocage. Jamais sur une plage « Verrouillé »."),
         Right(symbol: "arrow.up.circle", text: "Il envoie son temps d’écran du jour, qui compte dans les quotas communs."),
+        Right(symbol: "iphone", text: "L’app complète, seulement si vous l’autorisez : agenda, objectifs, habitudes, journal, réponses et notes. La santé, seulement si vous l’allumez."),
+        Right(symbol: "lock", text: PhoneLinkShare.never),
     ]
 
     private var rightsGroup: some View {
         GoalongSettingsGroup(title: "Ce que le téléphone voit et peut faire") {
             ForEach(Self.rights, id: \.self) { right in
-                Label { Text(right.text).fixedSize(horizontal: false, vertical: true) } icon: {
+                Label { Text(tu(right.text)).fixedSize(horizontal: false, vertical: true) } icon: {
                     Image(systemName: right.symbol).foregroundStyle(LHTheme.secondaryText)
                 }
                 .font(.system(size: 13))

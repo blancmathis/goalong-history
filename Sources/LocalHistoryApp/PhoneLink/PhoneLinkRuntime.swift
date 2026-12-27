@@ -207,8 +207,8 @@ import LocalHistoryQueryCLI
 
     // MARK: Page
 
-    /// « Relier un téléphone »: a new single-use code, valid 10 min.
-    func startPairing() { service.startPairing() }
+    /// « Relier un téléphone »: a new single-use code, valid 10 min. `sharing`: what the member just read and chose; nil = v1 only.
+    func startPairing(sharing: PhoneLinkSharing?) { service.startPairing(sharing: sharing) }
     func cancelPairing() { service.cancelPairing() }
     /// « Retirer ». Not written (disk full ?): the device is refused at once anyway, the page says the removal is not
     /// saved yet, and the write is tried again every 30 s and when Goalong quits.
@@ -216,10 +216,12 @@ import LocalHistoryQueryCLI
         service.removeDevice(id)
         retryUnsavedRemoval()
     }
-    /// « Autoriser l’app complète » and its switches (v2); nil = stop sharing. The screen comes with lot D5.
-    func setSharing(_ sharing: PhoneLinkSharing?, for id: String) {
-        service.setSharing(sharing, for: id)
-        retryUnsavedRemoval()
+    /// « Autoriser l’app complète » and its switches (v2); nil = stop sharing. Called by the two phone screens only
+    /// (`PhoneLinkShareScreenTests`). False: not written, nothing more leaves.
+    @discardableResult
+    func setSharing(_ sharing: PhoneLinkSharing?, for id: String) -> Bool {
+        defer { retryUnsavedRemoval() }
+        return service.setSharing(sharing, for: id)
     }
     /// Also after a phone removed itself (`POST /v1/unpair`).
     private func retryUnsavedRemoval() {

@@ -57,7 +57,7 @@ enum GoalongVoice {
         "choisissez": "choisis", "définissez": "définis", "réduisez": "réduis", "raccourcissez": "raccourcis", "mettez": "mets",
         "reprenez": "reprends", "saisissez": "saisis", "écrivez": "écris", "décrivez": "décris", "relisez": "relis",
         "partez": "pars", "revenez": "reviens", "reproduisez": "reproduis", "produisez": "produis", "essayez": "essaie",
-        "réessayez": "réessaie", "envoyez": "envoie", "libérez": "libère", "régénérez": "régénère",
+        "réessayez": "réessaie", "voyez": "vois", "envoyez": "envoie", "libérez": "libère", "régénérez": "régénère",
     ]
     /// Words in -ez that are not verbs.
     static let kept: Set<String> = ["chez", "assez", "nez", "rendez"]

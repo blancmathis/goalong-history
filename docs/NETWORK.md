@@ -273,8 +273,9 @@ The phone app (v2, T-mobile D1). Same listeners, port, token, `Host` check and l
 pages the Mac has computed and sends one gesture at a time. Every answer is `{v, asOf, day, timeZone, state, data}`
 with an `ETag`; an unchanged page is a 304 without a body.
 - **Nothing leaves before a click on the Mac.** Each linked device has its own rights, kept beside its token hash in
-  `PhoneLink/devices.json`. A device without them (every device linked before this lot, and every new one until the
-  pairing screen shows what leaves) reads `state: "denied"` with `data: null`, and its actions are refused (403).
+  `PhoneLink/devices.json`. Only the two phone screens of the Mac's window give them: « Autoriser l’app complète sur
+  … » on a linked phone, or the choices shown before a pairing code; no route, link, command or agent does. A device
+  without them (every device linked before this lot) reads `state: "denied"` with `data: null`, and its actions are refused (403).
   Switches per device: journal and answers with the app, health off at first. A right withdrawn while a page is
   being computed holds: the answer is `denied`.
 - A device linked as a browser (`platform: "web"`) is refused on every `/v2/` route (403).

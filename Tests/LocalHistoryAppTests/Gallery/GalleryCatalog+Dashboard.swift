@@ -168,6 +168,24 @@ extension GalleryCatalog {
                 PhoneLinkRuntime.shared.showForGallery(address: "100.111.37.125", service: service)
                 ctx.cleanups.append { PhoneLinkRuntime.shared.resetAfterGallery() }
             }),
+            // T-mobile D5: before a code, what will leave; then one phone allowed, one not yet, one browser.
+            dashboard("telephone/choix-et-droits", section: .phone, sizes: [.full(1240)], configure: { _, ctx in
+                let now = GoalongToday.now
+                var environment = PhoneLinkService.Environment()
+                environment.wallClock = { now }
+                environment.macName = { "Mac" }
+                environment.usageRoot = ctx.home
+                let service = PhoneLinkService(environment: environment, store: nil)
+                func device(_ digit: Int, _ name: String, _ platform: String, _ sharing: PhoneLinkSharing? = nil) -> PhoneLinkDevice {
+                    PhoneLinkDevice(id: "3f2b8c1e-5d4a-4b6e-9f00-12345678900\(digit)", name: name, platform: platform, appVersion: "0.1.0", tokenHash: "",
+                                    pairedAt: now.addingTimeInterval(-86_400), lastSeen: now.addingTimeInterval(-300 * Double(digit)), sharing: sharing)
+                }
+                service.showForGallery(code: "", expires: now.addingTimeInterval(-1), devices: [
+                    device(1, "Pixel 11", "android", PhoneLinkSharing(allowedAt: now)), device(2, "Pixel 6a", "android"), device(3, "iPhone (Safari)", "web"),
+                ])
+                PhoneLinkRuntime.shared.showForGallery(address: "100.111.37.125", service: service)
+                ctx.cleanups.append { PhoneLinkRuntime.shared.resetAfterGallery() }
+            }),
             dashboard("concentration/page", section: .concentration, sizes: [.window, .full(1240)]),
             dashboard("distractions/page", section: .distractions),
             dashboard("programme/page", section: .blocking),

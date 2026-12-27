@@ -3302,3 +3302,8 @@ tours/   # T-portage H1 : nouveaux écrans, « Sur plusieurs jours »
 habitudes/nouvelle   # T-portage H1 : lien « + Une chose à refaire tous les quelques jours »
 habitudes/vide   # T-portage H1 : même lien
 routines/vide   # T-portage H1 : même lien
+
+# T-mobile D5 : droits du téléphone (« Autoriser l’app complète », interrupteurs, choix avant le code).
+telephone/   # T-mobile D5 : droits par appareil, choix avant le code
+sources/feuille-telephone   # T-mobile D5 : autoriser, interrupteurs, navigateur
+sources/feuille-lier   # T-mobile D5 : ce qui partira, puis le code
