@@ -2,6 +2,14 @@
 import Foundation
 import LocalHistoryCore
 
+/// The sheet of a routine left for « Blocage », with what was typed.
+struct ParkedRoutine: Equatable {
+    let isNew: Bool
+    let first: Routine
+    let draft: Routine
+    let notifies: Bool
+}
+
 /// The routines of the person and the days they followed them. One for the whole app.
 @MainActor final class RoutinesCenter: ObservableObject {
     static let shared = RoutinesCenter(store: .standard(folder: "Habits", name: "routines"))
@@ -21,6 +29,8 @@ import LocalHistoryCore
     @Published var undo: PageUndo?
     /// The one open in the page Habitudes.
     @Published var unfolded: UUID?
+    /// Kept until the page is back. Nothing of it is written.
+    var parked: ParkedRoutine?
     private(set) var isReadOnly = false
 
     var book: RoutineBook { rules.book }
@@ -74,6 +84,13 @@ import LocalHistoryCore
             if place.day < day { change { $0.closePlace(before: day) } }
         } else if book.place != nil { change { $0.closePlace(before: today + 1) } }
         publish(book)
+    }
+
+    /// The sheet to open again, once. Deleted meanwhile, a routine does not come back by itself.
+    func takeParked() -> ParkedRoutine? {
+        guard let value = parked else { return nil }
+        parked = nil
+        return !isReadOnly && (value.isNew || rules.routine(value.draft.id) != nil) ? value : nil
     }
 
     // MARK: Writing

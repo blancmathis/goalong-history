@@ -421,7 +421,8 @@ not verified done. Avoid duplicate records when an orchestrator already reports 
 An agenda has timeZoneID, startMinute, endMinute, bufferMinutes (0…60), guided, autoAdjust, reminderLimit and
 slots (at most 64). Times are civil minutes in the named zone. An omitted bound means the civil-day
 boundary (00:00/24:00), not a suggested workday; the UI asks for explicit work hours. Other defaults are ten-minute
-buffers, guided false, autoAdjust true and reminderLimit 8 (adjustable 1…32). A slot has stable id, optional itemID, title,
+buffers, guided false, autoAdjust true and reminderLimit 8 (adjustable 1…32). An agenda can also carry removed: the ids
+of the repeated slots the person took out of that day. Leave it as it is; without it, Goalong keeps its own. A slot has stable id, optional itemID, title,
 startMinute, endMinute, fixed (default false), state (planned/active/done/skipped/unscheduled),
 and optional earliestMinute/latestEndMinute, instructions, reminder and contextURL. instructions permits
 newlines, at most 1,200 characters/9,600 UTF-8 bytes, with no other control characters. reminder is

@@ -1180,7 +1180,11 @@ extension ConcentrationController {
             value.processes?.removeAll { removed.contains($0.id) }
         }
         if object.keys.contains("intention") { value.intention = patch.intention }
-        if let agenda = patch.agenda { value.agenda = agenda }
+        if var agenda = patch.agenda {
+            // An agent that does not speak of the slots taken out by hand does not bring them back.
+            if agenda.removed == nil { agenda.removed = value.agenda?.removed }
+            value.agenda = agenda
+        }
         reconcileSlots(&value)
         if patch.reflow == true { value = adjusted(value) }
         let result = try versioned(value, replacing: old, actor: patch.actor ?? "agent", reason: patch.reason ?? "Plan ajusté par un agent", receipt: (requestID, hash))
@@ -1196,7 +1200,7 @@ extension ConcentrationController {
             }) else { throw FocusFailure.invalidArgument }
         }
         if let raw = object["agenda"] {
-            guard let agenda = raw as? [String: Any], Set(agenda.keys).isSubset(of: ["timeZoneID", "startMinute", "endMinute", "bufferMinutes", "guided", "autoAdjust", "reminderLimit", "slots"]) else { throw FocusFailure.invalidArgument }
+            guard let agenda = raw as? [String: Any], Set(agenda.keys).isSubset(of: ["timeZoneID", "startMinute", "endMinute", "bufferMinutes", "guided", "autoAdjust", "reminderLimit", "slots", "removed"]) else { throw FocusFailure.invalidArgument }
             if let rawSlots = agenda["slots"] {
                 let keys: Set<String> = ["id", "itemID", "title", "startMinute", "endMinute", "fixed", "state", "earliestMinute", "latestEndMinute", "instructions", "reminder", "contextURL"]
                 guard let slots = rawSlots as? [[String: Any]], slots.allSatisfy({
@@ -1250,6 +1254,10 @@ extension ConcentrationController {
                 if now.state == .active { agenda.slots[i] = now }
             }
         }
+        // Taken out by hand since: it stays out.
+        let removed = Set(old.agenda?.removed ?? [])
+        agenda.slots.removeAll { removed.contains($0.id) && current[$0.id] == nil }
+        agenda.removed = old.agenda?.removed
         let known = Set(agenda.slots.map(\.id))
         agenda.slots += (old.agenda?.slots ?? []).filter { !known.contains($0.id) }
         var value = old; value.agenda = agenda; value.previousAgenda = nil; reconcileSlots(&value)
