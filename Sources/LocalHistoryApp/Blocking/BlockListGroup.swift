@@ -44,6 +44,20 @@ enum BlockListGroup {
         return result
     }
 
+    /// T-portage G1: a list that two of `values` would change in different ways (`completed` would keep one of them).
+    static func ambiguous(_ values: [BlockList], lists: [BlockList]) -> UUID? {
+        var seen: [UUID: BlockList] = [:]
+        for value in values {
+            for other in carried(value, lists: lists) {
+                if let given = values.first(where: { $0.id == other.id }), let before = lists.first(where: { $0.id == other.id }),
+                   !sameContent(before, given) { continue }
+                if let earlier = seen[other.id], !sameContent(earlier, other) { return other.id }
+                seen[other.id] = other
+            }
+        }
+        return nil
+    }
+
     private static func sameContent(_ a: BlockList, _ b: BlockList) -> Bool {
         a.name == b.name && a.mode == b.mode && a.sites == b.sites && a.apps == b.apps && a.keywords == b.keywords && a.exceptions == b.exceptions
     }

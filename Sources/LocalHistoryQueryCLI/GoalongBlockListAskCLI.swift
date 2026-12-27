@@ -1,7 +1,7 @@
 #if os(macOS)
 import Foundation
 
-/// T-cli-ask: `block-list put|delete --ask [--ask-timeout 10…600]`. The agent asks; Mathis answers in Goalong with
+/// T-cli-ask: `block-list put|delete|apply --ask [--ask-timeout 10…600]`. The agent asks; Mathis answers in Goalong with
 /// his password. The CLI never reads, sends nor prints a password: it sends the request, then polls the app once per
 /// second until the answer or its own time limit (then it cancels). If the CLI dies, the app cancels the ask after
 /// `leaseSeconds` without a poll and closes its window.

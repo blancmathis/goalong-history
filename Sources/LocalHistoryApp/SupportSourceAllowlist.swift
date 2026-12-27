@@ -49,6 +49,7 @@ enum SupportSourceAllowlist {
         "BlockListAsk.swift",
         "BlockListAskWindow.swift",
         "BlockListGroup.swift",
+        "BlockListPlan.swift",
         "BlockRule.swift",
         "BlockRuleEditor.swift",
         "BlockRulePlan.swift",

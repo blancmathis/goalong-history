@@ -7,7 +7,7 @@ import LocalHistoryQueryCLI
 /// The password-dependent point of a guarded write, reached in probe mode: nothing was tried nor written.
 enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
 
-/// T-cli-ask: `block-list put|delete --ask`. An agent asks; Mathis accepts in Goalong with his password.
+/// T-cli-ask: `block-list put|delete|apply --ask`. An agent asks; Mathis accepts in Goalong with his password.
 /// No new power: the request runs the very path of `--password-stdin` (same checks, tries and waits); only the
 /// password source changes, and the password never leaves the app. Before a window opens:
 /// 1. the request runs without a password: an unprotected change is applied at once;
@@ -30,13 +30,29 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         var passwordWords: String
         /// Who asks: an agent (the CLI), or a linked phone named by the link (T-c1 M).
         var requester = "Un agent"
+        /// T-portage G1: one part per list of a plan (`BlockListPlan`), two or more. Empty = one list, the window above.
+        struct Section: Equatable {
+            var name: String
+            var lines: [String]
+            /// What this list loses; nil = nothing.
+            var weaker: String?
+        }
+        var sections: [Section] = []
+        var headline: String { "\(requester) demande de modifier \(FrenchCount.count(sections.count, "liste", "listes"))." }
+        var footer: String { tu(passwordWords) { "Entrez \($0) pour accepter. « Refuser » ne change rien." } }
+        var weakerLines: [String] { sections.compactMap { part in part.weaker.map { "« \(part.name) » : \($0)" } } }
+        /// The whole request in words (a plan's window lays the same words out in a frame that scrolls).
         var text: String {
-            (["\(requester) demande de modifier la liste « \(listName) ».", lines.map { "• " + $0 }.joined(separator: "\n"),
+            guard sections.isEmpty else {
+                return ([headline] + sections.map { "« \($0.name) »\n" + $0.lines.map { "• " + $0 }.joined(separator: "\n") }
+                    + (weakerLines.isEmpty ? [] : ["Plus faible :\n" + weakerLines.map { "• " + $0 }.joined(separator: "\n")]) + [footer]).joined(separator: "\n\n")
+            }
+            return (["\(requester) demande de modifier la liste « \(listName) ».", lines.map { "• " + $0 }.joined(separator: "\n"),
               "Plus faible : " + weaker,
               tu(passwordWords) { "Entrez \($0) pour accepter. « Refuser » ne change rien." }]).joined(separator: "\n\n")
         }
     }
-    private enum Outcome { case applied(Data), failed(GoalongFocusError) }
+    private enum Outcome { case applied(Data), failed(Error) }
     private final class Pending {
         let id: UUID
         let request: GoalongFocusRequest
@@ -48,6 +64,8 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         var presenter: BlockListAskPresenting?
         /// A phone's ask (T-c1 M): no poll keeps it alive (the phone may sleep), and its end goes to the link at once.
         let onEnd: (@MainActor (UUID, GoalongFocusError?) -> Void)?
+        /// T-portage G1: the plan the window shows; « Accepter » applies this one or nothing.
+        var plan: BlockListPlan.Review?
         init(id: UUID, request: GoalongFocusRequest, controller: BlockingController, prompt: Prompt, deadline: TimeInterval, now: TimeInterval,
              onEnd: (@MainActor (UUID, GoalongFocusError?) -> Void)? = nil) {
             self.id = id; self.request = request; self.controller = controller; self.prompt = prompt
@@ -77,7 +95,9 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         guard Self.timeoutRange.contains(timeout) else { throw GoalongFocusError.invalidArgument }
         var plain = request
         plain.flags.remove("--ask"); plain.options["--ask-timeout"] = nil; plain.wipeSecret()
-        switch try begin(plain, original: request, controller: controller, timeout: timeout, requester: nil, onEnd: nil) {
+        let begun = plain.command == "block-list apply" ? try beginPlan(plain, controller: controller, timeout: timeout)
+            : try begin(plain, original: request, controller: controller, timeout: timeout, requester: nil, onEnd: nil)
+        switch begun {
         case .applied(let data): return data
         case .asked(let ask): return try Self.pendingPayload(ask, now: uptime())
         }
@@ -130,11 +150,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
            list.program.ranges.contains(where: { $0.effectiveLock == .typing || $0.effectiveLock == .locked }) {
             throw GoalongFocusError.locked
         }
-        expire()
-        let now = uptime()
-        guard pending == nil, now >= pauseUntil else { throw GoalongFocusError.busy }
-        shown.removeAll { now - $0 >= 3_600 }
-        guard shown.count < Self.perHour else { throw GoalongFocusError.askLimit }
+        let now = try admit()
         let id = request.options["id"].flatMap(UUID.init(uuidString:))
         let current = id.flatMap(controller.list) ?? Self.envelopeList(plain.body).flatMap { controller.list($0.id) }
         guard let current else { throw GoalongFocusError.locked }
@@ -143,14 +159,39 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         let others = next.map { BlockListGroup.carried($0, lists: controller.lists) } ?? []
         if !others.isEmpty { prompt.lines.append("Change aussi, pour la même règle : \(BlockRule.joined(others.map { "« \($0.name) »" }))") }
         if let requester { prompt.requester = requester }
-        let ask = Pending(id: UUID(), request: plain, controller: controller, prompt: prompt, deadline: now + Double(timeout), now: now, onEnd: onEnd)
+        return .asked(open(Pending(id: UUID(), request: plain, controller: controller, prompt: prompt, deadline: now + Double(timeout), now: now, onEnd: onEnd), at: now))
+    }
+
+    /// T-portage G1: a plan of several lists. Same steps: applied at once when nothing protected becomes weaker, every
+    /// refusal before a window, then one window counted once.
+    private func beginPlan(_ plain: GoalongFocusRequest, controller: BlockingController, timeout: Int) throws -> Begin {
+        let review = try BlockListPlan.review(BlockListPlan.changes(plain.body), controller: controller)
+        guard review.keys != nil else { return .applied(try BlockListPlan.handle(plain, controller: controller, probe: false)) }
+        let now = try admit()
+        let ask = Pending(id: UUID(), request: plain, controller: controller,
+                          prompt: BlockListPlan.prompt(review, profileName: controller.passwordProfileName), deadline: now + Double(timeout), now: now)
+        ask.plan = review
+        return .asked(open(ask, at: now))
+    }
+
+    /// One ask at a time, the pause after a refusal, the hourly cap.
+    private func admit() throws -> TimeInterval {
+        expire()
+        let now = uptime()
+        guard pending == nil, now >= pauseUntil else { throw GoalongFocusError.busy }
+        shown.removeAll { now - $0 >= 3_600 }
+        guard shown.count < Self.perHour else { throw GoalongFocusError.askLimit }
+        return now
+    }
+
+    private func open(_ ask: Pending, at now: TimeInterval) -> Pending {
         pending = ask; shown.append(now)
         let askID = ask.id
-        ask.presenter = present(prompt, { [weak self] in self?.accept(askID, password: $0) }, { [weak self] in self?.decline(askID) })
+        ask.presenter = present(ask.prompt, { [weak self] in self?.accept(askID, password: $0) }, { [weak self] in self?.decline(askID) })
         if runsTimer, timer == nil {
             timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { BlockListAsk.shared.expire() } }
         }
-        return .asked(ask)
+        return ask
     }
 
     /// `block-list ask-status ID`: pending, or the final answer once (then the ask is gone).
@@ -170,7 +211,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
     /// `block-list ask-cancel ID`: the CLI gave up (its own time limit). The window closes; nothing changes.
     func cancel(_ id: UUID) throws -> Data {
         if let ask = pending, ask.id == id {
-            if ask.outcome == nil { finish(ask, .failed(.askTimeout), pause: true) }
+            if ask.outcome == nil { finish(ask, .failed(GoalongFocusError.askTimeout), pause: true) }
             pending = nil; stopTimerIfIdle()
         }
         return try JSONSerialization.data(withJSONObject: ["schema": 1, "ask": id.uuidString, "state": "cancelled"], options: [.sortedKeys])
@@ -181,12 +222,16 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
     @discardableResult func accept(_ id: UUID, password: String) -> String? {
         expire()
         guard let ask = pending, ask.id == id, ask.outcome == nil else { return nil }
-        guard let controller = ask.controller else { finish(ask, .failed(.storageFailed), pause: false); return nil }
+        guard let controller = ask.controller else { finish(ask, .failed(GoalongFocusError.storageFailed), pause: false); return nil }
         guard !password.isEmpty else { return show(ask, tu("Entrez le mot de passe.")) }
         var request = ask.request
         request.flags.insert("--password-stdin"); request.secret = Data(password.utf8)
         defer { request.wipeSecret() }
         do {
+            if let plan = ask.plan {
+                finish(ask, .applied(try BlockListPlan.accept(ask.request.body, shown: plan, password: password, controller: controller)), pause: false)
+                return nil
+            }
             finish(ask, .applied(try GoalongBlockingConfiguration.handle(request, controller: controller)), pause: false)
             return nil
         } catch GoalongFocusError.wrongPassword {
@@ -196,14 +241,14 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         } catch GoalongFocusError.passwordWait {
             return show(ask, tu("Trop d’essais : rien n’a changé. Réessayez après l’attente, ou refusez."))
         } catch {
-            finish(ask, .failed(error as? GoalongFocusError ?? .storageFailed), pause: false)
+            finish(ask, .failed(error is GoalongPlanRefusal ? error : error as? GoalongFocusError ?? .storageFailed), pause: false)
             return nil
         }
     }
 
     func decline(_ id: UUID) {
         guard let ask = pending, ask.id == id, ask.outcome == nil else { return }
-        finish(ask, .failed(.declined), pause: true)
+        finish(ask, .failed(GoalongFocusError.declined), pause: true)
     }
 
     /// Ends an ask past its deadline (`askTimeout`) or without a poll for `leaseSeconds` (the CLI died), and
@@ -212,7 +257,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         guard let ask = pending else { stopTimerIfIdle(); return }
         let now = uptime()
         if ask.outcome == nil, now >= ask.deadline || (ask.onEnd == nil && now - ask.lastSeen >= Self.leaseSeconds) {
-            finish(ask, .failed(.askTimeout), pause: true)
+            finish(ask, .failed(GoalongFocusError.askTimeout), pause: true)
         }
         if ask.outcome != nil, now - ask.lastSeen >= Self.leaseSeconds { pending = nil }
         stopTimerIfIdle()
@@ -233,7 +278,7 @@ enum BlockListAskProbe: Error { case needsPassword(Set<UUID?>) }
         guard let onEnd = ask.onEnd else { return }
         if pending === ask { pending = nil }
         stopTimerIfIdle()
-        if case .failed(let error) = outcome { onEnd(ask.id, error) } else { onEnd(ask.id, nil) }
+        if case .failed(let error) = outcome { onEnd(ask.id, error as? GoalongFocusError ?? .storageFailed) } else { onEnd(ask.id, nil) }
     }
     private func stopTimerIfIdle() {
         if pending == nil { timer?.invalidate(); timer = nil }

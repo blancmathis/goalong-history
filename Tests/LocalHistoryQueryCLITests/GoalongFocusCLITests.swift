@@ -145,12 +145,21 @@ final class GoalongFocusCLITests: XCTestCase {
         let server = GoalongReadOnlyQueryServer(rootDirectory: root, screenTimeHandler: { _, _, _ in throw GoalongFocusError.moduleDisabled }, focusHandler: { request in
             if request.command == "focus status" { return Data("{\"schema\":1,\"state\":\"off\"}".utf8) }
             if let code = GoalongFocusError(rawValue: request.command) { throw code }
+            if request.command == "plan-refusal" { throw GoalongPlanRefusal(.locked, list: "ID", name: "Soir", reason: "Raison.") }
             return try JSONEncoder().encode(request)
         })
         try server.start(); defer { server.stop() }
         let request = try GoalongFocusCLI.parse(command: "plan", arguments: ["set", "--file", "-"], readFile: { _ in Data("{\"items\":[]}".utf8) })
         XCTAssertEqual(try JSONDecoder().decode(GoalongFocusRequest.self, from: GoalongReadOnlyQueryBroker.requestFocus(rootDirectory: root, request: request)), request)
         XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: GoalongReadOnlyQueryBroker.socketURL(rootDirectory: root).path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        // T-portage G1: a refused plan says which list and why, through the socket and on stderr.
+        XCTAssertThrowsError(try GoalongReadOnlyQueryBroker.requestFocus(rootDirectory: root, request: .init(command: "plan-refusal"))) {
+            XCTAssertEqual($0 as? GoalongPlanRefusal, GoalongPlanRefusal(.locked, list: "ID", name: "Soir", reason: "Raison."))
+            let envelope = GoalongQueryCLI.errorEnvelopeData(for: $0).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            XCTAssertEqual(envelope?["error"] as? String, "locked")
+            XCTAssertEqual(envelope?["hint"] as? String, "Raison. Rien n’a changé, dans aucune liste.")
+            XCTAssertEqual(envelope?["list"] as? [String: String], ["id": "ID", "name": "Soir"])
+        }
         for code in [GoalongFocusError.moduleDisabled, .invalidArgument, .locked, .notFound, .storageFailed, .tooManyWatchers, .conflict, .requestConflict] {
             XCTAssertThrowsError(try GoalongReadOnlyQueryBroker.requestFocus(rootDirectory: root, request: .init(command: code.rawValue))) { XCTAssertEqual($0 as? GoalongFocusError, code) }
         }

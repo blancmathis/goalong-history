@@ -14,7 +14,11 @@
         var focus: GoalongFocusRequest? = nil
     }
 
-    private struct GoalongFocusRemoteError: Codable { let focusError: String }
+    private struct GoalongFocusRemoteError: Codable {
+        let focusError: String
+        /// `block-list apply` only: the list that refuses, and why.
+        var plan: Bool? = nil, list: String? = nil, name: String? = nil, reason: String? = nil
+    }
 
     private struct GoalongBrokerError: Codable {
         let brokerError: String
@@ -146,10 +150,13 @@
                     timeoutSeconds: timeoutSeconds
                 )
                 if let failure = try? JSONDecoder().decode(GoalongFocusRemoteError.self, from: data) {
-                    throw GoalongFocusError(rawValue: failure.focusError) ?? .invalidArgument
+                    let code = GoalongFocusError(rawValue: failure.focusError) ?? .invalidArgument
+                    if failure.plan == true { throw GoalongPlanRefusal(code, list: failure.list, name: failure.name, reason: failure.reason) }
+                    throw code
                 }
                 return data
             } catch let error as GoalongFocusError { throw error }
+            catch let error as GoalongPlanRefusal { throw error }
             catch BrokerFailure.system(let operation, _) where operation == "socket" || operation == "connect" || operation == "open" {
                 // Nothing was sent: the app is not listening.
                 throw GoalongFocusError.appNotRunning
@@ -516,6 +523,11 @@
                 }
                 try GoalongReadOnlyQueryBroker.writeAll(payload, to: client)
             } catch {
+                if let refusal = error as? GoalongPlanRefusal {
+                    let answer = GoalongFocusRemoteError(focusError: refusal.code.rawValue, plan: true, list: refusal.list, name: refusal.name, reason: refusal.reason)
+                    if let data = try? JSONEncoder().encode(answer) { try? GoalongReadOnlyQueryBroker.writeAll(data, to: client) }
+                    return
+                }
                 if let focus = error as? GoalongFocusError {
                     if let data = try? JSONEncoder().encode(GoalongFocusRemoteError(focusError: focus.rawValue)) { try? GoalongReadOnlyQueryBroker.writeAll(data, to: client) }
                     return

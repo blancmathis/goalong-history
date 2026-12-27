@@ -486,6 +486,7 @@ receives explicit local plan/process/configuration writes. See [COACH.md](COACH.
 goalong block-list show LIST_UUID
 goalong block-list put --if-match new --file new-list.json
 goalong block-list put --if-match FINGERPRINT --file edited-list.json
+goalong block-list apply --file plan.json --ask
 ```
 
 These routes require only the Blocking module. show returns schema, fingerprint, full list, locked
@@ -558,6 +559,35 @@ the window closes), `busy` (another ask is open, or a 60 s pause after a refusal
 `askLimit` (6 windows per hour), `locked` (at once, no window: every case `--password-stdin` refuses,
 such as « Difficile », « Verrouillé », sessions, other running blocks, put on a running list) or
 `conflict`. If the CLI dies, Goalong cancels the ask within 10 s and closes the window.
+
+Several lists in one request (`apply`):
+
+```text
+goalong block-list apply --file plan.json [--ask] [--ask-timeout 120]
+```
+
+```json
+{"changes":[{"put":{LIST},"ifMatch":"FINGERPRINT"},{"put":{LIST},"ifMatch":"new"},{"delete":"LIST_UUID","ifMatch":"FINGERPRINT"}]}
+```
+
+1 to 32 changes, each list at most once, 64 KiB at most; each `put` passes the JSON checks of `block-list put`.
+There is no `--password-stdin` here. All or none: the whole plan is one write of blocking.json, or nothing is
+written. A plan that weakens nothing protected is applied at once. Otherwise it needs `--ask` (without it:
+`locked`): one window for all the lists, one password, counted once in the 6 windows per hour. The window
+gives each list with its changes, then what becomes weaker; the text scrolls, the password field and the two
+buttons stay in sight. A plan of one list shows the window of `put` or `delete`.
+
+`apply` gives no more power than the same changes sent one by one with `--ask`: each change is checked alone, on
+the lists as they are now. One refused change (« Difficile », « Verrouillé », a session, a running list that would
+become weaker, a stale fingerprint, a range identifier another list holds) refuses the whole plan, without a
+window. Two different passwords in one plan are refused too (`locked`): send one plan per password. The other
+lists of a rule (`group`) that a `put` changes are shown and counted once; two changes that would write
+different contents in the same one are refused. If a touched list changes while the window is open, « Accepter »
+answers `conflict` and writes nothing.
+
+The answer is {schema:1, applied:[{id, fingerprint} | {id, deleted:true}]}, in the plan's order, then the lists of
+the same rules. A refusal keeps the usual error code and adds `list` {id, name} (absent when the plan as a whole is
+refused) and the reason in `hint`. ask-status and ask-cancel work as for put and delete.
 
 Deleting a list:
 

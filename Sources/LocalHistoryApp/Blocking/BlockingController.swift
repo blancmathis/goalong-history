@@ -437,7 +437,8 @@ import LocalHistoryQueryCLI
 
     // MARK: Lists
 
-    func editCheck(_ next: BlockList) -> BlockingEditCheck {
+    /// `assuming`: a dry run only (`checkPlan`), as if these passwords were passed. Nothing is written with it.
+    func editCheck(_ next: BlockList, assuming: Set<UUID?>? = nil) -> BlockingEditCheck {
         if storeFailed { return .refused(tu("Le fichier de blocage est illisible. Relancez Goalong avant toute modification.")) }
         if let reason = next.reason, !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            BlockingRules.normalizeReason(reason) == nil { return .refused("La raison doit contenir de 1 à 140 caractères.") }
@@ -462,7 +463,11 @@ import LocalHistoryQueryCLI
         // P3 (T-059): a protected rule not running is weakened only through its stop (`RuleStopGrant`).
         guard isStricterOnly(current.id) else {
             if let need = Self.protectedWeakening(current, next, rangeLock: { self.effectiveLock($0) }),
-               !stopGrant.covers(need, keys: passwordKeys(current)) {
+               !stopGrant.covers(need, keys: passwordKeys(current)),
+               !(need == .password && assuming.map { keys in
+                   let own = passwordKeys(current)
+                   return (own.isEmpty ? [nil] : own).isSubset(of: keys)
+               } == true) {
                 return .refused(RuleStopGrant.needText(need))
             }
             return .allowed
@@ -661,7 +666,7 @@ import LocalHistoryQueryCLI
     private struct EditRefusal: Error { var reason: String }
 
     /// One list checked and cleaned up (reason, sites, exceptions, keywords), without writing anything.
-    private func normalized(_ value: BlockList) -> Result<BlockList, EditRefusal> {
+    private func normalized(_ value: BlockList, assuming: Set<UUID?>? = nil) -> Result<BlockList, EditRefusal> {
         func refuse(_ reason: String) -> Result<BlockList, EditRefusal> { .failure(EditRefusal(reason: reason)) }
         var next = Self.followListBreaks(value, current: document.lists.first { $0.id == value.id })
         // T-060 L2: a password profile only means something on a « Mot de passe » range.
@@ -694,7 +699,7 @@ import LocalHistoryQueryCLI
             soft.graceSites = Array(Set(soft.graceSites.compactMap { BlockingRules.normalize($0.pattern).map { BlockSiteRule(pattern: $0) } })).sorted { $0.pattern < $1.pattern }
             next.softLimit = soft.warnMinutes == nil && soft.graceMinutes == nil && soft.graceSites.isEmpty ? nil : soft
         }
-        if case .refused(let reason) = editCheck(next) { return refuse(reason) }
+        if case .refused(let reason) = editCheck(next, assuming: assuming) { return refuse(reason) }
         guard !next.program.ranges.contains(where: { $0.effectiveLock == .password && $0.passwordProfileID == nil }) || hasPassword
             || document.lists.first(where: { $0.id == next.id })?.program.ranges == next.program.ranges else {
             return refuse(tu("Définissez d’abord le mot de passe de blocage."))
@@ -712,7 +717,7 @@ import LocalHistoryQueryCLI
             next.keywords = keywords.compactMap(BlockingRules.normalizeKeyword).filter { seen.insert(BlockingRules.foldKeyword($0)).inserted }.sorted()
         }
         // Sites and keywords are cleaned up: the cleaned list must still pass the stricter-only rules.
-        if case .refused(let reason) = editCheck(next) { return refuse(reason) }
+        if case .refused(let reason) = editCheck(next, assuming: assuming) { return refuse(reason) }
         return .success(next)
     }
 
@@ -754,6 +759,94 @@ import LocalHistoryQueryCLI
         for next in prepared { apply(next) }
         commit()
         return storeFailed ? (error ?? "Le fichier de blocage est indisponible.") : nil
+    }
+
+    // MARK: Several lists at once, deletions included (T-portage G1: `goalong block-list apply`)
+
+    enum PlanRefusal: Error { case list(UUID, reason: String), document, password(BlockingPasswordResult), storage }
+
+    /// What `applyPlan` would write, checked without a password tried nor anything written. `keys`: the passwords its
+    /// caller found the plan needs (nil = none). The caller checked each change by itself (`BlockListPlan.review`).
+    func checkPlan(puts: [BlockList], deletes: [UUID], keys: Set<UUID?>?) throws -> [BlockList] {
+        guard !storeFailed else { throw PlanRefusal.storage }
+        // The password stands for a list's stop only when « Mot de passe » is its one protection (T-c1 R).
+        func passwordAlone(_ list: BlockList) -> Bool { !list.program.ranges.contains { $0.effectiveLock == .typing } }
+        for value in puts where ownWeakeningStop(value) != nil {
+            guard ownWeakeningStop(value) == .password, list(value.id).map(passwordAlone) == true else {
+                throw PlanRefusal.list(value.id, reason: RuleStopGrant.keptText)
+            }
+        }
+        for id in deletes {
+            guard let need = deletionStop(id) else { continue }
+            guard need == .password, list(id).map(passwordAlone) == true else { throw PlanRefusal.list(id, reason: RuleStopGrant.keptText) }
+        }
+        var candidate = document
+        let prepared = try puts.map { value -> BlockList in
+            switch normalized(value, assuming: keys) {
+            case .failure(let refusal): throw PlanRefusal.list(value.id, reason: refusal.reason)
+            case .success(let next): return next
+            }
+        }
+        for next in prepared {
+            if let index = candidate.lists.firstIndex(where: { $0.id == next.id }) { candidate.lists[index] = next } else { candidate.lists.append(next) }
+        }
+        for id in deletes { Self.drop(id, from: &candidate) }
+        guard BlockingRules.validate(candidate) else { throw PlanRefusal.document }
+        return prepared
+    }
+
+    /// Several lists changed and deleted in one write, all or none. Everything is checked first, then the password once
+    /// (a wrong one is one counted try, and nothing else), then every list again under that password's own grant.
+    /// A right password writes nothing by itself: `blocking.json` is written once, with the whole plan. After any
+    /// failure the document is the one from before. No dialog is ever opened from here.
+    func applyPlan(puts: [BlockList], deletes: [UUID], keys: Set<UUID?>?, password: String?) throws {
+        guard admitEdit() else { throw PlanRefusal.storage }
+        let prepared = try checkPlan(puts: puts, deletes: deletes, keys: keys)
+        let before = document, allowances = frictionAllowances
+        var answer = BlockingPasswordResult.ok
+        let grant = RuleStopGrant(verifyPassword: { answer = self.verifyPassword($0, commitsMatch: false); return answer },
+                                  verifyProfile: { answer = self.verifyPassword($0, profile: $1, commitsMatch: false); return answer })
+        defer { grant.revoke() }
+        if let keys {
+            guard keys.count == 1, let key = keys.first, let password else { throw PlanRefusal.password(.refused(reason: RuleStopGrant.needText(.password))) }
+            guard grant.pass(.password, proof: .password(password), key: key) == nil else { throw PlanRefusal.password(answer) }
+        }
+        let previous = stopGrant
+        stopGrant = grant
+        defer { stopGrant = previous }
+        func undo(_ refusal: PlanRefusal) -> PlanRefusal { document = before; frictionAllowances = allowances; return refusal }
+        for (value, expected) in zip(puts, prepared) {
+            guard case .success(let next) = normalized(value), next == expected else { throw undo(.list(value.id, reason: RuleStopGrant.keptText)) }
+        }
+        let now = clock()
+        for id in deletes {
+            guard let list = list(id) else { throw undo(.list(id, reason: "Liste introuvable.")) }
+            let need = deletionStop(id), names = deletionKeys(id)
+            guard need.map({ grant.covers($0, keys: names) }) ?? true, !focusSessionUsesList(id), !list.program.isLocked(at: now),
+                  !document.sessions.contains(where: { $0.start > now && $0.lock != .free && $0.listIDs.contains(id) }) else {
+                throw undo(.list(id, reason: RuleStopGrant.keptText))
+            }
+            // The list's own running « Mot de passe » windows end first, as `endBlock` does with this password.
+            let ranges = Set(list.program.ranges.map(\.id))
+            for block in activeBlocks where block.lock != .free && block.listIDs.contains(id) {
+                guard block.lock == .password, block.listIDs == [id], case .program(let range) = block.origin, ranges.contains(range),
+                      grant.covers(.password, keys: [block.passwordProfileID]) else { throw undo(.list(id, reason: RuleStopGrant.keptText)) }
+                document.programSkips = document.programSkips ?? [:]
+                document.programSkips?[block.id] = block.end
+            }
+        }
+        let left = blocks(at: now, usage: todayUsage())
+        if let id = deletes.first(where: { id in left.contains { $0.lock != .free && $0.listIDs.contains(id) } }) {
+            throw undo(.list(id, reason: RuleStopGrant.keptText))
+        }
+        for next in prepared { apply(next) }
+        for id in deletes { Self.drop(id, from: &document) }
+        guard BlockingRules.validate(document) else { throw undo(.document) }
+        guard commit() else {
+            let refusal = undo(.storage)
+            refresh(enforceLast: false)
+            throw refusal
+        }
     }
 
     @discardableResult func addException(_ input: String, to listID: UUID) -> BlockingEditCheck {
@@ -889,13 +982,17 @@ import LocalHistoryQueryCLI
     }
 
     private func removeList(_ id: UUID) {
+        Self.drop(id, from: &document)
+        commit()
+    }
+    /// A list and its place in the sessions, out of `document`, without writing.
+    private static func drop(_ id: UUID, from document: inout BlockingDocument) {
         document.lists.removeAll { $0.id == id }
         document.sessions = document.sessions.compactMap { session in
             var session = session
             session.listIDs.removeAll { $0 == id }
             return session.listIDs.isEmpty ? nil : session
         }
-        commit()
     }
 
     // MARK: Undo of a harmless deletion (T-052 lot 2b)
@@ -1390,7 +1487,9 @@ import LocalHistoryQueryCLI
     }
 
     /// One password's check (nil key = the global password): its own attempts and waits (T-060 L2).
-    private func verifyPassword(_ password: String, profile key: UUID? = nil) -> BlockingPasswordResult {
+    /// `commitsMatch` false (`applyPlan` only): a right password resets the counter in memory; the plan's one write
+    /// holds it. A wrong one is always written at once.
+    private func verifyPassword(_ password: String, profile key: UUID? = nil, commitsMatch: Bool = true) -> BlockingPasswordResult {
         guard !storeFailed else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong avant un essai.")) }
         guard var credential = credential(key), credential.isValid else {
             return refusePassword("Le mot de passe est illisible : les blocages restent verrouillés jusqu’à leur fin.")
@@ -1408,7 +1507,9 @@ import LocalHistoryQueryCLI
                 credential.retryAfter = clock().addingTimeInterval(delay)
             }
         }
-        setCredential(key, credential); commit()
+        setCredential(key, credential)
+        if matches, !commitsMatch { return .ok }
+        commit()
         guard !storeFailed else { return refusePassword("L’essai de mot de passe n’a pas pu être enregistré.") }
         if matches { return .ok }
         if let until = credential.retryAfter { error = tu("Trop d’essais. Réessayez dans \(max(1, Int((until.timeIntervalSince(clock()) / 60).rounded(.up)))) min."); return .wait(until: until) }
@@ -2005,15 +2106,18 @@ import LocalHistoryQueryCLI
     }
     func cancelSiteActions() { backend?.invalidateSiteActions() }
     private func admitEdit() -> Bool { refresh(); return !storeFailed }
-    private func commit(reenforce: Bool = true) {
+    /// False: nothing was written, and the document is the last written one.
+    @discardableResult private func commit(reenforce: Bool = true) -> Bool {
         backend?.invalidateSiteActions()
+        var written = true
         if let store {
             let now = clock()
             do { error = try store.save(document, now: now) ? nil : ProtectedFloor.staleText; lastGood = document; lastSavedAt = now }
-            catch BlockingStore.Failure.floorUnavailable { if let lastGood { document = lastGood }; error = ProtectedFloor.unsavedText }
-            catch { if let lastGood { document = lastGood }; failStore() }
+            catch BlockingStore.Failure.floorUnavailable { if let lastGood { document = lastGood }; error = ProtectedFloor.unsavedText; written = false }
+            catch { if let lastGood { document = lastGood }; failStore(); written = false }
         } else { error = nil }
         refresh(enforceLast: reenforce)
+        return written
     }
     private func scheduleTimer(at now: Date) {
         timer?.invalidate(); timer = nil
