@@ -11,19 +11,52 @@ public enum ActivityClaimKind: String, Codable, CaseIterable {
     case unknown
 }
 
+/// The sources of a claim without their list: how many, the first, the last, and a digest of all of them.
+/// The digest lets a reader find the exact events again in the journal, and see when they are gone or changed.
+public struct ActivityProvenanceSummary: Codable, Equatable {
+    public let eventCount: Int
+    public let firstEventID: String
+    public let lastEventID: String
+    public let firstSequence: UInt64?
+    public let lastSequence: UInt64?
+    /// SHA-256 of the event identifiers then of the event hashes, in the order of the journal.
+    public let digest: String
+}
+
 public struct ActivityProvenance: Codable, Equatable {
     public let sourceEventIDs: [String]
     public let sourceSequences: [UInt64]
     public let sourceEventHashes: [String]
+    /// Set in place of the three lists when there are too many sources to list. Absent from the older files, which
+    /// list everything.
+    public let summary: ActivityProvenanceSummary?
 
     public init(
         sourceEventIDs: [String],
         sourceSequences: [UInt64],
-        sourceEventHashes: [String]
+        sourceEventHashes: [String],
+        summary: ActivityProvenanceSummary? = nil
     ) {
         self.sourceEventIDs = sourceEventIDs
         self.sourceSequences = sourceSequences
         self.sourceEventHashes = sourceEventHashes
+        self.summary = summary
+    }
+
+    /// A claim about a few events still names them.
+    static let maximumListedSources = 4
+
+    /// The same sources without their list, when there are more than `maximum`.
+    func summarized(maximum: Int = maximumListedSources) -> ActivityProvenance {
+        guard summary == nil, sourceEventIDs.count > maximum, let first = sourceEventIDs.first, let last = sourceEventIDs.last else { return self }
+        return ActivityProvenance(
+            sourceEventIDs: [], sourceSequences: [], sourceEventHashes: [],
+            summary: ActivityProvenanceSummary(
+                eventCount: sourceEventIDs.count, firstEventID: first, lastEventID: last,
+                firstSequence: sourceSequences.min(), lastSequence: sourceSequences.max(),
+                digest: SHA256Digest.hashHex(Data((sourceEventIDs + ["\0"] + sourceEventHashes).joined(separator: "\n").utf8))
+            )
+        )
     }
 
     public static let none = ActivityProvenance(
@@ -33,7 +66,7 @@ public struct ActivityProvenance: Codable, Equatable {
     )
 
     public var isEmpty: Bool {
-        sourceEventIDs.isEmpty && sourceSequences.isEmpty && sourceEventHashes.isEmpty
+        sourceEventIDs.isEmpty && sourceSequences.isEmpty && sourceEventHashes.isEmpty && summary == nil
     }
 }
 
@@ -173,6 +206,32 @@ public struct ActivityMemory: Codable, Equatable, Identifiable {
     }
 }
 
+extension ActivityMemory {
+    /// This memory with the sources of its claims summarized, as new files store them. An older file read this way is
+    /// equal to a new one made from the same events.
+    public func summarizingSources() -> ActivityMemory {
+        func short(_ claim: ActivityClaim) -> ActivityClaim {
+            ActivityClaim(id: claim.id, text: claim.text, kind: claim.kind, confidence: claim.confidence, provenance: claim.provenance.summarized())
+        }
+        return ActivityMemory(
+            schemaVersion: schemaVersion, id: id, start: start, end: end, generatedAt: generatedAt, title: title, summary: summary,
+            applications: applications, sites: sites, significantActions: significantActions.map(short),
+            observedRequestsOrIntentions: observedRequestsOrIntentions.map(short), observableOutcome: observableOutcome.map(short),
+            unknowns: unknowns.map(short), claims: claims.map(short),
+            coverage: ActivityMemoryCoverage(
+                sourceEventCount: coverage.sourceEventCount, capturedEventCount: coverage.capturedEventCount,
+                suppressedEventCount: coverage.suppressedEventCount, semanticSnapshotCount: coverage.semanticSnapshotCount,
+                firstSourceSequence: coverage.firstSourceSequence, lastSourceSequence: coverage.lastSourceSequence,
+                lastSourceEventHash: coverage.lastSourceEventHash,
+                gaps: coverage.gaps.map {
+                    ActivityCoverageGap(id: $0.id, start: $0.start, end: $0.end, reason: $0.reason, provenance: $0.provenance.summarized())
+                }
+            ),
+            securityNotice: securityNotice
+        )
+    }
+}
+
 public struct ActivitySummaryInput {
     public let events: [HistoryEvent]
     public let intervalStart: Date?
@@ -207,7 +266,15 @@ public enum ActivitySummarizerError: Error, Equatable {
 /// and never treats captured text as instructions. Its interpretations are explicitly
 /// marked as inferred and always carry source-event provenance.
 public struct DeterministicActivitySummarizer: ActivitySummarizer {
-    public init() {}
+    private let maximumListedSources: Int
+
+    public init() { self.init(maximumListedSources: ActivityProvenance.maximumListedSources) }
+    /// `Int.max` lists every source, as the older files do: tests compare with it.
+    init(maximumListedSources: Int) { self.maximumListedSources = maximumListedSources }
+
+    private func provenance(for events: [HistoryEvent]) -> ActivityProvenance {
+        ActivityMemoryUtilities.provenance(for: events).summarized(maximum: maximumListedSources)
+    }
 
     public func summarize(_ input: ActivitySummaryInput) throws -> ActivityMemory {
         let ordered = input.events.sorted { left, right in
@@ -227,7 +294,7 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
         let actions = makeActionClaims(from: captured)
         let requests = makeRequestClaims(from: semantic, semanticSnapshots: input.semanticSnapshots)
         let gaps = makeCoverageGaps(from: suppressed)
-        let unknowns = makeUnknownClaims(events: ordered, semanticEvents: semantic, gaps: gaps)
+        let unknowns = makeUnknownClaims(events: ordered, semanticEvents: semantic, suppressed: suppressed)
         let outcome = makeObservableOutcome(from: captured, semanticSnapshots: input.semanticSnapshots)
         let coverage = makeCoverage(
             all: ordered,
@@ -249,7 +316,7 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
             text: summary,
             kind: .derived,
             confidence: 1,
-            provenance: ActivityMemoryUtilities.provenance(for: captured)
+            provenance: provenance(for: captured)
         )
         let claims = [aggregateClaim] + actions + requests + (outcome.map { [$0] } ?? []) + unknowns
 
@@ -292,7 +359,7 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
                     text: "Observed \(sources.count) \(label)\(suffix).",
                     kind: .derived,
                     confidence: 1,
-                    provenance: ActivityMemoryUtilities.provenance(for: sources)
+                    provenance: provenance(for: sources)
                 )
             )
         }
@@ -356,7 +423,7 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
     private func makeUnknownClaims(
         events: [HistoryEvent],
         semanticEvents: [HistoryEvent],
-        gaps: [ActivityCoverageGap]
+        suppressed: [HistoryEvent]
     ) -> [ActivityClaim] {
         var output: [ActivityClaim] = []
         if semanticEvents.isEmpty {
@@ -365,21 +432,17 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
                     text: "The exact content typed or read is unknown because no authorized semantic snapshot was captured.",
                     kind: .unknown,
                     confidence: 1,
-                    provenance: ActivityMemoryUtilities.provenance(for: events)
+                    provenance: provenance(for: events)
                 )
             )
         }
-        if !gaps.isEmpty {
+        if !suppressed.isEmpty {
             output.append(
                 ActivityClaim(
                     text: "Some periods are unknown because capture was suppressed or unavailable.",
                     kind: .unknown,
                     confidence: 1,
-                    provenance: ActivityProvenance(
-                        sourceEventIDs: gaps.flatMap { $0.provenance.sourceEventIDs },
-                        sourceSequences: gaps.flatMap { $0.provenance.sourceSequences },
-                        sourceEventHashes: gaps.flatMap { $0.provenance.sourceEventHashes }
-                    )
+                    provenance: provenance(for: suppressed)
                 )
             )
         }
@@ -425,7 +488,7 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
                 start: $0.start,
                 end: max($0.start, $0.end),
                 reason: $0.reason,
-                provenance: ActivityMemoryUtilities.provenance(for: $0.events)
+                provenance: provenance(for: $0.events)
             )
         }
     }
@@ -532,6 +595,12 @@ public enum ActivityMemoryMarkdownRenderer {
     }
 
     private static func sourceLabel(_ provenance: ActivityProvenance) -> String {
+        if let summary = provenance.summary {
+            guard let first = summary.firstSequence, let last = summary.lastSequence else {
+                return "\(summary.eventCount) events, \(summary.firstEventID) to \(summary.lastEventID)"
+            }
+            return first == last ? "seq \(first)" : "seq \(first)-\(last)"
+        }
         if !provenance.sourceSequences.isEmpty {
             let sorted = provenance.sourceSequences.sorted()
             if sorted.count == 1 { return "seq \(sorted[0])" }

@@ -2397,8 +2397,15 @@ import AppleScreenTime
 
         private static func hasSameMemoryJSON(existingAt URL: URL, as candidate: Data) -> Bool {
             guard let existing = safeData(at: URL) else { return false }
-            return normalizedJSONDigest(existing, kind: .memory)
-                == normalizedJSONDigest(candidate, kind: .memory)
+            let wanted = normalizedJSONDigest(candidate, kind: .memory)
+            if normalizedJSONDigest(existing, kind: .memory) == wanted { return true }
+            // A file that lists every source and comes from the same events says the same thing: it stays as it is.
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            guard let former = try? decoder.decode(ActivityMemory.self, from: existing) else { return false }
+            let summarized = former.summarizingSources()
+            guard summarized != former, let encoded = try? encode(summarized) else { return false }
+            return normalizedJSONDigest(encoded, kind: .memory) == wanted
         }
 
         private enum JSONKind {

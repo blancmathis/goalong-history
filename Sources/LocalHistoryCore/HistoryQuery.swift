@@ -230,7 +230,9 @@ public struct HistoryQueryService {
                 limitations: standardLimitations + ["No memory with that identifier was loaded."]
             )
         }
-        let IDs = Set(memory.claims.flatMap { $0.provenance.sourceEventIDs })
+        var IDs = Set(memory.claims.flatMap { $0.provenance.sourceEventIDs })
+        let resolved = resolveSummarizedSources(of: memory)
+        IDs.formUnion(resolved.IDs)
         let sequences = Set(memory.claims.flatMap { $0.provenance.sourceSequences })
         let matches = events.filter { event in
             IDs.contains(event.id) || event.integrity.map { sequences.contains($0.sequence) } == true
@@ -239,8 +241,46 @@ public struct HistoryQueryService {
             description: "sources for memory \(id)",
             source: events,
             matches: matches,
-            maximumHits: 5_000
+            maximumHits: 5_000,
+            limitations: resolved.isComplete ? [] : [Self.missingSourcesLimitation]
         )
+    }
+
+    static let missingSourcesLimitation =
+        "Some source events of this memory are no longer stored, were not loaded, or changed since: they are not listed."
+
+    /// The events a summarized claim comes from. A new memory keeps only their count, the first, the last and a digest:
+    /// they are looked for between the first and the last, and accepted only when the digest is the same.
+    private func resolveSummarizedSources(of memory: ActivityMemory) -> (IDs: Set<String>, isComplete: Bool) {
+        var seen = Set<String>()
+        let summaries = memory.claims.compactMap(\.provenance.summary).filter { seen.insert($0.digest).inserted }
+        guard !summaries.isEmpty else { return ([], true) }
+        let ordered = events.sorted { $0.timestamp == $1.timestamp ? $0.id < $1.id : $0.timestamp < $1.timestamp }
+        var positions: [String: Int] = [:]
+        for (index, event) in ordered.enumerated() where positions[event.id] == nil { positions[event.id] = index }
+        var IDs = Set<String>(), isComplete = true
+        for summary in summaries {
+            guard let first = positions[summary.firstEventID], let last = positions[summary.lastEventID], first <= last else {
+                isComplete = false
+                continue
+            }
+            let range = ordered[first...last]
+            let kind = ordered[first].kind
+            // What the summarizer groups: the captured events, those of one kind, the gaps, everything.
+            let groups: [(HistoryEvent) -> Bool] = [
+                { !$0.isObservationContinuityBoundary }, { !$0.isObservationContinuityBoundary && $0.kind == kind },
+                { $0.isObservationContinuityBoundary }, { _ in true },
+            ]
+            // The app leaves its own bookkeeping events out of a memory; other callers may keep them.
+            let candidates = [range.filter(\.isDerivedAnalysisEvidence), Array(range)].lazy.flatMap { rows in
+                groups.lazy.map { ActivityMemoryUtilities.provenance(for: rows.filter($0)) }
+            }
+            let match = candidates.first {
+                $0.sourceEventIDs.count == summary.eventCount && $0.summarized(maximum: 0).summary?.digest == summary.digest
+            }
+            if let match { IDs.formUnion(match.sourceEventIDs) } else { isComplete = false }
+        }
+        return (IDs, isComplete)
     }
 
     private func makeResult(
@@ -248,7 +288,8 @@ public struct HistoryQueryService {
         source: [HistoryEvent],
         matches: [HistoryEvent],
         extraHits: [HistoryQueryHit] = [],
-        maximumHits: Int
+        maximumHits: Int,
+        limitations: [String] = []
     ) -> HistoryQueryResult {
         let boundedEvents = matches.suffix(max(1, maximumHits)).reversed()
         let eventHits = boundedEvents.map(eventHit)
@@ -260,7 +301,7 @@ public struct HistoryQueryService {
             queryDescription: description,
             hits: Array(allHits),
             coverage: coverage(source: source, matches: matches),
-            limitations: standardLimitations
+            limitations: standardLimitations + limitations
         )
     }
 
@@ -335,7 +376,8 @@ public struct HistoryQueryService {
             provenance: ActivityProvenance(
                 sourceEventIDs: ActivityMemoryUtilities.distinctPreservingOrder(memory.claims.flatMap { $0.provenance.sourceEventIDs }),
                 sourceSequences: ActivityMemoryUtilities.distinctPreservingOrder(memory.claims.flatMap { $0.provenance.sourceSequences }),
-                sourceEventHashes: ActivityMemoryUtilities.distinctPreservingOrder(memory.claims.flatMap { $0.provenance.sourceEventHashes })
+                sourceEventHashes: ActivityMemoryUtilities.distinctPreservingOrder(memory.claims.flatMap { $0.provenance.sourceEventHashes }),
+                summary: memory.claims.compactMap(\.provenance.summary).max { $0.eventCount < $1.eventCount }
             )
         )
     }
