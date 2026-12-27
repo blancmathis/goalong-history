@@ -611,9 +611,6 @@ import AppleScreenTime
                         capture: capture,
                         context: snapshot,
                         timestamp: admittedAt,
-                        deduplicationScope: additionalMetadata[
-                            ComputerHistoryMetadata.interactionID
-                        ],
                         validateBeforeAppend: valid
                     )
                     #if DEBUG

@@ -23,7 +23,10 @@
         private var latestDeletionMetrics = SemanticContextDeletionMetrics()
         private var recentReferencesByIdentity: [String: SemanticContextReference] = [:]
         private var recentIdentityOrder: [String] = []
-        private static let maximumRecentIdentities = 256
+        /// The day whose stored texts are known, so that a restart does not write them again.
+        private var primedDay: String?
+        private static let maximumRecentIdentities = 2_048
+        private static let maximumPrimingBytes: Int64 = 64 * 1_024 * 1_024
 
         init(
             semanticDirectory: URL = AppPaths.semanticDirectory,
@@ -37,11 +40,12 @@
             queue.sync { latestDeletionMetrics }
         }
 
+        /// Stores the text, or finds it again: the same text of the same window is written once a day, whatever asked for
+        /// it. The returned reference always has the time of this capture.
         func append(
             capture: AXRichContextCapture,
             context: ContextSnapshot,
             timestamp: Date = Date(),
-            deduplicationScope: String? = nil,
             validateBeforeAppend: () -> Bool = { true }
         ) throws -> SemanticContextReference {
             let text = capture.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -54,32 +58,30 @@
             }
 
             let resolvedSource = source(from: capture.source)
-            let contentHash = SHA256Digest.hashHex(text)
-            let identity = deduplicationScope.map {
-                SHA256Digest.hashHex(
-                    [
-                        AppPaths.localDayString(for: timestamp),
-                        $0,
-                        context.fingerprint,
-                        resolvedSource.rawValue,
-                        contentHash,
-                        String(capture.redacted),
-                        String(capture.truncated),
-                    ].joined(separator: "\u{0}")
-                )
-            }
-            let file = semanticDirectory.appendingPathComponent(
-                AppPaths.localDayString(for: timestamp) + ".semantic.jsonl"
+            let day = AppPaths.localDayString(for: timestamp)
+            let payload = SemanticContextPayload(
+                id: UUID().uuidString,
+                capturedAt: timestamp,
+                application: context.app,
+                window: context.window,
+                url: context.url,
+                focusedRole: context.focusedElement?.role,
+                source: resolvedSource,
+                text: text,
+                contentSHA256: SHA256Digest.hashHex(text),
+                redacted: capture.redacted,
+                truncated: capture.truncated
             )
+            let identity = Self.identity(of: payload, day: day)
+            let file = semanticDirectory.appendingPathComponent(day + ".semantic.jsonl")
 
             return try queue.sync {
                 guard validateBeforeAppend() else { throw SemanticContextStoreError.suppressedOrEmpty }
-                if let identity,
-                    let existing = recentReferencesByIdentity[identity]
-                {
+                prime(from: file, day: day)
+                if let existing = recentReferencesByIdentity[identity] {
                     // The event still receives its own observation timestamp and is
-                    // recorded normally; only the identical plaintext payload is
-                    // interned within this concrete interaction.
+                    // recorded normally; only the identical plaintext is not written again.
+                    remember(existing, identity: identity)
                     return SemanticContextReference(
                         snapshotID: existing.snapshotID,
                         capturedAt: timestamp,
@@ -90,19 +92,6 @@
                         truncated: existing.truncated
                     )
                 }
-                let payload = SemanticContextPayload(
-                    id: UUID().uuidString,
-                    capturedAt: timestamp,
-                    application: context.app,
-                    window: context.window,
-                    url: context.url,
-                    focusedRole: context.focusedElement?.role,
-                    source: resolvedSource,
-                    text: text,
-                    contentSHA256: contentHash,
-                    redacted: capture.redacted,
-                    truncated: capture.truncated
-                )
                 let encoder = JSONEncoder()
                 encoder.dateEncodingStrategy = .iso8601
                 encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -132,11 +121,44 @@
                     try? handle.truncate(atOffset: offset)
                     throw error
                 }
-                if let identity {
-                    remember(payload.reference, identity: identity)
-                }
+                remember(payload.reference, identity: identity)
                 return payload.reference
             }
+        }
+
+        /// Everything a stored text says, except when it was captured and by which process.
+        private static func identity(of payload: SemanticContextPayload, day: String) -> String {
+            let parts: [String?] = [
+                day, payload.application.name, payload.application.bundleIdentifier, payload.window?.title,
+                payload.window?.role, payload.window?.subrole, payload.url?.value, payload.url?.host,
+                payload.url.map { String($0.redactionApplied) }, payload.focusedRole, payload.source.rawValue,
+                payload.contentSHA256, String(payload.redacted), String(payload.truncated),
+            ]
+            return SHA256Digest.hashHex(parts.map { $0.map { "\($0.utf8.count):\($0)" } ?? "-" }.joined(separator: "\u{0}"))
+        }
+
+        /// Learns, once a day, the texts the day file already holds. A file that cannot be read only means that a text
+        /// may be written a second time.
+        private func prime(from file: URL, day: String) {
+            guard primedDay != day else { return }
+            primedDay = day
+            guard FileManager.default.fileExists(atPath: file.path) else { return }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            _ = try? HistoryJSONLinesStreamReader(
+                chunkSize: Self.deletionReadChunkBytes, maximumLineBytes: Self.maximumSemanticLineBytes
+            ).read(
+                file: file, maximumBytes: Self.maximumPrimingBytes, completeLinesOnly: true,
+                onLine: { row, _ in
+                    autoreleasepool {
+                        guard let payload = try? decoder.decode(SemanticContextPayload.self, from: row),
+                              payload.contentSHA256 == SHA256Digest.hashHex(payload.text) else { return }
+                        let identity = Self.identity(of: payload, day: day)
+                        if recentReferencesByIdentity[identity] == nil { remember(payload.reference, identity: identity) }
+                    }
+                },
+                onOversizedLine: { _, _ in }
+            )
         }
 
         /// A crash or a full disk can leave the file without its final newline. A tail that

@@ -109,7 +109,7 @@ extension ChatGPTRecapContextBuilder {
             let sameSnapshotSource: Bool
             if let reference = event.semanticContext, let payload = snapshots[reference.snapshotID] {
                 sameSnapshotSource = payload.application.bundleIdentifier == app.bundleIdentifier
-                    && payload.application.name == app.name && payload.capturedAt == reference.capturedAt
+                    && payload.application.name == app.name && payload.capturedAt <= reference.capturedAt
             } else { sameSnapshotSource = true }
             if includes(.visibleText), sameSnapshotSource,
                let content = SemanticContextResolver.text(for: event, semanticSnapshots: snapshots) {
