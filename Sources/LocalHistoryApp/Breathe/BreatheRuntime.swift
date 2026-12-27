@@ -14,7 +14,7 @@ import SwiftUI
     @Published private(set) var session: FocusSession?
     private let clock: () -> Date
     private let calendar: Calendar
-    /// The new interface, an unlocked Mac.
+    /// The new interface, an unlocked Mac, and no workout being followed.
     private let canShow: () -> Bool
     private let presenter: BreathePresenting
     private var lastCheck: Date
@@ -24,7 +24,7 @@ import SwiftUI
     static let startGrace: TimeInterval = 10
 
     init(store: BreatheRuleStore? = nil, clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent,
-         canShow: @escaping () -> Bool = { GoalongNewInterface.current && ForegroundSessionAvailability.isAvailable() },
+         canShow: @escaping () -> Bool = { GoalongNewInterface.current && ForegroundSessionAvailability.isAvailable() && !TrainingLive.shared.isOpen },
          presenter: BreathePresenting? = nil) {
         self.store = store ?? BreatheRuleStore()
         (self.clock, self.calendar, self.canShow) = (clock, calendar, canShow)

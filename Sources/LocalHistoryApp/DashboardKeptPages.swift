@@ -234,7 +234,7 @@
             toasts = DashboardToastLayer(rootView: AnyView(GoalongToastHost().environment(\.locale, GoalongUIFormat.locale).goalongMotion()))
             toasts.sizingOptions = []
             super.init(frame: NSRect(origin: .zero, size: DashboardWindowController.defaultContentSize))
-            for layer in [root, pageLayer, toasts] as [NSView] {
+            for layer in [root, pageLayer, toasts, TrainingLiveLayer.make()] as [NSView] {
                 layer.frame = bounds
                 layer.autoresizingMask = [.width, .height]
                 addSubview(layer)

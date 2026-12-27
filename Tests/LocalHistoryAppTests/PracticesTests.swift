@@ -64,7 +64,7 @@ import XCTest
             if let target = PracticeTarget.of(page, links: full, select: { opened.append($0.rawValue) }) {
                 target.open()
                 XCTAssertEqual(opened.count, before + 1, practice.id)
-            } else { XCTAssertEqual(page, .training, practice.id) }
+            } else { XCTFail("no page for \(practice.id)") }
             for missing in [Practice.Page.food, .breathing, .goals, .habits] where missing == page {
                 XCTAssertNil(PracticeTarget.of(page, links: PracticesLinks(), select: { _ in }), practice.id)
             }

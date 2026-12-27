@@ -1,0 +1,221 @@
+#if os(macOS)
+import AppKit
+import Combine
+import LocalHistoryCore
+import SwiftUI
+
+/// The workout being followed. It lives in the app, not in a view: closing the window or changing page keeps it.
+/// It is not a focus session: nothing here writes to Concentration/ or Blocking/.
+@MainActor final class TrainingLive: ObservableObject {
+    static let shared = TrainingLive()
+
+    struct Ending: Equatable {
+        var run: TrainingRun
+        /// Today's planned workout, done for the first time today.
+        let ticked: Bool
+    }
+
+    @Published private(set) var player: WorkoutPlayer?
+    @Published private(set) var ending: Ending?
+    /// The time the view shows, moved ten times a second while the workout plays.
+    @Published private(set) var now = 0.0
+
+    let store: TrainingStore
+    private let clock: () -> Double
+    private let wall: () -> Date
+    private let beep: (WorkoutPlayer.Cue) -> Void
+    private let links: () -> TrainingLinks
+    private var startedAt = Date.distantPast
+    private var timer: Timer?
+    private var awake: NSObjectProtocol?
+    private var watched: [(NotificationCenter, NSObjectProtocol)] = []
+
+    init(store: TrainingStore? = nil, clock: (() -> Double)? = nil, wall: @escaping () -> Date = { GoalongToday.now },
+         beep: ((WorkoutPlayer.Cue) -> Void)? = nil, links: (() -> TrainingLinks)? = nil) {
+        let base = ContinuousClock.now
+        self.store = store ?? .shared
+        self.clock = clock ?? {
+            let passed = base.duration(to: .now).components
+            return Double(passed.seconds) + Double(passed.attoseconds) / 1e18
+        }
+        self.wall = wall
+        self.beep = beep ?? { TrainingBeep.play($0) }
+        self.links = links ?? { TrainingLinks.shared }
+    }
+
+    var isOpen: Bool { player != nil }
+
+    // MARK: Actions
+
+    func start(_ workout: Workout) {
+        guard player == nil, let new = WorkoutPlayer(workout, now: clock()) else { return }
+        (startedAt, ending, now, player) = (wall(), nil, clock(), new)
+        sound([.high])
+        watch(); follow()
+    }
+
+    func togglePause() {
+        change { player, now in
+            if player.isPaused { player.resume(now) } else { player.pause(now) }
+            return []
+        }
+    }
+    func pause() { change { player, now in player.pause(now); return [] } }
+    func done() { change { player, now in player.done(now) } }
+    func skip() { change { player, now in player.skip(now) } }
+    func back() { change { player, now in player.back(now) } }
+    /// « Terminer »: under ten minutes and with steps left, it closes and keeps nothing.
+    func end() { change { player, now in player.finish(now); return [] } }
+
+    func setEffort(_ value: Int) {
+        guard var ending, (1...5).contains(value) else { return }
+        ending.run.effort = value
+        if store.record(ending.run) { self.ending = ending }
+    }
+
+    /// After the end only: a workout is never lost by one key.
+    func close() {
+        guard player?.isOver == true else { return }
+        shut()
+    }
+
+    /// Escape: pauses, then closes only once it is over.
+    func escape() { if player?.isOver == true { close() } else { pause() } }
+
+    // MARK: Time
+
+    func tick() { change { player, now in player.advance(to: now) } }
+
+    private func change(_ edit: (inout WorkoutPlayer, Double) -> [WorkoutPlayer.Cue]) {
+        guard var next = player, !next.isOver else { return }
+        let time = clock()
+        var cues = next.advance(to: time)
+        // A timer that just ended has already moved: the click was for the step it left.
+        if !next.isOver { cues += edit(&next, time) }
+        now = time
+        if next != player { player = next }
+        if next.isOver { finish(next, at: time) } else { sound(cues); follow() }
+    }
+
+    private func finish(_ player: WorkoutPlayer, at time: Double) {
+        follow()
+        guard player.counts(time) else { shut(); return }
+        let day = GoalongSystemSourceFiles.dayKey(startedAt)
+        let planned = store.todaysWorkout(now: startedAt)?.id == player.workoutID
+        let before = store.runs.contains { $0.finished && $0.day == day && $0.workoutID == player.workoutID }
+        let run = self.run(player, at: time, finished: true)
+        store.record(run)
+        ending = .init(run: run, ticked: planned && !before)
+        if planned, !before { links().plannedWorkoutDone?(player.name, startedAt) }
+        sound([.high])
+    }
+
+    private func run(_ player: WorkoutPlayer, at time: Double, finished: Bool) -> TrainingRun {
+        TrainingRun(workoutID: player.workoutID, workoutName: player.name, startedAt: startedAt, day: GoalongSystemSourceFiles.dayKey(startedAt),
+                    activeSeconds: Int(player.spent(time)), finished: finished, stepsDone: player.stepsDone, stepsTotal: player.stepsTotal)
+    }
+
+    /// Goalong quits: what is done is kept, and the day is ticked only by the rule of ten minutes or every step.
+    func quit() {
+        guard let player, !player.isOver else { return }
+        let time = clock()
+        if player.stepsDone > 0 || player.counts(time) { store.record(run(player, at: time, finished: player.counts(time))) }
+        shut()
+    }
+
+    private func shut() {
+        player = nil; ending = nil
+        follow()
+        for (center, token) in watched { center.removeObserver(token) }
+        watched = []
+    }
+
+    /// The timer runs and the display stays on only while the workout plays.
+    private func follow() {
+        let plays = player.map { !$0.isPaused && !$0.isOver } ?? false
+        if plays, timer == nil {
+            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            timer.tolerance = 0.02
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+            awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Séance d’entraînement en direct")
+        } else if !plays {
+            timer?.invalidate(); timer = nil
+            if let awake { ProcessInfo.processInfo.endActivity(awake) }
+            awake = nil
+        }
+    }
+
+    private func watch() {
+        let mac = NSWorkspace.shared.notificationCenter, app = NotificationCenter.default
+        watched = [
+            (mac, mac.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.pause() } }),
+            (app, app.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.quit() } }),
+        ]
+    }
+
+    private func sound(_ cues: [WorkoutPlayer.Cue]) {
+        guard let cue = cues.last, !store.book.silent else { return }
+        beep(cue)
+    }
+
+    #if DEBUG
+    /// Gallery: a workout frozen at a moment, without timer, sound or file.
+    func show(_ player: WorkoutPlayer?, now: Double, ending: Ending? = nil) { (self.player, self.now, self.ending) = (player, now, ending) }
+    #endif
+}
+
+/// Two short sounds made here: 520 Hz for 0.14 s, 880 Hz for 0.45 s.
+@MainActor enum TrainingBeep {
+    private static let low = NSSound(data: wave(hertz: 520, seconds: 0.14)), high = NSSound(data: wave(hertz: 880, seconds: 0.45))
+
+    static func play(_ cue: WorkoutPlayer.Cue) {
+        let sound = cue == .low ? low : high
+        sound?.stop(); sound?.play()
+    }
+
+    /// A 16-bit mono WAV that fades out.
+    nonisolated static func wave(hertz: Double, seconds: Double) -> Data {
+        let rate = 44_100, count = Int(Double(rate) * seconds)
+        var data = Data()
+        func text(_ value: String) { data.append(contentsOf: value.utf8) }
+        func number<Value: FixedWidthInteger>(_ value: Value) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        text("RIFF"); number(UInt32(36 + count * 2)); text("WAVEfmt "); number(UInt32(16)); number(UInt16(1)); number(UInt16(1))
+        number(UInt32(rate)); number(UInt32(rate * 2)); number(UInt16(2)); number(UInt16(16)); text("data"); number(UInt32(count * 2))
+        for item in 0..<count {
+            let time = Double(item) / Double(rate)
+            let volume = 0.16 * pow(0.001 / 0.16, time / seconds) * min(1, time / 0.004)
+            number(Int16(sin(2 * .pi * hertz * time) * volume * Double(Int16.max)))
+        }
+        return data
+    }
+}
+
+/// The live workout over the whole window, menu included: the pages have their own hosting views, so it needs a layer
+/// above them (DashboardWindowContent). Hidden, it takes no click and builds nothing.
+@MainActor final class TrainingLiveLayer: NSHostingView<AnyView> {
+    private var watch: AnyCancellable?
+
+    static func make(_ live: TrainingLive? = nil) -> TrainingLiveLayer {
+        let live = live ?? .shared
+        let layer = TrainingLiveLayer(rootView: AnyView(WorkoutLiveView(live: live).environment(\.locale, GoalongUIFormat.locale).goalongControls()))
+        layer.sizingOptions = []
+        layer.isHidden = !live.isOpen
+        layer.watch = live.$player.map { $0 != nil }.removeDuplicates().sink { [weak layer] open in layer?.set(open: open) }
+        return layer
+    }
+
+    private func set(open: Bool) {
+        isHidden = !open
+        // VoiceOver stays in the workout; the pages behind come back at the end.
+        for other in superview?.subviews ?? [] where other !== self { other.setAccessibilityHidden(open) }
+        guard let window else { return }
+        if open { window.makeFirstResponder(self) } else if window.firstResponder === self { window.makeFirstResponder(nil) }
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        if !isHidden { set(open: true) }
+    }
+}
+#endif
