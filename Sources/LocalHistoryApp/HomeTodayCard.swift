@@ -15,6 +15,8 @@ struct HomeTodayCard: View {
     let onBlocks: () -> Void
     /// The habits of today, when they have no card of their own.
     var pills: HomeHabitPills?
+    /// « Questions du matin · 3 questions → ».
+    var moment: HomeMomentLine?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -30,10 +32,12 @@ struct HomeTodayCard: View {
                 }
             }.frame(height: 29)
             if let now = today?.now { nowBlock(now) } else { quiet }
+            if let moment, !moment.closes { HomeLine(); moment }
             if let today {
                 ForEach(today.slots) { slot in HomeLine(); row(slot) }
                 if !today.isEmpty, !today.sessionRuns { HomeLine(); addButton.frame(height: 43) }
             }
+            if let moment, moment.closes { HomeLine(); moment }
             if let pills { HomeLine(); pills }
             if let tomorrow { HomeLine(); tomorrowRow(tomorrow) }
         }

@@ -5,7 +5,7 @@ import LocalHistoryCore
 import SwiftUI
 
 /// The rooms of the panel in the new interface (T-portage C7): the main one, and what a click opens in its place.
-enum MenuBarRoom: Equatable { case main, session, sounds, light, today }
+enum MenuBarRoom: Equatable { case main, session, sounds, light, today, routine }
 
 /// What the main room says when no session runs: one thing to do, and its button.
 struct MenuBarFace: Equatable {

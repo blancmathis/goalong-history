@@ -1,0 +1,171 @@
+#if os(macOS)
+import Foundation
+import SwiftUI
+@testable import LocalHistoryApp
+@testable import LocalHistoryCore
+
+/// T-portage D1: the questions, the routines, and what they change elsewhere. Fixed data, no sound.
+extension GalleryCatalog {
+    static var routinesEntries: [GalleryEntry] {
+        func use(_ state: GalleryRoutines.State, at now: Date = GalleryClock.now, _ ctx: GalleryContext) throws {
+            RoutinesCenter.gallery = try GalleryRoutines.routines(state, now: now)
+            CheckinCenter.gallery = try GalleryRoutines.checkin(state, now: now)
+            RoutinePlayer.gallery = RoutinePlayer(uptime: { 0 }, flashes: 0, sound: { _, _ in })
+            HabitsCenter.gallery = try GalleryHabits.center(state == .empty ? .empty : .full)
+            ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+            GoalongNewInterface.currentOverride = true
+            ctx.cleanups.append {
+                MomentStage.shared.close()
+                RoutinesCenter.gallery = nil; CheckinCenter.gallery = nil; RoutinePlayer.gallery = nil; HabitsCenter.gallery = nil
+                GoalongNewInterface.currentOverride = nil
+            }
+        }
+        func page(_ id: String, _ state: GalleryRoutines.State, sizes: [GallerySize] = [.full(1_240)], themes: [GalleryTheme] = GalleryTheme.standard,
+                  _ change: @escaping @MainActor (RoutinesCenter) -> Void = { _ in }) -> GalleryEntry {
+            dashboard("routines/" + id, section: .habits, sizes: sizes, themes: themes, prepare: { ctx in
+                try use(state, ctx); change(.current)
+            })
+        }
+        func home(_ id: String, at now: Date, size: CGFloat = 1_240) -> GalleryEntry {
+            dashboard("routines/" + id, section: .home, sizes: [.full(size)], fixture: .classified, reached: { HomeModel.inFlight == 0 }, prepare: { ctx in
+                try use(.full, at: now, ctx)
+                HomeModel.gallery = try GalleryHomeFixtures.make(.full)
+                ctx.cleanups.append { HomeModel.gallery = nil }
+            })
+        }
+        /// Over the whole window, as on the Mac.
+        func full(_ id: String, at now: Date = GalleryClock.now, width: CGFloat = 1_240, height: CGFloat = 900, themes: [GalleryTheme] = GalleryTheme.standard,
+                  _ view: @escaping @MainActor () -> AnyView) -> GalleryEntry {
+            panel("routines/" + id, width: width, height: height, themes: themes, clock: .injected) { ctx in
+                try use(.full, at: now, ctx)
+                return AnyView(view().frame(width: width, height: height).background(HomeTheme.canvas))
+            }
+        }
+        func questions(_ id: String, _ kind: CheckinKind, width: CGFloat = 1_240, themes: [GalleryTheme] = GalleryTheme.standard,
+                       _ change: @escaping (inout CheckinRun) -> Void = { _ in }) -> GalleryEntry {
+            full(id, at: GalleryClock.at(kind == .morning ? 9 : 19, 0), width: width, themes: themes) {
+                var run = CheckinRun(kind); change(&run)
+                return AnyView(CheckinPage(kind: kind, run: run, onHome: {}, onJournal: { _ in }))
+            }
+        }
+        /// `index`: the step shown.
+        func play(_ id: String, _ template: Routine.Template, _ index: Int, left: Int? = nil, width: CGFloat = 1_240, height: CGFloat = 900, compact: Bool = false,
+                  themes: [GalleryTheme] = GalleryTheme.standard, lines: [String] = [], flash: RoutineRun.By? = nil, ends: Bool = false) -> GalleryEntry {
+            func show() -> AnyView {
+                let routine = RoutinesCenter.current.routines.first { $0.name == template.name }!, player = RoutinePlayer.current
+                let today = RoutinesCenter.current.rules.today
+                let results = routine.steps.prefix(index).map { RoutineRun.Step(id: $0.id, name: $0.name, by: $0.kind == .own ? .you : .goalong) }
+                let ending = ends ? RoutinePlayer.Ending(routine: routine, run: .init(day: today, minute: 1_320, seconds: 960, steps: results, total: routine.steps.count), isTomorrowReady: true) : nil
+                let step = ends ? nil : routine.steps[index]
+                player.show(routine, day: today, results: results, left: left ?? step?.seconds ?? 0, lines: lines,
+                            questions: step?.questions.map { CheckinRun($0) }, flash: flash, ending: ending)
+                return AnyView(RoutinePlayerView(player: player, compact: compact) {})
+            }
+            if compact {
+                return panel("routines/" + id, width: 392, themes: themes, clock: .injected) { ctx in try use(.full, ctx); return show() }
+            }
+            return full(id, width: width, height: height, themes: themes, show)
+        }
+        func bar(_ id: String, at now: Date, themes: [GalleryTheme] = GalleryTheme.standard, room: MenuBarRoom = .main) -> GalleryEntry {
+            panel("routines/" + id, width: 392, themes: themes, clock: .injected) { ctx in
+                try use(.full, at: now, ctx)
+                let model = menuBarModel(ctx)
+                model.light = ctx.keep(GalleryLamps())
+                model.prepared = ctx.keep(PreparedSessionStore(defaults: ctx.defaults))
+                model.room = room
+                return AnyView(MenuBarPanelView(model: model))
+            }
+        }
+        func sheet(_ id: String, _ kind: @escaping @MainActor (RoutinesCenter) -> RoutineSheet) -> GalleryEntry {
+            panel("routines/" + id, width: 480, clock: .injected) { ctx in
+                try use(.full, ctx)
+                return AnyView(RoutineSheetView(sheet: kind(.current), center: .current) {})
+            }
+        }
+        var calendar: CalendarModel?
+        return [
+            page("page", .full), page("page-900", .full, sizes: [.full(900)]), page("page-1720", .full, sizes: [.full(1_720)]),
+            page("page-contraste", .full, themes: GalleryTheme.withContrast) { $0.unfolded = $0.routines.last?.id },
+            page("ouverte", .full) { $0.unfolded = $0.routines.last?.id },
+            page("ouverte-900", .full, sizes: [.full(900)]) { $0.unfolded = $0.routines.first?.id },
+            page("vide", .empty), page("vide-900", .empty, sizes: [.full(900)]),
+            sheet("fiche") { .edit($0.routines[0]) }, sheet("fiche-nouvelle") { _ in .new },
+            sheet("fiche-etape") { .step($0.routines[0].id, $0.routines[0].steps[2]) }, sheet("fiche-ajouter") { .addStep($0.routines[1].id) },
+            questions("questions-matin", .morning, themes: GalleryTheme.withContrast), questions("questions-matin-900", .morning, width: 900),
+            questions("questions-soir", .evening) { $0.give(.scale(3)); $0.next() },
+            questions("questions-texte", .evening) { $0.skip(); $0.skip(); $0.skip(); $0.give(.text("Relire le contrat")) },
+            play("joue-matin", .morning, 0, left: 48, themes: GalleryTheme.withContrast), play("joue-matin-900", .morning, 0, left: 48, width: 900, height: 700),
+            play("joue-coche", .morning, 1, flash: .you),
+            play("joue-notes", .evening, 0, left: 262, lines: ["Appeler Léa", "Payer la facture du train"]),
+            play("joue-demain", .evening, 1), play("joue-questions", .evening, 2), play("joue-respirer", .evening, 4, left: 160),
+            play("joue-premiere", .morning, 6), play("joue-fin", .evening, 6, ends: true),
+            home("accueil-matin", at: GalleryClock.now), home("accueil-soir", at: GalleryClock.at(21, 30)), home("accueil-soir-900", at: GalleryClock.at(21, 30), size: 900),
+            bar("barre-matin", at: GalleryClock.at(7, 20)), bar("barre-soir", at: GalleryClock.now), bar("barre-soir-etapes", at: GalleryClock.now, room: .routine),
+            bar("barre-matin-etapes", at: GalleryClock.at(7, 20), room: .routine),
+            play("barre-joue", .evening, 0, left: 262, compact: true, lines: ["Appeler Léa"]),
+            dashboard("routines/calendrier", section: .calendar, sizes: [.full(1_240)], fixture: .classified, reached: { CalendarModel.inFlight == 0 && calendar?.panel != nil }, prepare: { ctx in
+                try use(.full, ctx)
+                let backend = GoalongFakeCalendarBackend(), focus = try GalleryCalendarFixtures.make(.full)
+                backend.setPermissions(events: .ready, reminders: .ready); backend.events = GalleryCalendarFixtures.events
+                GoalongCalendarBackends.install(backend)
+                GoalongCapabilityConsentStore.shared.set(.calendar, enabled: true, surface: .settings)
+                calendar = nil
+                CalendarModel.gallery = .init(concentration: focus?.controller, store: focus?.store, span: .week, opens: { model in
+                    calendar = model
+                    if let block = model.days?.dropFirst().lazy.flatMap(\.blocks).first(where: { $0.routine != nil }) { model.open(block) }
+                })
+                ctx.cleanups.append { CalendarModel.gallery = nil; GoalongCalendarBackends.install(nil) }
+            }),
+            panel("routines/journal", width: 700, clock: .injected) { ctx in
+                try use(.full, at: GalleryClock.at(23, 0), ctx)
+                return AnyView(CheckinDayCard(day: HabitDay(GalleryClock.now) - 1, center: .current, routines: .current).padding(20).background(HomeTheme.canvas))
+            },
+        ]
+    }
+}
+
+@MainActor enum GalleryRoutines {
+    enum State { case full, empty }
+
+    private static func folder(_ name: String) throws -> URL {
+        let support = AppPaths.applicationSupportDirectory
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let real = realpath(support.path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) }
+        let directory = URL(fileURLWithPath: real ?? support.path, isDirectory: true).appendingPathComponent(name, isDirectory: true)
+        if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        return directory
+    }
+    private static let today = HabitDay(GalleryClock.now, calendar: GalleryClock.calendar)
+
+    static func routines(_ state: State, now: Date) throws -> RoutinesCenter {
+        let store = PageFileStore<RoutineBook>(directory: try folder("gallery-routines"), name: "routines")
+        if state == .full {
+            let morning = Routine.ready(.morning, training: true, today: today - 40), evening = Routine.ready(.evening, training: false, today: today - 40)
+            var book = RoutineBook(routines: [morning, evening])
+            func run(_ routine: Routine, _ day: HabitDay, passed: Int?, seconds: Int) {
+                book.record(RoutineRun(day: day, minute: routine.minute + 4, seconds: seconds,
+                                       steps: routine.steps.enumerated().map { .init(id: $1.id, name: $1.name, by: $0 == passed ? nil : $1.kind == .own ? .you : .goalong) },
+                                       total: routine.steps.count), of: routine.id)
+            }
+            for offset in [1, 2, 4, 7, 8, 9, 11, 14, 15] { run(morning, today - offset, passed: offset % 3 == 1 ? 3 : nil, seconds: 1_500 + offset * 20) }
+            // At 7 h 20 it is still to do.
+            if now >= GalleryClock.at(9, 0) { run(morning, today, passed: 3, seconds: 1_380) }
+            for offset in [1, 2, 3, 5, 6, 8, 9, 10, 12, 13] { run(evening, today - offset, passed: offset % 4 == 1 ? 4 : nil, seconds: 900 + offset * 12) }
+            try store.save(book)
+        }
+        return RoutinesCenter(store: store, clock: { now })
+    }
+    static func checkin(_ state: State, now: Date) throws -> CheckinCenter {
+        let store = PageFileStore<CheckinBook>(directory: try folder("gallery-checkin"), name: "checkin")
+        if state == .full {
+            var book = CheckinBook()
+            book.keep(.init(kind: .morning, day: today - 1, minute: 505, answers: ["rest": .scale(3), "energy": .scale(4), "one": .text("Finir la première page")]))
+            book.keep(.init(kind: .evening, day: today - 1, minute: 1_335, answers: ["energy": .scale(2), "day": .scale(4), "moved": .text("Le plan est relu"),
+                                                                                    CheckinQuestion.first: .text("Écrire l’intro")]))
+            book.lines[(today - 1).key] = ["Appeler Léa", "Payer la facture du train"]
+            try store.save(book)
+        }
+        return CheckinCenter(store: store, clock: { now }, plan: { _, _ in })
+    }
+}
+#endif

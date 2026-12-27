@@ -291,6 +291,9 @@ struct JournalDayPage: View {
                 case .empty: if isToday { emptyToday } else { JournalMessage(title: "Aucune activité ce jour-là.", text: nil) }
                 case .day: if let shown { dayCard(shown, layout) }
                 }
+                if state != .suspended, state != .loading {
+                    CheckinDayCard(day: HabitDay(date), center: .current, routines: .current)
+                }
             }
             .opacity(veil)
         }

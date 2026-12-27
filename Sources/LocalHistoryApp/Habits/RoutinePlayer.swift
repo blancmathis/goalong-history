@@ -1,0 +1,262 @@
+#if os(macOS)
+import AVFoundation
+import AppKit
+import LocalHistoryCore
+import SwiftUI
+
+/// The routine being followed, one step after the other. It lives in the app: the window and the panel of the menu bar
+/// show the same one. It is not a focus session: nothing here touches Concentration/ or Blocking/, and nothing is locked.
+@MainActor final class RoutinePlayer: ObservableObject {
+    static let shared = RoutinePlayer()
+    static var current: RoutinePlayer {
+        #if DEBUG
+        if let gallery { return gallery }
+        #endif
+        return shared
+    }
+    #if DEBUG
+    static var gallery: RoutinePlayer?
+    #endif
+
+    struct Ending: Equatable {
+        let routine: Routine
+        let run: RoutineRun
+        /// The first thing of tomorrow is chosen.
+        var isTomorrowReady = false
+    }
+
+    @Published private(set) var routine: Routine?
+    @Published private(set) var results: [RoutineRun.Step] = []
+    /// Seconds left in the step; 0, it waits for the person.
+    @Published private(set) var left = 0
+    @Published private(set) var isPaused = false
+    /// A step has just been done: its tick is shown for a moment.
+    @Published private(set) var flash: RoutineRun.By?
+    @Published private(set) var ending: Ending?
+    /// « Se vider la tête », in this step.
+    @Published private(set) var lines: [String] = []
+    /// The questions of this step.
+    @Published var questions: CheckinRun?
+
+    private let centers: @MainActor () -> (routines: RoutinesCenter, checkin: CheckinCenter)
+    private let uptime: () -> Double
+    private let sound: @MainActor (Routine.Cue, String) -> Void
+    private let flashes: Double
+    private var day = HabitDay(number: 0), minute = 0
+    /// Time already spent, without the pauses.
+    private var spent = 0.0
+    private var since: Double?
+    private var end: Double?
+    private var rest: Double?
+    private var timer: Timer?
+    private var watched: [(NotificationCenter, NSObjectProtocol)] = []
+
+    init(centers: @escaping @MainActor () -> (routines: RoutinesCenter, checkin: CheckinCenter) = { (.current, .current) },
+         uptime: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime }, flashes: Double = 0.9,
+         sound: @escaping @MainActor (Routine.Cue, String) -> Void = { RoutineSound.play($0, next: $1) }) {
+        (self.centers, self.uptime, self.flashes, self.sound) = (centers, uptime, flashes, sound)
+    }
+
+    var step: Routine.Step? { routine.flatMap { $0.steps.indices.contains(results.count) ? $0.steps[results.count] : nil } }
+    var next: Routine.Step? { routine.flatMap { $0.steps.indices.contains(results.count + 1) ? $0.steps[results.count + 1] : nil } }
+    /// The day this run is for.
+    var runDay: HabitDay { day }
+
+    // MARK: Actions
+
+    /// Goes on where the person left it today; `again`, from the first step.
+    func start(_ id: UUID, again: Bool = false) {
+        if routine?.id == id, ending == nil, !again { resume(); return }
+        if routine != nil { close() }
+        let center = centers().routines
+        center.refresh()
+        guard let routine = center.rules.routine(id), !routine.steps.isEmpty else { return }
+        if let place = center.book.place, place.routineID != id { center.change { $0.closePlace(before: HabitDay(number: .max)) } }
+        let place = again ? nil : center.rules.place(routine)
+        day = center.rules.day(routine)
+        minute = place?.minute ?? center.rules.minute
+        spent = Double(place?.spent ?? 0)
+        results = Array((place?.results ?? []).prefix(routine.steps.count - 1))
+        (ending, flash, isPaused, self.routine) = (nil, nil, false, routine)
+        watch(); enter(); follow()
+    }
+
+    func done(_ by: RoutineRun.By = .you) { pass(by) }
+    func skip() { pass(nil) }
+    func togglePause() { if isPaused { resume() } else { pause() } }
+    func pause() {
+        guard routine != nil, ending == nil, !isPaused else { return }
+        count()
+        rest = end.map { max(0, $0 - uptime()) }
+        (since, end, isPaused) = (nil, nil, true)
+        follow(); save()
+    }
+    private func resume() {
+        guard isPaused else { return }
+        isPaused = false
+        since = uptime(); end = rest.map { uptime() + $0 }; rest = nil
+        follow()
+    }
+    /// « + 1 min »: the step is not done yet.
+    func addMinute() {
+        guard step != nil, flash == nil else { return }
+        end = uptime() + 60; left = 60
+        if isPaused { rest = 60; end = nil }
+    }
+    /// Closes; the place is kept until the end of the day.
+    func close() {
+        guard routine != nil else { return }
+        if ending == nil { settle(); pause() }
+        shut()
+    }
+    private func shut() {
+        (routine, results, ending, flash, questions, lines, isPaused, left) = (nil, [], nil, nil, nil, [], false, 0)
+        (since, end, rest) = (nil, nil, nil)
+        follow()
+        for (center, token) in watched { center.removeObserver(token) }
+        watched = []
+    }
+
+    // MARK: In a step
+
+    func keep(line: String) {
+        guard let text = CheckinAnswer.text(line).clean?.words else { return }
+        lines.append(text)
+        saveLines()
+    }
+    func removeLine(at index: Int) { if lines.indices.contains(index) { lines.remove(at: index); saveLines() } }
+    private func saveLines() { centers().checkin.keep(lines, on: day) }
+
+    func setFirst(_ text: String) { if centers().checkin.setFirst(text, evening: day) { done(.goalong) } }
+    /// The step of the questions moves on by its last answer.
+    func answer(_ edit: (inout CheckinRun) -> Void) {
+        guard var run = questions else { return }
+        edit(&run)
+        questions = run
+        guard run.isOver else { return }
+        if run.answers.isEmpty { skip() } else if centers().checkin.finish(run, on: run.kind == .evening ? day : nil) { done(.goalong) }
+    }
+    /// What the first step of the work is: chosen last night, else the first slot of the day.
+    var firstTask: (title: String, isChosen: Bool)? {
+        if let title = centers().checkin.book.first(for: day) { return (title, true) }
+        guard let plan = ConcentrationRuntime.shared.controller?.plan, plan.day == day.key,
+              let slot = plan.agenda?.slots.first(where: { !$0.state.isFinished }) else { return nil }
+        return (slot.title, false)
+    }
+    /// Its slot in the plan of today, when a session can start from it.
+    var firstSlot: FocusAgendaSlot? {
+        guard let task = firstTask, let plan = ConcentrationRuntime.shared.controller?.plan, plan.day == day.key else { return nil }
+        return plan.agenda?.slots.first { !$0.state.isFinished && $0.itemID != nil && $0.title.compare(task.title, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+    }
+    /// « Démarrer » of that step: the slot of the plan with this name, by the real session. False: no slot, nothing starts.
+    func startFirstTask() -> Bool {
+        guard let controller = ConcentrationRuntime.shared.controller, let slot = firstSlot, (try? controller.startAgendaSlot(slot.id)) != nil else { return false }
+        done(.goalong)
+        return true
+    }
+
+    // MARK: Time
+
+    func tick() {
+        guard let step, !isPaused, flash == nil, let end else { return }
+        let value = max(0, Int((end - uptime()).rounded(.up)))
+        if value != left { left = value }
+        guard value == 0 else { return }
+        self.end = nil
+        if step.check == .timer { done(.timer) }
+    }
+
+    private func enter() {
+        guard let step else { return }
+        if step.kind == .training { TrainingStore.shared.reload() }
+        lines = step.kind == .notes ? centers().checkin.lines(on: day) : []
+        questions = step.questions.map { kind in
+            CheckinRun(kind, without: routine?.steps.contains { $0.kind == .tomorrow } == true ? [CheckinQuestion.first] : [])
+        }
+        since = uptime()
+        end = step.seconds > 0 ? uptime() + Double(step.seconds) : nil
+        left = step.seconds; rest = nil
+    }
+    private func pass(_ by: RoutineRun.By?) {
+        guard let step, flash == nil, ending == nil else { return }
+        if isPaused { resume() }
+        count()
+        guard by != nil, flashes > 0 else { settle(step, by); return }
+        flash = by; left = 0; pending = (step, by)
+        DispatchQueue.main.asyncAfter(deadline: .now() + flashes) { [weak self] in self?.settle() }
+    }
+    private var pending: (step: Routine.Step, by: RoutineRun.By?)?
+    private func settle() { if let value = pending { settle(value.step, value.by) } }
+    private func settle(_ step: Routine.Step, _ by: RoutineRun.By?) {
+        pending = nil; flash = nil
+        guard let routine else { return }
+        results.append(.init(id: step.id, name: step.name, by: by))
+        guard self.step != nil else { finish(routine); return }
+        enter(); save()
+        if let next = self.step { sound(routine.cue, next.name) }
+    }
+    private func finish(_ routine: Routine) {
+        since = nil; end = nil; left = 0
+        let run = RoutineRun(day: day, minute: minute, seconds: Int(spent), steps: results, total: routine.steps.count)
+        centers().routines.finish(run, of: routine.id)
+        ending = Ending(routine: routine, run: run, isTomorrowReady: centers().checkin.book.first(for: day + 1) != nil)
+        follow()
+        sound(routine.cue == .voice ? .chime : routine.cue, "")
+    }
+    private func count() {
+        if let since { spent += uptime() - since }
+        since = isPaused ? nil : uptime()
+    }
+    private func save() {
+        guard let routine else { return }
+        centers().routines.keep(results.isEmpty ? nil : RoutinePlace(routineID: routine.id, day: day, minute: minute, spent: Int(spent), results: results))
+    }
+
+    /// The timer runs only while a routine plays.
+    private func follow() {
+        let plays = routine != nil && ending == nil && !isPaused
+        if plays, timer == nil {
+            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            timer.tolerance = 0.05
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        } else if !plays { timer?.invalidate(); timer = nil }
+    }
+    private func watch() {
+        guard watched.isEmpty else { return }
+        let mac = NSWorkspace.shared.notificationCenter, app = NotificationCenter.default
+        watched = [
+            (mac, mac.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.pause() } }),
+            (app, app.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.close() } }),
+        ]
+    }
+
+    #if DEBUG
+    /// Gallery: a routine frozen at a moment, without timer, sound or file.
+    func show(_ routine: Routine, day: HabitDay, results: [RoutineRun.Step], left: Int, lines: [String] = [], questions: CheckinRun? = nil,
+              flash: RoutineRun.By? = nil, ending: Ending? = nil) {
+        (self.routine, self.day, self.results, self.left) = (routine, day, results, left)
+        (self.lines, self.questions, self.flash, self.ending) = (lines, questions, flash, ending)
+    }
+    #endif
+}
+
+/// Between two steps: two short notes made here, or the voice of the Mac. Nothing leaves the Mac.
+@MainActor enum RoutineSound {
+    private static let low = NSSound(data: TrainingBeep.wave(hertz: 660, seconds: 0.16)), high = NSSound(data: TrainingBeep.wave(hertz: 880, seconds: 0.4))
+    private static let voice = AVSpeechSynthesizer()
+
+    static func play(_ cue: Routine.Cue, next: String) {
+        switch cue {
+        case .none: break
+        case .chime:
+            low?.stop(); low?.play()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { high?.stop(); high?.play() }
+        case .voice:
+            let words = AVSpeechUtterance(string: "Ensuite : \(next)")
+            words.voice = AVSpeechSynthesisVoice(language: "fr-FR")
+            voice.speak(words)
+        }
+    }
+}
+#endif

@@ -3,7 +3,7 @@ import Ambiance
 import SwiftUI
 
 /// The head of a room: back, and its name in the middle.
-private struct MenuBarRoomHead: View {
+struct MenuBarRoomHead: View {
     let title: String
     let back: () -> Void
     var body: some View {
@@ -32,7 +32,7 @@ private struct MenuBarRow<Trailing: View>: View {
         .frame(minHeight: 50)
     }
 }
-private struct MenuBarRule: View {
+struct MenuBarRule: View {
     var body: some View { Rectangle().fill(HomeTheme.ink.opacity(0.07)).frame(height: 1).accessibilityHidden(true) }
 }
 private struct MenuBarPart: View {

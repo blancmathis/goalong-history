@@ -130,7 +130,7 @@ struct CalendarPage: View {
                              action: "Ouvrir Réglages Système…") { GoalongCalendarSettings.open() }
         } else if calendar.span != .day, calendar.isEmpty, calendar.isAtStart {
             CalendarOttoLine(title: "Tes journées sont libres pour l’instant.",
-                             text: "Clique sur Ajouter pour prévoir quelque chose." + (links.habitsArrive ? " Tes habitudes arrivent ici toutes seules." : ""))
+                             text: "Clique sur Ajouter pour prévoir quelque chose." + (links.habitsArrive ? " Tes routines arrivent ici toutes seules." : ""))
         }
     }
     @ViewBuilder private var notices: some View {

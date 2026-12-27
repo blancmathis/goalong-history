@@ -1,22 +1,27 @@
 #if os(macOS)
+import LocalHistoryCore
 import SwiftUI
 
 /// Right of the time card of Accueil: the habits of today, each with its week.
 struct HomeHabitsCard: View {
     @ObservedObject var center: HabitsCenter
+    @ObservedObject var routines: RoutinesCenter = .current
     let onOpen: () -> Void
     /// A few habits keep their place at the top; a full card shows as many as it can and leads to the page.
     static let shown = 8
 
     var body: some View {
-        let rules = center.rules, digest = center.digest, values = center.habits.prefix(Self.shown)
+        let rules = center.rules, digest = center.digest, count = routines.rules.count, done = digest.done + count.done, due = digest.due + count.due
+        // In the order of the day; the last places are for the routines of the evening.
+        let first = routines.rules.mornings.prefix(2), last = routines.rules.others.suffix(2), all = center.habits.count + routines.routines.count
+        let values = center.habits.prefix(Self.shown - first.count - last.count), shown = first.count + values.count + last.count
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onOpen) {
                 HStack(spacing: 6) {
                     Text("Habitudes").homeText(14, .semibold, tracking: -0.1, HomeTheme.ink)
                     Spacer(minLength: 0)
-                    if digest.due > 0 {
-                        Text("\(digest.done) sur \(digest.due) aujourd’hui").homeText(12, HomeTheme.muted).monospacedDigit().lineLimit(1)
+                    if due > 0 {
+                        Text("\(done) sur \(due) aujourd’hui").homeText(12, HomeTheme.muted).monospacedDigit().lineLimit(1)
                     }
                     HomeIcon(path: HomeIcons.chevron, size: 14, stroke: 2).foregroundStyle(HomeTheme.muted)
                 }.frame(height: 20)
@@ -24,15 +29,36 @@ struct HomeHabitsCard: View {
             .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityAddTraits(.isHeader)
             .accessibilityHint("Ouvre Habitudes").accessibilityIdentifier("home-habits-open")
             .padding(.bottom, 10)
-            VStack(alignment: .leading, spacing: values.count <= 5 ? 12 : 4) { ForEach(values) { row($0, rules) } }
-            if center.habits.count > Self.shown {
-                Button("Tout voir (\(center.habits.count))", action: onOpen).buttonStyle(HomeLinkButtonStyle()).padding(.top, 6)
+            VStack(alignment: .leading, spacing: shown <= 5 ? 12 : 4) {
+                ForEach(first) { row($0) }
+                ForEach(values) { row($0, rules) }
+                ForEach(last) { row($0) }
+            }
+            if all > shown {
+                Button("Tout voir (\(all))", action: onOpen).buttonStyle(HomeLinkButtonStyle()).padding(.top, 6)
             }
             Spacer(minLength: 0)
         }
         .padding(.top, 18).padding(.horizontal, 20).padding(.bottom, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).homeCard()
         .accessibilityElement(children: .contain).accessibilityIdentifier("home-habits")
+    }
+
+    private func row(_ routine: Routine) -> some View {
+        let rules = routines.rules, state = rules.circle(routine), run = rules.book.run(routine.id, rules.day(routine))
+        return HStack(alignment: .top, spacing: 10) {
+            HabitCircle(fraction: state.fraction, done: state.done, size: 16, quiet: state.quiet).padding(.top, 1).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(RoutineText.title(routine)).homeText(13, .medium, HomeTheme.active).lineLimit(2)
+                    Spacer(minLength: 0)
+                    Text(run.map { "\($0.done) sur \(FrenchCount.count($0.total, "étape", "étapes"))" } ?? FrenchCount.count(routine.steps.count, "étape", "étapes"))
+                        .homeText(12, HomeTheme.muted).monospacedDigit().lineLimit(1).layoutPriority(1)
+                }
+                HStack(spacing: 3) { ForEach(rules.today.week, id: \.self) { HabitDash(mark: rules.mark(routine, $0), tone: HomeTheme.lime) } }.accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, 6).accessibilityElement(children: .combine).accessibilityValue(state.done ? "Faite aujourd’hui" : "Pas encore faite aujourd’hui")
     }
 
     private func row(_ habit: Habit, _ rules: HabitRules) -> some View {
