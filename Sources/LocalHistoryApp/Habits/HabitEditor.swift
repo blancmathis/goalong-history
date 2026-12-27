@@ -51,7 +51,7 @@ struct HabitDraft: Identifiable {
         return Int(value.rounded())
     }
 
-    private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     var minutes: Int? { hours == shownHours ? exactMinutes : Self.minutes(hours) }
     var count: Int? { Int(times.trimmingCharacters(in: .whitespaces)).flatMap { (1...999).contains($0) ? $0 : nil } }
 
@@ -86,11 +86,13 @@ struct HabitEditor: View {
     @ObservedObject var center: HabitsCenter
     @State private var refused = false
     private let first: HabitDraft
+    /// « Tous les X jours » is another sheet: its tab is there only where a round can be written.
+    let onRound: ((String, UUID?) -> Void)?
     let onClose: () -> Void
     static let ideas = ["Au lit à 23 h", "Marcher dehors", "Appeler quelqu’un que j’aime", "Pas de café après 14 h"]
 
-    init(draft: HabitDraft, center: HabitsCenter, onClose: @escaping () -> Void) {
-        _draft = State(initialValue: draft); first = draft; self.center = center; self.onClose = onClose
+    init(draft: HabitDraft, center: HabitsCenter, onRound: ((String, UUID?) -> Void)? = nil, onClose: @escaping () -> Void) {
+        _draft = State(initialValue: draft); first = draft; self.center = center; self.onRound = onRound; self.onClose = onClose
     }
 
     private var isDirty: Bool {
@@ -162,15 +164,27 @@ struct HabitEditor: View {
         }
     }
 
-    private var kinds: some View {
-        HStack(spacing: 8) {
-            ForEach(Habit.Kind.allCases.filter { $0 != .plan || center.canHaveProgram }, id: \.self) { kind in
-                BlocageChip(title: Self.title(kind), selected: draft.kind == kind, fill: true) { choose(kind) }
-                    .accessibilityIdentifier("habit-kind-\(kind.rawValue)")
-            }
+    @ViewBuilder private var kinds: some View {
+        Group {
+            if let onRound {
+                BlockingFlow(spacing: 8) {
+                    kindChips(fill: false)
+                    BlocageChip(title: "Tous les X jours", selected: false) {
+                        onRound(Self.measuredNames.values.contains(draft.name) ? "" : draft.cleanName, draft.goalIDs.first)
+                        onClose()
+                    }.accessibilityIdentifier("habit-kind-round")
+                }
+            } else { HStack(spacing: 8) { kindChips(fill: true) } }
         }
         .accessibilityElement(children: .contain).accessibilityLabel("Type d’habitude")
     }
+    private func kindChips(fill: Bool) -> some View {
+        ForEach(Habit.Kind.allCases.filter { $0 != .plan || center.canHaveProgram }, id: \.self) { kind in
+            BlocageChip(title: Self.title(kind), selected: draft.kind == kind, fill: fill) { choose(kind) }
+                .accessibilityIdentifier("habit-kind-\(kind.rawValue)")
+        }
+    }
+    private static let measuredNames = [Habit.Kind.time: "Travail", .count: "Séances de concentration"]
     static func title(_ kind: Habit.Kind) -> String {
         switch kind {
         case .simple: return "Simple"
@@ -181,7 +195,7 @@ struct HabitEditor: View {
     }
     private func choose(_ kind: Habit.Kind) {
         // The names of the two measured types say what is measured; a name typed by hand stays.
-        let names = [Habit.Kind.time: "Travail", .count: "Séances de concentration"]
+        let names = Self.measuredNames
         if draft.name.isEmpty || names.values.contains(draft.name) { draft.name = names[kind] ?? "" }
         if kind == .time, draft.kind != .time { draft.weekdays = Habit.workDays }
         if kind == .simple, draft.kind != .simple { draft.weekdays = Habit.everyDay }

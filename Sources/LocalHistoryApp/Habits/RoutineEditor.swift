@@ -18,7 +18,7 @@ struct RoutineSheetView: View {
     }
 }
 
-private struct RoutineSheetFrame<Content: View, Foot: View>: View {
+struct RoutineSheetFrame<Content: View, Foot: View>: View {
     let title: String
     let id: String
     let isDirty: Bool
@@ -39,7 +39,7 @@ private struct RoutineSheetFrame<Content: View, Foot: View>: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier(id)
     }
 }
-private struct RoutineLabelled<Content: View>: View {
+struct RoutineLabelled<Content: View>: View {
     let title: String
     @ViewBuilder let content: Content
     var body: some View {

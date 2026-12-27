@@ -9,9 +9,10 @@ extension GalleryCatalog {
     static var habitsEntries: [GalleryEntry] {
         func use(_ state: GalleryHabits.State, _ ctx: GalleryContext) throws {
             HabitsCenter.gallery = try GalleryHabits.center(state)
+            RoundsCenter.gallery = try GalleryRounds.center(.none)
             ctx.defaults.set(true, forKey: GoalongNewInterface.key)
             GoalongNewInterface.currentOverride = true
-            ctx.cleanups.append { HabitsCenter.gallery = nil; HabitsPage.galleryAdding = false; GoalongNewInterface.currentOverride = nil }
+            ctx.cleanups.append { HabitsCenter.gallery = nil; RoundsCenter.gallery = nil; HabitsPage.galleryAdding = false; GoalongNewInterface.currentOverride = nil }
         }
         func page(_ id: String, _ state: GalleryHabits.State, sizes: [GallerySize] = [.full(1_240)], themes: [GalleryTheme] = GalleryTheme.standard,
                   adding: Bool = false, note: String? = nil) -> GalleryEntry {
