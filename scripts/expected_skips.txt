@@ -23,6 +23,8 @@ LocalHistoryAppTests.BlockingPageRenderingTests/testRenderBlockingSurfaces  # ot
 LocalHistoryAppTests.BlockingRuntimeCostTests/testSampleCost  # other: Opt-in measurement on this Mac
 LocalHistoryAppTests.BlockingTimerTests/testRenderCapsules  # other: Opt-in native rendering with fixed data only
 LocalHistoryAppTests.BraisePageRenderingTests/testRenderPanelAndEditor  # other: Opt-in Braise render
+LocalHistoryAppTests.NewInterfaceKeyboardTests/testEveryScreenIsNamedAndReachedWithTab  # other: Opt-in keyboard and VoiceOver audit
+LocalHistoryAppTests.NewInterfaceKeyboardTests/testWhatOpensClosesWithEscapeAndGivesTheFocusBack  # other: Opt-in keyboard and VoiceOver audit
 LocalHistoryAppTests.PersoUpdateStatusTests/testRenderStatusLineAndHistory  # other: Opt-in perso status render
 LocalHistoryAppTests.PhoneLinkWebTests/testServeThePageForABrowser  # GOALONG_PHONE_LINK_WEB_PREVIEW
 LocalHistoryAppTests.SettingsSearchAndSessionChoiceTests/testRenderMockups  # other: Opt-in T-057 M2 mockup render

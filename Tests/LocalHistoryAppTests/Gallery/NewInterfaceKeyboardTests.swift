@@ -5,7 +5,17 @@ import SwiftUI
 import XCTest
 @testable import LocalHistoryApp
 
+/// Keyboard and VoiceOver audit of the new interface, on the gallery's screens, without a visible window (`make test-ui`).
+/// `GOALONG_KEYBOARD_UI_TESTS`: folder for the survey (one JSON per screen). `GOALONG_KEYBOARD_ONLY`: some screens, by id.
 final class NewInterfaceKeyboardTests: XCTestCase {
+    /// Popovers, small panels and full-screen moments: they have no visible title to mark.
+    static let untitled = ["accueil/reglages-verrouille-ferme", "accueil/respirer-par-regle", "accueil/sons-mini-lecteur", "accueil/sons-reglages", "calendrier/ajout",
+                           "calendrier/modifier", "menubar-nouveau/menu-seance", "menubar-nouveau/seance", "seance-notes/panneau-seance", "routines/joue-coche",
+                           "routines/joue-respirer", "pause-minuteur/panneau", "routine-bloque/reglage-demain"]
+    /// Pages and sheets still made of the old interface's parts: a title is read, then the control that repeats it.
+    static let readTwice = ["accueil/page-activite", "accueil/reglages-feuille-bilan-relu", "accueil/reglages-feuille-definition", "accueil/reglages-feuille-donnees-chatgpt",
+                            "accueil/reglages-feuille-plan", "accueil/reglages-feuille-review", "accueil/reglages-feuille-start", "entrainement/feuille-reecrire"]
+    /// What to press on each screen: an identifier or the start of a label; a longer path goes on in what opened.
     static let trips: [(String, [[String]])] = [
         ("accueil/aujourdhui", [["Modifier le plan du jour"], ["home-add-slot"], ["home-note"], ["home-replan"], ["home-tomorrow"]]),
         ("seance-notes/accueil-notes", [["home-note-list"]]),
@@ -35,7 +45,8 @@ final class NewInterfaceKeyboardTests: XCTestCase {
         ("menubar-nouveau/repos", [["menubar-more"], ["menubar-note"], ["Lumière"], ["Sons"]]),
     ]
 
-    @MainActor func testTrips() throws {
+    /// Space opens, Escape closes what is on top and nothing else, and the focus comes back to what opened it.
+    @MainActor func testWhatOpensClosesWithEscapeAndGivesTheFocusBack() throws {
         let env = ProcessInfo.processInfo.environment
         guard let out = env["GOALONG_KEYBOARD_UI_TESTS"] else { throw XCTSkip("Opt-in keyboard and VoiceOver audit: make test-ui") }
         try GallerySmokeTests.requireWindowServer()
@@ -45,17 +56,18 @@ final class NewInterfaceKeyboardTests: XCTestCase {
         try GalleryRenderer.withPreparedApplication {
             try KeyAudit.withFullKeyboard {
                 for (id, paths) in Self.trips where only?.contains(id) ?? true {
-                    guard let entry = GalleryCatalog.all.first(where: { $0.id == id }) else { print("KEYAUDIT no screen \(id)"); continue }
+                    guard let entry = GalleryCatalog.all.first(where: { $0.id == id }) else { XCTFail("no screen \(id)"); continue }
                     for path in paths {
-                        let ctx = GalleryContext(), start = Date()
+                        let ctx = GalleryContext()
                         try GalleryStateReset.all(home: ctx.home)
                         do {
-                            let screen = try KeyAudit(entry, ctx: ctx), opened = Date()
-                            all += screen.trip(id, path).map(\.json)
-                            print("KEYAUDIT \(id) \(path) open \(opened.timeIntervalSince(start)) trip \(Date().timeIntervalSince(opened))")
+                            let screen = try KeyAudit(entry, ctx: ctx)
+                            let found = screen.trip(id, path)
+                            all += found.map(\.json)
+                            for problem in found.compactMap(\.problem) { XCTFail(problem) }
                             if let sheet = screen.window.attachedSheet { screen.window.endSheet(sheet) }
                             screen.close()
-                        } catch { print("KEYAUDIT failed \(id): \(error)") }
+                        } catch { XCTFail("\(id): \(error)") }
                         ctx.finish()
                         try JSONSerialization.data(withJSONObject: all, options: .prettyPrinted).write(to: URL(fileURLWithPath: out + "/_trips.json"))
                     }
@@ -64,7 +76,8 @@ final class NewInterfaceKeyboardTests: XCTestCase {
         }
     }
 
-    @MainActor func testProbe() throws {
+    /// Each control has a name and its state, Tab and Shift-Tab reach it with a visible focus, titles are titles, nothing is read twice.
+    @MainActor func testEveryScreenIsNamedAndReachedWithTab() throws {
         let env = ProcessInfo.processInfo.environment
         guard let out = env["GOALONG_KEYBOARD_UI_TESTS"] else { throw XCTSkip("Opt-in keyboard and VoiceOver audit: make test-ui") }
         try GallerySmokeTests.requireWindowServer()
@@ -78,11 +91,12 @@ final class NewInterfaceKeyboardTests: XCTestCase {
                     let start = Date()
                     do {
                         let screen = try KeyAudit(entry, ctx: ctx)
-                        let nodes = screen.nodes(), stops = screen.walk()
+                        let nodes = screen.nodes(), stops = screen.walk(), back = screen.walk(back: true, shots: false)
+                        for problem in KeyAudit.problems(entry.id, nodes: nodes, stops: stops, back: back) { XCTFail(problem) }
                         let json: [String: Any] = ["id": entry.id, "seconds": Date().timeIntervalSince(start), "nodes": nodes.map(\.json), "stops": stops.map(\.json)]
                         try JSONSerialization.data(withJSONObject: json).write(to: URL(fileURLWithPath: out + "/" + entry.id.replacingOccurrences(of: "/", with: "_") + ".json"))
                         screen.close()
-                    } catch { print("KEYAUDIT failed \(entry.id): \(error)") }
+                    } catch { XCTFail("\(entry.id): \(error)") }
                     ctx.finish()
                 }
             }
@@ -106,6 +120,7 @@ final class KeyAuditWindow: NSWindow {
         static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXTextField", "AXTextArea", "AXPopUpButton", "AXSlider", "AXMenuButton", "AXRadioButton",
                                             "AXLink", "AXDisclosureTriangle", "AXIncrementor", "AXDateTimeArea"]
         var interacts: Bool { Self.controls.contains(role) }
+        var name: String { [label, title, role.hasPrefix("AXText") ? placeholder : ""].first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "" }
         var spoken: String { [label.isEmpty ? title : label, value].filter { !$0.isEmpty }.joined(separator: ", ") }
         func answers(_ name: String) -> Bool { interacts && enabled && frame.width > 0 && (id == name || id.hasPrefix(name + "-") || label.hasPrefix(name) || title.hasPrefix(name)) }
         var json: [String: Any] {
@@ -125,6 +140,41 @@ final class KeyAuditWindow: NSWindow {
         var screen = "", path: [String] = [], reached = false, opened = "nothing", first = "", stops = 0, escapes = false, back = false, note = ""
         var json: [String: Any] { ["screen": screen, "path": path, "reached": reached, "opened": opened, "first": first, "stops": stops,
                                    "escapes": escapes, "back": back, "note": note] }
+        var problem: String? {
+            let name = "\(screen): \(path.joined(separator: " > "))"
+            guard reached else { return "\(name): \(note)" }
+            if opened == "nothing" { return "\(name): Space opens nothing" }
+            if !escapes { return "\(name): Escape does not close it (\(note))" }
+            return back ? nil : "\(name): the focus does not come back (\(note))"
+        }
+    }
+
+    static func problems(_ id: String, nodes: [Node], stops: [Stop], back: [Stop]) -> [String] {
+        var found: [String] = []
+        let controls = nodes.filter { $0.interacts && $0.frame.width > 0 && $0.frame.height > 0 }
+        // The arrows of a scroll bar and of a date field belong to macOS, which names them by their kind.
+        for node in controls where node.name.isEmpty && !["AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow"].contains(node.subrole) {
+            found.append("no name: \(node.role) \(node.id) \(node.value) \(node.frame)")
+        }
+        for node in controls where ["AXCheckBox", "AXRadioButton", "AXSlider", "AXPopUpButton"].contains(node.role) && node.value.isEmpty { found.append("no state: \(node.role) \(node.name)") }
+        for node in controls where node.enabled && !node.name.isEmpty {
+            if !stops.contains(where: { Self.covers($0.frame, node.frame) }) { found.append("Tab never reaches: \(node.role) \(node.name)") }
+        }
+        if stops.count != back.count { found.append("Tab stops \(stops.count) times, Shift-Tab \(back.count) times") }
+        // Type 0: macOS draws the ring itself, in the real key window only. A long text shows its caret.
+        for stop in stops where stop.ring == "pixels 0 type 1" && !stop.kind.contains("Field") { found.append("no visible focus: \(stop.kind) \(stop.frame)") }
+        if !nodes.contains(where: { $0.role == "AXHeading" }), !NewInterfaceKeyboardTests.untitled.contains(where: id.hasPrefix) { found.append("no title") }
+        let read = nodes.filter { $0.leaf && !($0.name + $0.value).isEmpty }
+        for (one, next) in zip(read, read.dropFirst()) where one.role == "AXStaticText" || next.role == "AXStaticText" {
+            let text = one.name.isEmpty ? one.value : one.name
+            if text.count > 2, text == (next.name.isEmpty ? next.value : next.name), !NewInterfaceKeyboardTests.readTwice.contains(id) { found.append("read twice: \(text)") }
+        }
+        return found.map { "\(id): \($0)" }
+    }
+    static func covers(_ stop: NSRect, _ control: NSRect) -> Bool {
+        let both = stop.intersection(control)
+        guard !both.isNull else { return false }
+        return both.width * both.height > 0.5 * min(stop.width * stop.height, control.width * control.height) && stop.width * stop.height < 6 * control.width * control.height + 400
     }
 
     /// Follows `path`: each name (identifier, or start of a label) is reached with Tab and pressed with Space, then Escape walks back.
