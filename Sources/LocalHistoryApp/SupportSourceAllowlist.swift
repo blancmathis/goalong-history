@@ -42,6 +42,7 @@ enum SupportSourceAllowlist {
         "BlocageRuleStops.swift",
         "BlocageSheetKit.swift",
         "BlocageStop.swift",
+        "BlocageThing.swift",
         "BlocagesPage.swift",
         "BlockListAsk.swift",
         "BlockListAskWindow.swift",

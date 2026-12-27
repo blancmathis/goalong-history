@@ -10,6 +10,8 @@ import SwiftUI
         /// Nil = a new list.
         case list(UUID?)
         case live, preview
+        /// The limits of one thing that several rules hold.
+        case thing(BlocageThing)
 
         var id: String {
             switch self {
@@ -17,6 +19,7 @@ import SwiftUI
             case .list(let id): return "list-\(id?.uuidString ?? "new")"
             case .live: return "live"
             case .preview: return "preview"
+            case .thing(let thing): return thing.id
             }
         }
     }
@@ -125,6 +128,10 @@ import SwiftUI
             }
         case .live:
             BlocageLiveSheet(blocking: blocking, braise: braise, focus: focus, now: now) { sheet = nil }
+        case .thing(let thing):
+            if let blocking {
+                BlocageThingSheet(thing: thing, blocking: blocking, now: now ?? GoalongToday.now, onRule: { sheet = .rule(.rule($0)) }) { sheet = nil }
+            }
         case .preview:
             let date = now ?? GoalongToday.now
             BlocageScreenPreview(rule: rules(blocking, braise, now: date).first { $0.runsNow && !$0.lists.isEmpty },
@@ -175,6 +182,7 @@ import SwiftUI
     private func rulesSection(_ all: [BlockRule], now: Date, blocking: BlockingController?, braise: BraiseController?,
                               focus: ConcentrationController?) -> some View {
         let rules = all.filter { !$0.isRedOnly }, screens = all.count - rules.count
+        let (things, rest) = BlocageThings.split(rules, lists: blocking?.lists ?? [])
         let live = BlocageNow.rows(blocking: blocking, braise: braise, focus: focus, watch: surveillance.runningOwn(now: now), now: now)
         let lists = blocking?.lists ?? []
         let hasPreview = BlocageScreenPreview.presentation(rule: nil, lists: lists, now: now) != nil
@@ -207,9 +215,14 @@ import SwiftUI
                             if let value = item.stop { BlocageStopButton(stop: value, id: "blocage-live-stop-\(index)") { stop = .stop(value) } }
                         }
                     }
-                    ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
+                    ForEach(Array(things.enumerated()), id: \.element.id) { index, thing in
                         if index > 0 || !live.isEmpty { HomeLine() }
-                        row(rule, index: index, now: now, blocking: blocking)
+                        row(thing, index: index, now: now, blocking: blocking)
+                    }
+                    // The red screen and the surveillance of a rule keep a line of their own.
+                    ForEach(Array(rest.enumerated()), id: \.element.id) { index, rule in
+                        if index > 0 || !live.isEmpty || !things.isEmpty { HomeLine() }
+                        row(rule, whole: rules.first { $0.id == rule.id } ?? rule, index: things.count + index, now: now, blocking: blocking)
                     }
                 }
                 .padding(.horizontal, 24).padding(.vertical, 4).homeCard(shadow: true)
@@ -231,31 +244,60 @@ import SwiftUI
         }
     }
 
-    private func row(_ rule: BlockRule, index: Int, now: Date, blocking: BlockingController?) -> some View {
-        let lists = blocking?.lists ?? []
-        let state = BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil)
-        let level = BlocageWords.level(rule.lock, passwordName: rule.key.passwordProfileID.flatMap { blocking?.passwordProfileName($0) })
-        let note = [BlocageWords.reason(rule, lists: lists), rule.pauseBudget(blocking: blocking)].compactMap { $0 }.joined(separator: " · ")
-        let stopping = state == .hidden || state == .off ? nil : BlocageStop.of(rule, blocking: blocking, now: now)
-        let words = BlocageWords.state(rule, active: blocking?.activeBlocks ?? [], lists: lists, now: now)
-        return Button { open(.rule(.rule(rule))) } label: {
-            BlocageRow(sentence: BlocageWords.phrase(rule, lists: lists), note: note.isEmpty ? nil : note, state: words, level: level,
-                       locked: rule.lock == .locked, running: rule.runsNow, stop: stopping)
+    /// One thing and all its limits. « Arrêter… » stops what closes it now.
+    private func row(_ thing: BlocageThing, index: Int, now: Date, blocking: BlockingController?) -> some View {
+        let held = thing.lock
+        let level = held.map { rule in BlocageWords.level(rule.lock, passwordName: rule.key.passwordProfileID.flatMap { blocking?.passwordProfileName($0) }) } ?? ""
+        let stopping = BlocageStop.of(thing, blocking: blocking, now: now)
+        let note = ([thing.limits] + Set(thing.rules.compactMap { $0.pauseBudget(blocking: blocking) }).sorted()).joined(separator: " · ")
+        let words = thing.state(blocking: blocking, now: now)
+        return Button { open(thing) } label: {
+            BlocageRow(sentence: thing.title, note: note, state: words, level: level, locked: held?.lock == .locked, running: thing.runsNow, stop: stopping)
         }
         .buttonStyle(HomeRowButtonStyle(spread: 12))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(BlocageWords.phrase(rule, lists: lists)). \(note.isEmpty ? "" : note + ". ")\(words). Arrêt : \(level).")
-        .accessibilityHint("Ouvre la règle").accessibilityIdentifier("blocages-rule-\(index)")
+        .accessibilityLabel("\(thing.title). \(note). \(words). Arrêt : \(level).")
+        .accessibilityHint("Ouvre ses limites").accessibilityIdentifier("blocages-rule-\(index)")
         .contextMenu {
-            Button("Modifier…") { open(.rule(.rule(rule))) }
-            Button("Dupliquer…") { open(.rule(.preset(BlockRulePreset(copying: rule)))) }
-            if rule.runsNow, !rule.lists.isEmpty { Button("Pauses et tentatives…") { sheet = .live } }
-            if state != .hidden { Button(state == .off ? "Allumer" : "Arrêter…") { stop = state == .off ? .turnOn(rule) : .turnOff(rule) } }
-            Divider()
-            Button("Supprimer…", role: .destructive) { stop = .delete(rule) }
+            Button("Modifier…") { open(thing) }
+            if thing.rules.count == 1, let rule = thing.rules.first {
+                Button("Dupliquer…") { open(.rule(.preset(BlockRulePreset(copying: rule)))) }
+            }
+            if thing.runsNow { Button("Pauses et tentatives…") { sheet = .live } }
+            if let stopping { Button(stopping.isFree ? "Arrêter" : "Arrêter…") { stop = .stop(stopping) } }
+            if thing.rules.count == 1, let rule = thing.rules.first {
+                Divider()
+                Button("Supprimer…", role: .destructive) { stop = .delete(rule) }
+            }
         }
         .overlay(alignment: .trailing) {
             if let stopping { BlocageStopButton(stop: stopping, id: "blocages-stop-\(index)") { stop = .stop(stopping) } }
+        }
+    }
+
+    private func open(_ thing: BlocageThing) {
+        if thing.rules.count == 1, let rule = thing.rules.first { open(.rule(.rule(rule))) } else { open(.thing(thing)) }
+    }
+
+    /// The red screen or the surveillance of a rule. `whole` = the rule with its lists: its sheet shows everything.
+    private func row(_ rule: BlockRule, whole: BlockRule, index: Int, now: Date, blocking: BlockingController?) -> some View {
+        let level = BlocageWords.level(rule.lock, passwordName: rule.key.passwordProfileID.flatMap { blocking?.passwordProfileName($0) })
+        let note = rule.pauseBudget(blocking: blocking), words = BlocageWords.state(rule, now: now)
+        return Button { open(.rule(.rule(whole))) } label: {
+            BlocageRow(sentence: BlocageWords.phrase(rule, lists: []), note: note, state: words, level: level,
+                       locked: rule.lock == .locked, running: rule.runsNow)
+        }
+        .buttonStyle(HomeRowButtonStyle(spread: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(BlocageWords.phrase(rule, lists: [])). \(note.map { $0 + ". " } ?? "")\(words). Arrêt : \(level).")
+        .accessibilityHint("Ouvre la règle").accessibilityIdentifier("blocages-rule-\(index)")
+        .contextMenu {
+            Button("Modifier…") { open(.rule(.rule(whole))) }
+            Button("Dupliquer…") { open(.rule(.preset(BlockRulePreset(copying: whole)))) }
+            if whole.lists.isEmpty {
+                Divider()
+                Button("Supprimer…", role: .destructive) { stop = .delete(whole) }
+            }
         }
     }
 

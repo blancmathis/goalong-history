@@ -67,7 +67,7 @@ extension BlocageStop {
         }
     }
 
-    @MainActor private static func make(_ blocks: [BlockingActiveBlock], listIDs: [UUID], names: [String], blocking: BlockingController,
+    @MainActor static func make(_ blocks: [BlockingActiveBlock], listIDs: [UUID], names: [String], blocking: BlockingController,
                                         now: Date, calendar: Calendar) -> BlocageStop? {
         let at = blocking.trusted(now), held = blocks.filter { $0.end > at }
         guard !held.isEmpty, held.allSatisfy({ $0.lock != .locked }) else { return nil }
