@@ -16,6 +16,18 @@ public enum GoalongFocusError: String, Error, CustomStringConvertible {
     case declined, askTimeout, busy, askLimit
     public var description: String { rawValue }
 }
+/// T-portage G1: why a `block-list apply` plan is refused, and for which list. Never a password nor what was typed.
+public struct GoalongPlanRefusal: Error, Equatable, CustomStringConvertible {
+    public var code: GoalongFocusError
+    /// The list that refuses (nil: the plan as a whole).
+    public var list: String?
+    public var name: String?
+    public var reason: String?
+    public init(_ code: GoalongFocusError, list: String? = nil, name: String? = nil, reason: String? = nil) {
+        self.code = code; self.list = list; self.name = name; self.reason = reason
+    }
+    public var description: String { code.rawValue }
+}
 public struct GoalongFocusRequest: Codable, Equatable {
     public var command: String
     public var options: [String: String]
@@ -176,6 +188,12 @@ public enum GoalongFocusCLI {
                   let match = options["--if-match"], match.count == 64,
                   match.allSatisfy({ "0123456789abcdef".contains($0) }) else { throw GoalongFocusError.invalidArgument }
             options["id"] = positional[0]
+        case "block-list apply":
+            // T-portage G1: several lists in one request. A password only comes from Goalong's own window (`--ask`).
+            let extra = try GoalongBlockListAskCLI.checkFlags(flags, options)
+            guard positional.isEmpty, !flags.contains("--password-stdin"), options.count == 1 + extra,
+                  let path = options.removeValue(forKey: "--file") else { throw GoalongFocusError.invalidArgument }
+            body = try readFile(path); try validateBlockListPlanInput(body!)
         case "block-list ask-status", "block-list ask-cancel":
             guard flags.isEmpty, options.isEmpty, positional.count == 1, UUID(uuidString: positional[0]) != nil else { throw GoalongFocusError.invalidArgument }
             options["id"] = positional[0]
@@ -356,6 +374,27 @@ public enum GoalongFocusCLI {
             guard let raw = list[key], !(raw is NSNull) else { continue }
             guard let value = raw as? [String: Any], Set(value.keys).isSubset(of: keys) else { throw GoalongFocusError.invalidArgument }
             if key == "triggers" { try rows(value["apps"], keys: ["bundleIdentifier", "name"], maximum: 500) }
+        }
+    }
+    public static let maximumPlanChanges = 32
+    /// T-portage G1: `{"changes":[{"put":{LIST},"ifMatch":HASH|"new"},{"delete":UUID,"ifMatch":HASH}]}`, 1…32 changes, each
+    /// list at most once. Each `put` passes the very checks of `block-list put`.
+    public static func validateBlockListPlanInput(_ data: Data) throws {
+        guard data.count <= maximumInputBytes,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any], Set(object.keys) == ["changes"],
+              let changes = object["changes"] as? [[String: Any]], (1...maximumPlanChanges).contains(changes.count) else { throw GoalongFocusError.invalidArgument }
+        var seen = Set<UUID>()
+        for change in changes {
+            guard let match = change["ifMatch"] as? String else { throw GoalongFocusError.invalidArgument }
+            let hash = match.utf8.count == 64 && match.allSatisfy { "0123456789abcdef".contains($0) }
+            let id: UUID?
+            if Set(change.keys) == ["put", "ifMatch"], let list = change["put"] as? [String: Any], hash || match == "new" {
+                try validateBlockListInput(JSONSerialization.data(withJSONObject: ["list": list]))
+                id = (list["id"] as? String).flatMap(UUID.init(uuidString:))
+            } else if Set(change.keys) == ["delete", "ifMatch"], hash {
+                id = (change["delete"] as? String).flatMap(UUID.init(uuidString:))
+            } else { throw GoalongFocusError.invalidArgument }
+            guard let id, seen.insert(id).inserted else { throw GoalongFocusError.invalidArgument }
         }
     }
     /// T-060: a password is 1…1024 bytes of UTF-8 text without control characters (one final newline is removed

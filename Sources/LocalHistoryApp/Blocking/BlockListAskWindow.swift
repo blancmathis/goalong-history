@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import LocalHistoryCore
 import SwiftUI
 
 /// What the ask coordinator needs from its window.
@@ -25,9 +26,17 @@ import SwiftUI
         self.prompt = prompt; self.onAccept = onAccept; self.onDecline = onDecline
         super.init()
         alert.messageText = "Demande de modification"
-        alert.informativeText = prompt.text
         // The field, « Verr. Maj activé » while Caps Lock is on, then the refusal (a wrong password, a wait).
-        alert.accessoryView = BlockingPasswordHelp.accessory(field, note: note)
+        let entry = BlockingPasswordHelp.accessory(field, note: note)
+        if prompt.sections.isEmpty {
+            alert.informativeText = prompt.text
+            alert.accessoryView = entry
+        } else {
+            // Several lists: their lines scroll; the count, the field and the two buttons never leave the screen.
+            alert.informativeText = prompt.headline + "\n\n" + prompt.footer
+            let room = (NSScreen.main?.visibleFrame.height ?? 800) - 440
+            alert.accessoryView = Self.planAccessory(prompt, entry: entry, maxHeight: min(320, max(140, room)))
+        }
         let accept = alert.addButton(withTitle: "Accepter")
         accept.target = self; accept.action = #selector(acceptPressed)
         let decline = alert.addButton(withTitle: "Refuser")
@@ -37,6 +46,61 @@ import SwiftUI
         alert.window.level = .floating
         alert.layout()
     }
+
+    /// The lists of a plan in a frame that scrolls (a scroller stays in sight when there is more), above the password.
+    static func planAccessory(_ prompt: BlockListAsk.Prompt, entry: NSView, maxHeight: CGFloat) -> NSView {
+        let width: CGFloat = 380
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 10))
+        text.isEditable = false; text.isSelectable = true; text.drawsBackground = false
+        text.textContainerInset = NSSize(width: 6, height: 10)
+        text.isVerticallyResizable = true; text.isHorizontallyResizable = false
+        text.minSize = .zero; text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        text.autoresizingMask = .width
+        text.textContainer?.widthTracksTextView = true
+        text.textStorage?.setAttributedString(planText(prompt))
+        text.setAccessibilityLabel("Changements demandés")
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: width, height: maxHeight))
+        scroll.borderType = .noBorder; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .legacy
+        scroll.drawsBackground = true; scroll.backgroundColor = .textBackgroundColor
+        scroll.wantsLayer = true; scroll.layer?.cornerRadius = 8; scroll.layer?.masksToBounds = true
+        scroll.documentView = text
+        // The frame shrinks to a short text, never past `maxHeight`.
+        if let container = text.textContainer, let layout = text.layoutManager {
+            layout.ensureLayout(for: container)
+            text.setFrameSize(NSSize(width: scroll.contentSize.width, height: layout.usedRect(for: container).height + 20))
+        }
+        let height = min(maxHeight, ceil(text.frame.height))
+        let stack = NSStackView(views: [scroll, entry])
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 14
+        stack.frame = NSRect(x: 0, y: 0, width: width, height: height + 14 + entry.frame.height)
+        NSLayoutConstraint.activate([scroll.widthAnchor.constraint(equalToConstant: width), scroll.heightAnchor.constraint(equalToConstant: height),
+                                     entry.widthAnchor.constraint(equalToConstant: width), entry.heightAnchor.constraint(equalToConstant: entry.frame.height)])
+        return stack
+    }
+    private static func planText(_ prompt: BlockListAsk.Prompt) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        func add(_ line: String, bold: Bool, before: CGFloat) {
+            let style = NSMutableParagraphStyle()
+            style.paragraphSpacingBefore = result.length == 0 ? 0 : before
+            if !bold { style.headIndent = 10; style.tabStops = [NSTextTab(textAlignment: .left, location: 10)] }
+            result.append(NSAttributedString(string: (result.length == 0 ? "" : "\n") + (bold ? line : "•\t" + line), attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: bold ? .semibold : .regular),
+                .foregroundColor: NSColor.labelColor, .paragraphStyle: style]))
+        }
+        for part in prompt.sections {
+            add(part.name, bold: true, before: 12)
+            for line in part.lines { add(line, bold: false, before: 3) }
+        }
+        if !prompt.weakerLines.isEmpty {
+            add("Plus faible", bold: true, before: 16)
+            for line in prompt.weakerLines { add(line, bold: false, before: 3) }
+        }
+        return result
+    }
+
+    /// Renders and tests only: the alert as laid out, never put on screen.
+    var renderWindow: NSWindow { alert.window }
 
     /// The line under the field: hidden until a refusal.
     static func makeNote(_ text: String = "") -> NSTextField {
@@ -82,7 +146,7 @@ import SwiftUI
         panel.level = .statusBar; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
-        panel.contentView = NSHostingView(rootView: BlockListAskBanner(listName: prompt.listName, requester: prompt.requester) { [weak self] in self?.showWindow() })
+        panel.contentView = NSHostingView(rootView: BlockListAskBanner(listName: prompt.listName, requester: prompt.requester, lists: max(1, prompt.sections.count)) { [weak self] in self?.showWindow() })
         panel.orderFrontRegardless()
         banner = panel
     }
@@ -100,6 +164,8 @@ import SwiftUI
 struct BlockListAskBanner: View {
     let listName: String
     var requester = "Un agent"
+    /// More than one: a plan, named by its count.
+    var lists = 1
     let open: () -> Void
     static let height: CGFloat = 64
 
@@ -109,7 +175,7 @@ struct BlockListAskBanner: View {
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Demande de modification").font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text("\(requester) demande de modifier « \(listName) ».")
+                Text(lists > 1 ? "\(requester) demande de modifier \(FrenchCount.count(lists, "liste", "listes"))." : "\(requester) demande de modifier « \(listName) ».")
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).lineLimit(1).minimumScaleFactor(0.85)
             }
             Spacer(minLength: 8)

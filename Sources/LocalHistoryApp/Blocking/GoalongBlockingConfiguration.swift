@@ -41,6 +41,7 @@ import LocalHistoryQueryCLI
         }
         if let ask = try askRoute(request, controller: controller, probe: probe) { return ask }
         let password = probe ? "" : request.secret.flatMap { String(data: $0, encoding: .utf8) }
+        if request.command == "block-list apply" { return try BlockListPlan.handle(request, controller: controller, probe: probe) }
         if request.command == "block-list delete" { return try delete(request, password: password, controller: controller, probe: probe) }
         guard request.command == "block-list put", let body = request.body,
               let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
@@ -49,6 +50,31 @@ import LocalHistoryQueryCLI
         let value: BlockList
         do { value = try FocusJSON.decode(Envelope.self, from: body).list }
         catch { throw GoalongFocusError.invalidArgument }
+        let need = try putNeed(value, expected: expected, controller: controller)
+        let current = controller.list(value.id)
+        // Remote configuration cannot borrow a prior UI password grant or open an authentication dialog: it uses its
+        // own grant, passed here by `--password-stdin` only.
+        var grant: RuleStopGrant?
+        if let need {
+            // A weakening that needs a native stop remains a native user action without `--password-stdin`.
+            guard let password else { throw GoalongFocusError.locked }
+            grant = try passwordGrant(password, keys: need, controller: controller, probe: probe)
+        }
+        if probe { throw GoalongFocusError.locked }
+        let previous = controller.stopGrant
+        if let grant { controller.stopGrant = grant }
+        defer { controller.stopGrant = previous; grant?.revoke() }
+        if case .refused = controller.editCheck(value) {
+            throw current.map { controller.isStricterOnly($0.id) } == true || grant != nil ? GoalongFocusError.locked : .invalidArgument
+        }
+        if controller.save(value) != nil { throw GoalongFocusError.invalidArgument }
+        guard let saved = controller.list(value.id) else { throw GoalongFocusError.storageFailed }
+        return try payload(saved, controller: controller)
+    }
+    /// What a `put` of `value` needs, alone: nil = nothing protects what it changes; else the passwords that allow it.
+    /// Throws every refusal no password lifts. Nothing is tried nor written. `block-list apply` reads each of its
+    /// changes through this same check.
+    static func putNeed(_ value: BlockList, expected: String, controller: BlockingController) throws -> Set<UUID?>? {
         // Validate numbers before coverage arithmetic, pause arithmetic or a native edit check.
         // UI fields already bound these values; a JSON caller has no such protection.
         guard BlockingRules.validate(BlockingDocument(lists: [value])),
@@ -63,45 +89,31 @@ import LocalHistoryQueryCLI
         var candidate = controller.snapshot
         candidate.lists.removeAll { $0.id == value.id }; candidate.lists.append(value)
         guard BlockingRules.validate(candidate) else { throw GoalongFocusError.invalidArgument }
-        // Remote configuration cannot borrow a prior UI password grant or open an authentication dialog: it uses its
-        // own grant, passed here by `--password-stdin` only.
-        var grant: RuleStopGrant?
         // The other lists of the same rule this change writes too: each keeps its own refusals.
         let carried = BlockListGroup.carried(value, lists: controller.lists)
         for other in carried where controller.isStricterOnly(other.id) {
             if case .refused = controller.editCheck(other) { throw GoalongFocusError.locked }
         }
-        if let current {
-            let protectedList = controller.isStricterOnly(current.id)
-            // A replacement UUID, or a moved original plus a replacement, can reset a pause pool.
-            // Without the password, remote edits keep each protected range's identity and civil geometry. Extra
-            // coverage is added as a new range; reshaping/stopping protected rules remains a native action.
-            let geometryKept = current.program.ranges.filter { protectedList || $0.effectiveLock != .free }.allSatisfy { old in
-                value.program.ranges.contains { $0.id == old.id && $0.weekdays == old.weekdays
-                    && $0.startMinute == old.startMinute && $0.endMinute == old.endMinute }
-            }
-            let own = !geometryKept || controller.ownWeakeningStop(value) != nil
-            let stops = (own ? [current] : []) + carried.filter { controller.ownWeakeningStop($0) != nil }.compactMap { controller.list($0.id) }
-            if let password, !protectedList, !stops.isEmpty {
-                // T-060: the page's stop for a list that does not run. Only a « Mot de passe » stop takes a password;
-                // the password of every « Mot de passe » range of the list is checked (several: each must pass).
-                guard stops.allSatisfy({ controller.deletionStop($0.id) == .password && passwordAloneStops($0) }) else { throw GoalongFocusError.locked }
-                grant = try passwordGrant(password, keys: stops.reduce(into: Set<UUID?>()) { $0.formUnion(controller.deletionKeys($1.id)) },
-                                          controller: controller, probe: probe)
-            } else if !geometryKept { throw GoalongFocusError.locked }
+        return try stopNeed(value, carried: carried, controller: controller)
+    }
+    /// The stop part of `putNeed`: `value` over the list it replaces, with the lists it carries.
+    static func stopNeed(_ value: BlockList, carried: [BlockList], controller: BlockingController) throws -> Set<UUID?>? {
+        guard let current = controller.list(value.id) else { return nil }
+        let protectedList = controller.isStricterOnly(current.id)
+        // A replacement UUID, or a moved original plus a replacement, can reset a pause pool.
+        // Without the password, remote edits keep each protected range's identity and civil geometry. Extra
+        // coverage is added as a new range; reshaping/stopping protected rules remains a native action.
+        let geometryKept = current.program.ranges.filter { protectedList || $0.effectiveLock != .free }.allSatisfy { old in
+            value.program.ranges.contains { $0.id == old.id && $0.weekdays == old.weekdays
+                && $0.startMinute == old.startMinute && $0.endMinute == old.endMinute }
         }
-        // A weakening that needs a native stop remains a native user action without `--password-stdin`.
-        guard grant != nil || controller.weakeningStop(value) == nil else { throw GoalongFocusError.locked }
-        if probe { throw GoalongFocusError.locked }
-        let previous = controller.stopGrant
-        if let grant { controller.stopGrant = grant }
-        defer { controller.stopGrant = previous; grant?.revoke() }
-        if case .refused = controller.editCheck(value) {
-            throw current.map { controller.isStricterOnly($0.id) } == true || grant != nil ? GoalongFocusError.locked : .invalidArgument
-        }
-        if controller.save(value) != nil { throw GoalongFocusError.invalidArgument }
-        guard let saved = controller.list(value.id) else { throw GoalongFocusError.storageFailed }
-        return try payload(saved, controller: controller)
+        let own = !geometryKept || controller.ownWeakeningStop(value) != nil
+        let stops = (own ? [current] : []) + carried.filter { controller.ownWeakeningStop($0) != nil }.compactMap { controller.list($0.id) }
+        guard !stops.isEmpty else { return nil }
+        // T-060: the page's stop for a list that does not run. Only a « Mot de passe » stop takes a password;
+        // the password of every « Mot de passe » range of the list is checked (several: each must pass).
+        guard !protectedList, stops.allSatisfy({ controller.deletionStop($0.id) == .password && passwordAloneStops($0) }) else { throw GoalongFocusError.locked }
+        return stops.reduce(into: Set<UUID?>()) { $0.formUnion(controller.deletionKeys($1.id)) }
     }
     /// T-060 L5: delete through the same controller as the page, minus every dialog. Without a password, a protected
     /// list (locked now, a non-free range, a scheduled non-free session, the running focus session) is refused.
@@ -111,26 +123,12 @@ import LocalHistoryQueryCLI
     /// windows, a scheduled non-free session, the running focus session.
     private static func delete(_ request: GoalongFocusRequest, password: String?, controller: BlockingController, probe: Bool = false) throws -> Data {
         guard let id = request.options["id"].flatMap(UUID.init(uuidString:)), let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
-        guard let list = controller.list(id) else { throw GoalongFocusError.notFound }
-        guard try fingerprint(list) == expected else { throw GoalongFocusError.conflict }
-        let now = controller.now
-        guard !controller.focusSessionUsesList(id),
-              !controller.snapshot.sessions.contains(where: { $0.start > now && $0.lock != .free && $0.listIDs.contains(id) })
-        else { throw GoalongFocusError.locked }
-        let need = controller.deletionStop(id)
-        guard let password, need != nil || controller.isStricterOnly(id) else {
-            guard !controller.isStricterOnly(id), need == nil, !probe else { throw GoalongFocusError.locked }
+        guard let need = try deleteNeed(id, expected: expected, controller: controller) else {
+            guard !probe else { throw GoalongFocusError.locked }
             return try remove(id, controller: controller)
         }
-        let ranges = Set(list.program.ranges.map(\.id))
-        let running = controller.activeBlocks.filter { $0.lock != .free && $0.listIDs.contains(id) }
-        let ownPasswordWindows = running.allSatisfy { block in
-            guard block.lock == .password, block.listIDs == [id], case .program(let range) = block.origin else { return false }
-            return ranges.contains(range)
-        }
-        guard !list.program.isLocked(at: now), ownPasswordWindows, need == nil || need == .password, passwordAloneStops(list) else { throw GoalongFocusError.locked }
-        var keys = need == nil ? [] : controller.deletionKeys(id)
-        keys.formUnion(running.map(\.passwordProfileID))
+        guard let password else { throw GoalongFocusError.locked }
+        let running = need.running, keys = need.keys
         let grant = try passwordGrant(password, keys: keys, controller: controller, probe: probe)
         defer { grant.revoke() }
         for block in running {
@@ -142,6 +140,28 @@ import LocalHistoryQueryCLI
         controller.stopGrant = grant
         defer { controller.stopGrant = previous }
         return try remove(id, controller: controller)
+    }
+    /// What deleting `id` needs, alone: nil = nothing protects it; else its passwords and its own running « Mot de passe »
+    /// windows to stop first. Throws every refusal no password lifts. Nothing is tried nor written.
+    static func deleteNeed(_ id: UUID, expected: String, controller: BlockingController) throws -> (keys: Set<UUID?>, running: [BlockingActiveBlock])? {
+        guard let list = controller.list(id) else { throw GoalongFocusError.notFound }
+        guard try fingerprint(list) == expected else { throw GoalongFocusError.conflict }
+        let now = controller.now
+        guard !controller.focusSessionUsesList(id),
+              !controller.snapshot.sessions.contains(where: { $0.start > now && $0.lock != .free && $0.listIDs.contains(id) })
+        else { throw GoalongFocusError.locked }
+        let need = controller.deletionStop(id)
+        guard need != nil || controller.isStricterOnly(id) else { return nil }
+        let ranges = Set(list.program.ranges.map(\.id))
+        let running = controller.activeBlocks.filter { $0.lock != .free && $0.listIDs.contains(id) }
+        let ownPasswordWindows = running.allSatisfy { block in
+            guard block.lock == .password, block.listIDs == [id], case .program(let range) = block.origin else { return false }
+            return ranges.contains(range)
+        }
+        guard !list.program.isLocked(at: now), ownPasswordWindows, need == nil || need == .password, passwordAloneStops(list) else { throw GoalongFocusError.locked }
+        var keys = need == nil ? [] : controller.deletionKeys(id)
+        keys.formUnion(running.map(\.passwordProfileID))
+        return (keys, running)
     }
     /// T-c1 R: the password stands for a list's stop only when « Mot de passe » is its one protection. A list that
     /// also has a « Difficile » range keeps that stop too: its text is retyped in the app, never sent by an agent

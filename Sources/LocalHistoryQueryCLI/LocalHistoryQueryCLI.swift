@@ -11,6 +11,9 @@ private struct GoalongCLIErrorEnvelope: Encodable {
     let error: String
     let usage = "goalong help"
     var hint: String? = nil
+    /// `block-list apply`: the list that refuses.
+    struct RefusedList: Encodable { let id: String; let name: String? }
+    var list: RefusedList? = nil
 }
 
 private struct GoalongCLIVersionEnvelope: Encodable {
@@ -634,13 +637,17 @@ public enum GoalongQueryCLI {
         if let failure = error as? GoalongContextualRhythm.Failure, case .invalid(let message) = failure { return message }
         if let cli = error as? CLIError { return cli.description }
         if let focus = error as? GoalongFocusError { return focus.description }
+        if let refusal = error as? GoalongPlanRefusal { return refusal.description }
         return GoalongReadableError.message(error)
     }
 
     /// The stderr envelope. `error` stays a bare code for focus errors; advice goes in `hint`.
     static func errorEnvelopeData(for error: Error) -> Data? {
         var payload = GoalongCLIErrorEnvelope(error: errorMessage(for: error))
-        if let focus = error as? GoalongFocusError, focus == .outcomeUnknown {
+        if let refusal = error as? GoalongPlanRefusal {
+            payload.list = refusal.list.map { .init(id: $0, name: refusal.name) }
+            payload.hint = [refusal.reason, "Rien n’a changé, dans aucune liste."].compactMap { $0 }.joined(separator: " ")
+        } else if let focus = error as? GoalongFocusError, focus == .outcomeUnknown {
             payload.hint = "Goalong did not answer in time and may have applied the request; run `goalong focus status` before retrying"
         } else if let focus = error as? GoalongFocusError, focus == .itemFinished {
             payload.hint = "Une tâche terminée ou abandonnée ne se déplace pas ; rouvrez-la d’abord."
