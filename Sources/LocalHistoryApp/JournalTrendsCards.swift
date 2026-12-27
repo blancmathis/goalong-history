@@ -69,7 +69,7 @@ struct JournalTrendBars: View {
                 .buttonStyle(.plain).disabled(week == nil)
                 .onHover { onHover(index, $0) }
                 .help(week.map { JournalTrendsText.spoken($0, metric) } ?? "")
-                .accessibilityLabel(JournalTrendsText.spoken(week, metric))
+                .accessibilityLabel(JournalTrendsText.spoken(week, metric)).accessibilityHidden(week == nil && index > 0) // « Lecture en cours » once
                 .accessibilityAddTraits(chosen == index ? .isSelected : [])
             }
         }

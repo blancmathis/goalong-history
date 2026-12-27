@@ -6,6 +6,63 @@ import XCTest
 @testable import LocalHistoryApp
 
 final class NewInterfaceKeyboardTests: XCTestCase {
+    static let trips: [(String, [[String]])] = [
+        ("accueil/aujourdhui", [["Modifier le plan du jour"], ["home-add-slot"], ["home-note"], ["home-replan"], ["home-tomorrow"]]),
+        ("seance-notes/accueil-notes", [["home-note-list"]]),
+        ("habitudes/accueil-semaine", [["home-score"]]),
+        ("accueil/blocage-choses-reunies", [["blocages-new-rule"], ["blocking-new-list"], ["Échecs"], ["Arrêter le blocage de Échecs"]]),
+        ("accueil/blocage-en-cours", [["Réseaux sociaux."], ["Arrêter le blocage de Réseaux sociaux"]]),
+        ("habitudes/semaine", [["habits-new"], ["habit-row"]]),
+        ("routines/page", [["routine-row-Matin"], ["checkin-open-morning"], ["checkin-answers-morning"]]),
+        ("routines/ouverte", [["+ Ajouter une étape"], ["Modifier"]]),
+        ("tours/ouvert", [["round-edit"], ["round-step-Choisir"]]),
+        ("objectifs/liste", [["goals-new"], ["goals-why"], ["goal-row"], ["goal-menu"]]),
+        ("objectifs/chiffre", [["goal-due"], ["goal-done-when"], ["goal-add-action"], ["goal-add-habit"], ["goal-foot-child"]]),
+        ("calendrier/semaine", [["calendar-add", "calendar-when"], ["calendar-block"], ["Course au parc"], ["calendar-plan"], ["calendar-find"]]),
+        ("calendrier/jour", [["calendar-add"], ["calendar-row"]]),
+        ("calendrier/mois", [["Revue de code"], ["Atelier de lancement"]]),
+        ("journal/jour", [["journal-date"], ["Compte pour"], ["journal-row"], ["journal-search-open"], ["journal-share"]]),
+        ("entrainement/a-faire", [["training-new"], ["training-edit"], ["training-day-6"]]),
+        ("accueil/page-ecran", [["screen-new-rule"]]),
+        ("accueil/respirer-fenetre", [["breathe-new-rule"]]),
+        ("accueil/repas-fenetre", [["food-targets"]]),
+        ("pratiques/pour-toi", [["practice-card-bed"]]),
+        ("sources/page", [["sources-add"], ["sources-device-mac"], ["sources-add-device"], ["source-row-calendar"], ["source-row-health"]]),
+        ("accueil/reglages-travail-ouvert", [["settings-work-definition"], ["settings-work-past"], ["settings-work-jev"], ["settings-work-words"], ["settings-work-modules"], ["settings-work-start"]]),
+        ("accueil/reglages-volet-records", [["settings-exclusions"], ["settings-details"], ["settings-privacy"]]),
+        ("accueil/reglages-volet-mac", [["settings-account"], ["settings-tools"], ["settings-erase"], ["settings-permissions-open"]]),
+        ("accueil/reglages-volet-leaves", [["settings-together-open"], ["settings-chatgpt-open"], ["settings-chatgpt-preview"]]),
+        ("menubar-nouveau/repos", [["menubar-more"], ["menubar-note"], ["Lumière"], ["Sons"]]),
+    ]
+
+    @MainActor func testTrips() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let out = env["GOALONG_KEYBOARD_UI_TESTS"] else { throw XCTSkip("Opt-in keyboard and VoiceOver audit: make test-ui") }
+        try GallerySmokeTests.requireWindowServer()
+        try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+        let only = env["GOALONG_KEYBOARD_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+        var all: [[String: Any]] = []
+        try GalleryRenderer.withPreparedApplication {
+            try KeyAudit.withFullKeyboard {
+                for (id, paths) in Self.trips where only?.contains(id) ?? true {
+                    guard let entry = GalleryCatalog.all.first(where: { $0.id == id }) else { print("KEYAUDIT no screen \(id)"); continue }
+                    for path in paths {
+                        let ctx = GalleryContext()
+                        try GalleryStateReset.all(home: ctx.home)
+                        do {
+                            let screen = try KeyAudit(entry, ctx: ctx)
+                            all += screen.trip(id, path).map(\.json)
+                            if let sheet = screen.window.attachedSheet { screen.window.endSheet(sheet) }
+                            screen.close()
+                        } catch { print("KEYAUDIT failed \(id): \(error)") }
+                        ctx.finish()
+                        try JSONSerialization.data(withJSONObject: all, options: .prettyPrinted).write(to: URL(fileURLWithPath: out + "/_trips.json"))
+                    }
+                }
+            }
+        }
+    }
+
     @MainActor func testProbe() throws {
         let env = ProcessInfo.processInfo.environment
         guard let out = env["GOALONG_KEYBOARD_UI_TESTS"] else { throw XCTSkip("Opt-in keyboard and VoiceOver audit: make test-ui") }
@@ -45,17 +102,101 @@ final class KeyAuditWindow: NSWindow {
         let depth: Int
         let role, subrole, label, title, value, help, id, placeholder: String
         let frame: NSRect; let enabled, selected: Bool; let actions, custom: [String]; let leaf: Bool
+        static let controls: Set<String> = ["AXButton", "AXCheckBox", "AXTextField", "AXTextArea", "AXPopUpButton", "AXSlider", "AXMenuButton", "AXRadioButton",
+                                            "AXLink", "AXDisclosureTriangle", "AXIncrementor", "AXDateTimeArea"]
+        var interacts: Bool { Self.controls.contains(role) }
+        var spoken: String { [label.isEmpty ? title : label, value].filter { !$0.isEmpty }.joined(separator: ", ") }
+        func answers(_ name: String) -> Bool { interacts && enabled && frame.width > 0 && (id == name || id.hasPrefix(name + "-") || label.hasPrefix(name) || title.hasPrefix(name)) }
         var json: [String: Any] {
             ["d": depth, "r": role, "s": subrole, "l": label, "t": title, "v": value, "h": help, "i": id, "p": placeholder, "on": enabled, "sel": selected,
              "a": actions, "c": custom, "leaf": leaf, "f": [frame.minX, frame.minY, frame.width, frame.height].map { ($0.isFinite ? Double($0) : 0).rounded() }]
         }
     }
     struct Stop {
-        let kind: String; let frame: NSRect; let ring: String
+        let kind: String; let frame, shown: NSRect; let ring: String
         var json: [String: Any] { ["k": kind, "ring": ring, "f": [frame.minX, frame.minY, frame.width, frame.height].map { Double($0).rounded() }] }
     }
     let window: KeyAuditWindow, host: NSView
     private var origins: [ObjectIdentifier: NSPoint] = [:]
+
+    /// What a press of Space opened, whether Escape closed it alone, and whether the focus came back to what opened it.
+    struct Trip {
+        var screen = "", path: [String] = [], reached = false, opened = "nothing", first = "", stops = 0, escapes = false, back = false, note = ""
+        var json: [String: Any] { ["screen": screen, "path": path, "reached": reached, "opened": opened, "first": first, "stops": stops,
+                                   "escapes": escapes, "back": back, "note": note] }
+    }
+
+    /// Follows `path`: each name (identifier, or start of a label) is reached with Tab and pressed with Space, then Escape walks back.
+    func trip(_ screen: String, _ path: [String]) -> [Trip] { trip(screen, path[...], done: [], in: window) }
+
+    private func trip(_ screen: String, _ path: ArraySlice<String>, done: [String], in window: NSWindow) -> [Trip] {
+        guard let name = path.first else { return [] }
+        var trip = Trip(screen: screen, path: done + [name])
+        guard let node = nodes(in: window).first(where: { $0.answers(name) }) else { trip.note = "absent"; return [trip] }
+        guard let stop = walk(in: window, shots: false, until: { Self.same($0.frame, node.frame) }).last, Self.same(stop.frame, node.frame) else { trip.note = "not reached with Tab"; return [trip] }
+        trip.reached = true
+        let responder = window.firstResponder, before = Set(nodes(in: window).map(\.spoken)), sheets = window.attachedSheet
+        key(" ", 49, in: window)
+        GalleryRenderer.pump(0.5)
+        var rest: [Trip] = []
+        if let sheet = window.attachedSheet, sheet !== sheets {
+            Self.answersAsKey(sheet)
+            GalleryRenderer.pump(0.15)
+            trip.opened = "sheet"; trip.first = focusName(in: sheet)
+            trip.stops = walk(in: sheet, shots: false).count
+            rest = self.trip(screen, path.dropFirst(), done: trip.path, in: sheet)
+            key("\u{1B}", 53, in: sheet)
+            GalleryRenderer.pump(0.5)
+            trip.escapes = window.attachedSheet == nil
+            if !trip.escapes { trip.note = window.attachedSheet?.attachedSheet.map { "asks: \(Self.texts($0))" } ?? "stays" }
+        } else {
+            let after = Set(nodes(in: window).map(\.spoken)), new = after.subtracting(before)
+            guard !new.isEmpty else { trip.note = "nothing new"; return [trip] }
+            trip.opened = "in the page"; trip.first = focusName(in: window)
+            trip.note = new.sorted().prefix(4).joined(separator: " | ")
+            rest = self.trip(screen, path.dropFirst(), done: trip.path, in: window)
+            key("\u{1B}", 53, in: window)
+            GalleryRenderer.pump(0.5)
+            trip.escapes = new.isDisjoint(with: Set(nodes(in: window).map(\.spoken)))
+        }
+        let now = self.stop(in: window, rest: nil, shots: false)
+        trip.back = window.firstResponder === responder || now.map { Self.same($0.frame, stop.shown) } ?? false
+        if !trip.back { trip.note += " -> focus: \(focusName(in: window))" }
+        return [trip] + rest
+    }
+
+    static func same(_ a: NSRect, _ b: NSRect) -> Bool {
+        let both = a.intersection(b)
+        guard !both.isNull, both.width > 0, both.height > 0 else { return false }
+        return both.width * both.height > 0.5 * max(1, min(a.width * a.height, b.width * b.height)) && max(a.width * a.height, b.width * b.height) < 6 * min(a.width * a.height, b.width * b.height) + 400
+    }
+    func focusName(in window: NSWindow) -> String {
+        guard let stop = stop(in: window, rest: nil, shots: false) else { return "" }
+        return nodes(in: window).filter { $0.interacts && Self.same($0.frame, stop.shown) }.min { $0.frame.width < $1.frame.width }?.spoken ?? "? \(stop.kind)"
+    }
+    static func texts(_ window: NSWindow) -> String {
+        var found: [String] = []
+        func visit(_ view: NSView) {
+            if let field = view as? NSTextField { found.append(field.stringValue) } else if let button = view as? NSButton { found.append("[\(button.title)]") }
+            view.subviews.forEach(visit)
+        }
+        window.contentView.map(visit)
+        return found.filter { !$0.isEmpty }.prefix(6).joined(separator: " ")
+    }
+    /// The harness never makes a window key: this one, still invisible, answers as if it were.
+    static func answersAsKey(_ window: NSWindow) {
+        let name = "KeyAudit_" + NSStringFromClass(object_getClass(window)!).replacingOccurrences(of: ".", with: "_")
+        if !NSStringFromClass(object_getClass(window)!).hasPrefix("KeyAudit_") {
+            var type: AnyClass? = NSClassFromString(name)
+            if type == nil, let made = objc_allocateClassPair(object_getClass(window), name, 0) {
+                let yes: @convention(block) (AnyObject) -> Bool = { _ in true }
+                class_addMethod(made, #selector(getter: NSWindow.isKeyWindow), imp_implementationWithBlock(yes), "B@:")
+                objc_registerClassPair(made); type = made
+            }
+            if let type { object_setClass(window, type) }
+        }
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+    }
 
     static func withFullKeyboard(_ body: () throws -> Void) throws {
         guard GoalongHeadlessSetKeyboardNavigation(true) else { throw XCTSkip("Keyboard navigation cannot be turned on for this process alone on this macOS") }
@@ -97,7 +238,7 @@ final class KeyAuditWindow: NSWindow {
 
     func close() { window.orderOut(nil); window.contentView = nil; window.close() }
 
-    func nodes() -> [Node] {
+    func nodes(in window: NSWindow? = nil) -> [Node] {
         var found: [Node] = [], seen = Set<ObjectIdentifier>()
         func visit(_ value: Any, _ depth: Int) {
             guard let object = value as? NSObject, found.count < 20_000, seen.insert(ObjectIdentifier(object)).inserted else { return }
@@ -106,7 +247,7 @@ final class KeyAuditWindow: NSWindow {
             if !node.role.isEmpty { found.append(node) }
             for child in children { visit(child, depth + 1) }
         }
-        visit(host, 0)
+        if let root = (window ?? self.window).contentView { visit(root, 0) }
         return found
     }
 
@@ -133,26 +274,28 @@ final class KeyAuditWindow: NSWindow {
     }
 
     /// Tab, or Shift-Tab, from no focus until the first stop comes back.
-    func walk(back: Bool = false, limit: Int = 400) -> [Stop] {
+    func walk(back: Bool = false, in window: NSWindow? = nil, shots: Bool = true, limit: Int = 400, until: (Stop) -> Bool = { _ in false }) -> [Stop] {
+        let window = window ?? self.window
         window.makeFirstResponder(nil)
         origins = [:]
         func remember(_ view: NSView) {
             if let clip = view as? NSClipView { origins[ObjectIdentifier(clip)] = clip.bounds.origin }
             view.subviews.forEach(remember)
         }
-        remember(host)
-        let rest = shot()
+        window.contentView.map(remember)
+        let rest = shots ? shot() : nil
         var stops: [Stop] = []
         for _ in 0..<limit {
-            key("\t", 48, back ? .shift : [])
-            guard let stop = stop(rest: rest) else { break }
+            key(back ? "\u{19}" : "\t", 48, back ? .shift : [], in: window)
+            guard let stop = stop(in: window, rest: rest, shots: shots) else { break }
             if let first = stops.first, first.frame == stop.frame, first.kind == stop.kind { break }
             stops.append(stop)
+            if until(stop) { break }
         }
         return stops
     }
 
-    private func stop(rest: NSBitmapImageRep?) -> Stop? {
+    private func stop(in window: NSWindow, rest: NSBitmapImageRep?, shots: Bool) -> Stop? {
         guard let responder = window.firstResponder, responder !== window else { return nil }
         guard let view = ((responder as? NSText)?.delegate as? NSView) ?? responder as? NSView else { return nil }
         var frame = window.convertToScreen(view.convert(view.bounds, to: nil))
@@ -173,17 +316,18 @@ final class KeyAuditWindow: NSWindow {
             }
             candidate.subviews.forEach(rings)
         }
-        rings(host)
-        if ring.isEmpty { ring = "pixels \(changed(rest, shot(), around: shown)) type \(view.focusRingType.rawValue)" }
-        return Stop(kind: String(describing: type(of: view)), frame: frame, ring: ring)
+        window.contentView.map(rings)
+        if ring.isEmpty, shots { ring = "pixels \(changed(rest, shot(), around: shown)) type \(view.focusRingType.rawValue)" }
+        return Stop(kind: String(describing: type(of: view)), frame: frame, shown: shown, ring: ring)
     }
 
-    func key(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) {
+    func key(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow? = nil) {
+        let window = window ?? self.window
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                                windowNumber: window.windowNumber, context: nil, characters: characters,
                                                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { continue }
-            window.sendEvent(event)
+            NSApp.sendEvent(event) // through the app: its local monitors answer too
         }
         GalleryRenderer.pump(0.008)
     }

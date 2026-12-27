@@ -261,13 +261,17 @@ struct CalendarWeek: View {
 
     private func dayBlocks(_ day: CalendarDay, x: CGFloat, column: CGFloat, firstHour: Int) -> some View {
         let lanes = CalendarLayout.lanes(day.blocks)
-        return ForEach(day.blocks) { block in
-            let lane = lanes[block.id] ?? .init(index: 0, count: 1)
-            let share = (column - 6) / CGFloat(lane.count), height = CalendarLayout.height(block.start, block.end)
-            CalendarBlockButton(calendar: calendar, block: block, height: height, column: column, focus: focus)
-                .frame(width: max(8, share - (lane.count > 1 ? 2 : 0)), height: height)
-                .offset(x: x + 3 + CGFloat(lane.index) * share, y: CalendarLayout.y(block.start, from: firstHour))
+        // One section per day: Tab reads a day to its end, then the next one.
+        return ZStack(alignment: .topLeading) {
+            ForEach(day.blocks) { block in
+                let lane = lanes[block.id] ?? .init(index: 0, count: 1)
+                let share = (column - 6) / CGFloat(lane.count), height = CalendarLayout.height(block.start, block.end)
+                CalendarBlockButton(calendar: calendar, block: block, height: height, column: column, focus: focus)
+                    .frame(width: max(8, share - (lane.count > 1 ? 2 : 0)), height: height)
+                    .offset(x: 3 + CGFloat(lane.index) * share, y: CalendarLayout.y(block.start, from: firstHour))
+            }
         }
+        .frame(width: column, alignment: .topLeading).frame(maxHeight: .infinity, alignment: .topLeading).focusSection().offset(x: x)
     }
 
     private func draftBlock(_ draft: CalendarDraft) -> some View {
@@ -492,7 +496,7 @@ struct CalendarMonth: View {
                 .accessibilityLabel("\(items.more) de plus le \(HomeDate.text(day.date, "d MMMM"))")
             }
         }
-        .padding(.top, 6).padding(.horizontal, 4).padding(.bottom, 10).frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(.top, 6).padding(.horizontal, 4).padding(.bottom, 10).frame(maxWidth: .infinity, alignment: .topLeading).focusSection()
     }
 
     private func item(_ block: CalendarBlock) -> some View {

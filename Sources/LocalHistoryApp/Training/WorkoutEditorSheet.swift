@@ -100,7 +100,7 @@ import SwiftUI
     private var fields: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                label("Nom")
+                label("Nom").accessibilityHidden(true)
                 TextField("Nom", text: $name, prompt: hint("Technique de boxe")).textFieldStyle(.plain).focused($nameFocused)
                     .onChange(of: name) { if $0.count > 60 { name = String($0.prefix(60)) } }
                     .modifier(TrainingFieldBox(error: isTaken)).accessibilityLabel("Nom").accessibilityIdentifier("workout-name")
@@ -144,7 +144,7 @@ import SwiftUI
 
     private func writing(_ title: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            label(title)
+            label(title).accessibilityHidden(true)
             TextField(title, text: $words, prompt: hint("5 min d’échauffement, 4 x 3 min de sac de frappe avec 1 min de repos, 3 x 12 pompes"), axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(3...8).lineSpacing(3).modifier(TrainingFieldBox(tall: true))
                 .onChange(of: words) { _ in reading = nil }.accessibilityLabel(title).accessibilityIdentifier("workout-words")

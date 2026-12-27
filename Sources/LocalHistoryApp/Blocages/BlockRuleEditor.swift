@@ -1160,7 +1160,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                 Text("\(pause.budgetMinutes) min").monospacedDigit()
             }
             .fixedSize()
-            .accessibilityIdentifier("block-rule-pause-budget")
+            .accessibilityLabel("Minutes de pause").accessibilityIdentifier("block-rule-pause-budget")
             GoalongMenuPicker("Période", selection: pauseBinding(\.period, fallback: .day),
                               options: PausePolicy.Period.allCases.filter { period in
                                   pauseAllows(pauseChange { $0.period = period })
@@ -1195,13 +1195,13 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                     Text(BlockingFormat.duration(minutes: minutes)).monospacedDigit()
                 }
                 .fixedSize()
-                .accessibilityIdentifier("block-rule-pause-wait")
+                .accessibilityLabel("Attente avant une pause").accessibilityIdentifier("block-rule-pause-wait")
             }
         }
         if stopLevel == .locked {
             Stepper(value: .constant(0), in: 0...0) { Text("Pauses en plus : 0").monospacedDigit() }
                 .fixedSize().disabled(true)
-                .accessibilityIdentifier("block-rule-pause-extra")
+                .accessibilityLabel("Pauses en plus").accessibilityIdentifier("block-rule-pause-extra")
             greyed(PausePolicy.lockedExtraReason, id: "pause-extra")
         } else {
             let extra = pause.extraPerPeriod ?? PausePolicy.extraRange.upperBound
@@ -1212,7 +1212,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                 Text("Pauses en plus : \(extra) par \(pause.period.title)").monospacedDigit()
             }
             .fixedSize()
-            .accessibilityIdentifier("block-rule-pause-extra")
+            .accessibilityLabel("Pauses en plus").accessibilityIdentifier("block-rule-pause-extra")
             help(PausePolicy.extraHelp(passwordName: chosenPasswordName))
         }
     }
