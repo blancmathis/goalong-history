@@ -57,13 +57,13 @@ extension GalleryCatalog {
                 model.sessionControls = FocusSessionControls.make(focus, gallery.blocking)
                 return AnyView(MenuBarPanelView(model: model))
             },
-            panel("pause-minuteur/concentration", width: 900, height: 1_000, clock: .injected) { ctx in
+            panel("pause-minuteur/concentration", width: 900, height: 1_400, clock: .injected) { ctx in
                 let focus = ctx.keep(try stopped().concentration!)
                 return AnyView(ConcentrationPageContent(controller: focus, now: GalleryClock.now, measures: [], draft: FocusComposerDraft()))
             },
             panel("pause-minuteur/regle-continue", width: BlockRuleEditor.sheetWidth, clock: .injected) { ctx in new(ctx); return AnyView(editor(stops: false)) },
             panel("pause-minuteur/regle-arrete", width: BlockRuleEditor.sheetWidth, clock: .injected) { ctx in new(ctx); return AnyView(editor(stops: true)) },
-            panel("pause-minuteur/regle-ancienne-interface", width: BlockRuleEditor.sheetWidth, clock: .injected) { _ in AnyView(editor(stops: true)) },
+            panel("pause-minuteur/regle-ancienne-interface", width: BlockRuleEditor.width, clock: .injected) { _ in AnyView(editor(stops: true)) },
         ]
     }
 }
