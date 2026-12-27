@@ -129,7 +129,7 @@ struct RoutinePlayerView: View {
             HStack(spacing: 8) {
                 BlocageField(label: "Une ligne", placeholder: "Une ligne", text: $line, size: 14, height: 42, radius: 8).onSubmit(keepLine).accessibilityIdentifier("routine-line")
                 Button("Garder", action: keepLine).buttonStyle(HomeSecondaryButtonStyle()).disabled(line.trimmingCharacters(in: .whitespaces).isEmpty)
-            }.padding(.top, 20).padding(.bottom, 8)
+            }.frame(maxWidth: 480).padding(.top, 20).padding(.bottom, 8)
             let kept = CheckinLinks.notes?(player.runDay.start()) ?? []
             RoutineScroll(cap: compact ? 120 : 220) {
                 VStack(spacing: 0) {
@@ -147,9 +147,8 @@ struct RoutinePlayerView: View {
                         HomeLine()
                     }
                 }
-            }
+            }.frame(maxWidth: 480)
         }
-        .frame(maxWidth: 480)
     }
     private func keepLine() { player.keep(line: line); line = "" }
 
