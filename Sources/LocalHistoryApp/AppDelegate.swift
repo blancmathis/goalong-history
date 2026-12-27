@@ -443,6 +443,7 @@ import AppleScreenTime
                 BraiseRuntime.shared.guardSink = { BlockingRuntime.shared.setRedScreenGuard(until: $0, lock: $1) }
                 BraiseRuntime.shared.start()
                 // T-c1: listens only when « Liaison téléphone » is on (off by default).
+                PhoneLinkRuntime.shared.recordingPaused = { [captureState] in captureState?.isManuallyPaused == true || GoalongGlobalPause.isPaused() }
                 PhoneLinkRuntime.shared.start()
                 KeyboardBacklightLimiter.shared.start()
                 BreatheRuntime.shared.start()

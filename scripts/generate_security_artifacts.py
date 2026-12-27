@@ -51,6 +51,18 @@ PHONE_LINK_LIST_EDITS = {
     "windows": "one-at-a-time-60-seconds-after-a-refusal-6-per-hour-shared-with-agents",
     "requestStorage": "memory-only-one-hour-own-device-only",
 }
+# T-mobile D1: the phone app's pages and actions; see docs/NETWORK.md « The phone app (v2) ». D2-D4 add their routes here.
+PHONE_LINK_V2 = {
+    "routes": ["GET /v2/now", "GET /v2/goals", "POST /v2/actions"],
+    "defaultForEveryDevice": "denied-until-allowed-on-the-mac-per-device",
+    "browsers": "refused",
+    "sharingSwitches": {"journal": True, "checkins": True, "health": False},
+    "actions": ["goal.action", "goal.value"],
+    "actionJournal": "local-0600-file-8-days-500-per-device-same-id-same-answer",
+    "passwordFromPhone": "refused",
+    "lockedBlocks": "never-weakened-never-lifted",
+    "neverSent": "window-titles-page-addresses-typed-or-read-text-passwords-file-paths",
+}
 # T-c1 H: the web page the link serves itself (no data, no token).
 PHONE_LINK_WEB_FILES = ["GET /", "GET /manifest.webmanifest", "GET /icon.svg", "GET /apple-touch-icon.png"]
 TRANSPORT_MARKERS = {
@@ -504,6 +516,7 @@ def capability_manifest(app: Path, edition: str, root: Path) -> dict[str, Any]:
                 "releases": "pause-5-or-15-min-or-stop-once-password-lists-only-same-tries-and-waits-as-block-screen",
                 "listEdits": PHONE_LINK_LIST_EDITS,
                 "passwords": PHONE_LINK_PASSWORDS,
+                "v2": PHONE_LINK_V2,
                 "outboundRequests": False,
             },
             "sitePairing": {"trigger": "native-confirmed-goalong-history-link", "path": "/api/goalong/v1/native/pairing/claim", "method": "POST", "codeLifetimeSeconds": 300, "singleUse": True, "redirects": "refused", "responseMaximumBytes": 8192, "tokenStorage": "user-owned-0600-file", "activityDataSent": False},

@@ -45,15 +45,20 @@ enum PhoneLinkErrorCode: String {
     case unauthorized, notPaired, badRequest, notFound, locked, wrongPassword, throttled, disabled, tooLarge
     /// The request waited more than 10 s on the Mac: nothing was applied, the phone may send it again.
     case timedOut
+    /// v2: the object changed on the Mac (its present state comes along); the hour asked is taken; the gesture waited
+    /// too long; to be done on the Mac; a module or a file of the Mac that cannot be written now.
+    case conflict, taken, expired, needsMac, off
 
     var status: Int {
         switch self {
         case .unauthorized, .notPaired: return 401
         case .badRequest: return 400
         case .notFound: return 404
-        case .locked, .wrongPassword: return 403
+        case .locked, .wrongPassword, .needsMac: return 403
+        case .conflict, .taken: return 409
+        case .expired: return 410
         case .throttled: return 429
-        case .disabled, .timedOut: return 503
+        case .disabled, .timedOut, .off: return 503
         case .tooLarge: return 413
         }
     }
@@ -94,11 +99,14 @@ struct PhoneLinkResponse: Equatable {
         switch status {
         case 200: return "OK"
         case 202: return "Accepted"
+        case 304: return "Not Modified"
         case 400: return "Bad Request"
         case 401: return "Unauthorized"
         case 403: return "Forbidden"
         case 404: return "Not Found"
         case 405: return "Method Not Allowed"
+        case 409: return "Conflict"
+        case 410: return "Gone"
         case 411: return "Length Required"
         case 413: return "Payload Too Large"
         case 429: return "Too Many Requests"
@@ -111,8 +119,11 @@ struct PhoneLinkResponse: Equatable {
     /// The bytes on the wire. `Connection: close`: the server ends the connection after each answer.
     func serialized() -> Data {
         var head = "HTTP/1.1 \(status) \(Self.reason(status))\r\n"
-        head += "Content-Type: \(contentType)\r\n"
-        head += "Content-Length: \(body.count)\r\n"
+        // A 304 has no body: its length would be the one of the answer the phone already holds.
+        if status != 304 {
+            head += "Content-Type: \(contentType)\r\n"
+            head += "Content-Length: \(body.count)\r\n"
+        }
         head += "Cache-Control: no-store\r\n"
         // Never read as another type, never embedded by a page of another origin. No CORS header, ever.
         head += "X-Content-Type-Options: nosniff\r\n"

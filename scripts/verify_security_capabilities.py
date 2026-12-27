@@ -192,6 +192,18 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
             "releaseCheck": "running-blocks-own-password-two-passwords-at-once-refused",
             "risk": "stolen-linked-phone-allows-offline-guessing",
         },
+        # T-mobile D1: a new route or action of the phone app is reviewed here too.
+        "v2": {
+            "routes": ["GET /v2/now", "GET /v2/goals", "POST /v2/actions"],
+            "defaultForEveryDevice": "denied-until-allowed-on-the-mac-per-device",
+            "browsers": "refused",
+            "sharingSwitches": {"journal": True, "checkins": True, "health": False},
+            "actions": ["goal.action", "goal.value"],
+            "actionJournal": "local-0600-file-8-days-500-per-device-same-id-same-answer",
+            "passwordFromPhone": "refused",
+            "lockedBlocks": "never-weakened-never-lifted",
+            "neverSent": "window-titles-page-addresses-typed-or-read-text-passwords-file-paths",
+        },
         "outboundRequests": False,
     }
     if value.get("network", {}).get("phoneLink") != expected_phone_link:

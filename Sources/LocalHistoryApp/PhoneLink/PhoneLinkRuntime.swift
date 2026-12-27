@@ -64,6 +64,9 @@ import LocalHistoryQueryCLI
     private var wifiServer: PhoneLinkServer?
     private var wifiState: PhoneLinkServer.State?
 
+    /// v2: the member paused the recording (set by the app, which holds that state).
+    var recordingPaused: (@MainActor () -> Bool)?
+
     let port: UInt16
     let httpsPort: UInt16
     private let tailscaleServe: PhoneLinkTailscaleServe
@@ -211,6 +214,11 @@ import LocalHistoryQueryCLI
     /// saved yet, and the write is tried again every 30 s and when Goalong quits.
     func remove(_ id: String) {
         service.removeDevice(id)
+        retryUnsavedRemoval()
+    }
+    /// « Autoriser l’app complète » and its switches (v2); nil = stop sharing. The screen comes with lot D5.
+    func setSharing(_ sharing: PhoneLinkSharing?, for id: String) {
+        service.setSharing(sharing, for: id)
         retryUnsavedRemoval()
     }
     /// Also after a phone removed itself (`POST /v1/unpair`).

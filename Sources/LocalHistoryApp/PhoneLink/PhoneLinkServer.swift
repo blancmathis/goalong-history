@@ -142,10 +142,11 @@ final class PhoneLinkServer: @unchecked Sendable {
         guard request.headers["host"] == plain || viaHTTPS else {
             return .error(.badRequest, "En-tête Host inattendu : utilisez l’adresse et le port du QR code.")
         }
-        if wifi, !request.path.hasPrefix("/v1/") {
+        let isAPI = request.path.hasPrefix("/v1/") || request.path.hasPrefix("/v2/")
+        if wifi, !isAPI {
             return .error(.notFound, "Page web par Tailscale seulement.")
         }
-        if request.path.hasPrefix("/v1/"), let site = request.headers["sec-fetch-site"], site != "same-origin" {
+        if isAPI, let site = request.headers["sec-fetch-site"], site != "same-origin" {
             return .error(.badRequest, "Requête venue d’une autre page web : refusée.")
         }
         if request.method == "POST" {

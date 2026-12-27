@@ -65,6 +65,8 @@ struct PhoneLinkPairingCode: Equatable {
     var code: String
     var expires: Date
     var failures = 0
+    /// What the member allowed on the screen that shows the code (v2); nil = nothing yet.
+    var sharing: PhoneLinkSharing?
     var display: String { PhoneLinkSecrets.displayCode(code) }
 }
 
@@ -79,6 +81,8 @@ struct PhoneLinkDevice: Codable, Equatable, Identifiable {
     var tokenHash: String
     var pairedAt: Date
     var lastSeen: Date?
+    /// v2: absent = nothing beyond the v1 leaves for this device.
+    var sharing: PhoneLinkSharing?
 }
 
 struct PhoneLinkState: Codable, Equatable {
@@ -116,7 +120,11 @@ struct PhoneLinkStore {
         return value
     }
 
-    func save(_ state: PhoneLinkState) throws {
+    func save(_ state: PhoneLinkState) throws { try Self.write(Self.encoder.encode(state), to: file) }
+
+    /// Folder 0700, file 0600, temporary file then rename. Also for `actions.json` (v2).
+    static func write(_ data: Data, to file: URL) throws {
+        let directory = file.deletingLastPathComponent()
         var info = stat()
         if lstat(directory.path, &info) != 0 {
             guard mkdir(directory.path, 0o700) == 0 || errno == EEXIST, lstat(directory.path, &info) == 0 else {
@@ -126,8 +134,7 @@ struct PhoneLinkStore {
         guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid() else {
             throw PhoneLinkStoreError.unavailable("Le dossier de la liaison n’est pas un dossier à vous.")
         }
-        let data = try Self.encoder.encode(state)
-        let temporary = directory.appendingPathComponent(".devices-\(UUID().uuidString).tmp")
+        let temporary = directory.appendingPathComponent(".\(file.deletingPathExtension().lastPathComponent)-\(UUID().uuidString).tmp")
         let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw PhoneLinkStoreError.unavailable("Écriture impossible.") }
         var written = false

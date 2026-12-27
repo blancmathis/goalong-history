@@ -25,6 +25,10 @@ import LocalHistoryQueryCLI
             guard GoalongModuleStore.shared.isEnabled(.concentration), let controller = ConcentrationRuntime.shared.controller else { return nil }
             return try controller.plan(on: day)
         }
+        // v2 (T-mobile D1).
+        var goals: @MainActor () -> GoalsCenter = { GoalsCenter.current }
+        var now = PhoneLinkNowSources()
+        var pages: @MainActor (Environment) -> [any PhoneLinkV2Page] = PhoneLinkV2.standardPages
     }
 
     private(set) var state: PhoneLinkState
@@ -52,6 +56,8 @@ import LocalHistoryQueryCLI
     private let usageWriter = PhoneLinkUsageWriter()
     /// T-c1 M: list changes asked from a phone and accepted on the Mac.
     let changes = PhoneLinkChangeRequests()
+    /// The routes `/v2/`, made at their first use.
+    private(set) lazy var v2 = PhoneLinkV2(environment: environment, journal: store?.directory.appendingPathComponent("actions.json"))
 
     init(environment: Environment = Environment(), store: PhoneLinkStore? = .standard) {
         self.environment = environment
@@ -70,10 +76,11 @@ import LocalHistoryQueryCLI
     // MARK: Pairing (Mac side)
 
     /// « Relier un téléphone »: a new single-use code for 10 min. Replaces any code still shown.
+    /// `sharing`: what the screen of this code says will leave (v2). Nil: the phone gets nothing of the v2 before a click.
     @discardableResult
-    func startPairing() -> PhoneLinkPairingCode? {
+    func startPairing(sharing: PhoneLinkSharing? = nil) -> PhoneLinkPairingCode? {
         guard let code = PhoneLinkSecrets.newCode() else { return nil }
-        pairing = PhoneLinkPairingCode(code: code, expires: environment.wallClock().addingTimeInterval(PhoneLinkPairingCode.lifetime))
+        pairing = PhoneLinkPairingCode(code: code, expires: environment.wallClock().addingTimeInterval(PhoneLinkPairingCode.lifetime), sharing: sharing)
         onChange?()
         return pairing
     }
@@ -101,10 +108,33 @@ import LocalHistoryQueryCLI
         lastSavedSeen[id] = nil
         wrongPasswords[id] = nil
         changes.forget(deviceID: id)
+        v2.actions.forget(deviceID: id)
         let saved = save(state)
         if !saved { unsavedRemoval = true }
         onChange?()
         return saved ? .removed : .notSaved
+    }
+
+    /// « Autoriser l’app complète », its switches, or nil to stop sharing (v2). Effective at once. False: not on disk; more
+    /// rights are then not given, fewer rights hold anyway and are written again later (`retrySave`).
+    @discardableResult
+    func setSharing(_ sharing: PhoneLinkSharing?, for id: String) -> Bool {
+        guard let index = state.devices.firstIndex(where: { $0.id == id }), sharing == nil || state.devices[index].speaksV2 else { return false }
+        let old = state.devices[index].sharing
+        var next = state
+        next.devices[index].sharing = sharing
+        let saved = save(next)
+        if !saved {
+            // Only what both allow.
+            next.devices[index].sharing = old.flatMap { old in
+                sharing.map { PhoneLinkSharing(allowedAt: old.allowedAt, journal: old.journal && $0.journal,
+                                               checkins: old.checkins && $0.checkins, health: old.health && $0.health) }
+            }
+            if next != state { unsavedRemoval = true }
+        }
+        state = next
+        onChange?()
+        return saved
     }
 
     /// Writes again a removal that did not reach the disk. True when nothing is left to write.
@@ -157,6 +187,11 @@ import LocalHistoryQueryCLI
         }
         guard let device = authenticate(request) else {
             return .error(.unauthorized, "Téléphone non relié, ou retiré sur le Mac : reliez-le de nouveau.")
+        }
+        if request.path.hasPrefix("/v2/") {
+            return await v2.answer(request, device: device) { [weak self] in
+                self?.state.devices.first { $0.id == device.id && $0.tokenHash == device.tokenHash }
+            }
         }
         switch (request.method, request.path) {
         case ("GET", "/v1/status"): return status(device)
@@ -211,7 +246,8 @@ import LocalHistoryQueryCLI
         guard let token = PhoneLinkSecrets.newToken() else { return .error(.disabled, "Le Mac n’a pas pu créer de jeton. Réessayez.") }
         let now = environment.wallClock()
         let device = PhoneLinkDevice(id: id, name: name, platform: platform, appVersion: appVersion,
-                                     tokenHash: PhoneLinkSecrets.tokenHash(token), pairedAt: now, lastSeen: now)
+                                     tokenHash: PhoneLinkSecrets.tokenHash(token), pairedAt: now, lastSeen: now,
+                                     sharing: platform == "web" ? nil : pairing.sharing)
         var next = state
         next.devices.removeAll { $0.id == id }   // the same phone linked again: its old token stops working
         next.devices.append(device)
@@ -226,7 +262,8 @@ import LocalHistoryQueryCLI
         wrongPasswords[id] = nil
         onChange?()
         return .json(["deviceToken": token, "macId": state.macId, "macName": environment.macName(),
-                      "goalongVersion": environment.goalongVersion, "linkVersion": Self.linkVersion])
+                      "goalongVersion": environment.goalongVersion, "linkVersion": Self.linkVersion]
+            .merging(v2.versions(platform: platform)) { old, _ in old })
     }
 
     /// « Retirer la liaison » on the phone: the device removes itself, and only itself. Same effect as « Retirer » on
@@ -262,7 +299,7 @@ import LocalHistoryQueryCLI
             "macName": environment.macName(), "goalongVersion": environment.goalongVersion, "linkVersion": Self.linkVersion,
             "now": iso(environment.wallClock()), "timeZone": zone.identifier,
             "device": ["id": device.id, "name": device.name, "lastSeen": device.lastSeen.map(iso) ?? NSNull()] as [String: Any],
-        ])
+        ].merging(v2.versions(platform: device.platform)) { old, _ in old })
     }
 
     private func today(_ request: PhoneLinkRequest) -> PhoneLinkResponse {

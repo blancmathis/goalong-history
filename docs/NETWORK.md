@@ -269,6 +269,30 @@ becomes the `block-list put` an agent would send and takes the path of `goalong 
   `POST /v1/requests/<id>/cancel` closes it. Requests are kept in memory only, for the phone that made
   them, one hour after their end; removing the phone closes its open request.
 
+The phone app (v2, T-mobile D1). Same listeners, port, token, `Host` check and limits as above. The phone reads
+pages the Mac has computed and sends one gesture at a time. Every answer is `{v, asOf, day, timeZone, state, data}`
+with an `ETag`; an unchanged page is a 304 without a body.
+- **Nothing leaves before a click on the Mac.** Each linked device has its own rights, kept beside its token hash in
+  `PhoneLink/devices.json`. A device without them (every device linked before this lot, and every new one until the
+  pairing screen shows what leaves) reads `state: "denied"` with `data: null`, and its actions are refused (403).
+  Switches per device: journal and answers with the app, health off at first. A right withdrawn while a page is
+  being computed holds: the answer is `denied`.
+- A device linked as a browser (`platform: "web"`) is refused on every `/v2/` route (403).
+- `GET /v2/now`: the print of each page, the running session (words typed as its intent, start, end, phase, list
+  names), the running blocks (list names, stop level, end), Otto's question as a code with the title it is about,
+  the questions due (morning, evening), and whether the recording is paused. Otto's notes and the questions follow
+  the « answers and notes » switch.
+- `GET /v2/goals`: the goals (title, « done when », date, measure, values, state, actions) and the lists with a daily
+  time (name, time used, limit).
+- `POST /v2/actions`: `goal.value` (a value on a day) and `goal.action` (add or tick an action). Never sent and never
+  accepted here: a password (a `password` field anywhere is refused, 400). No action lifts, pauses or shortens a
+  block; a test tries every action served while a « Verrouillé » list blocks.
+- Each gesture is done once. `PhoneLink/actions.json` (0600, on the Mac only) keeps, for 8 days and 500 gestures a
+  device, the gesture's id, the SHA-256 of its body and the answer given; it goes when the device is removed.
+- Never sent by the v2: window titles, page addresses, typed or read text, captures, AI conversations, file paths,
+  passwords, keys and proofs.
+- `GET /v1/status` and `POST /v1/pair` name what the Mac serves (`apiVersions`, `capabilities`); nothing personal.
+
 Local Wi-Fi (T-c1 P). For a phone without Tailscale. Off by default; the switch « Par le Wi-Fi (sans
 Tailscale) » appears once the link is on, and acts only while it is on. A second listener then binds the
 exact private address (RFC 1918: 10/8, 172.16/12, 192.168/16) of the first `en` interface that has one,
