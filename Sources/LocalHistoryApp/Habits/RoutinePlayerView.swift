@@ -59,15 +59,15 @@ struct RoutinePlayerView: View {
         }
     }
     private func bar(_ index: Int) -> Color {
-        if index < player.results.count { return player.results[index].by == nil ? HomeTheme.rest : HomeTheme.lime }
-        return index == player.results.count ? HomeTheme.ink : HomeTheme.track
+        if index < player.results.count { return player.results[index].by == nil ? HomeTheme.lineMark : HomeTheme.lime }
+        return index == player.results.count ? HomeTheme.ink : HomeTheme.rest
     }
 
     // MARK: Middle
 
     private func title(_ text: String, _ under: String? = nil) -> some View {
         VStack(spacing: 10) {
-            Text(text).homeText(compact ? 21 : 26, .semibold, tracking: -0.6, HomeTheme.strong).multilineTextAlignment(.center)
+            Text(text).homeText(compact ? 21 : 26, .semibold, tracking: -0.3, HomeTheme.strong).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader).accessibilityIdentifier("routine-step")
             if let under { Text(under).homeText(13, HomeTheme.soft).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
         }
@@ -92,7 +92,7 @@ struct RoutinePlayerView: View {
     }
 
     private func own(_ step: Routine.Step) -> some View {
-        let side: CGFloat = compact ? 178 : 210
+        let side: CGFloat = compact ? 170 : 196
         return VStack(spacing: 0) {
             if player.left > 0 {
                 ZStack {
@@ -225,7 +225,7 @@ struct RoutinePlayerView: View {
     // MARK: Foot
 
     private var foot: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 22) {
             main
             if player.step?.kind == .own, player.left == 0 { quiet("+ 1 min", player.addMinute) }
             if let run = player.questions { quiet(run.questions.count > 1 ? "Passer celle-ci" : "Passer") { player.answer { $0.skip() } } } else { quiet("Passer", player.skip) }

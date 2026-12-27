@@ -187,6 +187,24 @@ import XCTest
         XCTAssertEqual(checkin.book.first(for: friday + 1), "Écrire l’intro")
     }
 
+    /// Over the whole window; closed from the menu bar, it leaves the window too.
+    func testTheStageShowsOneMomentAndLeavesWithIt() {
+        let center = center(), player = player(center, checkin()), value = routine("Matin", 420), stage = MomentStage()
+        center.save(value)
+        RoutinesCenter.gallery = center; RoutinePlayer.gallery = player
+        defer { RoutinesCenter.gallery = nil; RoutinePlayer.gallery = nil }
+        let layer = MomentLayer.make(stage)
+        XCTAssertTrue(layer.isHidden, "hidden, it takes no click")
+        stage.play(UUID(), go: { _, _ in }); XCTAssertNil(stage.moment, "a routine that is gone opens nothing")
+        stage.play(value.id, go: { _, _ in })
+        XCTAssertEqual(stage.moment, .routine(value.id)); XCTAssertFalse(layer.isHidden)
+        player.done(); player.close()
+        XCTAssertNil(stage.moment); XCTAssertTrue(layer.isHidden); XCTAssertEqual(center.rules.next?.isLive, true)
+        stage.play(value.id, go: { _, _ in }); XCTAssertEqual(player.step?.name, "B")
+        stage.close(); XCTAssertNil(player.routine); XCTAssertNotNil(center.book.place)
+        stage.ask(.evening, go: { _, _ in }); XCTAssertFalse(layer.isHidden); stage.close(); XCTAssertTrue(layer.isHidden)
+    }
+
     // MARK: Elsewhere
 
     func testTheCalendarShowsTheRoutinesFromTodayOn() throws {

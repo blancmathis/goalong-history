@@ -63,7 +63,7 @@ struct CheckinPage: View {
             }
             .padding(.bottom, 30).accessibilityHidden(true)
         }
-        Text(question.title).homeText(27, .semibold, tracking: -0.8, HomeTheme.strong).fixedSize(horizontal: false, vertical: true)
+        Text(question.title).homeText(27, .semibold, tracking: -0.3, HomeTheme.strong).fixedSize(horizontal: false, vertical: true)
             .padding(.bottom, 24).accessibilityAddTraits(.isHeader)
         CheckinAnswerView(run: $run, onSubmit: next)
         if let why = question.why {
@@ -110,7 +110,7 @@ struct CheckinPage: View {
 
     @ViewBuilder private var ending: some View {
         HomeOtto(width: 52).foregroundStyle(HomeTheme.ink).frame(height: 32)
-        Text(Self.ending(run)).homeText(27, .semibold, tracking: -0.8, HomeTheme.strong).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+        Text(Self.ending(run)).homeText(27, .semibold, tracking: -0.3, HomeTheme.strong).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             .padding(.top, 24).accessibilityAddTraits(.isHeader)
         HomeLine().padding(.top, 30)
         HStack(spacing: 14) {

@@ -92,6 +92,7 @@ extension GalleryCatalog {
             sheet("fiche") { .edit($0.routines[0]) }, sheet("fiche-nouvelle") { _ in .new },
             sheet("fiche-etape") { .step($0.routines[0].id, $0.routines[0].steps[2]) }, sheet("fiche-ajouter") { .addStep($0.routines[1].id) },
             questions("questions-matin", .morning, themes: GalleryTheme.withContrast), questions("questions-matin-900", .morning, width: 900),
+            questions("questions-soir-debut", .evening),
             questions("questions-soir", .evening) { $0.give(.scale(3)); $0.next() },
             questions("questions-texte", .evening) { $0.skip(); $0.skip(); $0.skip(); $0.give(.text("Relire le contrat")) },
             play("joue-matin", .morning, 0, left: 48, themes: GalleryTheme.withContrast), play("joue-matin-900", .morning, 0, left: 48, width: 900, height: 700),
