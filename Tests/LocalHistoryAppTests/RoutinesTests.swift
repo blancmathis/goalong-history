@@ -83,6 +83,22 @@ import XCTest
         center.undo?.restore()
         XCTAssertEqual(self.center().routines, [value]); XCTAssertEqual(self.center().book.runs(value.id).count, 1)
     }
+    func testTheSheetLeftForBlocageComesBackOnceWithWhatWasTyped() {
+        let center = center(); _ = center.add(.morning, training: false)
+        let saved = center.routines[0]
+        XCTAssertNil(center.takeParked())
+        var draft = saved; draft.name = "Matin calme"; draft.minute = 400
+        let parked = ParkedRoutine(isNew: false, first: saved, draft: draft, notifies: false)
+        center.parked = parked
+        XCTAssertEqual(center.routines, [saved]); XCTAssertEqual(self.center().routines, [saved], "nothing is written before its button")
+        XCTAssertEqual(center.takeParked(), parked); XCTAssertNil(center.takeParked(), "once")
+        let blank = Routine(name: "", minute: 1_110, days: Habit.everyDay, steps: [], created: friday)
+        center.parked = ParkedRoutine(isNew: true, first: blank, draft: blank, notifies: true)
+        XCTAssertEqual(center.takeParked()?.draft, blank, "a new one too, even empty")
+        center.parked = parked; center.delete(saved.id)
+        XCTAssertNil(center.takeParked(), "deleted meanwhile, it does not come back by itself")
+        XCTAssertEqual(RoutineSheet.resume(parked).id, "resume-\(saved.id)")
+    }
     func testAStepIsAddedMovedAndPutBack() {
         let center = center(); _ = center.add(.evening, training: false)
         let id = center.routines[0].id, step = Routine.Step(name: "Lire", seconds: 900)

@@ -60,6 +60,7 @@ import Foundation
         }
         var source = old
         source.agenda?.slots.removeAll { $0.id == id }
+        takeOut(id, of: &source)
         takeBack(from: gone, in: &source)
         return try move(slot, from: (old, source), to: target, reason: "Bloc déplacé dans Calendrier")
     }
@@ -70,6 +71,7 @@ import Foundation
         guard slot.state != .active else { throw Failure.running }
         var next = old
         next.agenda?.slots.removeAll { $0.id == id }
+        takeOut(id, of: &next)
         takeBack(from: slot, in: &next)
         return try save([(old, next)], reason: "Bloc retiré dans Calendrier")
     }
@@ -110,8 +112,17 @@ import Foundation
     private func append(_ slot: FocusAgendaSlot, to plan: inout FocusPlan, makingRoom: Bool = true) throws {
         var agenda = plan.agenda ?? FocusAgenda(timeZoneID: timeZoneID)
         agenda.slots.append(slot)
+        if let removed = agenda.removed?.filter({ $0 != slot.id }) { agenda.removed = removed.isEmpty ? nil : removed }
         if makingRoom { try CalendarTypicalDay.makeRoom(in: &agenda, for: slot.id, template: template, hasBegun: hasBegun(plan)) }
         plan.agenda = sorted(agenda)
+    }
+    /// A slot of the repeated day taken out by hand: this day remembers it, so that no block gives it back.
+    private func takeOut(_ id: UUID, of plan: inout FocusPlan) {
+        let repeated = Set(template.map(\.id))
+        guard repeated.contains(id), var agenda = plan.agenda else { return }
+        let before = agenda.removed ?? []
+        agenda.removed = before.filter { $0 != id && repeated.contains($0) } + [id]
+        plan.agenda = agenda
     }
     private func takeBack(from gone: FocusAgendaSlot, in plan: inout FocusPlan) {
         guard var agenda = plan.agenda else { return }

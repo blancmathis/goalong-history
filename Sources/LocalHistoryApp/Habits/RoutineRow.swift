@@ -5,12 +5,15 @@ import SwiftUI
 /// What a click on the page opens over it.
 enum RoutineSheet: Identifiable {
     case new, edit(Routine), step(UUID, Routine.Step), addStep(UUID)
+    /// Back from « Blocage ».
+    case resume(ParkedRoutine)
     var id: String {
         switch self {
         case .new: return "new"
         case .edit(let routine): return "edit-\(routine.id)"
         case .step(_, let step): return "step-\(step.id)"
         case .addStep(let id): return "add-\(id)"
+        case .resume(let parked): return "resume-\(parked.draft.id)"
         }
     }
 }

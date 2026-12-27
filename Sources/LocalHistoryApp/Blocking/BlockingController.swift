@@ -769,7 +769,8 @@ import LocalHistoryQueryCLI
 
     /// What `applyPlan` would write, checked without a password tried nor anything written. `keys`: the passwords its
     /// caller found the plan needs (nil = none). The caller checked each change by itself (`BlockListPlan.review`).
-    func checkPlan(puts: [BlockList], deletes: [UUID], keys: Set<UUID?>?) throws -> [BlockList] {
+    /// `passed`: the stops the member passed in the app (`deleteRule`), in place of a password alone.
+    func checkPlan(puts: [BlockList], deletes: [UUID], keys: Set<UUID?>?, passed: RuleStopGrant? = nil) throws -> [BlockList] {
         guard !storeFailed else { throw PlanRefusal.storage }
         // The password stands for a list's stop only when « Mot de passe » is its one protection (T-c1 R).
         func passwordAlone(_ list: BlockList) -> Bool { !list.program.ranges.contains { $0.effectiveLock == .typing } }
@@ -779,7 +780,7 @@ import LocalHistoryQueryCLI
             }
         }
         for id in deletes {
-            guard let need = deletionStop(id) else { continue }
+            guard let need = deletionStop(id), passed?.covers(need, keys: deletionKeys(id)) != true else { continue }
             guard need == .password, list(id).map(passwordAlone) == true else { throw PlanRefusal.list(id, reason: RuleStopGrant.keptText) }
         }
         var candidate = document
@@ -801,14 +802,14 @@ import LocalHistoryQueryCLI
     /// (a wrong one is one counted try, and nothing else), then every list again under that password's own grant.
     /// A right password writes nothing by itself: `blocking.json` is written once, with the whole plan. After any
     /// failure the document is the one from before. No dialog is ever opened from here.
-    func applyPlan(puts: [BlockList], deletes: [UUID], keys: Set<UUID?>?, password: String?) throws {
+    func applyPlan(puts: [BlockList], deletes: [UUID], keys: Set<UUID?>?, password: String?, passed: RuleStopGrant? = nil) throws {
         guard admitEdit() else { throw PlanRefusal.storage }
-        let prepared = try checkPlan(puts: puts, deletes: deletes, keys: keys)
+        let prepared = try checkPlan(puts: puts, deletes: deletes, keys: keys, passed: passed)
         let before = document, allowances = frictionAllowances
         var answer = BlockingPasswordResult.ok
-        let grant = RuleStopGrant(verifyPassword: { answer = self.verifyPassword($0, commitsMatch: false); return answer },
-                                  verifyProfile: { answer = self.verifyPassword($0, profile: $1, commitsMatch: false); return answer })
-        defer { grant.revoke() }
+        let grant = passed ?? RuleStopGrant(verifyPassword: { answer = self.verifyPassword($0, commitsMatch: false); return answer },
+                                            verifyProfile: { answer = self.verifyPassword($0, profile: $1, commitsMatch: false); return answer })
+        defer { if passed == nil { grant.revoke() } }
         if let keys {
             guard keys.count == 1, let key = keys.first, let password else { throw PlanRefusal.password(.refused(reason: RuleStopGrant.needText(.password))) }
             guard grant.pass(.password, proof: .password(password), key: key) == nil else { throw PlanRefusal.password(answer) }
@@ -828,10 +829,11 @@ import LocalHistoryQueryCLI
                   !document.sessions.contains(where: { $0.start > now && $0.lock != .free && $0.listIDs.contains(id) }) else {
                 throw undo(.list(id, reason: RuleStopGrant.keptText))
             }
-            // The list's own running « Mot de passe » windows end first, as `endBlock` does with this password.
+            // The list's own running « Mot de passe » windows end first, as `endBlock` does with this password. A stop
+            // passed in the app never ends one: `delete` refuses a list that blocks now.
             let ranges = Set(list.program.ranges.map(\.id))
             for block in activeBlocks where block.lock != .free && block.listIDs.contains(id) {
-                guard block.lock == .password, block.listIDs == [id], case .program(let range) = block.origin, ranges.contains(range),
+                guard passed == nil, block.lock == .password, block.listIDs == [id], case .program(let range) = block.origin, ranges.contains(range),
                       grant.covers(.password, keys: [block.passwordProfileID]) else { throw undo(.list(id, reason: RuleStopGrant.keptText)) }
                 document.programSkips = document.programSkips ?? [:]
                 document.programSkips?[block.id] = block.end
@@ -966,11 +968,7 @@ import LocalHistoryQueryCLI
 
     func delete(_ id: UUID) {
         guard admitEdit() else { return }
-        if isStricterOnly(id) { error = "Une liste verrouillée ne peut pas être supprimée."; return }
-        if focusSessionUsesList(id) { error = tu("La séance de concentration en cours bloque cette liste. Arrêtez la séance pour la supprimer."); return }
-        if document.sessions.contains(where: { $0.start > clock() && $0.lock != .free && $0.listIDs.contains(id) }) {
-            error = tu("Annulez d’abord le blocage programmé avec son défi ou son mot de passe."); return
-        }
+        if let refusal = deletionRefusal(id) { error = refusal; return }
         // P3 (T-059): deleting a protected list goes through the strongest stop of its ranges.
         if let need = deletionStop(id) {
             let keys = deletionKeys(id)
@@ -981,6 +979,52 @@ import LocalHistoryQueryCLI
             return
         }
         removeList(id)
+    }
+
+    /// What keeps a list whatever stop is passed. Nil: only its own stop is left (`deletionStop`).
+    private func deletionRefusal(_ id: UUID) -> String? {
+        if isStricterOnly(id) { return "Une liste verrouillée ne peut pas être supprimée." }
+        if focusSessionUsesList(id) { return tu("La séance de concentration en cours bloque cette liste. Arrêtez la séance pour la supprimer.") }
+        if document.sessions.contains(where: { $0.start > clock() && $0.lock != .free && $0.listIDs.contains(id) }) {
+            return tu("Annulez d’abord le blocage programmé avec son défi ou son mot de passe.")
+        }
+        return nil
+    }
+
+    // MARK: A rule with several limits (T-portage K1)
+
+    /// The lists of one rule, `id` first. Alone when nothing joins it.
+    func ruleLists(_ id: UUID) -> [BlockList] {
+        guard let own = list(id) else { return [] }
+        return [own] + (own.group == nil ? [] : lists.filter { $0.id != id && $0.group == own.group })
+    }
+
+    /// Deletes every list of the rule, or none. Each list is kept by what keeps it alone: the same refusals, said before
+    /// anything is asked, and its own stop. The weakest stop comes first, so that a password never stands for a text to retype.
+    @discardableResult func deleteRule(of id: UUID) -> Bool {
+        guard admitEdit() else { return false }
+        func refusal() -> String? {
+            ruleLists(id).lazy.compactMap { list in
+                (self.deletionRefusal(list.id) ?? (self.deletionStop(list.id) == .locked ? RuleStopGrant.needText(.locked) : nil))
+                    .map { "« \(list.name) » : \($0)" }
+            }.first
+        }
+        if let refusal = refusal() { error = refusal; return false }
+        var asked = false
+        defer { if asked { stopGrant.revoke() } }
+        let stops = ruleLists(id).compactMap { list in deletionStop(list.id).map { (need: $0, keys: deletionKeys(list.id)) } }
+        for stop in stops.sorted(by: { $0.need.strength < $1.need.strength }) {
+            let keys = stop.keys.isEmpty ? [nil] : stop.keys
+            guard !stopGrant.covers(stop.need, keys: keys) else { continue }
+            asked = true
+            guard askIfNeeded(stop.need, keys: keys) else { error = RuleStopGrant.needText(stop.need); return false }
+        }
+        // Time went by while it was asked: a block may have started.
+        if let refusal = refusal() { error = refusal; return false }
+        do { try applyPlan(puts: [], deletes: ruleLists(id).map(\.id), keys: nil, password: nil, passed: stopGrant) }
+        catch PlanRefusal.list(let kept, let reason) { error = "« \(list(kept)?.name ?? "") » : \(reason)"; return false }
+        catch { if self.error == nil { self.error = "Le fichier de blocage est indisponible." }; return false }
+        return true
     }
 
     private func removeList(_ id: UUID) {

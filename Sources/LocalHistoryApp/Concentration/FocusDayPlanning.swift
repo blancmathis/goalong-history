@@ -165,12 +165,14 @@ struct FocusAgenda: Codable, Equatable {
     var guided = false
     var autoAdjust = true
     var slots: [FocusAgendaSlot] = []
+    /// The slots of the repeated day the person took out of this day: they do not take their time back.
+    var removed: [UUID]?
     static let maximumSlots = 64
     var valid: Bool {
         TimeZone(identifier: timeZoneID) != nil
             && (0..<1440).contains(startMinute) && (1...1440).contains(endMinute) && startMinute < endMinute
             && (0...60).contains(bufferMinutes) && (1...32).contains(reminderLimit)
-            && slots.count <= Self.maximumSlots && Set(slots.map(\.id)).count == slots.count
+            && slots.count <= Self.maximumSlots && (removed?.count ?? 0) <= Self.maximumSlots && Set(slots.map(\.id)).count == slots.count
             && slots.allSatisfy(\.valid)
             && slots.filter { $0.state == .active }.count <= 1
     }
@@ -179,6 +181,7 @@ struct FocusAgenda: Codable, Equatable {
     /// The dated plan keeps its real states; the repeated template must satisfy `validTemplate`.
     var repeatableTemplate: FocusAgenda {
         var copy = self
+        copy.removed = nil
         copy.slots = slots.filter { $0.itemID == nil }.map { slot in
             var anchor = slot; anchor.state = .planned; return anchor
         }
@@ -193,7 +196,7 @@ struct FocusAgenda: Codable, Equatable {
                 && FocusDayPlanner.date(day: day, minute: slot.endMinute, timeZoneID: timeZoneID) != nil
         }
     }
-    enum CodingKeys: String, CodingKey { case timeZoneID, startMinute, endMinute, bufferMinutes, reminderLimit, guided, autoAdjust, slots }
+    enum CodingKeys: String, CodingKey { case timeZoneID, startMinute, endMinute, bufferMinutes, reminderLimit, guided, autoAdjust, slots, removed }
     init(timeZoneID: String, startMinute: Int = 0, endMinute: Int = 1440,
          bufferMinutes: Int = 10, reminderLimit: Int = 8, guided: Bool = false, autoAdjust: Bool = true, slots: [FocusAgendaSlot] = []) {
         self.timeZoneID = timeZoneID; self.startMinute = startMinute; self.endMinute = endMinute
@@ -210,6 +213,7 @@ struct FocusAgenda: Codable, Equatable {
         guided = try c.decodeIfPresent(Bool.self, forKey: .guided) ?? false
         autoAdjust = try c.decodeIfPresent(Bool.self, forKey: .autoAdjust) ?? true
         slots = try c.decodeIfPresent([FocusAgendaSlot].self, forKey: .slots) ?? []
+        removed = try c.decodeIfPresent([UUID].self, forKey: .removed)
     }
 }
 

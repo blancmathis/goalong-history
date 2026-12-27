@@ -12,6 +12,7 @@ struct RoutineSheetView: View {
         switch sheet {
         case .new: RoutineEditor(routine: nil, center: center, onClose: onClose)
         case .edit(let routine): RoutineEditor(routine: routine, center: center, onClose: onClose)
+        case .resume(let parked): RoutineEditor(routine: parked.isNew ? nil : center.rules.routine(parked.draft.id), parked: parked, center: center, onClose: onClose)
         case .step(let id, let step): RoutineStepEditor(routineID: id, step: step, center: center, onClose: onClose)
         case .addStep(let id): RoutineStepAdder(routineID: id, center: center, onClose: onClose)
         }
@@ -64,13 +65,14 @@ struct RoutineEditor: View {
     /// « Me prévenir à l’heure », kept beside the routines.
     @State private var notifies: Bool
 
-    init(routine: Routine?, center: RoutinesCenter, onClose: @escaping () -> Void) {
+    init(routine: Routine?, parked: ParkedRoutine? = nil, center: RoutinesCenter, onClose: @escaping () -> Void) {
         existing = routine; self.center = center; self.onClose = onClose
         let notices = MomentNoticeCenter.current
         self.notices = notices
-        _notifies = State(initialValue: routine.map { notices.notifies($0.id.uuidString) } ?? true)
-        first = routine.map { RoutineBlockSection.current($0, lists: RoutineBlockLinks.current.lists()) } ?? Routine(name: "", minute: 18 * 60 + 30, days: Habit.everyDay, steps: [], created: center.rules.today)
-        _draft = State(initialValue: first)
+        _notifies = State(initialValue: parked?.notifies ?? routine.map { notices.notifies($0.id.uuidString) } ?? true)
+        let lists = RoutineBlockLinks.current.lists()
+        first = routine.map { RoutineBlockSection.current($0, lists: lists) } ?? parked?.first ?? Routine(name: "", minute: 18 * 60 + 30, days: Habit.everyDay, steps: [], created: center.rules.today)
+        _draft = State(initialValue: parked.map { RoutineBlockSection.current($0.draft, lists: lists) } ?? first)
     }
 
     private var wasNotifying: Bool { existing.map { notices.notifies($0.id.uuidString) } ?? true }
@@ -114,7 +116,11 @@ struct RoutineEditor: View {
                 HStack(spacing: 8) { cue(.chime, "Son doux"); cue(.voice, "Voix"); cue(.none, "Rien") }
             }
             if !notices.isReadOnly { MomentNoticeSwitch(isOn: $notifies, help: MomentNoticeSwitch.help(draft)) }
-            RoutineBlockSection(draft: $draft, center: center, hourIsRight: $limitIsRight, onClose: onClose)
+            RoutineBlockSection(draft: $draft, center: center, hourIsRight: $limitIsRight, onClose: {
+                // Only « Ouvrir Blocage → » closes from there: the sheet comes back with the page.
+                center.parked = ParkedRoutine(isNew: existing == nil, first: first, draft: draft, notifies: notifies)
+                onClose()
+            })
             if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
             if tried, let problem { BlocageHelp(problem, error: true).accessibilityIdentifier("routine-problem") }
         } foot: {

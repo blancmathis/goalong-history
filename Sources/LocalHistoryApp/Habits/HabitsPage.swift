@@ -89,7 +89,11 @@ struct HabitsPage: View {
         }
         .sheet(item: $roundSheet) { sheet in RoundSheetView(sheet: sheet, center: rounds, habits: center) { roundSheet = nil }.goalongControls() }
         // The goals tell the habits their names and their sides: read even when the window reopens here.
-        .onAppearWhenShown { _ = GoalsCenter.current; center.refresh(); routines.refresh(); rounds.refresh() }
+        .onAppearWhenShown {
+            _ = GoalsCenter.current; center.refresh(); routines.refresh(); rounds.refresh()
+            // Back from « Blocage »: the sheet left for it. Under a routine or questions, it waits.
+            if routineSheet == nil, MomentStage.shared.moment == nil, let parked = routines.takeParked() { routineSheet = .resume(parked) }
+        }
         .onReceiveWhileShown(timer) { _ in if runtimeStore.dashboardIsVisible { center.refresh(); routines.refresh(); rounds.refresh() } }
         .onChange(of: work.verdicts) { _ in center.refresh() }
         .onChange(of: runtimeStore.dashboardIsVisible) { if $0 { center.refresh(); rounds.refresh() } }
