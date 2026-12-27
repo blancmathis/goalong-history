@@ -128,6 +128,11 @@ extension PermissionStatus {
         defaults = UserDefaults(suiteName: suiteName)!
         home = FileManager.default.homeDirectoryForCurrentUser
         self.environment = environment
+        // T-portage D2: no note and no question of a real folder, nor of the image before.
+        let notes = FileManager.default.temporaryDirectory.appendingPathComponent("gallery-notes-" + UUID().uuidString, isDirectory: true)
+        QuickNotes.gallery = QuickNotes(folder: notes, clock: { GalleryClock.now })
+        OttoQuestions.gallery = OttoQuestions()
+        cleanups.append { QuickNotes.gallery = nil; OttoQuestions.gallery = nil; try? FileManager.default.removeItem(at: notes) }
     }
 
     var now: Date { GalleryClock.now }

@@ -13,6 +13,8 @@ struct BlockedSiteVeil: View {
     /// T-063: open buttons, and « Saisir le code… » (the veil cannot take the keyboard: a small panel asks).
     var onOpen: (BlockOpenAction) -> Void = { _ in }
     var onCode: () -> Void = {}
+    /// New interface: « Noter pour ce soir ». Nil: no button.
+    var onNote: (() -> Void)?
 
     @ViewBuilder var body: some View {
         if GoalongNewInterface.current { newFace } else { oldFace }

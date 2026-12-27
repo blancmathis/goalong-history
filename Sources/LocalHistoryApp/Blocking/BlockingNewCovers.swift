@@ -170,6 +170,7 @@ extension BlockedSiteVeil {
             grace
             pauses
             BlockingOpenActionsRow(actions: presentation.screen.openActions, onOpen: onOpen)
+            if let onNote { Button(BlockingCoverNote.open, action: onNote).buttonStyle(BlockingCoverLinkStyle()).accessibilityIdentifier("blocking-veil-note") }
             if presentation.screen.codeRelease {
                 Button(BlockingCodeReleaseView.openLabel, action: onCode).buttonStyle(BlockingCoverLinkStyle())
                     .accessibilityIdentifier("blocking-veil-code")
@@ -244,7 +245,7 @@ extension CoveredAppShield {
             Text("Bloquée par la liste « \(value.listName) ».").homeText(12, HomeTheme.muted)
             // « Masquer » first; an app quits on its own button only.
             Button(Self.hideLabel(value)) { onHide() }.buttonStyle(BlockingCoverButtonStyle(main: true))
-                .keyboardShortcut(showsCode ? nil : .defaultAction).accessibilityIdentifier("blocking-cover-hide")
+                .keyboardShortcut(showsCode || note == .typing ? nil : .defaultAction).accessibilityIdentifier("blocking-cover-hide")
             HStack(spacing: 8) {
                 if let name = value.returnName {
                     Button("Revenir à \(name)") { onReturn() }.buttonStyle(BlockingCoverButtonStyle()).accessibilityIdentifier("blocking-cover-return")
@@ -253,6 +254,7 @@ extension CoveredAppShield {
             }
             if value.returnName == nil { Text(Self.switchLine).homeText(13, HomeTheme.soft) }
             BlockingOpenActionsRow(actions: value.screen.openActions, onOpen: onOpen)
+            BlockingCoverNote(notes: .current, step: $note)
             if value.screen.codeRelease, let release {
                 if showsCode {
                     BlockingCodeReleaseView(release: release, onCancel: { codeOpen = false })

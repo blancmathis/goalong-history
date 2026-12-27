@@ -19,6 +19,9 @@ import SwiftUI
     @Published private(set) var limits: [HomeLimit] = []
     /// A refusal of the engine, or its own error (a plan not saved, a plan not read), as it says it.
     @Published private(set) var refusal: String?
+    /// Pause, « Continuer » and « + 15 min » of the running session, and the answer to the last click on them.
+    @Published private(set) var controls: FocusSessionControls?
+    @Published private(set) var sessionAnswer: FocusSessionAnswer?
     /// « Rien n’est mesuré depuis … »; nil when the recording is not paused, or while the journal is read.
     @Published private(set) var pauseText: String?
     /// Summaries being built (the gallery waits for them).
@@ -102,6 +105,7 @@ import SwiftUI
 
     private func refreshPlan() {
         let now = GoalongToday.now
+        refreshControls()
         guard let controller = concentration else {
             set(\.today, nil); set(\.commitments, []); set(\.series, nil); set(\.tomorrow, nil)
             refused = nil; session = nil; set(\.refusal, nil)
@@ -116,7 +120,16 @@ import SwiftUI
         set(\.series, HomeCommitment.series(today: day, week: week))
     }
 
+    /// The pause ends with the blocks, the rest with the session.
+    private func refreshControls() {
+        let next = FocusSessionControls.make(concentration, blocking)
+        set(\.controls, next)
+        if let answer = sessionAnswer, !answer.holds(session: next?.session, now: GoalongToday.now) { sessionAnswer = nil }
+        OttoQuestions.current.update(concentration, notes: .current, now: GoalongToday.now)
+    }
+
     private func refreshBlocks() {
+        refreshControls()
         guard let controller = blocking else { set(\.blocks, []); set(\.limits, []); return }
         let trusted = controller.now, usage = controller.todayUsage()
         set(\.blocks, HomeBlock.make(controller.activeBlocks, list: controller.list,
@@ -165,7 +178,7 @@ import SwiftUI
         guard let controller = concentration else { return }
         switch action {
         case .focus(let id), .begin(let id):
-            attempt(invalid: "Ce créneau ne tient plus avant la suite du plan. Ajuste le plan, puis réessaie.") { try controller.startAgendaSlot(id) }
+            attempt(invalid: "Ce créneau ne tient plus avant la suite du plan. Ajuste le plan, puis réessaie.") { try controller.startAgendaSlot(id, timed: true) }
         case .finish(let id): attempt { try controller.finishAgendaSlot(id) }
         case .stop:
             guard JevStopGate.confirm(action: "Arrêter la séance", step: JevStopGate.focusStep()) else { return }
@@ -177,6 +190,20 @@ import SwiftUI
         guard let controller = concentration else { return }
         attempt { try controller.reflowDayPlan() }
     }
+    /// Where « Demain » puts a note.
+    var plan: ConcentrationController? { concentration }
+    func pauseSession() { control { FocusSessionControls.takePause($0, $1) } }
+    func resumeSession() { control { FocusSessionControls.resume($0, $1) } }
+    func extendSession() { control { controller, _ in FocusSessionControls.extend(controller) } }
+    private func control(_ action: (ConcentrationController, BlockingController?) -> String?) {
+        guard let controller = concentration else { return }
+        let session = controller.currentSession?.id
+        sessionAnswer = action(controller, blocking).map { FocusSessionAnswer(text: $0, session: session, at: GoalongToday.now) }
+        tick()
+    }
+    func answerYes() { OttoQuestions.current.yes(notes: .current, now: GoalongToday.now) { QuickNotes.current.sheetIsOpen = true }; tick() }
+    func answerNo() { OttoQuestions.current.no(notes: .current, now: GoalongToday.now) }
+    func undoAnswer() { OttoQuestions.current.undo(notes: .current, now: GoalongToday.now); tick() }
     func openPlan() { concentration?.requestDayPlan() }
 
     /// `invalid`: what a refused start means here (started late, a slot no longer fits before a fixed one).

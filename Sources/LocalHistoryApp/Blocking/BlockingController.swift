@@ -1607,6 +1607,15 @@ import LocalHistoryQueryCLI
         return !storeFailed
     }
 
+    /// « + 15 min » of a focus session (T-portage D2): its timer owns this block and asks more time for it, never less.
+    func extendFocusBlock(_ id: UUID, minutes: Int) -> Bool {
+        guard minutes > 0, admitEdit(), let index = document.sessions.firstIndex(where: { $0.id == id }),
+              document.sessions[index].origin == .manual, document.sessions[index].end > clock() else { return false }
+        document.sessions[index].end = document.sessions[index].end.addingTimeInterval(TimeInterval(minutes * 60))
+        commit()
+        return !storeFailed
+    }
+
     /// The text of the password sheet for a pause.
     func pausePasswordText(listID: UUID) -> String {
         let name = list(listID)?.name ?? "cette liste"
