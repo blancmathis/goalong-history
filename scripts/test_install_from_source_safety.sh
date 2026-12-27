@@ -268,6 +268,46 @@ release_output="$("${CLEAN_INSTALL_ENV[@]}" HOME="$HOME_FREE" /bin/bash -c '
   source "$1"; release_blocking_guard() { echo "RELEASED"; }; refuse_install_during_severe_block' _ "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
 grep -Fx RELEASED <<<"$release_output" >/dev/null || { echo "scheduled lock: guard not released: $release_output" >&2; exit 1; }
 
+# make perso, locked block, Goalong already closed by its own « Quitter » of this boot and guard ended: installed without
+# a quit, a reopening or an unregistered guard. Every other case keeps the refusal (Mathis, 2026-12-27).
+HOME_CLOSED="$TEST_ROOT/home-closed"
+CLOSED_BLOCKING="$HOME_CLOSED/Library/Application Support/LocalHistory/Blocking"
+/bin/mkdir -p "$CLOSED_BLOCKING"
+/bin/date -v+1H +%s >"$CLOSED_BLOCKING/guard-until"
+write_release() { # REASON BOOT_SESSION
+  /bin/rm -f "$CLOSED_BLOCKING/guard-release"
+  /usr/bin/printf '{"bootSession":"%s","bootTime":1.5,"pid":4,"reason":"%s","writtenAt":2.5}' "$2" "$1" >"$CLOSED_BLOCKING/guard-release"
+}
+closed_install() { # EXPECTED_STATUS WHAT PERSO RUNNING_AT_CHECK RUNNING_AT_QUIT
+  local output status
+  set +e
+  output="$("${CLEAN_INSTALL_ENV[@]}" HOME="$HOME_CLOSED" GOALONG_LOCAL_TRY=1 GOALONG_LOCAL_PERSO="$3" AT_CHECK="$4" AT_QUIT="$5" /bin/bash -c '
+    source "$1"; release_blocking_guard() { echo RELEASED; }; goalong_or_guard_running() { [[ "$AT_CHECK" == 1 ]]; }
+    /usr/bin/pgrep() { [[ "$AT_QUIT" == 1 ]]; }; /usr/bin/pkill() { echo SIGNALLED; }
+    refuse_install_during_severe_block; quit_running_goalong goalong-test-never; echo "CLOSED=$WAS_CLOSED"' _ "$SCRIPT_DIR/install_from_source.sh" 2>&1)"
+  status=$?
+  set -e
+  if [[ "$status" -ne "$1" || "$output" == *RELEASED* || "$output" == *SIGNALLED* ]] || { [[ "$1" == 0 ]] && [[ "$output" != *CLOSED=1* ]]; }; then
+    echo "closed Goalong during a locked block, $2: status $status, $output" >&2
+    exit 1
+  fi
+}
+THIS_BOOT="$(/usr/sbin/sysctl -n kern.bootsessionuuid)"
+write_release user_quit "$THIS_BOOT"
+closed_install 0 "allowed quit" 1 0 0
+closed_install 3 "make local" 0 0 0
+closed_install 3 "Goalong or its guard still runs" 1 1 0
+closed_install 3 "opened during the installation" 1 0 1
+write_release user_quit 00000000-0000-0000-0000-000000000000
+closed_install 3 "quit of another boot" 1 0 0
+write_release session_end "$THIS_BOOT"
+closed_install 3 "end of session" 1 0 0
+write_release user_quit "$THIS_BOOT"
+/bin/mv "$CLOSED_BLOCKING/guard-release" "$TEST_ROOT/release-elsewhere"
+closed_install 3 "no release" 1 0 0
+/bin/ln -s "$TEST_ROOT/release-elsewhere" "$CLOSED_BLOCKING/guard-release"
+closed_install 3 "linked release" 1 0 0
+
 MARKER_FILE="$TEST_ROOT/legacy-marker"
 /usr/bin/printf '%s\n' 'captureFullContents' >"$MARKER_FILE"
 set +e

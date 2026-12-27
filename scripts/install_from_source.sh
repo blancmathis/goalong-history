@@ -43,6 +43,8 @@ DEFERRED_SIGNAL="" # F6: a signal received while the new app is being opened; ho
 # T-060: 1 when no Goalong ran at the quit step and no earlier run left a pending reopen. Then nothing opens
 # Goalong: the new bundle is installed (verified, with rollback) and starts when the owner opens it.
 WAS_CLOSED=0
+# 1 when a make perso goes on during a locked block because its owner had already closed Goalong (owner_closed_goalong).
+CLOSED_DURING_LOCK=0
 
 bundle_identifier_from_plist() {
   /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null
@@ -639,6 +641,27 @@ release_blocking_guard() { # APP_PATH...
   done
   /bin/launchctl bootout "gui/$UID/$BUNDLE_ID.blocking-guard" >/dev/null 2>&1 || true
 }
+# make perso only (Mathis, 2026-12-27: a locked block must not stop the updates of a Goalong already closed).
+# True when Goalong is closed by its own allowed « Quitter » of this boot (guard-release) and its guard has ended:
+# nothing is enforced now, nothing can reopen the app during the copy, and the block, kept in the data, resumes when the
+# owner opens Goalong. A kill, a crash or a token of another boot is not a quit: the refusal stays.
+goalong_or_guard_running() {
+  local name
+  for name in "$EXECUTABLE_NAME" "$PREVIOUS_APP_NAME" "$LEGACY_APP_NAME" "$OBSOLETE_LOCAL_APP_NAME"; do
+    if /usr/bin/pgrep -x "$name" >/dev/null 2>&1; then return 0; fi
+  done
+  /usr/bin/pgrep -f 'Contents/MacOS/goalong-blocking-guard' >/dev/null 2>&1
+}
+owner_closed_goalong() { # BLOCKING_DIR
+  local release="$1/guard-release" reason session boot
+  [[ "${GOALONG_LOCAL_PERSO:-}" == 1 && -f "$release" && ! -L "$release" ]] || return 1
+  reason="$(/usr/bin/plutil -extract reason raw -o - "$release" 2>/dev/null || true)"
+  session="$(/usr/bin/plutil -extract bootSession raw -o - "$release" 2>/dev/null || true)"
+  boot="$(/usr/sbin/sysctl -n kern.bootsessionuuid 2>/dev/null || true)"
+  [[ "$reason" == user_quit && -n "$boot" && "$session" == "$boot" ]] || return 1
+  ! goalong_or_guard_running
+}
+
 # Spec K: during a severe block the blocking guard would reopen the old app in the middle of the copy,
 # and the block is a commitment. Refuse (exit 3) unless GOALONG_INSTALL_DURING_LOCK=1, which first
 # stops and unregisters the guard.
@@ -649,6 +672,12 @@ refuse_install_during_severe_block() {
   if [[ "${GOALONG_LOCAL_TRY:-}" == 1 ]]; then
     # make local never installs over a block, running (guard-until) or scheduled (locked-until).
     until="$(goalong_severe_block_until "$blocking")"
+    if (( until > 0 )) && owner_closed_goalong "$blocking"; then
+      # The guard has ended by itself: nothing to unregister, and its release token stays as it is.
+      CLOSED_DURING_LOCK=1
+      echo "Goalong was closed by its owner during a locked block (until $(/bin/date -r "$until" '+%Y-%m-%d %H:%M')): replaced without opening it; the block resumes when Goalong opens."
+      return 0
+    fi
     if (( until > 0 )); then
       echo "A locked block is active or scheduled until $(/bin/date -r "$until" '+%Y-%m-%d %H:%M'). make local did not replace Goalong History; run it again after that time." >&2
       exit 3
@@ -691,6 +720,11 @@ quit_running_goalong() {
   if (( running == 0 )) && [[ -z "$INHERITED_PIDS" ]]; then
     WAS_CLOSED=1 QUIT_DONE=0 QUIT_PIDS=""
     return 0
+  fi
+  if (( CLOSED_DURING_LOCK == 1 )); then
+    # Opened since the check: the block runs again, so this run never asks Goalong to quit.
+    echo "Goalong was opened during this installation and a locked block is active. Nothing was replaced; run make perso again: Goalong installs it itself." >&2
+    exit 3
   fi
   QUIT_DONE=1
   QUIT_PIDS="$(for name in "$@"; do /usr/bin/pgrep -x "$name" 2>/dev/null || true; done | /usr/bin/tr '\n' ' ')"
