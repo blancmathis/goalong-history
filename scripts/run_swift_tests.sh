@@ -19,6 +19,7 @@ SLOW_TESTS=(
   'AgentActivityMetadataPrivacyTests/testTenThousandLongMetadataEntries'
   'ComputerHistoryMemoryCompactionTests/testTenThousandActions'
   'ComputerHistoryMemoryCompactionTests/testFragmentedDay'
+  'BlocageLimitsTests/testJoiningChangesNoVerdictOnAnyMinuteOfAWeek'
 )
 # Elapsed-time budgets: they fail under load (a busy Mac, a parallel build) and also on main. `make test` and the
 # CI run them; `make check` runs them only when named (FILTER or a changed test file), so its green means green.

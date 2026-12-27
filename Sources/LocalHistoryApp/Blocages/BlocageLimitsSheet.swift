@@ -271,10 +271,17 @@ import SwiftUI
                     }
                 }
                 if let own = initial.pause, !counts.contains(where: { BlocageLimits.samePause(own, BlockRuleEditor.quickPause($0, from: own)) }) {
-                    BlocageChip(title: BlockRuleEditor.pauseTitle(own), selected: BlocageLimits.samePause(draft.pause, own), fill: true) { setPause(own) }
+                    BlocageChip(title: BlockRuleEditor.pauseTitle(own), selected: BlocageLimits.sameBudget(draft.pause, own), fill: true) {
+                        var value = own; value.stopsTimer = (draft.pause ?? own).stopsTimer; setPause(value)
+                    }
                 }
             }
             BlocageHelp("Les limites de la règle partagent les mêmes pauses.")
+            if let pause = draft.pause {
+                PauseTimerChoice(selected: pause.timerStops, chips: true) { stops in
+                    var value = pause; value.timerStops = stops; setPause(value)
+                }
+            }
         }
     }
 

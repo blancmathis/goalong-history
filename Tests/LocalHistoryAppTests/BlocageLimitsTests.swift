@@ -139,6 +139,27 @@ import XCTest
         XCTAssertEqual(thing.editable?.hours.map(\.start), [360, 1_150])
     }
 
+    func testTheTimerChoiceKeepsEveryPoolAndTheirBudgets() throws {
+        var first = list("YouTube", ["youtube.com"], [range(0, 1_440)], quota: 60), second = list("YouTube – heures", ["youtube.com"], [range(360, 1_080)])
+        // One former pause (the list's own identifier) and one pool of its own, with the same settings.
+        first.program.ranges[0].pause = BlockRuleEditor.quickPause(2, from: PausePolicy(id: first.id))
+        second.program.ranges[0].pause = BlockRuleEditor.quickPause(2, from: PausePolicy(id: UUID()))
+        let old = try XCTUnwrap(BlocageLimits([first, second]))
+        XCTAssertFalse(old.mixedPauses)
+        var next = old; next.pause?.timerStops = true
+        let written = BlocageLimits.writes(next, lists: [first, second], from: old)
+        XCTAssertEqual(written.count, 2)
+        XCTAssertEqual(written.map { $0.program.ranges[0].pause?.id }, [first, second].map { $0.program.ranges[0].pause?.id })
+        XCTAssertTrue(written.allSatisfy { $0.program.ranges[0].pause?.timerStops == true })
+        XCTAssertTrue(written.allSatisfy { BlocageLimits.sameBudget($0.program.ranges[0].pause, old.pause) })
+        // Another number of pauses keeps the timer's choice.
+        XCTAssertEqual(BlockRuleEditor.quickPause(4, from: next.pause).timerStops, true)
+        // A new limit takes it too.
+        next.hours.append(.init(start: 1_150, end: 1_210))
+        let ranges = BlocageLimits.writes(next, lists: [first, second], from: old).flatMap(\.program.ranges)
+        XCTAssertEqual(ranges.count, 3); XCTAssertTrue(ranges.allSatisfy { $0.pause?.timerStops == true })
+    }
+
     func testARefusalWritesNeitherList() throws {
         let base = list("Vidéo", ["video.example"]), value = blocking([base]), before = value.snapshot
         var limits = BlocageLimits()

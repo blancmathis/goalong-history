@@ -60,6 +60,12 @@ struct BlocageLimits: Equatable {
         a.id = b.id
         return a == b
     }
+    /// The same settings, whatever the pool and whatever the timer does during a pause (T-portage E1).
+    static func sameBudget(_ a: PausePolicy?, _ b: PausePolicy?) -> Bool {
+        guard var a, let b else { return a == nil && b == nil }
+        a.stopsTimer = b.stopsTimer
+        return samePause(a, b)
+    }
 
     /// Why it cannot be saved as it is. Nil = the engine may judge it.
     func problem(hasPassword: Bool) -> String? {
@@ -85,7 +91,9 @@ struct BlocageLimits: Equatable {
         var result = lists
         let owners = Set(lists.map(\.id)), ranges = lists.flatMap(\.program.ranges)
         let pools = Set(ranges.map { $0.pause?.id })
-        let pauseChanged = next.mixedPauses != old.mixedPauses || !samePause(next.pause, old.pause)
+        // Only the timer's choice changed: every limit keeps its own pool, so what is already used stays used.
+        let timerOnly = !next.mixedPauses && !old.mixedPauses && next.pause != nil && !samePause(next.pause, old.pause) && sameBudget(next.pause, old.pause)
+        let pauseChanged = !timerOnly && (next.mixedPauses != old.mixedPauses || !samePause(next.pause, old.pause))
         // One budget for the whole rule. The former pauses of a list (its own identifier) cannot be shared.
         var shared = next.pause
         if pools.count == 1, let pool = pools.first ?? nil, !owners.contains(pool) { shared?.id = pool }
@@ -98,7 +106,7 @@ struct BlocageLimits: Equatable {
                 if value.effectiveLock != stop.lock || new { value.lock = stop.lock }
                 value.passwordProfileID = stop.profile
             }
-            if new || pauseChanged { value.pause = shared }
+            if new || pauseChanged { value.pause = shared } else if timerOnly { value.pause?.timerStops = shared?.timerStops == true }
             return value
         }
         func copy(_ suffix: String) -> BlockList {
