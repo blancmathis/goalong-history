@@ -41,6 +41,8 @@ import LocalHistoryCore
     @Published private(set) var digest = Digest()
     /// The file was damaged, or cannot be written: said at the top of the page.
     @Published private(set) var notice: String?
+    /// Why the last change was refused: a protected rule of « Blocage » waits for this habit. Said by the sheet.
+    @Published private(set) var refusal: String?
     @Published var undo: PageUndo?
     /// True while the file belongs to a later version, or could not be read: nothing is written.
     private(set) var isReadOnly = false
@@ -64,6 +66,8 @@ import LocalHistoryCore
     private var verdicts: GoalongWorkVerdicts?
     private var reading: Task<Void, Never>?
     private var again = false
+    /// What the engine was told of each habit, until something changes: it asks at every reading of the screen.
+    private var untilKnown: [UUID: BlockUntilProgress] = [:]
 
     init(store: PageFileStore<HabitBook>, reader: Reader? = nil, measures: HabitMeasures = HabitMeasures(),
          clock: @escaping () -> Date = { GoalongToday.now }) {
@@ -110,7 +114,9 @@ import LocalHistoryCore
 
     private func publish(book: HabitBook) {
         let next = HabitRules(book: book, measures: measures, today: HabitDay(clock()))
+        let moved = book.habits != rules.book.habits || book.checks != rules.book.checks
         rules = next
+        if moved { untilKnown = [:] }
         var value = Digest()
         (value.done, value.due) = next.day
         value.today = next.score(next.today, isHealth: isHealth)
@@ -118,16 +124,53 @@ import LocalHistoryCore
         value.month = next.mean(days: 28, isHealth: isHealth)
         value.series = next.series
         if digest != value { digest = value }
+        if moved { UntilLinks.onChange?() }
+    }
+
+    // MARK: The rules « tant que » of Blocage
+
+    /// More than any period a rule counts.
+    private static let untilDays = 62
+
+    /// What the engine is told of a habit: the days it is ticked, and its days. Only a simple habit can be waited for.
+    func untilFact(_ id: String) -> BlockUntilFact {
+        if isReadOnly { return .unreadable }
+        guard let habit = habits.first(where: { $0.kind == .simple && $0.id.uuidString == id }) else { return .missing }
+        if let known = untilKnown[habit.id] { return .known(known) }
+        let first = rules.today - Self.untilDays
+        let value = BlockUntilProgress(title: habit.name, doneDays: Set(book.ticks(habit.id).filter { $0 >= first }.map(\.key)),
+                                       weekdays: Set(habit.target.weekdays))
+        untilKnown[habit.id] = value
+        return .known(value)
+    }
+    /// « C’est fait » (true) or its undo, on the day of the window: one write. False: not written.
+    func markUntil(_ id: String, on key: String, done: Bool) -> Bool {
+        guard let day = HabitDay(key: key), let habit = habits.first(where: { $0.kind == .simple && $0.id.uuidString == id }) else { return false }
+        return change { book in
+            if done { book.declare(habit.id, on: day) } else { book.set(habit.id, on: day, done: false) }
+        }
+    }
+    /// A protected rule that blocks now waits for this habit: it is not deleted, keeps its kind, and loses no day.
+    private static func held(_ was: HabitBook, _ next: HabitBook) -> String? {
+        guard was.habits != next.habits, let refusal = UntilLinks.holdRefusal else { return nil }
+        for old in was.habits {
+            if let new = next.habits.first(where: { $0.id == old.id }), new.kind == old.kind,
+               Set(old.target.weekdays).isSubset(of: new.target.weekdays) { continue }
+            if let why = refusal(.habit, old.id.uuidString) { return why }
+        }
+        return nil
     }
 
     // MARK: Writing
 
     /// False: nothing was saved, and the page says it.
     @discardableResult func change(_ edit: (inout HabitBook) -> Void) -> Bool {
+        if refusal != nil { refusal = nil }
         guard !isReadOnly else { return false }
         var next = book
         edit(&next)
         guard next != book else { return true }
+        if let why = Self.held(book, next) { refusal = why; return false }
         do { try save(next.files, was: book.files) } catch {
             notice = "Goalong n’a pas pu enregistrer ce changement. Rien n’a été perdu ; réessaie."
             return false
@@ -172,21 +215,25 @@ import LocalHistoryCore
         change { $0.set(habit.id, on: day, done: true) }
     }
 
-    func delete(_ id: UUID) {
-        guard let index = habits.firstIndex(where: { $0.id == id }) else { return }
-        let habit = habits[index], checks = book.checks[id.uuidString]
+    /// False: it is still there, and `refusal` or `notice` says why.
+    @discardableResult func delete(_ id: UUID) -> Bool {
+        guard let index = habits.firstIndex(where: { $0.id == id }) else { return true }
+        let habit = habits[index], checks = book.checks[id.uuidString], declared = book.declared?[id.uuidString]
         guard change({ book in
             book.habits.remove(at: index)
             book.checks[id.uuidString] = nil
             book.refused[id.uuidString] = nil
-        }) else { return }
+            book.declared?[id.uuidString] = nil
+        }) else { return false }
         undo = PageUndo(text: "« \(habit.name) » : supprimée.") { [weak self] in
             self?.change { book in
                 guard !book.habits.contains(where: { $0.id == id }) else { return }
                 book.habits.insert(habit, at: min(index, book.habits.count))
                 book.checks[id.uuidString] = checks
+                if let declared { book.declared = (book.declared ?? [:]).merging([id.uuidString: declared]) { $1 } }
             }
         }
+        return true
     }
 
     func refuseAdvice(_ id: UUID) {

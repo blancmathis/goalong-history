@@ -486,6 +486,7 @@ enum SupportSourceAllowlist {
         "TrainingPage.swift",
         "TrainingStore.swift",
         "UnifiedHistoryPage.swift",
+        "UntilLinks.swift",
         "UsageBreakdownProjection.swift",
         "UsageRulesList.swift",
         "VisibleContextControl.swift",

@@ -47,9 +47,11 @@ import LocalHistoryQueryCLI
               let expected = request.options["--if-match"] else { throw GoalongFocusError.invalidArgument }
         try GoalongFocusCLI.validateBlockListInput(body)
         struct Envelope: Decodable { var list: BlockList }
-        let value: BlockList
-        do { value = try FocusJSON.decode(Envelope.self, from: body).list }
+        let given: BlockList
+        do { given = try FocusJSON.decode(Envelope.self, from: body).list }
         catch { throw GoalongFocusError.invalidArgument }
+        // A range given without its passes keeps them (T-deblocage D1b).
+        let value = controller.keepingPasses([given])[0]
         let need = try putNeed(value, expected: expected, controller: controller)
         let current = controller.list(value.id)
         // Remote configuration cannot borrow a prior UI password grant or open an authentication dialog: it uses its

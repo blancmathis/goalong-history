@@ -59,6 +59,11 @@ import LocalHistoryQueryCLI
 
     static func review(_ changes: [Change], controller: BlockingController) throws -> Review {
         controller.refresh(enforceLast: false)
+        // A range given without its passes keeps them (T-deblocage D1b): each check reads what would be written.
+        let changes = changes.map { change -> Change in
+            guard case .put(let value, let match) = change else { return change }
+            return .put(controller.keepingPasses([value])[0], ifMatch: match)
+        }
         let lists = controller.lists
         var keys: Set<UUID?>?
         func add(_ need: Set<UUID?>?) throws {

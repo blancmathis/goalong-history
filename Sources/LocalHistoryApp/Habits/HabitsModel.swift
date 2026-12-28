@@ -158,6 +158,8 @@ struct HabitBook: Codable, Equatable, PageBook {
     var checks: [String: [HabitDay]] = [:]
     /// Advice refused, by habit, on this day.
     var refused: [String: HabitDay] = [:]
+    /// Among `checks`: the days said by « C’est fait » on the screen of a blocked app.
+    var declared: [String: [HabitDay]]?
 
     func ticks(_ id: UUID) -> Set<HabitDay> { Set(checks[id.uuidString] ?? []) }
     /// Of the file: a programme has its own.
@@ -167,6 +169,18 @@ struct HabitBook: Codable, Equatable, PageBook {
         var days = ticks(id)
         if done { days.insert(day) } else { days.remove(day) }
         checks[id.uuidString] = days.sorted()
+        guard !done, let said = declared?[id.uuidString] else { return }
+        let rest = said.filter { $0 != day }
+        declared?[id.uuidString] = rest.isEmpty ? nil : rest
+        if declared?.isEmpty == true { declared = nil }
+    }
+    /// « C’est fait »: the tick, and the note that the person said it. A day already ticked stays as it is.
+    mutating func declare(_ id: UUID, on day: HabitDay) {
+        guard !ticks(id).contains(day) else { return }
+        set(id, on: day, done: true)
+        var all = declared ?? [:]
+        all[id.uuidString] = ((all[id.uuidString] ?? []) + [day]).sorted()
+        declared = all
     }
 }
 
