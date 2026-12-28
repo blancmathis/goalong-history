@@ -222,6 +222,14 @@ extension BlockingController {
         return "« \(listNames(block.listIDs)) » attend que ce soit fait. Modifiable quand la règle ne bloque pas."
     }
 
+    /// The rules that wait for a habit or a routine, for its sheet (« Ouvre Jeux → »).
+    func untilLinks(_ kind: BlockUntilThing.Kind, id: String) -> [UntilLinks.Rule] {
+        untilRules.filter { rule in rule.things.contains { $0.kind == kind && $0.id == id } }.compactMap { rule in
+            let names = rule.listIDs.compactMap { list($0)?.name }
+            return names.isEmpty ? nil : UntilLinks.Rule(id: rule.id, lists: names)
+        }
+    }
+
     // MARK: Done
 
     /// « C’est fait », or its undo: marks the day of the window (at 1 h, the day before). Nil: written.

@@ -3075,7 +3075,12 @@ import LocalHistoryQueryCLI
             value.onFocusTimerPause = { ConcentrationRuntime.shared.controller?.refresh() }
             value.routineRules = { RoutinesCenter.blockRules }
             RoutinesCenter.onBlockChange = { [weak value] in value?.routinesChanged() }
-            if !RoutinesCenter.blockRules.isEmpty { value.refresh(enforceLast: false) }
+            value.untilFacts = { UntilLinks.fact($0) }
+            value.markUntil = { UntilLinks.mark($0, on: $1, done: $2) }
+            UntilLinks.onChange = { [weak value] in value?.untilFactsChanged() }
+            UntilLinks.holdRefusal = { [weak value] in value?.untilHoldRefusal($0, id: $1) }
+            UntilLinks.rules = { [weak value] kind, id in value?.untilLinks(kind, id: id) ?? [] }
+            if !RoutinesCenter.blockRules.isEmpty || !value.untilRules.isEmpty { value.refresh(enforceLast: false) }
             monitor?.setBlockingObservationEnabled(value.needsObservation)
         } else if !enabled, let controller {
             controller.refresh(enforceLast: false)
