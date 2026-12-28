@@ -25,6 +25,10 @@ struct BlockRuleDraft: Equatable {
     private(set) var originalPause: PausePolicy?
     /// The original pause is a list's former pauses (its id is the list's): a change gets its own pool.
     private var originalLegacy = false
+    /// « Passages » of the rule (T-deblocage D1b). Nil = none.
+    var passes: BlockPasses?
+    /// The rule's passes when the editor opened: unchanged ones are not written again.
+    private(set) var originalPasses: BlockPasses?
 
     init() {}
 
@@ -41,6 +45,7 @@ struct BlockRuleDraft: Equatable {
         surveillance = rule.jev?.settings
         pause = rule.pause; originalPause = rule.pause
         originalLegacy = rule.lists.contains { $0.id == rule.pause?.id }
+        passes = rule.passes; originalPasses = rule.passes
     }
 
     /// A new pause for the rule. Back to the opening values = unchanged. A change of a list's former pauses gets a new
@@ -59,6 +64,11 @@ struct BlockRuleDraft: Equatable {
 
     /// For a prepared session or a preset: the pause it was saved with, as the opening value.
     mutating func loadPause(_ value: PausePolicy?) { pause = value; originalPause = value; originalLegacy = false }
+
+    var passesChanged: Bool { passes != originalPasses }
+    /// The counter that passes chosen now would use: the rule's, else its first range. Passes removed then added again
+    /// are not full again.
+    func passCounter(of rule: BlockRule?) -> UUID { passes?.id ?? originalPasses?.id ?? rule?.lists.first?.rangeIDs.first ?? UUID() }
 
     var pauseChanged: Bool { pause != originalPause }
     /// Only « Pendant une pause, le minuteur » changed: each list keeps its own pauses.
@@ -121,6 +131,10 @@ enum BlockRulePlan {
             if timerOnly { own?.timerStops = draft.pause?.timerStops == true }
             return own
         }
+        // « Verrouillé » has no pass: a new rule is written without any; a saved one keeps its setting.
+        let passes = rule == nil && draft?.lock == .locked ? nil : draft?.passes
+        /// The first range of a new rule takes the counter's id: the same counter is found again later (`passCounter`).
+        var firstID = rule == nil ? passes?.id : nil
         for list in lists {
             let own = carried[list.id] ?? []
             var next = list
@@ -129,6 +143,9 @@ enum BlockRulePlan {
                     if !next.program.ranges.contains(where: { BlockRule.Key($0) == draft.key }) {
                         var range = draft.newRange
                         range.pause = newPause(list, draft)
+                        // A list added to a rule joins its passes, changed or not.
+                        range.passes = passes
+                        if let id = firstID { range.id = id; firstID = nil }
                         next.program.ranges.append(range)
                     }
                 } else {
@@ -136,6 +153,7 @@ enum BlockRulePlan {
                         guard own.contains(range.id) else { return range }
                         var value = edited(range, draft)
                         if timerOnly { value.pause?.timerStops = draft.pause?.timerStops == true } else if changed { value.pause = draft.pause }
+                        if draft.passesChanged { value.passes = passes }
                         return value
                     }
                 }

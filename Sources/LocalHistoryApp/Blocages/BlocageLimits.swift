@@ -106,6 +106,8 @@ struct BlocageLimits: Equatable {
                 if value.effectiveLock != stop.lock || new { value.lock = stop.lock }
                 value.passwordProfileID = stop.profile
             }
+            // One rule, one counter of passes: an hour or a limit added to it is lifted with the rest.
+            if new { value.passes = ranges.lazy.compactMap(\.passes).first }
             if new || pauseChanged { value.pause = shared } else if timerOnly { value.pause?.timerStops = shared?.timerStops == true }
             return value
         }
