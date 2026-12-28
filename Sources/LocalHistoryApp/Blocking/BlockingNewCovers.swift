@@ -163,13 +163,25 @@ extension BlockedSiteVeil {
         case .unsupportedBrowser(let name):
             title = words.hidden(browser: name, end: end, now: now); line = words.browserReason; note = words.browsers
         }
-        let routine = presentation.screen.routine
-        if let routine { if case .unsupportedBrowser = presentation.reason {} else { line = routine.line } }
+        let answer = BlockScreenAnswer.shown(self.answer, over: presentation.screen), screen = answer.screen, routine = screen.routine, until = screen.until
+        // An unknown browser keeps its reason: what to do first is said under it.
+        var first: String?
+        if let words = routine?.line ?? until.map(BlockingUntilWords.line) {
+            if case .unsupportedBrowser = presentation.reason { first = routine == nil ? words : nil } else { line = words }
+        }
         return BlockingCoverColumn(item: newIcon, title: title, line: line, reason: presentation.feedback?.reasonLine, note: note) {
             BlockingCoverMark(mood: used ? .tired : .stop, block: self.now == nil ? BlockingCoverMark.block(presentation.listName, end: end) : nil)
         } actions: {
             if case .site = presentation.reason { small(detail) }
             if let routine { BlockingRoutineButton(offer: routine, now: now, onRoutine: onRoutine) }
+            Group {
+                if let first { Text(first).homeText(15, .medium, HomeTheme.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+                if let until {
+                    BlockingUntilRoutineButton(offer: until, now: now, onRoutine: onRoutine)
+                    BlockingUntilDoneButton(offer: until, now: now, main: true, onAct: act)
+                }
+                BlockingPassRow(pass: BlockingUntilWords.pass(screen), said: answer.said, asks: $asksPass, onAct: act)
+            }
             if let counts = Self.countsLine(presentation.feedback) { small(counts).accessibilityIdentifier("blocking-veil-attempts") }
             grace
             pauses
@@ -182,6 +194,10 @@ extension BlockedSiteVeil {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(HomeTheme.canvas)
         .accessibilityElement(children: .contain).accessibilityIdentifier("blocking-site-veil")
+    }
+
+    private func act(_ value: BlockScreenAct) {
+        answer = BlockScreenAnswer.heard(onAct(value), over: presentation.screen)
     }
 
     private var newIcon: BlockingItem {
@@ -239,19 +255,26 @@ extension CoveredAppShield {
     }
 
     private func face(at now: Date) -> some View {
-        let value = presentation, code = value.screen.codeRelease && release != nil, routine = value.screen.routine
-        let isDefault = !(showsCode || note == .typing)
+        let value = presentation, code = value.screen.codeRelease && release != nil
+        let answer = BlockScreenAnswer.shown(self.answer, over: value.screen), screen = answer.screen, routine = screen.routine, until = screen.until
+        // A routine to finish leads; « C’est fait » does not: Return stays on « Masquer ».
+        let leads = routine != nil || until?.routineID != nil, isDefault = !(showsCode || note == .typing || asksPass)
         return BlockingCoverColumn(item: .app(BlockAppRule(bundleIdentifier: value.bundleIdentifier, name: value.appName)),
                                    title: BlockingCoverWords.wait(value.appName),
-                                   line: routine?.line ?? BlockingCoverWords.when(end: value.end, lock: value.lock, app: true, exits: code, now: now),
+                                   line: routine?.line ?? until.map(BlockingUntilWords.line) ?? BlockingCoverWords.when(end: value.end, lock: value.lock, app: true, exits: code, now: now),
                                    note: BlockingCoverWords.keptApp) {
             BlockingCoverMark(mood: .stop, block: BlockingCoverMark.block(value.listName, end: value.end))
         } actions: {
             Text("Bloquée par la liste « \(value.listName) ».").homeText(12, HomeTheme.muted)
             if let routine { BlockingRoutineButton(offer: routine, now: now, isDefault: isDefault, onRoutine: onRoutine) }
+            if let until { BlockingUntilRoutineButton(offer: until, now: now, isDefault: isDefault, onRoutine: onRoutine) }
             // « Masquer » first (after the routine to finish); an app quits on its own button only.
-            Button(Self.hideLabel(value)) { onHide() }.buttonStyle(BlockingCoverButtonStyle(main: routine == nil))
-                .keyboardShortcut(isDefault && routine == nil ? .defaultAction : nil).accessibilityIdentifier("blocking-cover-hide")
+            Button(Self.hideLabel(value)) { onHide() }.buttonStyle(BlockingCoverButtonStyle(main: !leads))
+                .keyboardShortcut(isDefault && !leads ? .defaultAction : nil).accessibilityIdentifier("blocking-cover-hide")
+            Group {
+                if let until { BlockingUntilDoneButton(offer: until, now: now, main: false, onAct: act) }
+                BlockingPassRow(pass: BlockingUntilWords.pass(screen), said: answer.said, asks: $asksPass, onAct: act)
+            }
             HStack(spacing: 8) {
                 if let name = value.returnName {
                     Button("Revenir à \(name)") { onReturn() }.buttonStyle(BlockingCoverButtonStyle()).accessibilityIdentifier("blocking-cover-return")
@@ -272,6 +295,10 @@ extension CoveredAppShield {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(HomeTheme.canvas.ignoresSafeArea())
         .accessibilityElement(children: .contain)
+    }
+
+    private func act(_ value: BlockScreenAct) {
+        answer = BlockScreenAnswer.heard(onAct(value), over: presentation.screen)
     }
 }
 

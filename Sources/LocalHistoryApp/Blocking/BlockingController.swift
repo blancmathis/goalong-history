@@ -224,6 +224,7 @@ import LocalHistoryQueryCLI
             guard let self else { return .refused(reason: "Goalong ne peut pas vérifier le code maintenant.") }
             return await self.releaseWithPasswordPrepared(typed, listID: listID, what)
         }
+        backend?.screenAct = { [weak self] act, asked, target in self?.answer(act, asked: asked, target: target) }
         backend?.siteActionDeadline = { [weak self] target in self.flatMap { c in c.siteActionDeadline(target).map(c.wallFrame) } }
         backend?.onBlockPresented = { [weak self] target, id in self?.recordBlockedPresentation(target, listID: id) }
         if runsTimers {
@@ -3080,6 +3081,7 @@ import LocalHistoryQueryCLI
             UntilLinks.onChange = { [weak value] in value?.untilFactsChanged() }
             UntilLinks.holdRefusal = { [weak value] in value?.untilHoldRefusal($0, id: $1) }
             UntilLinks.rules = { [weak value] kind, id in value?.untilLinks(kind, id: id) ?? [] }
+            UntilLinks.openRule = { UntilRuleRequest.shared.ask($0) }
             if !RoutinesCenter.blockRules.isEmpty || !value.untilRules.isEmpty { value.refresh(enforceLast: false) }
             monitor?.setBlockingObservationEnabled(value.needsObservation)
         } else if !enabled, let controller {

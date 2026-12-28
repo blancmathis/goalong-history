@@ -17,6 +17,10 @@ struct BlockedSiteVeil: View {
     var onNote: (() -> Void)?
     /// « Continuer la routine »: the routine that holds this list.
     var onRoutine: (UUID) -> Void = { _ in }
+    /// « C’est fait » and « Passer ». Nil: nothing could be written. The renders may open with an answer or with the question.
+    var onAct: (BlockScreenAct) -> BlockScreenAnswer? = { _ in nil }
+    @State var answer: BlockScreenAnswer? = nil
+    @State var asksPass = false
 
     @ViewBuilder var body: some View {
         if GoalongNewInterface.current { newFace } else { oldFace }

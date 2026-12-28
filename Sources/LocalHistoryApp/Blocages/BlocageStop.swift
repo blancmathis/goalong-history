@@ -101,6 +101,10 @@ extension BlocageStop {
             value.words = "Par ta routine\(until)"
             return value
         }
+        if case .until = block.origin {
+            value.words = "Tant que ce n’est pas fait\(until)"
+            return value
+        }
         guard case .program(let id) = block.origin, let list = lists.first(where: { $0.program.ranges.contains { $0.id == id } }),
               let range = list.program.ranges.first(where: { $0.id == id }) else {
             value.words = "Lancé à la main\(until)"

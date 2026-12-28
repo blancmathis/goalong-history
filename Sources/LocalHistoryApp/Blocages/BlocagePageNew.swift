@@ -14,6 +14,8 @@ import SwiftUI
         case thing(BlocageThing)
         /// One thing and its limits, in one window. Nil = a new rule.
         case limits(BlocageThing?)
+        /// A rule « tant que je n’ai pas fait… ».
+        case until(BlockUntilRule)
 
         var id: String {
             switch self {
@@ -23,6 +25,7 @@ import SwiftUI
             case .preview: return "preview"
             case .thing(let thing): return thing.id
             case .limits(let thing): return "limits-\(thing?.id ?? "new")"
+            case .until(let rule): return "until-\(rule.id.uuidString)"
             }
         }
     }
@@ -94,6 +97,12 @@ import SwiftUI
             sheet = .rule(.prepared(session))
             DispatchQueue.main.async { preparedStore.request = nil }
         }
+        // « Ouvre Jeux → », from the sheet of a habit or of a routine.
+        .onReceive(UntilRuleRequest.shared.$rule) { id in
+            guard let id else { return }
+            if let rule = blocking?.untilRule(id) { sheet = .until(rule) }
+            DispatchQueue.main.async { UntilRuleRequest.shared.rule = nil }
+        }
         .environment(\.openJevSettings) { sheet = nil; onOpenSettings(.jev) }
         .sheet(item: $sheet) { value in
             sheetContent(value).environment(\.openJevSettings) { sheet = nil; onOpenSettings(.jev) }.goalongControls()
@@ -141,6 +150,8 @@ import SwiftUI
                 BlocageLimitsSheet(blocking: blocking, thing: thing, now: now ?? GoalongToday.now, usage: todayUsage, onOther: { sheet = .rule(.new) },
                                    onList: { sheet = .list($0) }) { sheet = nil }
             }
+        case .until(let rule):
+            if let blocking { BlocageUntilSheet(blocking: blocking, rule: rule, now: now ?? GoalongToday.now) { sheet = nil } }
         case .preview:
             let date = now ?? GoalongToday.now
             BlocageScreenPreview(rule: rules(blocking, braise, now: date).first { $0.runsNow && !$0.lists.isEmpty },
@@ -193,6 +204,8 @@ import SwiftUI
         let rules = all.filter { !$0.isRedOnly }, screens = all.count - rules.count
         let (things, rest) = BlocageThings.split(rules, lists: blocking?.lists ?? [])
         let live = BlocageNow.rows(blocking: blocking, braise: braise, focus: focus, watch: surveillance.runningOwn(now: now), now: now)
+        let until = BlocageUntilRow.rows(blocking, now: now), unreadable = blocking?.unreadableUntilRules ?? 0
+        let above = live.count + until.count + (unreadable > 0 ? 1 : 0)
         let lists = blocking?.lists ?? []
         let hasPreview = BlocageScreenPreview.presentation(rule: nil, lists: lists, now: now) != nil
         return VStack(alignment: .leading, spacing: 12) {
@@ -200,7 +213,7 @@ import SwiftUI
                 // ⌘N only opens the sheet: nothing is written before « Enregistrer la règle ».
                 .background(Button("") { open(.limits(nil)) }.keyboardShortcut("n", modifiers: .command)
                     .opacity(0).accessibilityHidden(true).allowsHitTesting(false))
-            if rules.isEmpty, live.isEmpty {
+            if rules.isEmpty, above == 0 {
                 if blocking == nil {
                     HStack(spacing: 10) {
                         Text("Blocage est éteint. Tes règles et tes listes sont gardées.").homeText(12, HomeTheme.muted)
@@ -224,13 +237,22 @@ import SwiftUI
                             if let value = item.stop { BlocageStopButton(stop: value, id: "blocage-live-stop-\(index)") { stop = .stop(value) } }
                         }
                     }
-                    ForEach(Array(things.enumerated()), id: \.element.id) { index, thing in
+                    ForEach(Array(until.enumerated()), id: \.element.id) { index, value in
                         if index > 0 || !live.isEmpty { HomeLine() }
+                        row(value, index: index)
+                    }
+                    if unreadable > 0 {
+                        if !live.isEmpty || !until.isEmpty { HomeLine() }
+                        BlocageRow(sentence: BlocageUntilRow.unreadable(unreadable), note: BlocageUntilRow.unreadableNote, state: "Ne bloque rien")
+                            .accessibilityElement(children: .combine).accessibilityIdentifier("blocage-until-unreadable")
+                    }
+                    ForEach(Array(things.enumerated()), id: \.element.id) { index, thing in
+                        if index > 0 || above > 0 { HomeLine() }
                         row(thing, index: index, now: now, blocking: blocking)
                     }
                     // The red screen and the surveillance of a rule keep a line of their own.
                     ForEach(Array(rest.enumerated()), id: \.element.id) { index, rule in
-                        if index > 0 || !live.isEmpty || !things.isEmpty { HomeLine() }
+                        if index > 0 || above > 0 || !things.isEmpty { HomeLine() }
                         row(rule, whole: rules.first { $0.id == rule.id } ?? rule, index: things.count + index, now: now, blocking: blocking)
                     }
                 }
@@ -241,7 +263,7 @@ import SwiftUI
                     BlocageJoinLine(thing: thing, index: index) { refusal = thing.join(blocking) }
                 }
             }
-            let hides = !rules.isEmpty || blocking?.activeBlocks.contains { $0.end > now } == true
+            let hides = !rules.isEmpty || !until.isEmpty || blocking?.activeBlocks.contains { $0.end > now } == true
             if hides || screens > 0 {
                 HStack(spacing: 14) {
                     if hides { Text("Les apps sont masquées, jamais fermées.").homeText(12, HomeTheme.muted) }
@@ -255,6 +277,25 @@ import SwiftUI
                     }
                 }
             }
+        }
+    }
+
+    /// A rule « tant que je n’ai pas fait… ». While it blocks, its sheet is read-only and says so.
+    private func row(_ value: BlocageUntilRow, index: Int) -> some View {
+        Button { open(.until(value.rule)) } label: {
+            BlocageRow(sentence: value.sentence, note: value.note, state: value.state, level: value.level, locked: value.rule.lock == .locked,
+                       running: value.running, stop: value.stop)
+        }
+        .buttonStyle(HomeRowButtonStyle(spread: 12))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(value.sentence). \(value.note.map { $0.hasSuffix(".") ? $0 + " " : $0 + ". " } ?? "")\(value.state). Arrêt : \(value.level).")
+        .accessibilityHint("Ouvre la règle").accessibilityIdentifier("blocage-until-\(index)")
+        .contextMenu {
+            Button(value.running ? "Voir…" : "Modifier…") { open(.until(value.rule)) }
+            if let stopping = value.stop { Button(stopping.isFree ? "Arrêter" : "Arrêter…") { stop = .stop(stopping) } }
+        }
+        .overlay(alignment: .trailing) {
+            if let stopping = value.stop { BlocageStopButton(stop: stopping, id: "blocage-until-stop-\(index)") { stop = .stop(stopping) } }
         }
     }
 
@@ -355,7 +396,8 @@ import SwiftUI
 
     private func listCard(_ list: BlockList, ids: Set<UUID>, locked: Bool, rules: [BlockRule], width: CGFloat, blocking: BlockingController) -> some View {
         Button { sheet = .list(list.id) } label: {
-            BlocageListCard(list: list, uses: BlocageThings.uses(ids, rules: rules, lists: blocking.lists) + BlocageNow.routineUses(ids, blocking), locked: locked, width: width)
+            BlocageListCard(list: list, uses: BlocageThings.uses(ids, rules: rules, lists: blocking.lists) + BlocageNow.routineUses(ids, blocking)
+                                + BlocageUntilRow.uses(ids, blocking), locked: locked, width: width)
         }
         .buttonStyle(HomeRowButtonStyle(radius: HomeTheme.cardRadius))
         .frame(width: max(0, width)).homeCard(shadow: true)
