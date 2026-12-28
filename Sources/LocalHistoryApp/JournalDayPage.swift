@@ -13,6 +13,7 @@ struct JournalDayPage: View {
     @ObservedObject private var snapshotStore: DashboardSnapshotStore
     @ObservedObject private var work = GoalongWorkStore.shared
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
+    @ObservedObject private var runs = PhoneRuns.current
     @StateObject private var journal: JournalDayModel
     @State private var revision = 0
     @State private var forceNext = false
@@ -35,7 +36,7 @@ struct JournalDayPage: View {
 
     #if DEBUG
     /// Test gallery only: what a click would have opened.
-    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String?, counts: Int?, checks = false }
+    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String?, counts: Int?, checks = false, opensRuns = false }
     static var gallery: Gallery?
     #endif
 
@@ -75,6 +76,7 @@ struct JournalDayPage: View {
         .overlayPreferenceValue(JournalDateAnchor.self) { anchor in calendar(anchor) }
         .overlayPreferenceValue(JournalCountAnchor.self) { anchor in countMenu(anchor) }
         .background(HomeTheme.canvas)
+        .overlay(alignment: .bottom) { PageUndoBar(undo: $runs.undo) }
         .onAppearWhenShown { now = GoalongToday.now; openGallery() }
         .taskWhenShown(id: request) {
             let request = request
@@ -122,9 +124,11 @@ struct JournalDayPage: View {
 
     // MARK: Days
 
+    /// The first day with something to show: the history, or a run of the phone.
+    private var earliest: Date? { [snapshotStore.snapshot.availableDays.min(), runs.book.runs.first?.day.start()].compactMap { $0 }.min() }
     private func step(_ direction: Int) {
         guard let day = DateSelectionControl.steppedDay(from: date, by: direction, now: now,
-                                                        earliest: direction < 0 ? snapshotStore.snapshot.availableDays.min() : nil) else { return }
+                                                        earliest: direction < 0 ? earliest : nil) else { return }
         model.selectDay(day)
     }
     /// The new day comes from the side it is on, once; nothing moves with Reduce Motion.
@@ -143,7 +147,7 @@ struct JournalDayPage: View {
                     Color.clear.contentShape(Rectangle()).onTapGesture { calendarOpen = false }.accessibilityHidden(true)
                     Button("") { calendarOpen = false }.keyboardShortcut(.cancelAction).buttonStyle(.plain)
                         .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
-                    JournalCalendar(selected: date, now: now, earliest: snapshotStore.snapshot.availableDays.min()) { day in
+                    JournalCalendar(selected: date, now: now, earliest: earliest) { day in
                         calendarOpen = false
                         model.selectDay(day)
                     }
@@ -292,6 +296,7 @@ struct JournalDayPage: View {
                 case .day: if let shown { dayCard(shown, layout) }
                 }
                 if state != .suspended, state != .loading {
+                    JournalRunsCard(day: HabitDay(date), runs: runs, columns: JournalColumns(isNarrow: layout.isNarrow), isToday: isToday, opensAll: opensRuns)
                     CheckinDayCard(day: HabitDay(date), center: .current, routines: .current)
                 }
             }
@@ -302,9 +307,17 @@ struct JournalDayPage: View {
         .frame(maxWidth: .infinity)
     }
 
+    private var opensRuns: Bool {
+        #if DEBUG
+        return Self.gallery?.opensRuns == true
+        #else
+        return false
+        #endif
+    }
+
     private func header(_ layout: HomeLayout) -> some View {
         JournalHeader(tab: .day, isNarrow: layout.isNarrow, onSelect: { model.selectSection($0.section) }) {
-            JournalDayPicker(day: date, now: now, earliest: snapshotStore.snapshot.availableDays.min(), isOpen: $calendarOpen,
+            JournalDayPicker(day: date, now: now, earliest: earliest, isOpen: $calendarOpen,
                              onStep: step, onToday: { model.selectDay(now) })
                 .offset(x: shift)
         } trailing: {

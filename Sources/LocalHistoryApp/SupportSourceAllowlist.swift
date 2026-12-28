@@ -326,6 +326,7 @@ enum SupportSourceAllowlist {
         "JournalDayPage.swift",
         "JournalDayTable.swift",
         "JournalHeader.swift",
+        "JournalRuns.swift",
         "JournalTrendsCards.swift",
         "JournalTrendsLinks.swift",
         "JournalTrendsModel.swift",
