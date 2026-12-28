@@ -20,7 +20,7 @@ struct PhoneLinkShare: Identifiable {
     static let offer = "L’app complète reçoit aussi votre plan, votre agenda, vos objectifs, vos habitudes, votre journal, vos réponses et vos notes. La santé reste coupée."
     static let simple = "Votre journée en résumé, vos limites, vos listes et votre plan du jour."
     /// The actions of the v2 (`PhoneLinkActions`): allowing the app also lets the phone change things on this Mac.
-    static let acts = "Le téléphone peut aussi agir : plan, objectifs, habitudes, journal, réponses, notes, séances et blocages. Il n’ouvre jamais une liste verrouillée."
+    static let acts = "Le téléphone peut aussi agir : plan, objectifs, habitudes, journal, réponses, notes, séances et blocages. Ses courses arrivent dans votre journal, sans leur tracé. Il n’ouvre jamais une liste verrouillée."
     static let never = "Ne sort jamais : titres de fenêtres, adresses de pages, texte tapé ou lu, captures, conversations avec l’IA, liens et consignes du plan, comptes, chemins de fichiers, clés, preuves, mots de passe en clair."
     static let browser = "Un navigateur garde la page simple : il protège sa clé moins bien qu’une app."
     static let stopHelp = "Le téléphone efface ses copies. Il garde la page simple et ses blocages."

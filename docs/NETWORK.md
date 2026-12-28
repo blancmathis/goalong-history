@@ -317,6 +317,9 @@ with an `ETag`; an unchanged page is a 304 without a body.
   `plan.remove`, `plan.place`, `plan.finish`), the session (`focus.start`, `focus.pause`, `focus.resume`,
   `focus.extend`, `focus.stop`, `focus.outcome`), Otto's question (`otto.answer`), a new block (`block.start`) and,
   with the « journal » switch, what a row of the Journal counts for (`work.correct`: the window titles stay on the Mac).
+  The runs of the phone (`run.add`, `run.remove`): hours, length, distance, climb and time of each kilometre, received
+  and kept on this Mac only (`Runs/runs.json`, 0600). Never a position, a track or a place: an unknown field in a run is
+  refused (400). No page of the v2 sends them back.
   Never sent and never accepted here: a password (a `password` field anywhere is refused, 400). No action lifts,
   pauses or shortens a block, free ones included; a test tries every action served while a « Verrouillé » list blocks.
 - Each gesture is done once. `PhoneLink/actions.json` (0600, on the Mac only) keeps, for 8 days and 500 gestures a

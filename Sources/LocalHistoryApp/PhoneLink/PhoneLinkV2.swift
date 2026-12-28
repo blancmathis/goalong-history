@@ -76,14 +76,14 @@ struct PhoneLinkRefusal: Error {
         loop = PhoneLinkNow(environment: environment)
         // `{actionId}`: what a phone did within ten minutes, when nothing changed since.
         let undo = PhoneLinkActionType(name: "action.undo", right: .app, keeps: nil) { try environment.undos.undo($0.uuid("actionId"), at: environment.wallClock()) }
-        actions = PhoneLinkActions(types: pages.flatMap(\.actions) + PhoneLinkOttoActions.types(environment) + [undo], journal: journal, clock: environment.wallClock, timeZone: environment.timeZone)
+        actions = PhoneLinkActions(types: pages.flatMap(\.actions) + PhoneLinkOttoActions.types(environment) + PhoneLinkRunActions.types(environment) + [undo], journal: journal, clock: environment.wallClock, timeZone: environment.timeZone)
     }
 
     /// The two fields `GET /v1/status` and `POST /v1/pair` gained: only what answers for this device.
     func versions(platform: String) -> [String: Any] {
         guard platform != "web" else { return ["apiVersions": [1], "capabilities": [String]()] }
         let types = actions.types.keys.sorted()
-        return ["apiVersions": [1, 2], "capabilities": pages.map(\.name) + (types.isEmpty ? [] : ["actions"] + types)]
+        return ["apiVersions": [1, 2], "capabilities": pages.map(\.name) + [PhoneLinkRunActions.capability] + (types.isEmpty ? [] : ["actions"] + types)]
     }
 
     /// `current`: the device as the Mac knows it now (removed, or its rights changed, while a page was computed).
