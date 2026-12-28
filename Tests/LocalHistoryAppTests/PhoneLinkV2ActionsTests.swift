@@ -1,0 +1,500 @@
+#if os(macOS)
+import Foundation
+import XCTest
+@testable import LocalHistoryApp
+@testable import LocalHistoryCore
+
+/// Contract v2 §6.7: no gesture of a phone weakens a locked block. Every action served needs its sample here: a new type
+/// without one fails.
+@MainActor final class PhoneLinkV2LockTests: XCTestCase {
+    /// One gesture: its arguments and its `base` are read just before it is sent.
+    struct Gesture {
+        let type: String
+        var needsMac = false
+        let make: @MainActor (PhoneLinkV2World) async throws -> (args: [String: Any], base: String?)
+        init(_ type: String, needsMac: Bool = false, _ make: @escaping @MainActor (PhoneLinkV2World) async throws -> (args: [String: Any], base: String?)) { self.type = type; self.needsMac = needsMac; self.make = make }
+    }
+
+    func testNoActionTouchesALockedBlock() async throws {
+        let locked = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")], program: BlockProgram(ranges: [
+            BlockProgramRange(weekdays: Set(1...7), startMinute: 9 * 60, endMinute: 12 * 60, lock: .locked)]), quotaMinutesPerDay: 30)
+        let free = BlockList(name: "Vidéos", sites: [.init(pattern: "video.example")])
+        let world = try PhoneLinkV2World(lists: [locked, free])
+        defer { world.end() }
+        try await world.pair(sharing: PhoneLinkSharing(allowedAt: world.clock.now))
+        let focus = try world.concentrate(), minute = world.minute, today = world.today, writer = CalendarPlanWriter(controller: focus)
+        _ = try writer.add(.init(title: "Appel", start: minute - 70, end: minute - 10), day: today); _ = try writer.add(.init(title: "Écrire", start: minute - 5, end: minute + 60), day: today)
+        let report = try focus.addPlanItem(title: "Rapport", day: today, estimateMinutes: 60).id
+        try world.record([("Figma", nil, "Fenêtre secrète", 40)], from: world.clock.now.addingTimeInterval(-3_600), key: today)
+        world.usesWork = true
+        func plan() throws -> String { String(try focus.plan(on: today).effectiveRevision) }
+        func slot(_ title: String) throws -> String { try XCTUnwrap(focus.plan(on: today).agenda?.slots.first { $0.title == title }).id.uuidString }
+        /// The running session, as the phone read it.
+        func session(_ world: PhoneLinkV2World, _ more: [String: Any] = [:]) async throws -> (args: [String: Any], base: String?) {
+            let row = try await world.session()
+            sitting = row["id"] as? String ?? ""
+            return (["sessionId": try XCTUnwrap(row["id"])].merging(more) { $1 }, row["rev"] as? String)
+        }
+        let text = "Lire 12 livres d’ici décembre", goal = try XCTUnwrap(world.goals.add(text, GoalPhrase.read(text, today: world.goals.today)))
+        world.goals.addAction("Choisir", to: goal)
+        let action = try XCTUnwrap(world.goals.book.actions.first).id.uuidString
+        var last = "", sitting = ""
+
+        /// The gestures to try, in order.
+        let samples: [Gesture] = [
+            Gesture("goal.add") { _ in (["title": "Courir", "side": "health"], nil) },
+            Gesture("goal.value") { (["goalId": goal.uuidString, "day": "2026-11-25", "value": 12], try await $0.rev(goal)) },
+            Gesture("goal.action") { _ in (["goalId": goal.uuidString, "title": "Une de plus"], nil) },
+            Gesture("goal.action") { (["goalId": goal.uuidString, "actionId": action, "done": true], try await $0.rev(goal)) },
+            Gesture("goal.update") { (["goalId": goal.uuidString, "title": "Lire 20 livres"], try await $0.rev(goal)) },
+            Gesture("goal.status") { (["goalId": goal.uuidString, "status": "paused"], try await $0.rev(goal)) },
+            Gesture("habit.save") { _ in (["name": "Écrire", "kind": "simple", "target": ["weekdays": [1, 2, 3, 4, 5, 6, 7]]], nil) },
+            Gesture("habit.set") { world in
+                let id = try XCTUnwrap(world.habits.habits.first).id.uuidString
+                return (["habitId": id, "day": "2026-11-25", "done": true], try await world.print("habits", "habits", "id", id))
+            },
+            Gesture("habit.delete") { world in
+                let id = try XCTUnwrap(world.habits.habits.first).id.uuidString
+                return (["habitId": id], try await world.print("habits", "habits", "id", id))
+            },
+            Gesture("checkin.save") { (["kind": "evening", "day": "2026-11-25", "answers": ["tomorrow": ["text": "La RFC"]]], try await $0.print("checkins", "sets", "kind", "evening")) },
+            Gesture("note.add") { _ in (["text": "Rappeler Léa"], nil) },
+            Gesture("note.put") { (["noteId": try XCTUnwrap($0.notes.waiting.first).id.uuidString, "place": "tomorrow"], nil) },
+            Gesture("action.undo") { _ in (["actionId": last], nil) },
+            Gesture("plan.add") { _ in (["day": today, "title": "Relire", "start": minute + 120, "end": minute + 150], nil) },
+            Gesture("plan.update") { _ in (["slotId": try slot("Relire"), "day": today, "title": "Relire deux fois"], try plan()) },
+            Gesture("plan.place") { _ in (["waitingId": report.uuidString, "day": today, "start": minute + 180], try plan()) },
+            Gesture("plan.finish") { _ in (["slotId": try slot("Écrire")], try plan()) },
+            Gesture("otto.answer") { world in
+                let now = try await world.data("/v2/now"), question = try XCTUnwrap(now["otto"] as? [String: Any])
+                return (["questionId": try XCTUnwrap(question["id"]), "answer": "yes"], try plan())
+            },
+            Gesture("plan.remove") { _ in (["slotId": try slot("Relire deux fois"), "day": today], try plan()) },
+            Gesture("focus.start") { _ in (["intent": "Écrire", "minutes": 25], nil) },
+            Gesture("focus.extend") { try await session($0) },
+            Gesture("focus.stop") { try await session($0, ["outcome": "partly"]) },
+            Gesture("focus.outcome") { _ in (["sessionId": sitting, "outcome": "partly", "note": "Demain"], "") },
+            Gesture("focus.pause") { try focus.startSession(intent: "Relire", mode: FocusMode(kind: .pomodoro, minutes: nil)); return try await session($0) },
+            Gesture("focus.resume") { try await session($0) },
+            Gesture("focus.stop") { try await session($0) },
+            Gesture("focus.start", needsMac: true) { world in
+                world.composer.lock = true
+                return (["intent": "Écrire", "minutes": 25, "listIds": [locked.id.uuidString]], nil)
+            },
+            Gesture("focus.start") { _ in (["intent": "Écrire", "minutes": 25, "listIds": [locked.id.uuidString, free.id.uuidString], "acceptLock": true], nil) },
+            Gesture("focus.stop", needsMac: true) { try await session($0) },
+            Gesture("block.start") { _ in (["listIds": [locked.id.uuidString], "until": "2026-11-25T10:30:00Z", "lock": "free"], nil) },
+            Gesture("block.start", needsMac: true) { _ in (["listIds": [free.id.uuidString], "until": "2026-11-25T10:30:00Z", "lock": "locked"], nil) },
+            Gesture("work.correct") { world in
+                let rows = try await world.measured("journal", "rows"), row = try XCTUnwrap(rows.first)
+                return (["day": today, "start": try XCTUnwrap(row["start"]), "class": "work", "task": "Atlas"], row["rev"] as? String)
+            },
+        ]
+        XCTAssertEqual(Set(samples.map(\.type)), Set(world.service.v2.actions.types.keys), "each type of action has its sample")
+        func held() -> [UUID: [Date]] {
+            world.blocking.refresh(enforceLast: false)
+            return Dictionary(grouping: world.blocking.activeBlocks.flatMap { block in block.listIDs.map { ($0, block.end) } }) { $0.0 }.mapValues { $0.map(\.1).sorted() }
+        }
+        /// What held still holds as long; a gesture may block more.
+        func isWeaker(_ before: [UUID: [Date]]) -> Bool {
+            let now = held()
+            return before.contains { list, ends in (now[list]?.count ?? 0) < ends.count || (now[list]?.max() ?? .distantPast) < (ends.max() ?? .distantPast) }
+        }
+        var before = held()
+        let lists = world.blocking.lists
+        XCTAssertEqual(Array(before.keys), [locked.id])
+        for sample in samples {
+            let type = sample.type, (args, base) = try await sample.make(world), id = UUID()
+            let response = await world.act(type, args, base: base, id: id.uuidString), said = String(decoding: response.body, as: UTF8.self)
+            if sample.needsMac { XCTAssertTrue(said.contains("needsMac") || said.contains("\"locked\""), "\(type) \(said)") }
+            else { XCTAssertEqual(try PhoneLinkV2World.object(response)["status"] as? String, "applied", "\(type) \(said)") }
+            XCTAssertFalse(isWeaker(before), type); XCTAssertEqual(world.blocking.lists, lists, type)
+            before = held()
+            XCTAssertNil(world.blocking.pauseEnd(of: locked.id, at: world.blocking.now), type)
+            if sample.needsMac { continue }
+            // Goalong stopped after applying and before noting: the same gesture again does nothing more.
+            let again = PhoneLinkAction(id: id, type: type, at: world.clock.now, base: base, args: args)
+            let kind = try XCTUnwrap(world.service.v2.actions.types[type]), refusals: [String: PhoneLinkErrorCode] = ["habit.delete": .notFound, "plan.remove": .notFound, "focus.extend": .conflict]
+            do {
+                let second = try await kind.perform(again)
+                XCTAssertFalse(second.applied, type)
+            } catch let refusal as PhoneLinkRefusal { XCTAssertEqual(refusal.code, refusals[type], "\(type) \(refusal.message)") }
+            XCTAssertEqual(held(), before, "\(type), twice")
+            last = id.uuidString
+        }
+    }
+}
+
+/// Contract v2 §5: each action once, its refusals and its way back.
+@MainActor final class PhoneLinkV2ActionsTests: XCTestCase {
+    private var worlds: [PhoneLinkV2World] = []
+    override func tearDown() async throws { worlds.forEach { $0.end() }; worlds = [] }
+
+    private func world(_ lists: [BlockList] = []) async throws -> PhoneLinkV2World {
+        let value = try PhoneLinkV2World(lists: lists)
+        worlds.append(value)
+        try await value.pair(sharing: PhoneLinkSharing(allowedAt: value.clock.now))
+        return value
+    }
+    /// « 200 applied », « 409 conflict ».
+    private func said(_ response: PhoneLinkResponse) -> String {
+        let object = (try? PhoneLinkV2World.object(response)) ?? [:]
+        return "\(response.status) \(object["status"] as? String ?? object["error"] as? String ?? "?")"
+    }
+    private func field(_ response: PhoneLinkResponse, _ name: String) throws -> Any? { try PhoneLinkV2World.object(response)[name] }
+
+    // MARK: Habits
+
+    func testAHabitFromThePhone() async throws {
+        let world = try await world(), id = UUID().uuidString
+        let args: [String: Any] = ["name": " Écrire ", "kind": "simple", "target": ["weekdays": [1, 2, 3, 4, 5]], "anchor": "après le café"]
+        let made = await world.act("habit.save", args, id: id); XCTAssertEqual(said(made), "200 applied")
+        XCTAssertEqual((try field(made, "result") as? [String: String])?["habitId"], id)
+        let habit = try XCTUnwrap(world.habits.habits.first)
+        XCTAssertEqual(habit.id.uuidString, id); XCTAssertEqual(habit.name, "Écrire"); XCTAssertEqual(habit.anchor, "après le café"); XCTAssertEqual(habit.target.weekdays.sorted(), [1, 2, 3, 4, 5])
+        let same = await world.act("habit.save", args, id: id); XCTAssertEqual(same, made); XCTAssertEqual(world.habits.habits.count, 1)
+
+        let base = try await world.print("habits", "habits", "id", id), tick: [String: Any] = ["habitId": id, "day": "2026-11-25", "done": true]
+        let ticked = await world.act("habit.set", tick, base: base); XCTAssertEqual(said(ticked), "200 applied")
+        let now = try await world.print("habits", "habits", "id", id); XCTAssertEqual(try field(ticked, "rev") as? String, now); XCTAssertNotEqual(now, base)
+        // The state asked is there already; the other state from an old print is a gesture like another.
+        let twice = await world.act("habit.set", tick, base: base); XCTAssertEqual(said(twice), "200 already")
+        for (day, code) in [("2026-11-26", 400), ("2026-11-24", 400), ("2026-11-10", 400)] {
+            let refused = await world.act("habit.set", tick.merging(["day": day]) { $1 }, base: now); XCTAssertEqual(refused.status, code, day)
+        }
+        let gone = await world.act("habit.set", tick.merging(["habitId": UUID().uuidString]) { $1 }, base: now); XCTAssertEqual(said(gone), "404 notFound")
+
+        // The sheet is whole: an old print is a conflict, with the habit as it stands.
+        var change = args; change["habitId"] = id; change["name"] = "Écrire un peu"
+        let old = await world.act("habit.save", change, base: base); XCTAssertEqual(said(old), "409 conflict")
+        XCTAssertEqual((try field(old, "current") as? [String: Any])?["rev"] as? String, now)
+        let kind = await world.act("habit.save", change.merging(["kind": "count", "target": ["times": 3, "per": "week"]]) { $1 }, base: now); XCTAssertEqual(kind.status, 400, "its kind does not change")
+        let saved = await world.act("habit.save", change, base: now); XCTAssertEqual(said(saved), "200 applied")
+        XCTAssertEqual(world.habits.habits.first?.name, "Écrire un peu"); XCTAssertEqual(world.habits.habits.first?.anchor, "après le café")
+
+        // Deleted, then taken back with its days.
+        let last = try await world.print("habits", "habits", "id", id), book = world.habits.book, delete = UUID().uuidString
+        let stale = await world.act("habit.delete", ["habitId": id], base: now); XCTAssertEqual(said(stale), "409 conflict")
+        let deleted = await world.act("habit.delete", ["habitId": id], base: last, id: delete); XCTAssertEqual(said(deleted), "200 applied")
+        XCTAssertTrue(world.habits.habits.isEmpty); XCTAssertEqual(try field(deleted, "undoUntil") as? String, "2026-11-25T10:10:00Z"); XCTAssertNil(world.habits.undo)
+        let back = await world.act("action.undo", ["actionId": delete]); XCTAssertEqual(said(back), "200 applied")
+        XCTAssertEqual(world.habits.book.habits, book.habits); XCTAssertEqual(world.habits.book.ticks(habit.id), book.ticks(habit.id))
+        let unknown = await world.act("action.undo", ["actionId": UUID().uuidString]); XCTAssertEqual(said(unknown), "404 notFound")
+    }
+
+    func testTheKindsOfHabits() async throws {
+        let world = try await world()
+        let good: [(String, [String: Any])] = [("time", ["weekdays": [1, 2], "seconds": 16_200]), ("count", ["times": 3, "per": "week"]), ("plan", ["texts": ["Jambes", "", "Dos", "", "", "", ""]])]
+        for (kind, target) in good {
+            let made = await world.act("habit.save", ["name": kind, "kind": kind, "target": target]); XCTAssertEqual(said(made), "200 applied", kind)
+        }
+        XCTAssertEqual(world.habits.habits.first { $0.kind == .time }?.target.minutes, 270)
+        XCTAssertEqual(world.habits.habits.first { $0.kind == .plan }?.target.texts?[2], "Dos")
+        let bad: [(String, [String: Any])] = [("time", ["weekdays": [1, 2], "seconds": 90]), ("time", ["weekdays": [Int](), "seconds": 3_600]), ("simple", ["weekdays": [8]]), ("simple", [:]),
+                                              ("count", ["times": 0, "per": "week"]), ("plan", ["texts": ["Jambes"]]), ("plan", ["texts": [String](repeating: "", count: 7)]), ("fly", [:])]
+        for (kind, target) in bad {
+            let refused = await world.act("habit.save", ["name": "Non", "kind": kind, "target": target]); XCTAssertEqual(refused.status, 400, "\(kind) \(target)")
+        }
+        XCTAssertEqual(world.habits.habits.count, 3)
+        let time = try XCTUnwrap(world.habits.habits.first { $0.kind == .time }).id.uuidString, base = try await world.print("habits", "habits", "id", time)
+        let measured = await world.act("habit.set", ["habitId": time, "day": "2026-11-25", "done": true], base: base); XCTAssertEqual(measured.status, 400, "what the Mac measures is not ticked")
+    }
+
+    // MARK: Goals
+
+    func testAGoalFromThePhone() async throws {
+        let world = try await world(), id = UUID().uuidString, uuid = try XCTUnwrap(UUID(uuidString: id))
+        let args: [String: Any] = ["title": "lire 12 livres", "side": "time", "due": "2026-12-31", "measure": ["name": "Livres", "target": 12]]
+        let made = await world.act("goal.add", args, id: id); XCTAssertEqual(said(made), "200 applied")
+        XCTAssertEqual(world.goals.book.goal(uuid)?.title, "Lire 12 livres"); XCTAssertEqual(world.goals.book.goal(uuid)?.measure?.target, 12)
+        for change in [["title": ""], ["title": String(repeating: "a", count: Goal.nameLimit + 1)], ["side": "money"], ["due": "2026-11-25"], ["kind": "ongoing"], ["measure": 12]] as [[String: Any]] {
+            let refused = await world.act("goal.add", args.merging(change) { $1 }); XCTAssertEqual(refused.status, 400, "\(change)")
+        }
+        let lost = await world.act("goal.add", args.merging(["parentId": UUID().uuidString]) { $1 }); XCTAssertEqual(said(lost), "404 notFound")
+        let under = UUID().uuidString, child = await world.act("goal.add", ["title": "En lire un", "parentId": id], id: under); XCTAssertEqual(said(child), "200 applied")
+        XCTAssertEqual(world.goals.book.goals.count, 2)
+
+        // Another field changed on the Mac meanwhile is kept; the same one is a conflict.
+        let base = try await world.rev(uuid)
+        XCTAssertTrue(world.goals.change { $0.update(uuid) { $0.doneWhen = "Douze lus" } })
+        let blind = await world.act("goal.update", ["goalId": id, "title": "Lire 20 livres"], base: base); XCTAssertEqual(said(blind), "409 conflict")
+        let seen = await world.act("goal.update", ["goalId": id, "title": "Lire 20 livres", "was": ["title": "Lire 12 livres"]], base: base); XCTAssertEqual(said(seen), "200 applied")
+        XCTAssertEqual(world.goals.book.goal(uuid)?.doneWhen, "Douze lus")
+        let late = await world.act("goal.update", ["goalId": id, "title": "Lire 30 livres", "was": ["title": "Lire 12 livres"]], base: base); XCTAssertEqual(said(late), "409 conflict")
+        let empty = await world.act("goal.update", ["goalId": id], base: base); XCTAssertEqual(empty.status, 400)
+
+        let pause = UUID().uuidString, before = world.goals.book, now = try await world.rev(uuid)
+        let paused = await world.act("goal.status", ["goalId": id, "status": "paused"], base: now, id: pause); XCTAssertEqual(said(paused), "200 applied")
+        XCTAssertEqual(world.goals.book.goal(uuid)?.status, .paused); XCTAssertNil(world.goals.undo)
+        let back = await world.act("action.undo", ["actionId": pause]); XCTAssertEqual(said(back), "200 applied"); XCTAssertEqual(world.goals.book, before)
+        // What changed since is never erased.
+        let again = UUID().uuidString, dropped = await world.act("goal.status", ["goalId": id, "status": "dropped"], base: now, id: again); XCTAssertEqual(said(dropped), "200 applied")
+        XCTAssertTrue(world.goals.change { $0.update(uuid) { $0.doneWhen = "Vingt lus" } })
+        let moved = await world.act("action.undo", ["actionId": again]); XCTAssertEqual(said(moved), "409 conflict"); XCTAssertEqual(world.goals.book.goal(uuid)?.status, .dropped)
+    }
+
+    func testAWayBackLastsTenMinutes() throws {
+        let undos = PhoneLinkUndos(), id = UUID(), now = Date(timeIntervalSince1970: 1_000_000_000)
+        var count = 0
+        XCTAssertEqual(undos.keep(id, at: now, pages: ["goals"]) { count += 1 }, now.addingTimeInterval(600))
+        XCTAssertThrowsError(try undos.undo(id, at: now.addingTimeInterval(600))); XCTAssertThrowsError(try undos.undo(id, at: now.addingTimeInterval(-1)))
+        XCTAssertTrue(try undos.undo(id, at: now.addingTimeInterval(599)).applied); XCTAssertFalse(try undos.undo(id, at: now.addingTimeInterval(599)).applied); XCTAssertEqual(count, 1)
+        for index in 0..<60 { undos.keep(UUID(), at: now.addingTimeInterval(Double(index)), pages: []) {} }
+        XCTAssertEqual(undos.entries.count, PhoneLinkUndos.maximum)
+    }
+
+    // MARK: Questions and notes
+
+    func testTheAnswersFromThePhone() async throws {
+        let world = try await world(), day = HabitDay(key: "2026-11-25")!
+        func save(_ answers: [String: Any], _ base: String, kind: String = "evening", day: String = "2026-11-25", at: String? = nil) async -> PhoneLinkResponse {
+            await world.act("checkin.save", ["kind": kind, "day": day, "answers": answers], base: base, at: at)
+        }
+        let empty = try await world.print("checkins", "sets", "kind", "evening")
+        let first = await save(["energy": ["scale": 4], "tomorrow": ["text": "La RFC"]], empty); XCTAssertEqual(said(first), "200 applied")
+        XCTAssertEqual(world.checkin.book.record(.evening, day)?.answers["energy"], .scale(4)); XCTAssertEqual(world.planned.lines, ["2026-11-26 La RFC"])
+        // Another question from the same print is not a conflict, and the others keep their answer.
+        let other = await save(["day": ["scale": 5], "moved": NSNull()], empty); XCTAssertEqual(said(other), "200 applied")
+        XCTAssertEqual(world.checkin.book.record(.evening, day)?.answers.count, 3); XCTAssertEqual(world.planned.lines.count, 1)
+        let same = await save(["energy": ["scale": 4]], empty); XCTAssertEqual(said(same), "200 already")
+        let clash = await save(["energy": ["scale": 1]], empty); XCTAssertEqual(said(clash), "409 conflict"); XCTAssertNotNil(try field(clash, "current"))
+        let changed = await save(["energy": ["scale": 1]], try await world.print("checkins", "sets", "kind", "evening")); XCTAssertEqual(said(changed), "200 applied")
+        for bad in [["energy": ["scale": 6]], ["energy": ["text": "bien"]], ["other": ["scale": 1]], [:]] as [[String: Any]] {
+            let refused = await save(bad, empty, kind: "evening", day: "2026-11-24"); XCTAssertEqual(refused.status, 400, "\(bad)")
+        }
+        // The answers of last night came late: the day they speak of has begun, its plan stays.
+        let yesterday = try await world.data("/v2/checkins?day=2026-11-24"), set = try XCTUnwrap((yesterday["sets"] as? [[String: Any]])?.first { $0["kind"] as? String == "evening" })
+        let late = await save(["tomorrow": ["text": "Courir"]], try XCTUnwrap(set["rev"] as? String), day: "2026-11-24", at: "2026-11-24T21:00:00Z"); XCTAssertEqual(said(late), "200 applied")
+        XCTAssertEqual(world.planned.lines.count, 1)
+        let ahead = await save(["energy": ["scale": 3]], empty, day: "2026-11-26"); XCTAssertEqual(ahead.status, 400)
+        var sharing = PhoneLinkSharing(allowedAt: world.clock.now); sharing.checkins = false
+        world.service.setSharing(sharing, for: PhoneLinkV2World.phone)
+        let closed = await save(["energy": ["scale": 3]], empty); XCTAssertEqual(said(closed), "403 needsMac")
+    }
+
+    func testTheNotesFromThePhone() async throws {
+        let world = try await world(), controller = try world.concentrate(), id = UUID(), args = ["text": " Rappeler  Léa "]
+        let made = await world.act("note.add", args, id: id.uuidString, at: "2026-11-25T09:30:00Z"); XCTAssertEqual(said(made), "200 applied")
+        XCTAssertEqual(world.notes.note(id)?.at, ISO8601DateFormatter().date(from: "2026-11-25T09:30:00Z")); XCTAssertEqual(world.notes.note(id)?.text, "Rappeler Léa")
+        let twice = await world.act("note.add", args, id: id.uuidString, at: "2026-11-25T09:30:00Z"); XCTAssertEqual(twice, made); XCTAssertEqual(world.notes.waiting.count, 1)
+        let long = await world.act("note.add", ["text": String(repeating: "a", count: 121)]); XCTAssertEqual(long.status, 400)
+
+        func slots() throws -> [String] { try controller.plan(on: "2026-11-26").agenda?.slots.map(\.title) ?? [] }
+        let put = UUID().uuidString, sent = await world.act("note.put", ["noteId": id.uuidString, "place": "tomorrow"], id: put); XCTAssertEqual(said(sent), "200 applied")
+        XCTAssertEqual(try slots(), ["Rappeler Léa"]); XCTAssertTrue(world.notes.waiting.isEmpty)
+        let again = await world.act("note.put", ["noteId": id.uuidString, "place": "tomorrow"]); XCTAssertEqual(said(again), "200 already"); XCTAssertEqual(try slots().count, 1)
+        let back = await world.act("action.undo", ["actionId": put]); XCTAssertEqual(said(back), "200 applied")
+        XCTAssertEqual(try slots(), []); XCTAssertEqual(world.notes.waiting.map(\.id), [id])
+        let dropped = await world.act("note.put", ["noteId": id.uuidString, "place": "dropped"]); XCTAssertEqual(said(dropped), "200 applied")
+        let none = await world.act("note.put", ["noteId": UUID().uuidString, "place": "later"]); XCTAssertEqual(said(none), "404 notFound")
+        let nowhere = await world.act("note.put", ["noteId": id.uuidString, "place": "office"]); XCTAssertEqual(nowhere.status, 400)
+    }
+
+    // MARK: Plan
+
+    func testThePlanFromThePhone() async throws {
+        let world = try await world(), focus = try world.concentrate(), minute = world.minute, today = world.today, id = UUID(), tomorrow = FocusCalendar.dayKey(world.clock.now.addingTimeInterval(86_400), calendar: .current)
+        func plan(_ day: String? = nil) throws -> FocusPlan { try focus.plan(on: day ?? today) }
+        func slot(_ id: UUID, _ day: String? = nil) throws -> FocusAgendaSlot? { try plan(day).agenda?.slots.first { $0.id == id } }
+        /// As the phone read it.
+        func rev(_ day: String? = nil) async throws -> Any {
+            let days = try await world.measured("calendar?from=\(day ?? today)&days=1", "days")
+            return try XCTUnwrap(days.first?["planRev"])
+        }
+        let args: [String: Any] = ["day": today, "title": " Écrire la RFC ", "start": minute + 60, "end": minute + 120]
+        let made = await world.act("plan.add", args, id: id.uuidString); XCTAssertEqual(said(made), "200 applied")
+        XCTAssertEqual((try field(made, "result") as? [String: String])?["slotId"], id.uuidString); XCTAssertEqual(try slot(id)?.title, "Écrire la RFC")
+        let twice = await world.act("plan.add", args, id: id.uuidString); XCTAssertEqual(twice, made); XCTAssertEqual(try plan().agenda?.slots.count, 1)
+        let clash = await world.act("plan.add", ["day": today, "title": "Relire", "start": minute + 90, "end": minute + 150]); XCTAssertEqual(said(clash), "409 taken")
+        XCTAssertEqual(try field(clash, "insteadStart") as? Int, minute + 120)
+        for change in [["title": ""], ["title": String(repeating: "a", count: 141)], ["start": minute - 30], ["end": minute + 60], ["end": 1_441], ["start": "9 h"], ["day": "2025-01-01"]] as [[String: Any]] {
+            let refused = await world.act("plan.add", args.merging(change) { $1 }); XCTAssertEqual(refused.status, 400, "\(change)")
+        }
+
+        // A field left out is kept; an old plan is a conflict, unless what is asked is there already.
+        let old = try await rev(), later = UUID().uuidString
+        let moved = await world.act("plan.update", ["slotId": id.uuidString, "day": today, "start": minute + 70, "end": minute + 130], base: old, id: later); XCTAssertEqual(said(moved), "200 applied")
+        XCTAssertEqual(try slot(id)?.title, "Écrire la RFC"); XCTAssertEqual(try slot(id)?.startMinute, minute + 70)
+        let stale = await world.act("plan.update", ["slotId": id.uuidString, "day": today, "title": "Autre"], base: old); XCTAssertEqual(said(stale), "409 conflict")
+        XCTAssertEqual((try field(stale, "current") as? [String: Any])?["day"] as? String, today)
+        let same = await world.act("plan.update", ["slotId": id.uuidString, "day": today, "start": minute + 70], base: old); XCTAssertEqual(said(same), "200 already")
+        let back = await world.act("action.undo", ["actionId": later]); XCTAssertEqual(said(back), "200 applied"); XCTAssertEqual(try slot(id)?.startMinute, minute + 60)
+
+        // To another day and back.
+        let away = UUID().uuidString, sent = await world.act("plan.update", ["slotId": id.uuidString, "day": today, "toDay": tomorrow], base: try await rev(), id: away); XCTAssertEqual(said(sent), "200 applied")
+        XCTAssertNil(try slot(id)); XCTAssertNotNil(try slot(id, tomorrow))
+        let home = await world.act("action.undo", ["actionId": away]); XCTAssertEqual(said(home), "200 applied"); XCTAssertNotNil(try slot(id)); XCTAssertNil(try slot(id, tomorrow))
+
+        let remove = UUID().uuidString, removed = await world.act("plan.remove", ["slotId": id.uuidString, "day": today], base: try await rev(), id: remove); XCTAssertEqual(said(removed), "200 applied")
+        XCTAssertNil(try slot(id))
+        let none = await world.act("plan.remove", ["slotId": id.uuidString, "day": today], base: try await rev()); XCTAssertEqual(said(none), "404 notFound")
+        let again = await world.act("action.undo", ["actionId": remove]); XCTAssertEqual(said(again), "200 applied"); XCTAssertNotNil(try slot(id))
+
+        // An action without an hour.
+        let item = try focus.addPlanItem(title: "Rapport", day: today, estimateMinutes: 45).id, put = UUID()
+        let placed = await world.act("plan.place", ["waitingId": item.uuidString, "day": today, "start": minute + 150], base: try await rev(), id: put.uuidString); XCTAssertEqual(said(placed), "200 applied")
+        XCTAssertEqual(try slot(put)?.itemID, item); XCTAssertEqual(try slot(put)?.durationMinutes, 45)
+        let gone = await world.act("plan.place", ["waitingId": UUID().uuidString, "day": today, "start": minute + 200], base: try await rev()); XCTAssertEqual(said(gone), "404 notFound")
+        // What has not begun is not finished.
+        let early = await world.act("plan.finish", ["slotId": put.uuidString], base: try await rev()); XCTAssertEqual(said(early), "409 conflict")
+        world.clock.now += 160 * 60
+        try focus.startPlannedItem(item)
+        let running = await world.act("plan.finish", ["slotId": put.uuidString], base: try await rev()); XCTAssertEqual(said(running), "409 conflict", "its session is stopped first")
+        try focus.stopSession()
+        let finish = await world.act("plan.finish", ["slotId": id.uuidString], base: try await rev()); XCTAssertEqual(said(finish), "200 applied"); XCTAssertEqual(try slot(id)?.state, .done)
+        world.concentration = nil
+        let off = await world.act("plan.add", args); XCTAssertEqual(said(off), "503 off")
+    }
+
+    /// A promise with a stake: « fait » and « Compte pour » could keep its lists open.
+    func testAPromiseWithAStakeIsKeptOnTheMac() async throws {
+        let list = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")]), world = try await world([list]), today = world.today, minute = world.minute
+        func promise(_ kind: FocusCommitment.Kind, _ target: Int, _ task: String? = nil, stake: Bool = true) throws -> ConcentrationController {
+            let value = FocusCommitment(period: .init(kind: .day, key: today), kind: kind, target: target, task: task, stake: stake ? FocusStake(listIds: [list.id]) : nil, createdAt: world.clock.now)
+            try FocusStore(directory: world.root.appendingPathComponent("Focus")).saveCommitments([value])
+            return try world.concentrate()
+        }
+        var focus = try promise(.plan, 1)
+        let item = try focus.addPlanItem(title: "Rapport", day: today).id
+        try focus.startPlannedItem(item)
+        let id = try XCTUnwrap(focus.currentSession).id
+        var row = try await world.session()
+        let done = await world.act("focus.stop", ["sessionId": id.uuidString, "outcome": "done"], base: row["rev"]); XCTAssertEqual(said(done), "403 needsMac"); XCTAssertEqual(focus.currentSession?.id, id)
+        row = try await world.session()
+        let stopped = await world.act("focus.stop", ["sessionId": id.uuidString], base: row["rev"]); XCTAssertEqual(said(stopped), "200 applied")
+        let late = await world.act("focus.outcome", ["sessionId": id.uuidString, "outcome": "done"], base: ""); XCTAssertEqual(said(late), "403 needsMac")
+        let partly = await world.act("focus.outcome", ["sessionId": id.uuidString, "outcome": "partly"], base: ""); XCTAssertEqual(said(partly), "200 applied")
+        _ = try CalendarPlanWriter(controller: focus).add(.init(title: "Écrire", start: minute - 5, end: minute + 60), day: today)
+        let slot = try XCTUnwrap(focus.plan(on: today).agenda?.slots.first { $0.title == "Écrire" }).id
+        let finish = await world.act("plan.finish", ["slotId": slot.uuidString], base: String(try focus.plan(on: today).effectiveRevision)); XCTAssertEqual(said(finish), "403 needsMac")
+
+        try world.record([("Figma", nil, "Fenêtre secrète", 40)], from: world.clock.now.addingTimeInterval(-3_600), key: today); world.usesWork = true
+        for (kind, target, task, stake, code) in [(.work, 60, nil, false, 403), (.task, 60, "Atlas", true, 403), (.task, 60, "Atlas", false, 200)] as [(FocusCommitment.Kind, Int, String?, Bool, Int)] {
+            focus = try promise(kind, target, task, stake: stake)
+            let rows = try await world.measured("journal", "rows"), journal = try await world.data("/v2/journal")
+            XCTAssertEqual(journal["canCorrect"] as? Bool, code == 200, "\(kind) \(stake)")
+            let first = try XCTUnwrap(rows.first), response = await world.act("work.correct", ["day": today, "start": try XCTUnwrap(first["start"]), "class": "work", "task": "Atlas"], base: first["rev"])
+            XCTAssertEqual(response.status, code, "\(kind) \(stake)"); XCTAssertEqual(world.work.corrections.count, code == 200 ? 1 : 0)
+        }
+    }
+
+    // MARK: Focus and Otto
+
+    func testTheSessionFromThePhone() async throws {
+        let list = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")]), empty = BlockList(name: "Vide"), world = try await world([list, empty])
+        let off = await world.act("focus.start", ["intent": "Écrire", "minutes": 25]); XCTAssertEqual(said(off), "503 off")
+        let focus = try world.concentrate(), id = UUID(), args: [String: Any] = ["intent": "Écrire", "minutes": 25]
+        func session() async throws -> [String: Any] { try await world.session() }
+        for change in [["intent": ""], ["minutes": 4], ["minutes": 241], ["minutes": "25"], ["listIds": "tout"], ["acceptLock": 3], ["acceptLock": true]] as [[String: Any]] {
+            let refused = await world.act("focus.start", args.merging(change) { $1 }); XCTAssertEqual(refused.status, 400, "\(change)")
+        }
+        for unknown in [UUID(), empty.id] { let refused = await world.act("focus.start", args.merging(["listIds": [unknown.uuidString]]) { $1 }); XCTAssertEqual(said(refused), "404 notFound") }
+        XCTAssertNil(focus.currentSession)
+
+        let made = await world.act("focus.start", args, id: id.uuidString); XCTAssertEqual(said(made), "200 applied"); XCTAssertEqual(focus.currentSession?.id, id)
+        var row = try await session(); XCTAssertEqual(try field(made, "rev") as? String, row["rev"] as? String); XCTAssertEqual(row["phoneCan"] as? [String], ["extend", "stop"])
+        let other = await world.act("focus.start", args); XCTAssertEqual(said(other), "409 conflict"); XCTAssertEqual((try field(other, "current") as? [String: Any])?["id"] as? String, id.uuidString)
+        let none = await world.act("focus.pause", ["sessionId": id.uuidString], base: row["rev"]); XCTAssertEqual(said(none), "409 conflict", "a free session has no pause")
+        let end = try XCTUnwrap(focus.phase?.endsAt), old = row["rev"]
+        let longer = await world.act("focus.extend", ["sessionId": id.uuidString], base: old); XCTAssertEqual(said(longer), "200 applied"); XCTAssertEqual(focus.phase?.endsAt, end.addingTimeInterval(900))
+        let twice = await world.act("focus.extend", ["sessionId": id.uuidString], base: old); XCTAssertEqual(said(twice), "409 conflict", "an old print adds nothing"); XCTAssertEqual(focus.phase?.endsAt, end.addingTimeInterval(900))
+        let unknown = await world.act("focus.stop", ["sessionId": UUID().uuidString], base: old); XCTAssertEqual(said(unknown), "409 conflict")
+        row = try await session(); world.clock.now += 600
+        let stopped = await world.act("focus.stop", ["sessionId": id.uuidString], base: row["rev"]); XCTAssertEqual(said(stopped), "200 applied"); XCTAssertNil(focus.currentSession)
+        let still = await world.act("focus.stop", ["sessionId": id.uuidString], base: row["rev"]); XCTAssertEqual(said(still), "200 already")
+        let never = await world.act("focus.stop", ["sessionId": UUID().uuidString], base: old); XCTAssertEqual(said(never), "404 notFound")
+
+        // « C’est fait ? », once; another answer is a conflict.
+        let done = await world.act("focus.outcome", ["sessionId": id.uuidString, "outcome": "done", "note": "La fin"], base: ""); XCTAssertEqual(said(done), "200 applied")
+        XCTAssertEqual(try focus.endedSession(id).outcome, .done); XCTAssertEqual(try focus.endedSession(id).note, "La fin")
+        let same = await world.act("focus.outcome", ["sessionId": id.uuidString, "outcome": "done"], base: ""); XCTAssertEqual(said(same), "200 already"); XCTAssertEqual(try focus.endedSession(id).note, "La fin")
+        let changed = await world.act("focus.outcome", ["sessionId": id.uuidString, "outcome": "not-done"], base: ""); XCTAssertEqual(said(changed), "409 conflict")
+
+        // What would open a list, even a free one, is for the Mac.
+        try focus.startSession(intent: "Relire", mode: FocusMode(minutes: 30), blockListIds: [list.id], pause: PausePolicy(budgetMinutes: 10))
+        row = try await session(); XCTAssertEqual(row["phoneCan"] as? [String], ["extend"]); XCTAssertEqual(row["stoppable"] as? Bool, true)
+        for type in ["focus.pause", "focus.stop"] { let refused = await world.act(type, ["sessionId": row["id"]!], base: row["rev"]); XCTAssertEqual(said(refused), "403 needsMac", type) }
+        world.blocking.refresh(enforceLast: false); XCTAssertEqual(world.blocking.activeBlocks.flatMap(\.listIDs), [list.id]); XCTAssertNil(world.blocking.pauseEnd(of: list.id, at: world.blocking.now))
+        try focus.stopSession()
+
+        // The Mac's composer locks: the phone says yes first.
+        world.composer.lock = true
+        let lists = args.merging(["listIds": [list.id.uuidString]]) { $1 }
+        let asked = await world.act("focus.start", lists); XCTAssertEqual(said(asked), "403 needsMac"); XCTAssertEqual(try field(asked, "willLock") as? Bool, true); XCTAssertNil(focus.currentSession)
+        let locked = await world.act("focus.start", lists.merging(["acceptLock": true]) { $1 }); XCTAssertEqual(said(locked), "200 applied"); XCTAssertTrue(focus.hasLockedSessionBlock)
+        row = try await session()
+        let held = await world.act("focus.stop", ["sessionId": row["id"]!], base: row["rev"]); XCTAssertEqual(said(held), "403 locked")
+    }
+
+    func testASlotStartsAsOnTheMac() async throws {
+        let world = try await world(), focus = try world.concentrate(), minute = world.minute, id = UUID()
+        let item = try focus.addPlanItem(title: "Rapport", day: world.today, estimateMinutes: 60)
+        _ = try CalendarPlanWriter(controller: focus).place(.init(id: item.id, title: item.title, minutes: 60, isSlot: false), from: world.today, to: world.today, start: minute, length: 60)
+        let slot = try XCTUnwrap(focus.plan.agenda?.slots.first { $0.itemID == item.id }).id
+        let none = await world.act("focus.start", ["slotId": UUID().uuidString]); XCTAssertEqual(said(none), "404 notFound")
+        let made = await world.act("focus.start", ["slotId": slot.uuidString], id: id.uuidString); XCTAssertEqual(said(made), "200 applied")
+        XCTAssertEqual(focus.currentSession?.id, id); XCTAssertEqual(focus.currentSession?.planItemId, item.id); XCTAssertEqual(focus.currentSession?.blockListIds, [])
+    }
+
+    func testTheAnswerToOtto() async throws {
+        let world = try await world(), focus = try world.concentrate(), minute = world.minute
+        _ = try CalendarPlanWriter(controller: focus).add(.init(title: "Appel", start: minute - 70, end: minute - 10), day: world.today)
+        func state() throws -> FocusAgendaSlot.State? { try focus.plan(on: world.today).agenda?.slots.first?.state }
+        let seen = try await world.data("/v2/now"), question = try XCTUnwrap((seen["otto"] as? [String: Any])?["id"] as? String), yes = UUID().uuidString, rev = String(try focus.plan(on: world.today).effectiveRevision)
+        let other = await world.act("otto.answer", ["questionId": "slot-" + UUID().uuidString, "answer": "yes"], base: rev); XCTAssertEqual(said(other), "409 conflict")
+        XCTAssertEqual((try field(other, "current") as? [String: Any])?["id"] as? String, question)
+        let maybe = await world.act("otto.answer", ["questionId": question, "answer": "maybe"], base: rev); XCTAssertEqual(maybe.status, 400)
+        let done = await world.act("otto.answer", ["questionId": question, "answer": "yes"], base: rev, id: yes); XCTAssertEqual(said(done), "200 applied"); XCTAssertEqual(try state(), .done)
+        let twice = await world.act("otto.answer", ["questionId": question, "answer": "yes"], base: rev); XCTAssertEqual(said(twice), "200 already")
+        let back = await world.act("action.undo", ["actionId": yes]); XCTAssertEqual(said(back), "200 applied"); XCTAssertNotEqual(try state(), .done)
+    }
+
+    // MARK: Blocking
+
+    func testABlockFromThePhone() async throws {
+        let list = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")]), world = try await world([list]), id = UUID()
+        let args: [String: Any] = ["listIds": [list.id.uuidString], "until": "2026-11-25T11:00:00Z", "lock": "password"]
+        for change in [["listIds": [String]()], ["until": "2026-11-25T09:00:00Z"], ["until": "2026-11-25T22:01:00Z"], ["until": "ce soir"], ["lock": "typing"]] as [[String: Any]] {
+            let refused = await world.act("block.start", args.merging(change) { $1 }); XCTAssertEqual(refused.status, 400, "\(change)")
+        }
+        let locked = await world.act("block.start", args.merging(["lock": "locked"]) { $1 }); XCTAssertEqual(said(locked), "403 needsMac")
+        let gone = await world.act("block.start", args.merging(["listIds": [UUID().uuidString]]) { $1 }); XCTAssertEqual(said(gone), "404 notFound")
+        world.blocking.refresh(enforceLast: false); XCTAssertTrue(world.blocking.activeBlocks.isEmpty)
+        let made = await world.act("block.start", args, id: id.uuidString); XCTAssertEqual(said(made), "200 applied"); XCTAssertNil(try field(made, "undoUntil") as? String)
+        let twice = await world.act("block.start", args, id: id.uuidString); XCTAssertEqual(twice, made)
+        XCTAssertEqual(world.blocking.activeBlocks.map(\.id), [id]); XCTAssertEqual(world.blocking.activeBlocks.first?.lock, .password)
+        XCTAssertEqual(world.blocking.activeBlocks.first?.end, ISO8601DateFormatter().date(from: "2026-11-25T11:00:00Z"))
+    }
+
+    // MARK: Journal
+
+    func testWhatARowCountsFor() async throws {
+        let world = try await world(), today = world.today
+        try world.record([("Figma", nil, "Fenêtre secrète", 40)], from: world.clock.now.addingTimeInterval(-3_600), key: today); world.usesWork = true
+        func row() async throws -> [String: Any] {
+            let rows = try await world.measured("journal", "rows")
+            return try XCTUnwrap(rows.first { $0["kind"] as? String == "block" })
+        }
+        let first = try await row(); XCTAssertEqual(first["class"] as? String, "unclassified"); XCTAssertTrue(first["task"] is NSNull); XCTAssertEqual(first["canCorrect"] as? Bool, true)
+        let args: [String: Any] = ["day": today, "start": first["start"]!, "class": "work", "task": " Atlas "]
+        for change in [["class": "rest"], ["start": "tôt"], ["day": "2010-01-01"]] as [[String: Any]] {
+            let refused = await world.act("work.correct", args.merging(change) { $1 }, base: first["rev"]); XCTAssertEqual(refused.status, 400, "\(change)")
+        }
+        let made = await world.act("work.correct", args, base: first["rev"]); XCTAssertEqual(said(made), "200 applied"); XCTAssertFalse(String(decoding: made.body, as: UTF8.self).contains("secrète"))
+        let entry = try XCTUnwrap(world.work.corrections.last); XCTAssertEqual(entry.verdict, .work); XCTAssertEqual(entry.task, "Atlas")
+        XCTAssertEqual(entry.label.title?.contains("secrète"), true, "the title stays on the Mac")
+        let second = try await row(); XCTAssertEqual(second["class"] as? String, "work"); XCTAssertEqual(second["task"] as? String, "Atlas"); XCTAssertNotEqual(second["rev"] as? String, first["rev"] as? String)
+        let page = try await world.data("/v2/journal"); XCTAssertEqual(page["tasks"] as? [String], ["Atlas"])
+        // « OK »: the same again changes nothing. Another answer from an old print is a conflict.
+        let same = await world.act("work.correct", args, base: first["rev"]); XCTAssertEqual(said(same), "200 already")
+        let stale = await world.act("work.correct", args.merging(["class": "other"]) { $1 }, base: first["rev"]); XCTAssertEqual(said(stale), "409 conflict")
+        XCTAssertEqual((try field(stale, "current") as? [String: Any])?["rev"] as? String, second["rev"] as? String)
+        let other = await world.act("work.correct", ["day": today, "start": first["start"]!, "class": "other"], base: second["rev"]); XCTAssertEqual(said(other), "200 applied")
+        XCTAssertEqual(world.work.corrections.map(\.verdict), [.other])
+        let gone = await world.act("work.correct", args.merging(["start": PhoneLinkJSON.iso(world.clock.now.addingTimeInterval(3_600), .current)]) { $1 }, base: "0"); XCTAssertEqual(said(gone), "404 notFound")
+        var sharing = PhoneLinkSharing(allowedAt: world.clock.now); sharing.journal = false
+        world.service.setSharing(sharing, for: PhoneLinkV2World.phone)
+        let closed = await world.act("work.correct", args, base: second["rev"]); XCTAssertEqual(said(closed), "403 needsMac")
+    }
+}
+#endif

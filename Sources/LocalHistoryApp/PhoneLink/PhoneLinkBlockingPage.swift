@@ -1,12 +1,12 @@
 #if os(macOS)
 import Foundation
 
-/// T-mobile D2: `GET /v2/blocking`, read only: the rules of the page « Blocage » (`BlockRules`). To block on the phone,
+/// T-mobile D2: `GET /v2/blocking`: the rules of the page « Blocage » (`BlockRules`). To block on the phone,
 /// the app keeps reading `GET /v1/block-lists`. A rule has no UUID: its `id` is a print, never the target of an action.
 @MainActor final class PhoneLinkBlockingPage: PhoneLinkV2Page {
     let name = "blocking"
     let right = PhoneLinkRight.app
-    private let environment: PhoneLinkService.Environment
+    let environment: PhoneLinkService.Environment
     init(_ environment: PhoneLinkService.Environment) { self.environment = environment }
 
     func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {

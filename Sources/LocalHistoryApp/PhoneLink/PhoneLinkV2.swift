@@ -55,7 +55,7 @@ struct PhoneLinkRefusal: Error {
     static func standardPages(_ environment: PhoneLinkService.Environment) -> [any PhoneLinkV2Page] {
         [PhoneLinkHomePage(environment),
          PhoneLinkCalendarPage(environment),
-         PhoneLinkGoalsPage(center: environment.goals, blocking: environment.blocking, clock: environment.wallClock),
+         PhoneLinkGoalsPage(center: environment.goals, blocking: environment.blocking, clock: environment.wallClock, undos: environment.undos),
          PhoneLinkHabitsPage(environment),
          PhoneLinkJournalPage(environment),
          PhoneLinkTrendsPage(environment),
@@ -74,7 +74,9 @@ struct PhoneLinkRefusal: Error {
         self.environment = environment
         pages = environment.pages(environment)
         loop = PhoneLinkNow(environment: environment)
-        actions = PhoneLinkActions(types: pages.flatMap(\.actions), journal: journal, clock: environment.wallClock, timeZone: environment.timeZone)
+        // `{actionId}`: what a phone did within ten minutes, when nothing changed since.
+        let undo = PhoneLinkActionType(name: "action.undo", right: .app, keeps: nil) { try environment.undos.undo($0.uuid("actionId"), at: environment.wallClock()) }
+        actions = PhoneLinkActions(types: pages.flatMap(\.actions) + PhoneLinkOttoActions.types(environment) + [undo], journal: journal, clock: environment.wallClock, timeZone: environment.timeZone)
     }
 
     /// The two fields `GET /v1/status` and `POST /v1/pair` gained: only what answers for this device.

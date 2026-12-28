@@ -6,9 +6,10 @@ import Foundation
 @MainActor final class PhoneLinkGoalsPage: PhoneLinkV2Page {
     let name = "goals"
     let right = PhoneLinkRight.app
-    private let center: @MainActor () -> GoalsCenter
+    let center: @MainActor () -> GoalsCenter
     private let blocking: @MainActor () -> BlockingController?
-    private let clock: () -> Date
+    let clock: () -> Date
+    let undos: PhoneLinkUndos
     /// The latest photo and what it was made from.
     private var kept: (input: Input, photo: PhoneLinkPhoto)?
 
@@ -20,8 +21,9 @@ import Foundation
     struct Limit: Equatable, Sendable { let id: UUID, name: String, used: Int, limit: Int }
     struct Input: Equatable, Sendable { let rules: GoalRules, limits: [Limit] }
 
-    init(center: @escaping @MainActor () -> GoalsCenter, blocking: @escaping @MainActor () -> BlockingController?, clock: @escaping () -> Date) {
-        self.center = center; self.blocking = blocking; self.clock = clock
+    init(center: @escaping @MainActor () -> GoalsCenter, blocking: @escaping @MainActor () -> BlockingController?, clock: @escaping () -> Date,
+         undos: PhoneLinkUndos = PhoneLinkUndos()) {
+        self.center = center; self.blocking = blocking; self.clock = clock; self.undos = undos
     }
 
     // MARK: Reading
@@ -108,21 +110,25 @@ import Foundation
 
     var actions: [PhoneLinkActionType] {
         [PhoneLinkActionType(name: "goal.value", right: .app, keeps: 7 * PhoneLinkActionType.day) { [unowned self] in try value($0) },
-         PhoneLinkActionType(name: "goal.action", right: .app, keeps: 7 * PhoneLinkActionType.day) { [unowned self] in try action($0) }]
+         PhoneLinkActionType(name: "goal.action", right: .app, keeps: 7 * PhoneLinkActionType.day) { [unowned self] in try action($0) }] + writings
     }
 
-    /// The goal as it stands, or the refusal.
-    private func open(_ id: UUID) throws -> (center: GoalsCenter, goal: Goal) {
+    func writable() throws -> GoalsCenter {
         let center = center()
         center.refresh()
         guard !center.isReadOnly else { throw PhoneLinkRefusal(.off, "Les objectifs ne peuvent pas être modifiés sur ce Mac pour le moment.") }
+        return center
+    }
+    /// The goal as it stands, or the refusal.
+    func open(_ id: UUID) throws -> (center: GoalsCenter, goal: Goal) {
+        let center = try writable()
         guard let goal = center.book.goal(id) else { throw PhoneLinkRefusal(.notFound, "Cet objectif n’existe plus sur le Mac.") }
         return (center, goal)
     }
-    private func write(_ center: GoalsCenter, _ edit: (inout GoalBook) -> Void) throws {
+    func write(_ center: GoalsCenter, _ edit: (inout GoalBook) -> Void) throws {
         guard center.change(edit) else { throw PhoneLinkRefusal(.off, "Le Mac n’a pas pu enregistrer ce changement. Réessayez.") }
     }
-    private func done(_ center: GoalsCenter, _ id: UUID, applied: Bool, result: [String: Any] = [:]) -> PhoneLinkActionResult {
+    func done(_ center: GoalsCenter, _ id: UUID, applied: Bool, result: [String: Any] = [:]) -> PhoneLinkActionResult {
         PhoneLinkActionResult(applied: applied, rev: center.book.goal(id).map { Self.rev($0, center.book) }, result: result, pages: [name])
     }
 

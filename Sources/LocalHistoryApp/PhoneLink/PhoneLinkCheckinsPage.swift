@@ -1,12 +1,12 @@
 #if os(macOS)
 import Foundation
 
-/// T-mobile D2: `GET /v2/checkins?day=J`, read only: the questions of a day with their answers, and the quick notes.
+/// T-mobile D2: `GET /v2/checkins?day=J`: the questions of a day with their answers, and the quick notes.
 /// Without `day`: the questions of now (those of the evening stay with the day that ends, until 4 h).
 @MainActor final class PhoneLinkCheckinsPage: PhoneLinkV2Page {
     let name = "checkins"
     let right = PhoneLinkRight.checkins
-    private let environment: PhoneLinkService.Environment
+    let environment: PhoneLinkService.Environment
     init(_ environment: PhoneLinkService.Environment) { self.environment = environment }
 
     func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {

@@ -11,6 +11,10 @@ struct PhoneLinkMeasureSources {
     var days: GoalongAnalyticsReader = .shared
     var trends = GoalongTrendsReader(analytics: .shared)
     var verdicts: @MainActor () -> GoalongWorkVerdicts = { GoalongWorkStore.shared.verdicts }
+    /// Where « Compte pour » is written.
+    var work: @MainActor () -> GoalongWorkStore = { .shared }
+    /// The folder of the history, for the titles a correction keeps on the Mac.
+    var history: @MainActor () -> URL = { AppPaths.applicationSupportDirectory }
     var training: @MainActor () -> TrainingStore = { TrainingStore.shared }
     /// The folder of the day plans.
     var plans: @MainActor () -> URL = { FocusStore.standard.directory }

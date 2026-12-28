@@ -310,9 +310,14 @@ with an `ETag`; an unchanged page is a 304 without a body.
     done and planned. With the « health » switch (off at first), the mean sleep and steps of each week.
   - None of them holds a window title or a page address.
 - Reading a page changes no list, block, plan, habit, routine or answer on the Mac, and opens no window there.
-- `POST /v2/actions`: `goal.value` (a value on a day) and `goal.action` (add or tick an action). Never sent and never
-  accepted here: a password (a `password` field anywhere is refused, 400). No action lifts, pauses or shortens a
-  block; a test tries every action served while a « Verrouillé » list blocks.
+- `POST /v2/actions`: goals (`goal.add`, `goal.update`, `goal.status`, `goal.value`, `goal.action`), habits (`habit.set`,
+  `habit.save`, `habit.delete`), with the « answers and notes » switch the answers (`checkin.save`) and the notes
+  (`note.add`, `note.put`), and `action.undo` (ten minutes, in memory). The plan of a day (`plan.add`, `plan.update`,
+  `plan.remove`, `plan.place`, `plan.finish`), the session (`focus.start`, `focus.pause`, `focus.resume`,
+  `focus.extend`, `focus.stop`, `focus.outcome`), Otto's question (`otto.answer`), a new block (`block.start`) and,
+  with the « journal » switch, what a row of the Journal counts for (`work.correct`: the window titles stay on the Mac).
+  Never sent and never accepted here: a password (a `password` field anywhere is refused, 400). No action lifts,
+  pauses or shortens a block, free ones included; a test tries every action served while a « Verrouillé » list blocks.
 - Each gesture is done once. `PhoneLink/actions.json` (0600, on the Mac only) keeps, for 8 days and 500 gestures a
   device, the gesture's id, the SHA-256 of its body and the answer given; it goes when the device is removed.
 - Never sent by the v2: window titles, page addresses, typed or read text, captures, AI conversations, file paths,

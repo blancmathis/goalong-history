@@ -429,7 +429,7 @@ struct FocusPanel: Equatable {
     }
     func startSession(intent: String, mode: FocusMode, planItemId: UUID? = nil, blockListIds: [UUID] = [],
                       blockDuringBreaks: Bool = false, lock: Bool = false, ambiance: Bool = false,
-                      pause: PausePolicy? = nil, planSlotId: UUID? = nil) throws {
+                      pause: PausePolicy? = nil, planSlotId: UUID? = nil, id: UUID = UUID()) throws {
         try admit(); refresh()
         guard currentSession == nil else { throw FocusFailure.invalidArgument }
         if let id = planItemId, !plan.items.contains(where: { $0.id == id && $0.status == .open }) { throw FocusFailure.notFound }
@@ -441,7 +441,7 @@ struct FocusPanel: Equatable {
             guard Set(blockListIds).isSubset(of: Set(b.lists.map(\.id))) else { throw FocusFailure.notFound }
         }
         let now = clock()
-        var value = FocusSession(intent: intent, planItemId: planItemId, mode: mode, blockListIds: blockListIds,
+        var value = FocusSession(id: id, intent: intent, planItemId: planItemId, mode: mode, blockListIds: blockListIds,
             blockDuringBreaks: blockDuringBreaks, lock: lock, ambiance: ambiance, startedAt: now, events: [.init(kind: .start, at: now)])
         value.pause = blockListIds.isEmpty ? nil : pause
         value.plannedEndAt = FocusPhases.plannedEnd(value)
@@ -565,7 +565,7 @@ struct FocusPanel: Equatable {
         guard record.record(window, verdict: verdict, sessionStart: value.startedAt, now: clock()) else { return }
         value.distractions = record; try persist(value); currentSession = value
     }
-    private func endedSession(_ id: UUID) throws -> FocusSession {
+    func endedSession(_ id: UUID) throws -> FocusSession {
         try admit()
         for day in try candidateDays(for: id) {
             if let value = try store.sessions(day).first(where: { $0.id == id && $0.endedAt != nil }) { return value }
@@ -1307,20 +1307,20 @@ extension ConcentrationController {
         if agenda.autoAdjust { value = adjusted(value) }
         return value
     }
-    func startPlannedItem(_ id: UUID, mode: FocusMode? = nil, slotID: UUID? = nil) throws {
+    func startPlannedItem(_ id: UUID, mode: FocusMode? = nil, slotID: UUID? = nil, session: UUID = UUID()) throws {
         guard let item = plan.items.first(where: { $0.id == id && $0.status == .open }) else { throw FocusFailure.notFound }
         // The agenda supplies the next transition. An explicit Pomodoro/timer remains available unchanged.
         try startSession(intent: item.title, mode: mode ?? FocusMode(minutes: nil), planItemId: id,
-                         ambiance: SoundsWithSessions.isOn, planSlotId: slotID)
+                         ambiance: SoundsWithSessions.isOn, planSlotId: slotID, id: session)
     }
     /// `timed` (new interface): the session ends with its slot, so it has an end to show and to push back.
-    func startAgendaSlot(_ id: UUID, timed: Bool = false) throws {
+    func startAgendaSlot(_ id: UUID, timed: Bool = false, session: UUID = UUID()) throws {
         guard currentSession == nil else { throw FocusFailure.invalidArgument }
         let value = try preparedStart(id, in: plan)
         guard let slot = value.agenda?.slots.first(where: { $0.id == id }) else { throw FocusFailure.notFound }
         if let itemID = slot.itemID {
             let left = FocusDayPlanner.localMinute(at: clock(), timeZoneID: value.agenda?.timeZoneID ?? "").map { slot.endMinute - $0 } ?? 0
-            try startPlannedItem(itemID, mode: timed && (5...240).contains(left) ? FocusMode(minutes: left) : nil, slotID: id)
+            try startPlannedItem(itemID, mode: timed && (5...240).contains(left) ? FocusMode(minutes: left) : nil, slotID: id, session: session)
         }
         else { try applyDayPlan(value, expectedRevision: plan.effectiveRevision, reason: "Créneau démarré") }
         dismissPanel()

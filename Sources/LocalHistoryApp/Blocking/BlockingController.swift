@@ -1057,8 +1057,8 @@ import LocalHistoryQueryCLI
     /// The same start, with the session's identifier: « Surveillance » follows this session (T-050 B1).
     @discardableResult
     func startSession(listIDs: [UUID], until end: Date, lock: BlockLock, pause: PausePolicy? = nil,
-                      passwordProfileID: UUID? = nil) -> UUID? {
-        createSession(listIDs: listIDs, start: nil, end: end, lock: lock, pause: pause, profile: passwordProfileID)
+                      passwordProfileID: UUID? = nil, id: UUID = UUID()) -> UUID? {
+        createSession(listIDs: listIDs, start: nil, end: end, lock: lock, pause: pause, profile: passwordProfileID, id: id)
     }
 
     @discardableResult
@@ -1068,7 +1068,7 @@ import LocalHistoryQueryCLI
     }
     /// T-060 L2b: a profile counts only with « Mot de passe »; one missing or unreadable refuses the session.
     private func createSession(listIDs: [UUID], start: Date?, end: Date, lock: BlockLock, pause: PausePolicy? = nil,
-                               profile: UUID? = nil) -> UUID? {
+                               profile: UUID? = nil, id: UUID = UUID()) -> UUID? {
         guard admitEdit() else { return nil }
         let now = clock(), end = trusted(end)
         let start = start.map(trusted) ?? now
@@ -1081,7 +1081,7 @@ import LocalHistoryQueryCLI
             error = profile == nil ? tu("Définissez d’abord le mot de passe de blocage.") : "Ce mot de passe n’existe plus ou n’est pas défini."
             return nil
         }
-        var session = BlockSession(listIDs: listIDs, start: start, end: end, lock: lock, pause: pause)
+        var session = BlockSession(id: id, listIDs: listIDs, start: start, end: end, lock: lock, pause: pause)
         session.passwordProfileID = profile
         document.sessions.append(session)
         commit()

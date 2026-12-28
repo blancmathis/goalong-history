@@ -1,11 +1,11 @@
 #if os(macOS)
 import Foundation
 
-/// T-mobile D2: `GET /v2/focus`, read only: the running session, what is planned, what waits for its « C’est fait ? ».
+/// T-mobile D2: `GET /v2/focus`: the running session, what is planned, what waits for its « C’est fait ? ».
 @MainActor final class PhoneLinkFocusPage: PhoneLinkV2Page {
     let name = "focus"
     let right = PhoneLinkRight.app
-    private let environment: PhoneLinkService.Environment
+    let environment: PhoneLinkService.Environment
     init(_ environment: PhoneLinkService.Environment) { self.environment = environment }
 
     func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {
@@ -54,6 +54,8 @@ import Foundation
             row["pause"] = ["kind": "lists", "listId": list.uuidString, "minutes": minutes, "gate": gate, "needsPassword": gate == "password"] as [String: Any]
         case nil: break
         }
+        // What a phone may do now; the rest is done on the Mac.
+        row["phoneCan"] = gestures(controller, blocking)
         row["rev"] = PhoneLinkJSON.print(row)
         return row
     }

@@ -1,12 +1,12 @@
 #if os(macOS)
 import Foundation
 
-/// T-mobile D2: `GET /v2/habits`, read only: the habits with their marks, and the routines. The numbers are those of the
+/// T-mobile D2: `GET /v2/habits`: the habits with their marks, and the routines. The numbers are those of the
 /// Mac’s page (`HabitRules`, `RoutineRules`); the phone computes none.
 @MainActor final class PhoneLinkHabitsPage: PhoneLinkV2Page {
     let name = "habits"
     let right = PhoneLinkRight.app
-    private let environment: PhoneLinkService.Environment
+    let environment: PhoneLinkService.Environment
     private var kept: (input: Input, photo: PhoneLinkPhoto)?
 
     struct Input: Equatable, Sendable {
@@ -77,7 +77,7 @@ import Foundation
         let session = rules.session(habit, rules.today), streak = rules.streak(habit), total = rules.week(habit, of: rules.today), amount = rules.measures.amount(habit.kind, rules.today)
         return [
             "id": habit.id.uuidString, "rev": rev(habit, rules.book), "name": habit.name, "kind": habit.kind.rawValue, "anchor": habit.anchor, "mini": habit.mini,
-            "target": target(habit), "today": PhoneLinkMeasures.mark(rules.mark(habit, rules.today)),
+            "goalIds": habit.goalIDs.map(\.uuidString), "target": target(habit), "today": PhoneLinkMeasures.mark(rules.mark(habit, rules.today)),
             // What was measured today, beside what is asked; null for a habit that is ticked.
             "amount": PhoneLinkJSON.orNull(amount.map { pair($0.value, rules.aim(habit, rules.today), habit.kind) }),
             "week": rules.today.week.map { PhoneLinkMeasures.mark(rules.mark(habit, $0)) }, "month": rules.month(habit).map(PhoneLinkMeasures.mark),

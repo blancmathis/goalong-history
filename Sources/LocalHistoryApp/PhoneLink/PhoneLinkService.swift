@@ -40,6 +40,8 @@ import LocalHistoryQueryCLI
         var rounds: @MainActor () -> RoundsCenter = { RoundsCenter.current }
         /// The measures of the habits, asked for by whichever page looks first.
         let habitsAsk = PhoneLinkHabitsAsk()
+        /// What a phone can take back for ten minutes.
+        let undos = PhoneLinkUndos()
         var measures = PhoneLinkMeasureSources()
         var pages: @MainActor (Environment) -> [any PhoneLinkV2Page] = PhoneLinkV2.standardPages
     }
