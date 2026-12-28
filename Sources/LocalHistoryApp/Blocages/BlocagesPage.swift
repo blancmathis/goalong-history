@@ -489,6 +489,7 @@ struct BlocagesFoldView<Content: View>: View {
     private func unlockText(_ origin: BlockSession.Origin, end: Date) -> String {
         if case .program = origin { return "Cette plage du programme s’arrête pour aujourd’hui. Elle revient la prochaine fois." }
         if case .routine = origin { return "Ta routine ne bloque plus rien aujourd’hui. Elle bloquera la prochaine fois." }
+        if case .until = origin { return "Cette règle ne bloque plus rien aujourd’hui. Elle bloquera la prochaine fois." }
         return "Débloquer arrête ce blocage prévu jusqu’à \(BlockingFormat.endTime(end))."
     }
 }

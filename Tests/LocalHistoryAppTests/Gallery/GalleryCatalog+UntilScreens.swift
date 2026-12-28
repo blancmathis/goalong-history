@@ -56,8 +56,8 @@ extension GalleryCatalog {
         func pass(_ left: Int = 1, day: Bool = true, _ refusal: String? = nil) -> BlockPassOffer {
             BlockPassOffer(blockID: ruleID, left: left, next: next, isDay: day, refusal: refusal)
         }
-        func habit(_ pass: BlockPassOffer?, progress: String? = "1 fois sur 3 cette semaine", limit: Date? = nil) -> BlockScreenOffer {
-            BlockScreenOffer(listID: F.socialID, until: BlockUntilOffer(ruleID: ruleID, line: "Courir d’abord", progress: progress, canDeclare: true, limit: limit, pass: pass))
+        func habit(_ pass: BlockPassOffer?, progress: String? = "1 fois sur 3 cette semaine", marked: Bool = false, limit: Date? = nil) -> BlockScreenOffer {
+            BlockScreenOffer(listID: F.socialID, until: BlockUntilOffer(ruleID: ruleID, line: "Courir d’abord", progress: progress, canDeclare: true, isMarked: marked, limit: limit, pass: pass))
         }
         func routine(begun: Bool) -> BlockScreenOffer {
             BlockScreenOffer(listID: F.socialID, until: BlockUntilOffer(ruleID: ruleID, line: "Ta routine du matin d’abord", progress: begun ? "étape 3 sur 7" : nil,
@@ -87,6 +87,7 @@ extension GalleryCatalog {
             page("en-cours", [limited, morning]), page("etats", [read, swim, gone, skipped], skipped: skipped.id, unreadable: 1),
             page("etats-836", width: 836, [limited, read, gone]), page("verrouille", [locked]), page("illisible", [], unreadable: 2),
             app("habitude", habit(pass()), themes: GalleryTheme.withContrast), app("habitude-jour", habit(nil, progress: nil, limit: limit)),
+            app("habitude-deja-faite", habit(pass(), marked: true)), site("habitude-deja-faite", habit(pass(), marked: true)),
             app("routine", routine(begun: true)), app("routine-a-commencer", routine(begun: false)),
             app("passer", habit(pass()), asks: true), app("passage-zero", habit(pass(0, none))),
             app("passage-inutile", habit(pass(1, "Une autre règle garde Musique fermé jusqu’à 06:00."))),

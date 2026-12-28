@@ -53,6 +53,7 @@ extension BlockingController {
 
 enum BlockingUntilWords {
     static let done = "C’est fait"
+    static let marked = "Fait aujourd’hui"
     static let lost = "Ce n’est pas enregistré. Réessaie."
 
     /// « Courir d’abord · 1 fois sur 3 cette semaine ».
@@ -61,7 +62,7 @@ enum BlockingUntilWords {
 
     /// A goal of the week opens at its count, not at the next time.
     static func opens(_ offer: BlockUntilOffer, now: Date) -> String {
-        let what = offer.routineID == nil && offer.progress != nil ? "Ouvre quand le compte y est" : "Ouvre quand c’est fait"
+        let what = offer.isMarked || (offer.routineID == nil && offer.progress != nil) ? "Ouvre quand le compte y est" : "Ouvre quand c’est fait"
         guard let limit = offer.limit else { return what + "." }
         return "\(what), au plus tard à \(BlockingFormat.deadline(limit, now: now)).".replacingOccurrences(of: "à demain", with: "demain")
     }
@@ -90,7 +91,7 @@ struct BlockingUntilRoutineButton: View {
     let onRoutine: (UUID) -> Void
 
     var body: some View {
-        if let id = offer.routineID {
+        if let id = offer.routineID, !offer.isMarked {
             VStack(spacing: 10) {
                 Button(BlockingUntilWords.routine(offer)) { onRoutine(id) }.buttonStyle(BlockingCoverButtonStyle(main: true))
                     .keyboardShortcut(isDefault ? .defaultAction : nil).accessibilityIdentifier("blocking-cover-until-routine")
@@ -109,7 +110,12 @@ struct BlockingUntilDoneButton: View {
     let onAct: (BlockScreenAct) -> Void
 
     var body: some View {
-        if offer.canDeclare {
+        if offer.isMarked {
+            VStack(spacing: 10) {
+                Text(BlockingUntilWords.marked).homeText(15, .medium, HomeTheme.ink).accessibilityIdentifier("blocking-cover-until-marked")
+                BlockingUntilNote(text: BlockingUntilWords.opens(offer, now: now), id: "blocking-cover-until-opens")
+            }
+        } else if offer.canDeclare {
             VStack(spacing: 10) {
                 Button(BlockingUntilWords.done) { onAct(.declare(offer.ruleID)) }.buttonStyle(BlockingCoverButtonStyle(main: main, tall: true))
                     .accessibilityLabel("\(BlockingUntilWords.done) : \(offer.line)").accessibilityIdentifier("blocking-cover-done")

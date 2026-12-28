@@ -14,6 +14,12 @@ struct BlocageUntilRow: Identifiable, Equatable {
     var running = false
     var stop: BlocageStop?
 
+    /// The whole line, for VoiceOver.
+    var spoken: String {
+        let parts: [String] = [sentence, note, state, "Arrêt : \(level)"].compactMap { $0 }
+        return parts.map { $0.hasSuffix(".") ? $0 : $0 + "." }.joined(separator: " ")
+    }
+
     /// One read of the rules: once for each drawing of the page.
     @MainActor static func rows(_ blocking: BlockingController?, now: Date) -> [Self] {
         guard let blocking else { return [] }

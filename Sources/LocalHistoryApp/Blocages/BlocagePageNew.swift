@@ -288,7 +288,7 @@ import SwiftUI
         }
         .buttonStyle(HomeRowButtonStyle(spread: 12))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(value.sentence). \(value.note.map { $0.hasSuffix(".") ? $0 + " " : $0 + ". " } ?? "")\(value.state). Arrêt : \(value.level).")
+        .accessibilityLabel(value.spoken)
         .accessibilityHint("Ouvre la règle").accessibilityIdentifier("blocage-until-\(index)")
         .contextMenu {
             Button(value.running ? "Voir…" : "Modifier…") { open(.until(value.rule)) }

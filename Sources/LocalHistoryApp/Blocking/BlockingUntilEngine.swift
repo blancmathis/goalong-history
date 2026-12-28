@@ -30,6 +30,8 @@ struct BlockUntilOffer: Hashable {
     var progress: String?
     /// The « C’est fait » button: a habit that nothing measures.
     var canDeclare: Bool
+    /// The day in progress is counted already: doing it again today opens nothing.
+    var isMarked = false
     /// The routine to go on with.
     var routineID: UUID?
     var hasBegun = false
@@ -125,6 +127,21 @@ extension BlockingController {
             holds[block.id] = BlockUntilHold(day: window.day, start: window.start, end: window.end, dayEnd: window.dayEnd)
         }
         return holds.isEmpty ? nil : holds
+    }
+
+    /// A clock step: the windows held, and those in progress of a rule that protects its lists, moved by it as the held
+    /// programs are. Whether it is done is still read on their day. The lists are not read: at launch they are not published.
+    func untilHolds(movedBy jump: Double, at wall: Date) -> [UUID: BlockUntilHold]? {
+        var holds = (snapshot.untilHeld ?? [:]).filter { $0.value.end > wall }
+        for rule in untilRules where holds[rule.id] == nil && !isSkipped(rule, at: wall) && effectiveLock(rule.lock, key: rule.passwordProfileID).protectsLists {
+            guard let window = rule.windows(at: wall, calendar: civilCalendar).first(where: { $0.start <= wall && $0.end > wall }) else { continue }
+            holds[rule.id] = BlockUntilHold(day: window.day, start: window.start, end: window.end, dayEnd: window.dayEnd)
+        }
+        guard !holds.isEmpty else { return nil }
+        return holds.mapValues { hold in
+            BlockUntilHold(day: hold.day, start: hold.start.addingTimeInterval(min(0, jump)), end: hold.end.addingTimeInterval(jump),
+                           dayEnd: hold.dayEnd.addingTimeInterval(jump))
+        }
     }
 
     // MARK: Changing a rule
@@ -358,7 +375,7 @@ extension BlockingController {
         guard let thing = rule.things.first(where: { !isDone($0, on: window.day) }), case .known(let progress) = fact(thing) else { return nil }
         let step = progress.place.flatMap { $0.day == window.day ? $0.step : nil }
         return BlockUntilOffer(ruleID: rule.id, line: untilFirstLine(progress.title, kind: thing.kind), progress: progressText(thing, progress, day: window.day),
-                               canDeclare: canDeclare(thing), routineID: thing.kind == .routine ? UUID(uuidString: thing.id) : nil, hasBegun: step != nil,
+                               canDeclare: canDeclare(thing), isMarked: progress.doneDays.contains(window.day), routineID: thing.kind == .routine ? UUID(uuidString: thing.id) : nil, hasBegun: step != nil,
                                limit: rule.limitMinute == nil ? nil : wallFrame(block.end), pass: passOffer(blockID: rule.id, target: target))
     }
     private func isDone(_ thing: BlockUntilThing, on day: String) -> Bool {
@@ -366,7 +383,8 @@ extension BlockingController {
         return thing.done(progress, on: civil, calendar: civilCalendar) >= thing.amount
     }
     private func untilFirstLine(_ title: String, kind: BlockUntilThing.Kind) -> String {
-        kind == .routine && title.hasPrefix("Routine ") ? "Ta \(title.prefix(1).lowercased() + title.dropFirst()) d’abord" : "\(title) d’abord"
+        guard kind == .routine, title.hasPrefix("Routine ") else { return "\(title) d’abord" }
+        return "Ta " + title.prefix(1).lowercased() + String(title.dropFirst()) + " d’abord"
     }
     /// « 1 fois sur 3 cette semaine » or « étape 3 sur 7 ». Nil: once a day has nothing to count.
     private func progressText(_ thing: BlockUntilThing, _ progress: BlockUntilProgress, day: String) -> String? {

@@ -45,8 +45,6 @@ struct RoutineRow: View {
     let narrow: Bool
     let onPlay: (UUID, Bool) -> Void
     let onSheet: (RoutineSheet) -> Void
-    /// « La retirer » was refused, just now.
-    @State private var dropRefused = false
 
     private var isOpen: Bool { center.unfolded == routine.id }
 
@@ -107,6 +105,8 @@ private struct RoutineSteps: View {
     @ObservedObject var center: RoutinesCenter
     let onPlay: (UUID, Bool) -> Void
     let onSheet: (RoutineSheet) -> Void
+    /// « La retirer » was refused, just now.
+    @State private var dropRefused = false
 
     var body: some View {
         let rules = center.rules, run = rules.book.run(routine.id, rules.day(routine)), place = rules.place(routine)

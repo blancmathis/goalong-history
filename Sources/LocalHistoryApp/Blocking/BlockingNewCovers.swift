@@ -259,7 +259,7 @@ extension CoveredAppShield {
         let value = presentation, code = value.screen.codeRelease && release != nil
         let answer = BlockScreenAnswer.shown(self.answer, over: value.screen), screen = answer.screen, routine = screen.routine, until = screen.until
         // A routine to finish leads; « C’est fait » does not: Return stays on « Masquer ».
-        let leads = routine != nil || until?.routineID != nil, isDefault = !(showsCode || note == .typing || asksPass)
+        let leads = routine != nil || (until?.routineID != nil && until?.isMarked == false), isDefault = !(showsCode || note == .typing || asksPass)
         return BlockingCoverColumn(item: .app(BlockAppRule(bundleIdentifier: value.bundleIdentifier, name: value.appName)),
                                    title: BlockingCoverWords.wait(value.appName),
                                    line: routine?.line ?? until.map(BlockingUntilWords.line) ?? BlockingCoverWords.when(end: value.end, lock: value.lock, app: true, exits: code, now: now),

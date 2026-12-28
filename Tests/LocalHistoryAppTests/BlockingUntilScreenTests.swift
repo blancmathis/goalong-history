@@ -54,6 +54,45 @@ import XCTest
         XCTAssertFalse(value.activeBlocks.isEmpty)
     }
 
+    func testADayAlreadyTickedIsSaidInsteadOfTheButton() {
+        let value = controller([rule(per: .week, amount: 3)])
+        XCTAssertEqual(screen(value).until?.isMarked, false)
+        done = ["2026-12-28"]; value.untilFactsChanged()
+        XCTAssertEqual(screen(value).until?.isMarked, true); XCTAssertEqual(screen(value).until?.progress, "1 fois sur 3 cette semaine")
+        XCTAssertEqual(screen(value).until.map { BlockingUntilWords.opens($0, now: now) }, "Ouvre quand le compte y est.")
+        now = at(29, 1); value.refresh()
+        XCTAssertEqual(screen(value).until?.isMarked, true, "at 1 h it is still the day before")
+        now = at(29, 5); value.refresh()
+        XCTAssertEqual(screen(value).until?.isMarked, false)
+    }
+
+    // MARK: What protects a rule at any time
+
+    func testTheModuleSwitchAsksTheStopOfAProtectedRule() {
+        var mine = rule(); mine.lock = .typing
+        done = ["2026-12-28"]
+        let value = controller([mine])
+        XCTAssertTrue(value.activeBlocks.isEmpty); XCTAssertEqual(value.moduleOffRuleStop, .typing)
+        XCTAssertNil(controller([rule()]).moduleOffRuleStop)
+    }
+
+    func testAClockStepMovesTheWindowOfALockedRule() {
+        var mine = rule(limit: 18 * 60, passes: nil); mine.lock = .locked
+        let value = controller([mine])
+        let later = value.untilHolds(movedBy: 3_600, at: now)?[mine.id], sooner = value.untilHolds(movedBy: -3_600, at: now)?[mine.id]
+        XCTAssertEqual(later, BlockUntilHold(day: "2026-12-28", start: at(28, 4), end: at(28, 19), dayEnd: at(29, 5)))
+        XCTAssertEqual(sooner, BlockUntilHold(day: "2026-12-28", start: at(28, 3), end: at(28, 17), dayEnd: at(29, 3)))
+        XCTAssertNil(controller([rule()]).untilHolds(movedBy: 3_600, at: now), "« Libre » is not held")
+    }
+
+    func testPassesKeptAddUpFromTheDayTheyAreWritten() {
+        var mine = rule(); mine.passes?.keep = 2
+        let value = controller([])
+        XCTAssertNil(value.saveUntilRule(mine)); XCTAssertEqual(value.untilStates.first?.passesLeft, 1)
+        now = at(36, 14); value.refresh()
+        XCTAssertEqual(value.untilStates.first?.passesLeft, 2, "none was taken in the first week")
+    }
+
     func testAFailedWriteIsSaidAndOpensNothing() {
         let mine = rule(), value = controller([mine]), asked = screen(value)
         writes = false

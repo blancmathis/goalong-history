@@ -79,10 +79,11 @@ struct BlockUntilRule: Hashable, Identifiable {
 
     /// A rule this build can apply. Any other is kept as read, and blocks nothing.
     var isValid: Bool {
-        !listIDs.isEmpty && Set(listIDs).count == listIDs.count && (1...3).contains(things.count) && things.allSatisfy { $0.amount >= 1 }
-            && !weekdays.isEmpty && weekdays.isSubset(of: Set(1...7)) && (0..<1_440).contains(startMinute)
-            && (limitMinute.map { (0..<1_440).contains($0) && BlockUntilDay.offset($0) > BlockUntilDay.offset(startMinute) } ?? true)
-            && (lock != .locked || limitMinute != nil)
+        let minutes = 0..<1_440
+        guard !listIDs.isEmpty, Set(listIDs).count == listIDs.count, (1...3).contains(things.count), things.allSatisfy({ $0.amount >= 1 }),
+              !weekdays.isEmpty, weekdays.isSubset(of: Set(1...7)), minutes.contains(startMinute) else { return false }
+        guard let limitMinute else { return lock != .locked }
+        return minutes.contains(limitMinute) && BlockUntilDay.offset(limitMinute) > BlockUntilDay.offset(startMinute)
     }
     /// The passes that count: none under « Verrouillé ».
     var livePasses: BlockPasses? { lock == .locked ? nil : passes.flatMap { $0.isValid ? $0 : nil } }
@@ -438,6 +439,20 @@ extension BlockPassEngine {
         next.compactMap { range in
             let old = current.first { $0.id == range.id } ?? current.first { $0.passes != nil && $0.passes?.id == range.passes?.id }
             return isWeaker(old?.passes, range.passes) ? (range: range, old: old) : nil
+        }
+    }
+}
+
+extension BlockingDocument {
+    /// Passes that add up count from the day they are written, not from the first one taken. The others need nothing: a
+    /// counter that is not stored is full.
+    mutating func startPassCounters(now: Date, calendar: Calendar) {
+        let ranges = lists.flatMap(\.program.ranges).compactMap(\.passes)
+        let all = (untilRules ?? []).compactMap { $0.rule?.livePasses } + ranges
+        for passes in all where passes.isValid && passes.keep > passes.count && passUses?[passes.id] == nil {
+            var uses = passUses ?? [:]
+            uses[passes.id] = BlockPassEngine.current(nil, passes, now: now, calendar: calendar)
+            passUses = uses
         }
     }
 }

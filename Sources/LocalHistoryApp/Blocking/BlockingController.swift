@@ -283,13 +283,16 @@ import LocalHistoryQueryCLI
         let now = clock()
         let locks = lists.flatMap { $0.program.ranges.map { effectiveLock($0) } }
             + document.sessions.filter { $0.end > now }.map { effectiveLock($0) }
-        return locks.filter { $0 != .free }.max { $0.strength < $1.strength }
+        // D1b: a rule « tant que », at any time, as a protected range.
+        let until: [BlockLock] = untilRules.map { effectiveLock($0.lock, key: $0.passwordProfileID) }
+        return (locks + until).filter { $0 != .free }.max { $0.strength < $1.strength }
     }
     /// T-060 L2: the passwords the module switch's stop names (nil = the global password).
     var moduleOffRuleKeys: Set<UUID?> {
         let now = clock()
+        let until: [UUID?] = untilRules.filter { effectiveLock($0.lock, key: $0.passwordProfileID) == .password }.map(\.passwordProfileID)
         return Set(lists.flatMap { $0.program.ranges.filter { effectiveLock($0) == .password }.map(\.passwordProfileID) }
-            + document.sessions.filter { $0.end > now && effectiveLock($0) == .password }.map(\.passwordProfileID))
+            + document.sessions.filter { $0.end > now && effectiveLock($0) == .password }.map(\.passwordProfileID)).union(until)
     }
     /// The module switch passes the protected rules' stop (`stopGrant`); « Verrouillé » refuses. Nil = it may go off.
     var moduleOffRuleRefusal: String? {
@@ -1350,6 +1353,7 @@ import LocalHistoryQueryCLI
         guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         guard document.passwordProfiles?.contains(where: { $0.id == id }) == true else { return refusePassword("Ce mot de passe n’existe plus.") }
         let named = document.lists.contains { $0.program.ranges.contains { $0.passwordProfileID == id } }
+            || untilRules.contains { $0.passwordProfileID == id }
             || (document.sessions + (document.heldPrograms ?? [])).contains { $0.passwordProfileID == id && $0.end > clock() }
             || Self.redScreenProfileUses(id, clock()).named
         guard !named else { return refusePassword(tu("Une règle utilise encore ce mot de passe : changez-la d’abord.")) }
@@ -2186,6 +2190,7 @@ import LocalHistoryQueryCLI
     /// False: nothing was written, and the document is the last written one.
     @discardableResult private func commit(reenforce: Bool = true) -> Bool {
         backend?.invalidateSiteActions()
+        document.startPassCounters(now: clock(), calendar: calendar)
         var written = true
         if let store {
             let now = clock()
@@ -2267,6 +2272,7 @@ import LocalHistoryQueryCLI
         // The skip of a stopped held window covers it to its moved end; it never shrinks (the window must not come back).
         for value in document.heldPrograms ?? [] { if let skip = document.programSkips?[value.id], skip > oldWall { document.programSkips?[value.id] = max(skip, value.end) } }
         holdProgramWindows(at: oldWall, jump: jump)
+        moveUntil(by: jump, at: oldWall)
         for index in document.lists.indices where document.lists[index].program.isLocked(at: oldWall) {
             document.lists[index].program.lockedUntil = document.lists[index].program.lockedUntil?.addingTimeInterval(jump)
         }
@@ -2291,6 +2297,19 @@ import LocalHistoryQueryCLI
             if let end = pool.end, jump < 0 || end > oldWall { moved.end = end.addingTimeInterval(jump); moved.start = pool.start?.addingTimeInterval(jump) }
             if let wait = pool.waitStartedAt { moved.waitStartedAt = wait.addingTimeInterval(jump) }
             document.pauses?[id] = moved
+        }
+    }
+    /// T-deblocage D1b: the same for the rules « tant que ». A window in progress keeps its real length, a stop covers the
+    /// moved day, and a change made before a step back does not lie ahead (it would free the next window too).
+    private func moveUntil(by jump: Double, at oldWall: Date) {
+        let holds = untilHolds(movedBy: jump, at: oldWall)
+        document.untilHeld = holds
+        for (id, hold) in holds ?? [:] { if let skip = document.programSkips?[id], skip > oldWall { document.programSkips?[id] = max(skip, hold.dayEnd) } }
+        guard jump < 0 else { return }
+        document.untilRules = document.untilRules?.map { entry in
+            guard case .rule(var rule) = entry else { return entry }
+            rule.since = rule.since?.addingTimeInterval(jump); rule.kept?.end.addTimeInterval(jump)
+            return .rule(rule)
         }
     }
     /// Turns each protected program window in progress at `wall` into a held session, so a later
