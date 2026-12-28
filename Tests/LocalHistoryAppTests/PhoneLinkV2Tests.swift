@@ -21,6 +21,8 @@ import XCTest
     var habits: HabitsCenter
     let routines: RoutinesCenter
     let rounds: RoundsCenter
+    /// The runs received. Replaced by a test that opens the file again.
+    var runs: PhoneRuns
     /// What the measured pages read (D3).
     let agenda = GoalongFakeCalendarBackend()
     var readsAgenda = false
@@ -65,6 +67,7 @@ import XCTest
         routines = RoutinesCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "routines"), clock: { clock.now })
         work = GoalongWorkStore(fileURL: root.appendingPathComponent("work.json"), definition: { GoalongWorkDefinition(goals: "Goalong") }, committedTasks: { [] }, renamedTask: { _, _ in [] })
         rounds = RoundsCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "rounds"), clock: { clock.now })
+        runs = PhoneRuns(store: .init(directory: root.appendingPathComponent("Runs"), name: "runs"))
         service = makeService(pages: pages)
     }
     var history: URL { root.appendingPathComponent("History", isDirectory: true) }
@@ -86,6 +89,8 @@ import XCTest
                                               routines: { routines }, paused: { [weak self] in self?.paused })
         environment.habits = { [weak self] in self?.habits ?? habits }
         environment.rounds = { [rounds] in rounds }
+        let runs = runs
+        environment.runs = { [weak self] in self?.runs ?? runs }
         environment.rules = { blocking, now in BlockRules.current(blocking: blocking, braise: nil, now: now) }
         environment.settings = PhoneLinkSettingsSources(sources: { [weak self] in self?.facts ?? SourceFacts() }, lastHealthDay: { healthReads.add(); return "2026-11-20" },
             leaves: { [weak self] in self?.leaves ?? [] }, composer: { [weak self] in self?.composer ?? FocusComposerDraft() }, newInterface: { true })
@@ -229,7 +234,7 @@ import XCTest
         let paired = try PhoneLinkV2World.object(try await world.pair())
         XCTAssertEqual(Set(paired.keys), ["deviceToken", "macId", "macName", "goalongVersion", "linkVersion", "apiVersions", "capabilities"])
         let answer = await world.send("GET", "/v1/status")
-        let fields = #""apiVersions":[1,2],"capabilities":["home","calendar","goals","habits","journal","trends","blocking","focus","checkins","settings","actions","action.undo","block.start","checkin.save","focus.extend","focus.outcome","focus.pause","focus.resume","focus.start","focus.stop","goal.action","goal.add","goal.status","goal.update","goal.value","habit.delete","habit.save","habit.set","note.add","note.put","otto.answer","plan.add","plan.finish","plan.place","plan.remove","plan.update","work.correct"],"#
+        let fields = #""apiVersions":[1,2],"capabilities":["home","calendar","goals","habits","journal","trends","blocking","focus","checkins","settings","runs","actions","action.undo","block.start","checkin.save","focus.extend","focus.outcome","focus.pause","focus.resume","focus.start","focus.stop","goal.action","goal.add","goal.status","goal.update","goal.value","habit.delete","habit.save","habit.set","note.add","note.put","otto.answer","plan.add","plan.finish","plan.place","plan.remove","plan.update","run.add","run.remove","work.correct"],"#
         let text = String(decoding: answer.body, as: UTF8.self)
         XCTAssertTrue(text.contains(fields), text)
         XCTAssertEqual(text.replacingOccurrences(of: fields, with: ""),

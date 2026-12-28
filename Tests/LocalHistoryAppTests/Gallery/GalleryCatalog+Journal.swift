@@ -18,7 +18,7 @@ extension GalleryCatalog {
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
                 JournalDayPage.gallery = hook; JournalTrendsPage.gallery = trends
-                ctx.cleanups.append { JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; GoalongNewInterface.currentOverride = nil }
+                ctx.cleanups.append { JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; PhoneRuns.gallery = nil; GoalongNewInterface.currentOverride = nil }
                 try prepare?()
             }, configure: { model, _ in
                 if offset != 0 { model.selectDay(GalleryClock.at(0, 0, dayOffset: offset)) }
@@ -46,12 +46,46 @@ extension GalleryCatalog {
             journal("journal/ecriture-refusee", environment: { $0.storageFailure = .permissionDenied }),
             journal("journal/en-pause", widths: [900, 1_240], manuallyPaused: true),
             journal("journal/suspendu", widths: [], windows: [.window], paused: true),
+            journal("journal/courses", widths: [900, 1_240], day: -1, note: "Trois courses du téléphone : entière, partielle, distance inconnue.", prepare: { try full(); try GalleryRuns.use(day: -1) }),
+            journal("journal/courses-ouvertes", widths: [900, 1_240], day: -1, hook: .init(opensRuns: true), prepare: { try full(); try GalleryRuns.use(day: -1) }),
+            journal("journal/courses-abimees", note: "Le fichier était abîmé : la copie d’avant est lue, et la page le dit.", prepare: { try GalleryRuns.use(day: 0, damaged: true) }),
             journal("journal/chargement", widths: [900, 1_240], hook: .init(loading: true)),
             journal("journal/erreur", hook: .init(error: "Cette journée n’a pas pu être lue.")),
             journal("journal/jour-incomplet", day: -1, prepare: { try full(); try GalleryHomeFixtures.damageDay(offset: 1) }),
         ].joined()) + trendEntries(journal: { id, widths, themes, fixture, hook, paused, manual, note, prepare in
             journal(id, section: .overview, widths: widths, themes: themes, fixture: fixture, trends: hook, paused: paused, manuallyPaused: manual, note: note, prepare: prepare)
         })
+    }
+}
+
+/// The runs a phone sent, through the store of the app.
+@MainActor enum GalleryRuns {
+    static func use(day offset: Int, damaged: Bool = false) throws {
+        let support = AppPaths.applicationSupportDirectory
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        // The store follows no symbolic link: the HOME under `/tmp` goes through `realpath`.
+        let real = realpath(support.path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) }
+        let directory = URL(fileURLWithPath: real ?? support.path, isDirectory: true).appendingPathComponent("gallery-runs", isDirectory: true)
+        if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        let store = PageFileStore<PhoneRunBook>(directory: directory, name: "runs")
+        func run(_ id: String, _ hour: Int, _ minute: Int, _ moving: Int, _ meters: Int?, partial: Bool = false, climb: Int? = nil, _ splits: [Int] = [], _ last: PhoneRun.Rest? = nil,
+                 source: String = PhoneRun.goalong) -> PhoneRun {
+            let start = GalleryClock.at(hour, minute, dayOffset: offset), zone = GalleryClock.calendar.timeZone.secondsFromGMT(for: start)
+            return PhoneRun(id: id, start: start, end: start.addingTimeInterval(Double(moving + 66)), startOffset: zone, endOffset: zone, moving: moving, meters: meters, partial: partial,
+                            climb: climb, splits: splits, last: last, source: source)
+        }
+        var book = PhoneRunBook()
+        book.put(run("galerie-1", 7, 12, 1_893, 5_800, climb: 24, [317, 339, 344, 339, 298], .init(meters: 800, seconds: 256)))
+        if !damaged {
+            book.put(run("galerie-2", 12, 34, 4_329, 12_480, partial: true, climb: 131, [351, 344, 349, 340, 338, 352, 347, 341, 345, 350, 343, 339], .init(meters: 480, seconds: 190)))
+            book.put(run("galerie-3", 18, 2, 1_520, nil, source: "com.example.run"))
+        }
+        try store.save(book)
+        if damaged {
+            var next = book; next.remove("autre"); try store.save(next)
+            try Data("{\"version\":1,\"runs\":[".utf8).write(to: directory.appendingPathComponent("runs.json"))
+        }
+        PhoneRuns.gallery = PhoneRuns(store: store)
     }
 }
 

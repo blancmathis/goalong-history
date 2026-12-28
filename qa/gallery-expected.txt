@@ -3307,3 +3307,6 @@ routines/vide   # T-portage H1 : même lien
 telephone/   # T-mobile D5 : droits par appareil, choix avant le code
 sources/feuille-telephone   # T-mobile D5 : autoriser, interrupteurs, navigateur
 sources/feuille-lier   # T-mobile D5 : ce qui partira, puis le code
+
+# T-mobile L3b-1 : les courses du téléphone dans Journal › Jour (aucune autre image du Journal ne change).
+journal/courses   # T-mobile L3b-1 : nouveaux rendus, lignes de course, détail ouvert, fichier abîmé

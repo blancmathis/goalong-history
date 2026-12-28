@@ -85,6 +85,9 @@ import XCTest
             Gesture("focus.stop", needsMac: true) { try await session($0) },
             Gesture("block.start") { _ in (["listIds": [locked.id.uuidString], "until": "2026-11-25T10:30:00Z", "lock": "free"], nil) },
             Gesture("block.start", needsMac: true) { _ in (["listIds": [free.id.uuidString], "until": "2026-11-25T10:30:00Z", "lock": "locked"], nil) },
+            // A run opens nothing, received or removed (§5 bis).
+            Gesture("run.add") { _ in (["run": PhoneRunSample.run()], nil) },
+            Gesture("run.remove") { _ in (["runId": PhoneRunSample.id], nil) },
             Gesture("work.correct") { world in
                 let rows = try await world.measured("journal", "rows"), row = try XCTUnwrap(rows.first)
                 return (["day": today, "start": try XCTUnwrap(row["start"]), "class": "work", "task": "Atlas"], row["rev"] as? String)
