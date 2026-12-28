@@ -285,6 +285,9 @@ blocks nothing; the others stay read. `BlockingUntil.swift` is the pure calculat
   engine read again at once. A habit counts by its ticked civil days; « C'est fait » ticks the day of the window (at 1:00, the day before)
   and notes it in `HabitBook.declared`. Only a simple habit can be waited for. A routine counts when it reached its last step with one done
   at least (`RoutineRun.isWhole`, never `block.over`); begun again and left, it stays done; started before 4:00, it is on the day before.
+- Screens: `Blocages/BlocageUntilRow.swift` (one line per rule in « Blocage », one for unreadable rules), `Blocking/BlockingUntilCover.swift`
+  (« C'est fait », « Continuer la routine », « Passer »). A click goes through `BlockingEnforcementBackend.screenAct` to `answer(_:asked:target:)`:
+  one write, then the engine decides what opens. A refusal is said on the screen. « C'est fait » has no key. The app is covered, never closed.
 - A protected rule that closes now refuses that its habit or routine be deleted, lose a day or a step, or change kind (`refusal`).
 
 ## Ralentir (friction)

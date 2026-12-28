@@ -23,7 +23,7 @@ import SwiftUI
         entries += trainingEntries
         entries += breatheEntries + foodEntries
         entries += menuBarNewEntries + blockingNewEntries + notesOttoEntries
-        entries += pauseTimerEntries + blocageUntilEntries
+        entries += pauseTimerEntries + blocageUntilEntries + untilScreenEntries
         return entries + newLookEntries(of: entries)
     }
 
