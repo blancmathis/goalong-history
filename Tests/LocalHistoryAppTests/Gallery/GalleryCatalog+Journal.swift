@@ -71,7 +71,7 @@ extension GalleryCatalog {
         func run(_ id: String, _ hour: Int, _ minute: Int, _ moving: Int, _ meters: Int?, partial: Bool = false, climb: Int? = nil, _ splits: [Int] = [], _ last: PhoneRun.Rest? = nil,
                  source: String = PhoneRun.goalong) -> PhoneRun {
             let start = GalleryClock.at(hour, minute, dayOffset: offset), zone = GalleryClock.calendar.timeZone.secondsFromGMT(for: start)
-            return PhoneRun(id: id, start: start, end: start.addingTimeInterval(Double(moving + 66)), startOffset: zone, endOffset: zone, moving: moving, meters: meters, partial: partial,
+            return PhoneRun(id: id, start: start, end: start.addingTimeInterval(Double(moving + 66)), startOffset: zone, endOffset: zone, seconds: moving, moving: moving, meters: meters, partial: partial,
                             climb: climb, splits: splits, last: last, source: source)
         }
         var book = PhoneRunBook()

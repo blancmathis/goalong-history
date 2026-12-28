@@ -15,7 +15,9 @@ struct PhoneRun: Codable, Equatable, Identifiable {
     /// The phone's offset from UTC, in seconds: its hours and its day are those of where it was.
     var startOffset: Int
     var endOffset: Int
-    /// Seconds, without the pauses.
+    /// Seconds, without the pauses: the duration shown.
+    var seconds: Int
+    /// Seconds, without the pauses nor the stops: the pace, as on the phone.
     var moving: Int
     /// Nil: the distance is not known.
     var meters: Int?
@@ -44,7 +46,7 @@ struct PhoneRun: Codable, Equatable, Identifiable {
     }
 
     var isValid: Bool {
-        !id.isEmpty && id.count <= 100 && end >= start && moving >= 0 && meters.map { $0 >= 0 } != false && climb.map { $0 >= 0 } != false
+        !id.isEmpty && id.count <= 100 && end >= start && moving >= 0 && seconds >= moving && meters.map { $0 >= 0 } != false && climb.map { $0 >= 0 } != false
             && splits.count <= Self.maximumSplits && splits.allSatisfy { $0 > 0 }
     }
 }

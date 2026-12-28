@@ -4,9 +4,9 @@ import SwiftUI
 /// The words of a run. Pure, tested. The figures are cut, never rounded up, as on the phone.
 enum JournalRunText {
     static func title(_ run: PhoneRun) -> String { run.partial ? "Course partielle" : "Course" }
-    /// « 5,80 km · 31:33 · 5:26 /km »
+    /// « 5,80 km · 31:33 · 5:25 /km »
     static func figures(_ run: PhoneRun) -> String {
-        [run.meters.map(distance) ?? "Distance inconnue", length(run.moving), pace(run).map { $0 + " /km" }].compactMap { $0 }.joined(separator: " · ")
+        [run.meters.map(distance) ?? "Distance inconnue", length(run.seconds), pace(run).map { $0 + " /km" }].compactMap { $0 }.joined(separator: " · ")
     }
     static func distance(_ meters: Int) -> String { "\(meters / 1_000),\(two(meters % 1_000 / 10)) km" }
     /// « 31:33 », « 1:02:09 »

@@ -27,7 +27,7 @@ import Foundation
 
     // MARK: Reading a run
 
-    private static let fields: Set<String> = ["id", "start", "end", "moving", "meters", "partial", "climb", "splits", "last", "source"]
+    private static let fields: Set<String> = ["id", "start", "end", "seconds", "moving", "meters", "partial", "climb", "splits", "last", "source"]
     static let longest = 86_400, farthest = 1_000_000, highest = 20_000
 
     /// An unknown field is refused, not ignored: a position sent by mistake is never kept.
@@ -40,12 +40,13 @@ import Foundation
         // The phone's clock may run ahead by as much as `at`.
         guard end.date.timeIntervalSince(now) <= PhoneLinkActions.ahead else { throw refusal("end est dans le futur : vérifiez l’heure du téléphone.") }
         guard end.date.timeIntervalSince(start.date) <= Double(longest) else { throw refusal("Une course dure 24 h au plus.") }
-        guard let moving = whole(run["moving"], 0...longest) else { throw refusal("moving : des secondes, 24 h au plus.") }
+        guard let seconds = whole(run["seconds"], 0...longest) else { throw refusal("seconds : des secondes, 24 h au plus.") }
+        guard let moving = whole(run["moving"], 0...seconds) else { throw refusal("moving : des secondes, seconds au plus.") }
         guard let partial = PhoneLinkJSON.bool(run["partial"]) else { throw refusal("partial doit valoir true ou false.") }
         guard let list = run["splits"] as? [Any], list.count <= PhoneRun.maximumSplits else { throw refusal("splits : \(PhoneRun.maximumSplits) kilomètres au plus.") }
         let splits = list.compactMap { whole($0, 1...longest) }
         guard splits.count == list.count else { throw refusal("splits : des secondes.") }
-        return PhoneRun(id: id, start: start.date, end: end.date, startOffset: start.offset, endOffset: end.offset, moving: moving,
+        return PhoneRun(id: id, start: start.date, end: end.date, startOffset: start.offset, endOffset: end.offset, seconds: seconds, moving: moving,
                         meters: try known(run["meters"], "meters", 0...farthest), partial: partial, climb: try known(run["climb"], "climb", 0...highest),
                         splits: splits, last: try rest(run["last"]), source: source)
     }

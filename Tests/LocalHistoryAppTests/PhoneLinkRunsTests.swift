@@ -9,7 +9,7 @@ import XCTest
 enum PhoneRunSample {
     static let id = "9b1d2c3e-0000-4000-8000-00000000c0de"
     static func run(_ id: String = id, _ change: [String: Any] = [:]) -> [String: Any] {
-        ["id": id, "start": "2026-11-25T08:02:11+01:00", "end": "2026-11-25T08:34:50+01:00", "moving": 1_893, "meters": 5_800, "partial": false,
+        ["id": id, "start": "2026-11-25T08:02:11+01:00", "end": "2026-11-25T08:34:50+01:00", "seconds": 1_893, "moving": 1_885, "meters": 5_800, "partial": false,
          "climb": 24, "splits": [317, 339, 344, 339, 298], "last": ["meters": 800, "seconds": 250], "source": "goalong"].merging(change) { $1 }
     }
 }
@@ -49,7 +49,7 @@ enum PhoneRunSample {
         XCTAssertEqual((try PhoneLinkV2World.object(first)["result"] as? [String: String])?["runId"], PhoneRunSample.id)
         let run = try XCTUnwrap(world.runs.book.runs.first)
         XCTAssertEqual(run, PhoneRun(id: PhoneRunSample.id, start: try XCTUnwrap(PhoneLinkJSON.date("2026-11-25T07:02:11Z")), end: try XCTUnwrap(PhoneLinkJSON.date("2026-11-25T07:34:50Z")),
-            startOffset: 3_600, endOffset: 3_600, moving: 1_893, meters: 5_800, partial: false, climb: 24, splits: [317, 339, 344, 339, 298], last: .init(meters: 800, seconds: 250), source: "goalong"))
+            startOffset: 3_600, endOffset: 3_600, seconds: 1_893, moving: 1_885, meters: 5_800, partial: false, climb: 24, splits: [317, 339, 344, 339, 298], last: .init(meters: 800, seconds: 250), source: "goalong"))
         // The same gesture, then the same run in another gesture.
         let twin = await world.act("run.add", ["run": PhoneRunSample.run()], id: gesture); XCTAssertEqual(twin, first)
         let same = await add(world, PhoneRunSample.run()); XCTAssertEqual(same, "200 already"); XCTAssertEqual(world.runs.book.runs, [run])
@@ -87,11 +87,11 @@ enum PhoneRunSample {
         let bad: [[String: Any]] = [
             ["id": ""], ["id": "deux mots"], ["id": "a\n"], ["id": 12], ["id": String(repeating: "a", count: 101)], ["source": "Rue de Rivoli"],
             ["start": "2026-11-25T08:02:11"], ["start": "hier"], ["end": "2026-11-25T08:02:10+01:00"], ["end": "2026-11-25T10:05:01Z"], ["start": "2026-11-24T08:34:49+01:00"],
-            ["moving": -1], ["moving": 1.5], ["moving": true], ["moving": 86_401], ["meters": "5800"], ["meters": -3], ["climb": 2.5], ["partial": 1],
+            ["seconds": -1], ["seconds": 86_401], ["seconds": 1_884], ["moving": -1], ["moving": 1.5], ["moving": true], ["moving": 86_401], ["meters": "5800"], ["meters": -3], ["climb": 2.5], ["partial": 1],
             ["splits": [Int](repeating: 300, count: 201)], ["splits": [0]], ["splits": [NSNull()]], ["splits": "317"], ["last": ["meters": 800]], ["last": 800],
         ]
         for change in bad { let refused = await add(world, PhoneRunSample.run(PhoneRunSample.id, change)); XCTAssertEqual(refused, "400 badRequest", "\(change)") }
-        for field in ["id", "start", "end", "moving", "partial", "splits", "source"] {
+        for field in ["id", "start", "end", "seconds", "moving", "partial", "splits", "source"] {
             var run = PhoneRunSample.run(); run[field] = nil
             let refused = await add(world, run); XCTAssertEqual(refused, "400 badRequest", field)
         }
@@ -181,9 +181,9 @@ enum PhoneRunSample {
     // MARK: The Journal
 
     func testTheWordsOfARow() throws {
-        var run = PhoneRun(id: "a", start: Date(timeIntervalSince1970: 1_795_590_131), end: Date(timeIntervalSince1970: 1_795_592_090), startOffset: 3_600, endOffset: 3_600, moving: 1_893,
+        var run = PhoneRun(id: "a", start: Date(timeIntervalSince1970: 1_795_590_131), end: Date(timeIntervalSince1970: 1_795_592_090), startOffset: 3_600, endOffset: 3_600, seconds: 1_893, moving: 1_885,
                            meters: 5_800, partial: false, climb: 24, splits: [317, 339], last: .init(meters: 800, seconds: 250), source: "goalong")
-        XCTAssertEqual(JournalRunText.title(run), "Course"); XCTAssertEqual(JournalRunText.figures(run), "5,80 km · 31:33 · 5:26 /km")
+        XCTAssertEqual(JournalRunText.title(run), "Course"); XCTAssertEqual(JournalRunText.figures(run), "5,80 km · 31:33 · 5:25 /km")
         XCTAssertEqual(JournalRunText.splits(run).map { "\($0.name) \($0.time)" }, ["km 1 5:17", "km 2 5:39", "0,80 km 4:10"])
         XCTAssertEqual(JournalRunText.facts(run), "Montée : 24 m · Reçue du téléphone")
         run.partial = true; run.meters = nil; run.climb = nil; run.last = nil; run.splits = []; run.source = "com.example.run"
