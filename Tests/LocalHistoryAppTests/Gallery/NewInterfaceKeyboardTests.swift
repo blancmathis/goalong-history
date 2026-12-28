@@ -11,7 +11,7 @@ final class NewInterfaceKeyboardTests: XCTestCase {
     /// Popovers, small panels and full-screen moments: they have no visible title to mark.
     static let untitled = ["accueil/reglages-verrouille-ferme", "accueil/respirer-par-regle", "accueil/sons-mini-lecteur", "accueil/sons-reglages", "calendrier/ajout",
                            "calendrier/modifier", "menubar-nouveau/menu-seance", "menubar-nouveau/seance", "seance-notes/panneau-seance", "routines/joue-coche",
-                           "routines/joue-respirer", "pause-minuteur/panneau", "routine-bloque/reglage-demain"]
+                           "routines/joue-respirer", "routines/banniere", "pause-minuteur/panneau", "routine-bloque/reglage-demain"]
     /// Pages and sheets still made of the old interface's parts: a title is read, then the control that repeats it.
     static let readTwice = ["accueil/page-activite", "accueil/reglages-feuille-bilan-relu", "accueil/reglages-feuille-definition", "accueil/reglages-feuille-donnees-chatgpt",
                             "accueil/reglages-feuille-plan", "accueil/reglages-feuille-review", "accueil/reglages-feuille-start", "entrainement/feuille-reecrire"]
@@ -49,14 +49,22 @@ final class NewInterfaceKeyboardTripTests: XCTestCase {
     /// Drawn over the page by the page itself: Escape closes them like a sheet.
     static let overlays: Set = ["calendar-add", "calendar-when", "calendar-block", "Course au parc", "calendar-find", "calendar-row", "Revue de code",
                                 "Atelier de lancement", "journal-date", "Compte pour"]
+    /// A field that takes the place of its button: Escape gives it up, and the button comes back.
+    static let fields: Set = ["home-note", "goal-add-action", "goal-foot-child", "journal-search-open"]
+    /// The page itself changes (a line opens, another page, another room): Escape has nothing to close.
+    static let unfolds: Set = ["routine-row-Matin", "checkin-answers-morning", "goals-why", "goal-row", "journal-row", "training-day-6", "calendar-plan",
+                               "blocking-list-more", "menubar-more", "menubar-note", "Lumière", "Sons"]
+    // Not here: « checkin-open-… » opens over the window of the app (MomentStage), which the gallery does not have. By hand.
     /// What to press on each screen: an identifier or the start of a label; a longer path goes on in what opened.
     static let trips: [(String, [[String]])] = [
-        ("seance-notes/accueil-notes", [["home-note-list"]]),
+        ("seance-notes/accueil-notes", [["home-note-list"], ["home-note"]]),
         ("habitudes/accueil-semaine", [["home-score"]]),
-        ("accueil/blocage-choses-reunies", [["blocages-new-rule"], ["blocking-new-list"], ["Échecs"], ["Arrêter le blocage de Échecs"]]),
+        ("accueil/blocage-choses-reunies", [["blocages-new-rule"], ["blocking-new-list"], ["Échecs"], ["Arrêter le blocage de Échecs"],
+                                              ["YouTube", "blocage-limits-delete"], ["blocking-list-Soir*", "blocking-list-more", "Supprimer"]]),
         ("accueil/blocage-en-cours", [["Réseaux sociaux."], ["Arrêter le blocage de Réseaux sociaux"]]),
         ("habitudes/semaine", [["habits-new"], ["habit-row"]]),
-        ("routines/page", [["routine-row-Matin"], ["checkin-open-morning"], ["checkin-answers-morning"]]),
+        ("routines/page", [["routine-row-Matin"], ["checkin-new-set"], ["checkin-answers-morning"]]),
+        ("routines/a-soi-page", [["checkin-new-set"], ["checkin-edit-set"]]),
         ("routines/ouverte", [["+ Ajouter une étape"], ["Modifier"]]),
         ("tours/ouvert", [["round-edit"], ["round-step-Choisir"]]),
         ("objectifs/liste", [["goals-new"], ["goals-why"], ["goal-row"], ["goal-menu"]]),
@@ -95,9 +103,16 @@ final class NewInterfaceKeyboardTripTests: XCTestCase {
                         try GalleryStateReset.all(home: ctx.home)
                         do {
                             let screen = try KeyAudit(entry, ctx: ctx)
+                            try Data("\(id): \(path.joined(separator: " > "))\n".utf8).write(to: URL(fileURLWithPath: out + "/_now.txt"))
                             let found = screen.trip(id, path)
                             all += found.map(\.json)
                             for problem in found.compactMap(\.problem) { XCTFail(problem) }
+                            // A rule with two lists: the question has three answers.
+                            if path.last == "Supprimer" {
+                                for answer in ["Annuler", "Supprimer toute la règle", "Supprimer cette liste seulement"] {
+                                    XCTAssertTrue(found.last?.holds.contains("[\(answer)]") == true, "\(id): « \(answer) » is missing: \(found.last?.holds ?? "")")
+                                }
+                            }
                             if let sheet = screen.window.attachedSheet { screen.window.endSheet(sheet) }
                             screen.close()
                         } catch { XCTFail("\(id): \(error)") }
@@ -108,6 +123,90 @@ final class NewInterfaceKeyboardTripTests: XCTestCase {
             }
         }
     }
+}
+
+/// Return, in the two sheets of Réglages where it became the default button. Same folder variable as the trips.
+extension NewInterfaceKeyboardTripTests {
+    @MainActor private func onScreen(_ id: String, _ body: (KeyAudit) throws -> Void) throws {
+        guard ProcessInfo.processInfo.environment["GOALONG_KEYBOARD_TRIPS"] != nil else { throw XCTSkip("Opt-in keyboard and VoiceOver trips") }
+        try GallerySmokeTests.requireWindowServer()
+        let entry = try XCTUnwrap(GalleryCatalog.all.first { $0.id == id })
+        try GalleryRenderer.withPreparedApplication {
+            try KeyAudit.withFullKeyboard {
+                let ctx = GalleryContext()
+                defer { ctx.finish() }
+                try GalleryStateReset.all(home: ctx.home)
+                let screen = try KeyAudit(entry, ctx: ctx)
+                defer { screen.close() }
+                KeyAudit.answersAsKey(screen.window)
+                try body(screen)
+            }
+        }
+    }
+
+    /// « Tes consignes »: in the text, Return starts a line and saves nothing; outside it, Return saves.
+    @MainActor func testReturnInTheGuidanceStartsALineAndSavesNothing() throws {
+        try onScreen("accueil/reglages-feuille-consignes") { screen in
+            let before = GoalongAnalysisSelection.load(), text = try XCTUnwrap(screen.longText(), "no long text")
+            screen.window.makeFirstResponder(text)
+            text.insertText("a", replacementRange: text.selectedRange())
+            GalleryRenderer.pump(0.3)
+            let save = try XCTUnwrap(screen.nodes().first { $0.id == "settings-guidance-save" })
+            XCTAssertTrue(save.enabled, "« Enregistrer » is off: Return would prove nothing")
+            screen.key("\r", 36)
+            GalleryRenderer.pump(0.3)
+            XCTAssertEqual(text.string, "a\n", "Return in the text")
+            XCTAssertEqual(GoalongAnalysisSelection.load().revision, before.revision, "Return in the text saved")
+            // The same key outside the text: the button answers, so the silence above is the text's.
+            screen.window.makeFirstResponder(nil)
+            screen.key("\r", 36) { GoalongAnalysisSelection.load().revision != before.revision }
+            GalleryRenderer.pump(0.3)
+            XCTAssertEqual(GoalongAnalysisSelection.load().outputGuidance, "a", "Return outside the text does not save")
+        }
+    }
+
+    /// « Exporter l'activité »: Return asks once where to write, from the sheet as it opens and from one of its choices.
+    /// The save panel is answered « Annuler »: nothing is written.
+    @MainActor func testReturnExportsOnce() throws {
+        for tabs in [0, 3] {
+            try onScreen("accueil/reglages-feuille-export") { screen in
+                let panels = SavePanels()
+                defer { panels.restore() }
+                if tabs > 0 { for _ in 0..<tabs { screen.key("\t", 48) } }
+                screen.key("\r", 36) { GalleryRenderer.pump(0.02); return panels.count > 0 || screen.shows("Lecture…") }
+                let deadline = Date().addingTimeInterval(30)
+                while panels.count == 0, Date() < deadline { GalleryRenderer.pump(0.05) }
+                GalleryRenderer.pump(1)
+                XCTAssertEqual(panels.count, 1, "after \(tabs) Tab, from \(screen.focusName(in: screen.window))")
+                XCTAssertFalse(screen.shows("Lecture…"), "after \(tabs) Tab: still reading")
+            }
+        }
+    }
+}
+
+/// Counts the file panels the app would run, and answers « Annuler » without showing them.
+@MainActor private final class SavePanels {
+    private(set) var count = 0
+    private var undo: [() -> Void] = []
+
+    init() {
+        let panel: @convention(block) (AnyObject) -> Int = { [weak self] _ in
+            MainActor.assumeIsolated { self?.count += 1 }
+            return NSApplication.ModalResponse.cancel.rawValue
+        }
+        let modal: @convention(block) (AnyObject, NSWindow) -> Int = { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.count += 1 }
+            return NSApplication.ModalResponse.cancel.rawValue
+        }
+        replace(NSSavePanel.self, #selector(NSSavePanel.runModal), panel)
+        replace(NSApplication.self, #selector(NSApplication.runModal(for:)), modal)
+    }
+    private func replace(_ type: AnyClass, _ selector: Selector, _ block: Any) {
+        guard let method = class_getInstanceMethod(type, selector) else { return XCTFail("no \(selector)") }
+        let was = method_setImplementation(method, imp_implementationWithBlock(block))
+        undo.append { method_setImplementation(method, was) }
+    }
+    func restore() { undo.forEach { $0() }; undo = [] }
 }
 
 /// Ordered in only under the headless harness (alpha 0), and it answers as the key window: SwiftUI gives it the keyboard.
@@ -128,7 +227,14 @@ final class KeyAuditWindow: NSWindow {
         var interacts: Bool { Self.controls.contains(role) }
         var name: String { [label, title, role.hasPrefix("AXText") ? placeholder : ""].first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "" }
         var spoken: String { [label.isEmpty ? title : label, value].filter { !$0.isEmpty }.joined(separator: ", ") }
-        func answers(_ name: String) -> Bool { interacts && enabled && frame.width > 0 && (id == name || id.hasPrefix(name + "-") || label.hasPrefix(name) || title.hasPrefix(name)) }
+        var isMenu: Bool { role == "AXMenuButton" || role == "AXPopUpButton" }
+        private var isPressable: Bool { interacts && enabled && frame.width > 0 }
+        func isNamed(_ name: String) -> Bool { isPressable && (id == name || label == name || title == name) }
+        /// « name* »: the start of an identifier.
+        func answers(_ name: String) -> Bool {
+            if name.hasSuffix("*") { return isPressable && id.hasPrefix(name.dropLast()) }
+            return isPressable && (id == name || id.hasPrefix(name + "-") || label.hasPrefix(name) || title.hasPrefix(name))
+        }
         var json: [String: Any] {
             ["d": depth, "r": role, "s": subrole, "l": label, "t": title, "v": value, "h": help, "i": id, "p": placeholder, "on": enabled, "sel": selected,
              "a": actions, "c": custom, "leaf": leaf, "f": [frame.minX, frame.minY, frame.width, frame.height].map { ($0.isFinite ? Double($0) : 0).rounded() }]
@@ -143,16 +249,22 @@ final class KeyAuditWindow: NSWindow {
 
     /// What a press of Space opened, whether Escape closed it alone, and whether the focus came back to what opened it.
     struct Trip {
-        var screen = "", path: [String] = [], reached = false, opened = "nothing", first = "", stops = 0, escapes = false, back = false, note = ""
-        var json: [String: Any] { ["screen": screen, "path": path, "reached": reached, "opened": opened, "first": first, "stops": stops,
-                                   "escapes": escapes, "back": back, "note": note] }
+        var screen = "", path: [String] = [], reached = false, opened = "nothing", first = "", holds = "", stops = 0, alone = true, escapes = false, back = false, note = ""
+        var json: [String: Any] { ["screen": screen, "path": path, "reached": reached, "opened": opened, "first": first, "holds": holds, "stops": stops,
+                                   "alone": alone, "escapes": escapes, "back": back, "note": note] }
         var problem: String? {
             let name = "\(screen): \(path.joined(separator: " > "))"
             guard reached else { return "\(name): \(note)" }
             if opened == "nothing" { return "\(name): Space opens nothing" }
-            // A press that unfolds or changes the page itself is not something Escape closes.
-            if opened == "in the page", !NewInterfaceKeyboardTripTests.overlays.contains(path.last ?? "") { return nil }
+            // The menus are macOS's own, Escape and focus included: never opened here, their window would be a real one.
+            if opened == "menu" { return nil }
+            let last = path.last ?? "", isField = NewInterfaceKeyboardTripTests.fields.contains(last)
+            if opened == "in the page", !isField, !NewInterfaceKeyboardTripTests.overlays.contains(last) {
+                return NewInterfaceKeyboardTripTests.unfolds.contains(last) ? nil : "\(name): changes the page, and no list of the test says how (\(note))"
+            }
+            if !alone { return "\(name): one Escape closed it with what was above it" }
             if !escapes { return "\(name): Escape does not close it (\(note))" }
+            if isField { return nil }
             return back ? nil : "\(name): the focus does not come back (\(note))"
         }
     }
@@ -191,29 +303,44 @@ final class KeyAuditWindow: NSWindow {
     private func trip(_ screen: String, _ path: ArraySlice<String>, done: [String], in window: NSWindow) -> [Trip] {
         guard let name = path.first else { return [] }
         var trip = Trip(screen: screen, path: done + [name])
-        guard let node = nodes(in: window).first(where: { $0.answers(name) }) else { trip.note = "absent"; return [trip] }
+        let all = nodes(in: window)
+        guard let node = all.first(where: { $0.isNamed(name) }) ?? all.first(where: { $0.answers(name) }) else { trip.note = "absent"; return [trip] }
         guard let stop = walk(in: window, shots: false, until: { Self.same($0.frame, node.frame) }).last, Self.same(stop.frame, node.frame) else { trip.note = "not reached with Tab"; return [trip] }
         trip.reached = true
-        let responder = window.firstResponder, before = Set(nodes(in: window).map(\.spoken)), sheets = window.attachedSheet
+        if node.isMenu { trip.opened = "menu"; return [trip] }
+        let responder = window.firstResponder, before = Set(nodes(in: window).map(\.spoken)), sheets = window.attachedSheet, children = window.childWindows ?? []
         key(" ", 49, in: window)
         GalleryRenderer.pump(0.5)
         var rest: [Trip] = []
         if let sheet = window.attachedSheet, sheet !== sheets {
             Self.answersAsKey(sheet)
             GalleryRenderer.pump(0.15)
-            trip.opened = "sheet"; trip.first = focusName(in: sheet)
+            trip.opened = "sheet"; trip.first = focusName(in: sheet); trip.holds = Self.texts(sheet) + " " + nodes(in: sheet).filter { $0.role == "AXButton" }.map { "[\($0.name)]" }.joined(separator: " ")
             trip.stops = walk(in: sheet, shots: false).count
             rest = self.trip(screen, path.dropFirst(), done: trip.path, in: sheet)
+            trip.alone = window.attachedSheet === sheet
             key("\u{1B}", 53, in: sheet)
             GalleryRenderer.pump(0.5)
             trip.escapes = window.attachedSheet == nil
             if !trip.escapes { trip.note = window.attachedSheet?.attachedSheet.map { "asks: \(Self.texts($0))" } ?? "stays" }
+        } else if let popover = window.childWindows?.first(where: { !children.contains($0) }) {
+            Self.answersAsKey(popover)
+            GalleryRenderer.pump(0.15)
+            trip.opened = "popover"; trip.first = focusName(in: popover)
+            rest = self.trip(screen, path.dropFirst(), done: trip.path, in: popover)
+            trip.alone = window.childWindows?.contains(popover) == true
+            key("\u{1B}", 53, in: popover)
+            GalleryRenderer.pump(0.5)
+            trip.escapes = window.childWindows?.contains(popover) != true
+            if !trip.escapes { trip.note = "stays" }
         } else {
             let after = Set(nodes(in: window).map(\.spoken)), new = after.subtracting(before)
             guard !new.isEmpty else { trip.note = "nothing new"; return [trip] }
             trip.opened = "in the page"; trip.first = focusName(in: window)
             trip.note = new.sorted().prefix(4).joined(separator: " | ")
             rest = self.trip(screen, path.dropFirst(), done: trip.path, in: window)
+            if NewInterfaceKeyboardTripTests.unfolds.contains(name) { return [trip] + rest }
+            trip.alone = !new.isDisjoint(with: Set(nodes(in: window).map(\.spoken)))
             key("\u{1B}", 53, in: window)
             GalleryRenderer.pump(0.5)
             trip.escapes = new.isDisjoint(with: Set(nodes(in: window).map(\.spoken)))
@@ -241,6 +368,17 @@ final class KeyAuditWindow: NSWindow {
         }
         window.contentView.map(visit)
         return found.filter { !$0.isEmpty }.prefix(6).joined(separator: " ")
+    }
+    func shows(_ name: String) -> Bool { nodes().contains { $0.name == name } }
+    /// The text of several lines on the screen (not the editor of a field).
+    func longText() -> NSTextView? {
+        func find(_ view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView, text.isEditable, !text.isFieldEditor { return text }
+            for child in view.subviews { if let text = find(child) { return text } }
+            return nil
+        }
+        guard let root = window.contentView else { return nil }
+        return find(root)
     }
     /// The harness never makes a window key: a sheet, still invisible, answers as if it were.
     static func answersAsKey(_ window: NSWindow) {
@@ -392,7 +530,8 @@ final class KeyAuditWindow: NSWindow {
         return Stop(kind: String(describing: type(of: view)), frame: frame, shown: shown, ring: ring)
     }
 
-    func key(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow? = nil) {
+    /// `acted`: the app already answered on its way to the window; the event is not sent a second time.
+    func key(_ characters: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [], in window: NSWindow? = nil, acted: () -> Bool = { false }) {
         let window = window ?? self.window
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
@@ -402,7 +541,7 @@ final class KeyAuditWindow: NSWindow {
             Self.keyWindow = window; Self.delivered = false
             let hangs = window.sheetParent != nil
             NSApp.sendEvent(event)
-            if !Self.delivered, !hangs || window.sheetParent != nil { window.sendEvent(event) }
+            if !Self.delivered, !hangs || window.sheetParent != nil, !acted() { window.sendEvent(event) }
         }
         GalleryRenderer.pump(0.008)
     }
