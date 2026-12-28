@@ -49,6 +49,7 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
     var body: some View {
         page
             .environment(\.openRoutine) { RoutinesCenter.current.unfolded = $0; model.selectSection(.habits) }
+            .environment(\.openHabits) { model.selectSection(.habits) }
             .onReceive(navigationStore.sectionRequests) { section in
                 if BlocagesTarget(section) != .top { requests += 1 }
             }

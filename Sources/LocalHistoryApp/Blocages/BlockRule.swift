@@ -54,6 +54,8 @@ struct BlockRule: Identifiable, Equatable {
         var state: State
         /// The pause of this list's ranges in the rule (T-050 D1). Nil = no pause.
         var pause: PausePolicy? = nil
+        /// The passes of this list's ranges in the rule (T-deblocage D1b). Nil = none.
+        var passes: BlockPasses? = nil
     }
 
     /// The red range of the rule. `intensity` 0 with a `brightness` = the brightness alone is held.
@@ -85,6 +87,9 @@ struct BlockRule: Identifiable, Equatable {
     /// The rule's pause (T-050 D1): the one of its first list, else of its « Surveillance ». Lists migrated from their
     /// former pauses can each keep their own until the rule's pause is changed.
     var pause: PausePolicy? { lists.lazy.compactMap(\.pause).first ?? jev?.pause }
+
+    /// The rule's passes (T-deblocage D1b): one counter for all its lists.
+    var passes: BlockPasses? { lists.lazy.compactMap(\.passes).first }
 
     var isRedOnly: Bool { lists.isEmpty && red != nil }
 }
@@ -132,7 +137,7 @@ enum BlockRules {
                     kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : list.effectiveAction == .cover ? .cover : .block,
                     state: listState(ranges, running: input.runningRanges, runningEnds: input.runningRangeEnds, stopped: input.stoppedRanges,
                                      now: input.now, calendar: input.calendar),
-                    pause: ranges.lazy.compactMap(\.pause).first))
+                    pause: ranges.lazy.compactMap(\.pause).first, passes: ranges.lazy.compactMap(\.passes).first))
             }
         }
         let redRanges = input.red?.program.ranges ?? []

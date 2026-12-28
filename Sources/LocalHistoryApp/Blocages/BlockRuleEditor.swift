@@ -135,8 +135,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     @State var hardening = false
     @State var otherQuota = false
     @State var otherPause = false
-    @State var creatingPassword = false
-    @State var knownPasswords: Set<UUID> = []
+    /// « tant que je n’ai pas fait… » was chosen: `BlocageUntilForm` takes the sheet, from this value.
+    @State var until: BlockUntilRule?
     @State var stopRequest: BlocageRuleStops.Request?
     @State private var name = ""
     /// The window as it opened: a click outside asks first once it differs.
@@ -501,7 +501,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             if rule == nil, next == .session, draft.surveillance == nil { draft.surveillance = Self.sessionSurveillance }
         }
         .onDisappear { braise?.endPreview() }
-        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) || edits != .init() || creatingList || screen != initialScreen }, onCancel: close)
+        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) || edits != .init() || creatingList || until != nil || screen != initialScreen }, onCancel: close)
         .alert(savedPrepared == nil ? "Supprimer cette règle ?" : "Supprimer cette séance ?", isPresented: $confirmingDelete) {
             Button("Supprimer", role: .destructive) { delete() }
             Button("Annuler", role: .cancel) {}
