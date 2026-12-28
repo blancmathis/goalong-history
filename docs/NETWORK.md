@@ -285,6 +285,17 @@ with an `ETag`; an unchanged page is a 304 without a body.
   the « answers and notes » switch.
 - `GET /v2/goals`: the goals (title, « done when », date, measure, values, state, actions) and the lists with a daily
   time (name, time used, limit).
+- `GET /v2/habits` (T-mobile D2): the habits (name, anchor, target, marks of the week and of 30 days, amounts, streak)
+  and the routines (name, hour, steps, last runs). Right: the app.
+- `GET /v2/checkins`: the questions of a day with the person's own answers, and the quick notes still open. Right:
+  « answers and notes ». These words, the intent of a session and the names given in Goalong are the only text a person
+  typed that leaves; what the Mac recorded from the keyboard never does.
+- `GET /v2/focus`: the running session and what it allows (stop, pause and its gate, more minutes), the sessions planned
+  today, the last session not reviewed yet (its intent).
+- `GET /v2/blocking`: the rules (names of the lists, days, hours, stop level, reason, pauses left) and the lists that can
+  be started. Never the sites, apps or words of a list: the v1 route `/v1/block-lists` gives them as before.
+- `GET /v2/settings`: whether the recording runs, each source and its state as a code, what leaves the Mac as a code, and
+  the switches of this device.
 - The measured pages (T-mobile D3), read only, with the figures of the Mac's own pages. The measures are read when a
   phone asks, at most once a minute, and kept in memory only:
   - `GET /v2/home`: the measured time by class and by hour or day, the day plan (title, project, start, end, state of
@@ -299,9 +310,15 @@ with an `ETag`; an unchanged page is a 304 without a body.
   - `GET /v2/trends` (« journal » switch): 4, 12 or 52 weeks: time by class, applications, sites, task names, workouts
     done and planned. With the « health » switch (off at first), the mean sleep and steps of each week.
   - None of them holds a window title or a page address.
-- `POST /v2/actions`: `goal.value` (a value on a day) and `goal.action` (add or tick an action). Never sent and never
-  accepted here: a password (a `password` field anywhere is refused, 400). No action lifts, pauses or shortens a
-  block; a test tries every action served while a « Verrouillé » list blocks.
+- Reading a page changes no list, block, plan, habit, routine or answer on the Mac, and opens no window there.
+- `POST /v2/actions`: goals (`goal.add`, `goal.update`, `goal.status`, `goal.value`, `goal.action`), habits (`habit.set`,
+  `habit.save`, `habit.delete`), with the « answers and notes » switch the answers (`checkin.save`) and the notes
+  (`note.add`, `note.put`), and `action.undo` (ten minutes, in memory). The plan of a day (`plan.add`, `plan.update`,
+  `plan.remove`, `plan.place`, `plan.finish`), the session (`focus.start`, `focus.pause`, `focus.resume`,
+  `focus.extend`, `focus.stop`, `focus.outcome`), Otto's question (`otto.answer`), a new block (`block.start`) and,
+  with the « journal » switch, what a row of the Journal counts for (`work.correct`: the window titles stay on the Mac).
+  Never sent and never accepted here: a password (a `password` field anywhere is refused, 400). No action lifts,
+  pauses or shortens a block, free ones included; a test tries every action served while a « Verrouillé » list blocks.
 - Each gesture is done once. `PhoneLink/actions.json` (0600, on the Mac only) keeps, for 8 days and 500 gestures a
   device, the gesture's id, the SHA-256 of its body and the answer given; it goes when the device is removed.
 - Never sent by the v2: window titles, page addresses, typed or read text, captures, AI conversations, file paths,

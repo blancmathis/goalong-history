@@ -5,8 +5,8 @@ import Foundation
 import LocalHistoryCore
 
 /// T-mobile D3: `GET /v2/calendar?from=&days=`. The days of the Mac's « Calendrier » with « Journée type » off, built by the
-/// same functions (`CalendarLayout.build`, `RoutineCalendar`, `CalendarTypicalDay`). Read only.
-@MainActor final class PhoneLinkCalendarPage: PhoneLinkMeasuredPage {
+/// same functions (`CalendarLayout.build`, `RoutineCalendar`, `CalendarTypicalDay`).
+@MainActor final class PhoneLinkCalendarPage: PhoneLinkV2Page {
     let name = "calendar"
     let right = PhoneLinkRight.app
     static let maximumBytes = 256 * 1024
@@ -14,22 +14,23 @@ import LocalHistoryCore
     static let longest = 42
     static let window = -62...366
 
-    private let sources: PhoneLinkMeasureSources
-    private let concentration: @MainActor () -> ConcentrationController?
-    private let goals: @MainActor () -> GoalsCenter
-    private let clock: () -> Date
-    private struct Key: Hashable, Sendable { let from: HabitDay, days: Int, today: HabitDay, other: Bool }
+    let sources: PhoneLinkMeasureSources
+    let centers: PhoneLinkNowSources
+    let goals: @MainActor () -> GoalsCenter
+    let clock: () -> Date
+    let undos: PhoneLinkUndos
+    struct Key: Hashable, Sendable { let from: HabitDay, days: Int, today: HabitDay, other: Bool }
     private struct Files: Sendable {
         var plans: [String: FocusPlan] = [:]
         var unreadable: Set<String> = []
     }
     /// The plans of the days are small files, read at each question; the events of macOS once a minute.
     private let files: PhoneLinkReading<Key, Files>
-    private let events: PhoneLinkReading<Key, GoalongCalendarSpanEvents>
+    let events: PhoneLinkReading<Key, GoalongCalendarSpanEvents>
     private var changes: AnyCancellable?
 
     init(_ environment: PhoneLinkService.Environment) {
-        sources = environment.measures; concentration = environment.now.concentration; goals = environment.goals; clock = environment.wallClock
+        sources = environment.measures; centers = environment.now; goals = environment.goals; clock = environment.wallClock; undos = environment.undos
         files = PhoneLinkReading(clock: environment.wallClock, patience: environment.measures.patience, freshness: 0)
         events = PhoneLinkReading(clock: environment.wallClock, patience: environment.measures.patience)
         changes = NotificationCenter.default.publisher(for: .EKEventStoreChanged).receive(on: DispatchQueue.main).sink { [weak self] _ in self?.events.expire() }
@@ -38,7 +39,7 @@ import LocalHistoryCore
     func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {
         let calendar = sources.calendar(), date = clock(), now = CalendarNow(date, calendar: calendar), today = HabitDay(date, calendar: calendar)
         let from = try ask.day("from", today, in: Self.window), count = try ask.number("days", Self.standardDays) { (1...Self.longest).contains($0) }
-        let controller = concentration()
+        let controller = centers.concentration()
         let dates = (0..<count).map { (from + $0).start(calendar: calendar) }
         let source = sources.agenda, enabled = sources.readsAgenda(), directory = sources.plans(), last = from + (count - 1)
         async let seen = events.answer(Key(from: from, days: count, today: today, other: enabled), waits: ask.waits) { _ in
@@ -54,7 +55,7 @@ import LocalHistoryCore
             return PhoneLinkPhoto(.reading, day: today.key, asOf: answer.at ?? date)
         }
         let template = controller?.settings.agendaTemplate?.slots ?? [], session = controller?.currentSession?.planItemId, hasSession = controller?.currentSession != nil
-        let rules = PhoneLinkMeasures.routines(sources.routines(), date), goals = goals().book.goals.filter { $0.status == .active && $0.due != nil }
+        let rules = centers.routineRules(at: date), goals = goals().book.goals.filter { $0.status == .active && $0.due != nil }
         let access = CalendarModel.state(of: span.status), canPlan = controller != nil
         let isPartial = access == .failed || !files.unreadable.isEmpty
         return await Task.detached(priority: .userInitiated) {
@@ -100,7 +101,7 @@ import LocalHistoryCore
         }
     }
 
-    nonisolated private static func row(_ day: CalendarDay, plan: FocusPlan?, goals: [Goal], now: CalendarNow, hasSession: Bool) -> [String: Any] {
+    nonisolated static func row(_ day: CalendarDay, plan: FocusPlan?, goals: [Goal], now: CalendarNow, hasSession: Bool) -> [String: Any] {
         ["day": day.key, "planRev": PhoneLinkJSON.orNull(plan?.effectiveRevision), "readable": !day.isUnreadable, "hidden": day.hidden,
          "blocks": day.blocks.map { row($0, now: now, hasSession: hasSession) },
          // The Mac's event ids stay on the Mac: a print names the line.

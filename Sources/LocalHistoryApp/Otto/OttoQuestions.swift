@@ -175,6 +175,8 @@ struct OttoReply: Equatable {
         update(controller, notes: notes, now: now)
     }
     func close() { reply = nil; problem = nil }
+    /// Answered or passed that day.
+    func hasAnswered(_ id: String, on day: String) -> Bool { settled(on: day).contains(id) }
 
     private func settle(_ value: OttoQuestion, _ answer: OttoReply?) {
         let day = controller?.plan.day ?? memory.day

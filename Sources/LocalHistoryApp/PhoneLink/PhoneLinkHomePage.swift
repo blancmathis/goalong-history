@@ -4,7 +4,7 @@ import LocalHistoryCore
 
 /// T-mobile D3: `GET /v2/home?period=today|week|month`. The figures of the Mac's « Accueil » (`HomeSummary`, `HomeToday`,
 /// `HabitsCenter.Digest`, `GoalRules`, `HomeLimit`), read without its window. Read only.
-@MainActor final class PhoneLinkHomePage: PhoneLinkMeasuredPage {
+@MainActor final class PhoneLinkHomePage: PhoneLinkV2Page {
     let name = "home"
     let right = PhoneLinkRight.app
     static let maximumBytes = 64 * 1024
@@ -17,7 +17,6 @@ import LocalHistoryCore
     private let summaries: PhoneLinkReading<Key, HomeSummary>
     private let tomorrows: PhoneLinkReading<HabitDay, Tomorrow?>
     private var verdicts: GoalongWorkVerdicts?
-    private var habitsAsk = PhoneLinkHabitsAsk()
 
     /// The first thing of tomorrow, as `HomeTomorrow` names it, with its minutes.
     struct Tomorrow: Equatable, Sendable {
@@ -43,8 +42,8 @@ import LocalHistoryCore
         let now = environment.wallClock(), calendar = sources.calendar(), today = HabitDay(now, calendar: calendar)
         let next = sources.verdicts(), reader = sources.days
         if verdicts != next { verdicts = next; summaries.expire() }
-        let habits = sources.habits()
-        habitsAsk.ask(habits, now)
+        let habits = environment.habits()
+        environment.habitsAsk.ask(habits, now)
         let measured = await summaries.answer(Key(period: period, today: today), waits: ask.waits) { publish in
             var payload = try await reader.read(ending: now, count: period.rawValue, force: false, preview: false, verdicts: next)
             if payload.comparisonPending {
@@ -67,8 +66,9 @@ import LocalHistoryCore
         let lockedUntil = controller?.lockedPhaseBlockEnd.map { blocking?.wallFrame($0) ?? $0 }
         let limits = blocking.map { HomeLimit.make($0.lists, usage: $0.todayUsage()) } ?? []
         let series = controller.map { HomeSeries(today: $0.todayCommitment?.series, week: $0.weekCommitment?.series) } ?? HomeSeries()
-        let goalRules = goals.rules, goalsAreRead = !goals.isReadOnly, habitRules = habits.rules, digest = habits.digest, habitsAreRead = !habits.isReadOnly
-        let steps = PhoneLinkMeasures.routines(sources.routines(), now).count, zone = environment.timeZone(), showsUsage = ask.sharing.journal
+        let goalRules = goals.rules, goalsAreRead = !goals.isReadOnly, habitRules = habits.rules, digest = habits.digest, habitsAreRead = !habits.isReadOnly, programsAreRead = habits.canHaveProgram
+        let longer = environment.rounds(), rounds = longer.isReadOnly ? nil : PhoneLinkMeasures.rounds(longer, today)
+        let steps = environment.now.routineRules(at: now).count, zone = environment.timeZone(), showsUsage = ask.sharing.journal
         let waitsForHabits = measured.failure == nil && PhoneLinkHabitsAsk.isWaiting(habits)
         return await Task.detached(priority: .userInitiated) {
             var object: [String: Any] = ["period": ask.query["period"] ?? "today", "days": period.rawValue]
@@ -80,7 +80,8 @@ import LocalHistoryCore
             object["goals"] = goalsAreRead ? goalRules.acting.prefix(HomeGoalsCard.shown).map { Self.goal($0, goalRules, period) } as Any : NSNull()
             object["limits"] = PhoneLinkMeasures.limits(limits)
             object.merge(Self.habits(habitRules, digest, period, isRead: habitsAreRead, routines: steps, series: series)) { _, new in new }
-            let isPartial = measured.failure != nil || !goalsAreRead || !habitsAreRead
+            object.merge(Self.rounds(rounds)) { _, new in new }
+            let isPartial = measured.failure != nil || !goalsAreRead || !habitsAreRead || !programsAreRead || rounds == nil
             let state: PhoneLinkPhoto.State = measured.isReading || waitsForHabits ? .reading : isPartial ? .partial : .ready
             return PhoneLinkPhoto(state, day: today.key, asOf: measured.at ?? now, data: PhoneLinkPhoto.fit(object, list: "slots", maximum: Self.maximumBytes))
         }.value
@@ -161,6 +162,21 @@ import LocalHistoryCore
          "gain": PhoneLinkJSON.orNull(rules.gain(goal, days: period.rawValue)), "state": PhoneLinkGoalsPage.state(rules.state(goal))]
     }
 
+    /// A programme says what the day asks; null on a day off, and for another habit.
+    nonisolated static func session(_ habit: Habit, _ rules: HabitRules, _ day: HabitDay) -> Any {
+        let text = rules.session(habit, day)
+        return text.isEmpty ? NSNull() : text
+    }
+    /// The rounds that ask something today, by the name of their step, as the card « Habitudes ».
+    nonisolated private static func rounds(_ rules: RoundRules?) -> [String: Any] {
+        guard let rules else { return ["rounds": NSNull(), "roundsToday": NSNull()] }
+        let count = rules.count
+        return ["roundsToday": ["done": count.done, "due": count.due], "rounds": rules.due.map { round -> [String: Any] in
+            let state = rules.look(round)
+            return ["id": round.id.uuidString, "name": round.name, "step": state.isSimple ? NSNull() : RoundText.today(round, state, rules.today), "every": round.every, "met": state.isMet]
+        }]
+    }
+
     nonisolated private static func habits(_ rules: HabitRules, _ digest: HabitsCenter.Digest, _ period: HomePeriod, isRead: Bool,
                                            routines: (done: Int, due: Int), series: HomeSeries) -> [String: Any] {
         guard isRead else { return ["habits": NSNull(), "habitsToday": NSNull(), "score": NSNull(), "streak": NSNull()] }
@@ -168,7 +184,7 @@ import LocalHistoryCore
         let day = has ? digest.series : series.today ?? 0, week = has ? 0 : series.week ?? 0
         return [
             "habits": rules.book.habits.prefix(habitLimit).map { habit in
-                ["id": habit.id.uuidString, "name": habit.name, "kind": habit.kind.rawValue, "today": PhoneLinkMeasures.mark(rules.mark(habit, rules.today)),
+                ["id": habit.id.uuidString, "name": habit.name, "kind": habit.kind.rawValue, "session": session(habit, rules, rules.today), "today": PhoneLinkMeasures.mark(rules.mark(habit, rules.today)),
                  "week": rules.today.week.map { PhoneLinkMeasures.mark(rules.mark(habit, $0)) }] as [String: Any]
             },
             "habitsToday": ["done": digest.done, "due": digest.due],

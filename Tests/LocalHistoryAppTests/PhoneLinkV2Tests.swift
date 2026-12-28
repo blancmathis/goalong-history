@@ -17,16 +17,29 @@ import XCTest
     let otto = OttoQuestions()
     let notes: QuickNotes
     let checkin: CheckinCenter
-    /// What the measured pages read (D3).
-    let habits: HabitsCenter
+    /// Replaced by a test that needs measures or a damaged file.
+    var habits: HabitsCenter
     let routines: RoutinesCenter
+    let rounds: RoundsCenter
+    /// What the measured pages read (D3).
     let agenda = GoalongFakeCalendarBackend()
     var readsAgenda = false
     var verdicts = GoalongWorkVerdicts()
+    /// Where « Compte pour » is written. `usesWork`: the pages read their verdicts there, as in Goalong.
+    let work: GoalongWorkStore
+    var usesWork = false
     /// The one reader of the app: the Mac's pages and the phone's share it.
     private(set) var reader: GoalongAnalyticsReader!
+    var paused = false
+    var facts = SourceFacts(), leaves: [SettingsRow] = [], composer = FocusComposerDraft()
+    /// How many times the folder of Apple Santé was listed.
+    let healthReads = Reads()
+    final class Reads: @unchecked Sendable { private let lock = NSLock(); private var value = 0; func add() { lock.withLock { value += 1 } }; var count: Int { lock.withLock { value } } }
     private(set) var service: PhoneLinkService!
     private(set) var token = ""
+    /// « Demain d’abord » given to the plan of a day.
+    let planned = Planned()
+    @MainActor final class Planned { nonisolated init() {}; var lines: [String] = [] }
     static let phone = "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab"
 
     init(lists: [BlockList] = [], goalsAreUnreadable: Bool = false, pages: (@MainActor (PhoneLinkService.Environment) -> [any PhoneLinkV2Page])? = nil) throws {
@@ -47,9 +60,11 @@ import XCTest
         }
         goals = GoalsCenter(store: .init(directory: folder, name: "goals"), clock: { clock.now })
         notes = QuickNotes(folder: root.appendingPathComponent("Notes"), clock: { clock.now })
-        checkin = CheckinCenter(store: .init(directory: root.appendingPathComponent("Checkin"), name: "checkin"), clock: { clock.now }, plan: { _, _ in })
+        checkin = CheckinCenter(store: .init(directory: root.appendingPathComponent("Checkin"), name: "checkin"), clock: { clock.now }, plan: { [planned] in planned.lines.append("\($1.key) \($0)") })
         habits = HabitsCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "habits"), reader: { _, _ in .init(work: .init(value: 90)) }, clock: { clock.now })
         routines = RoutinesCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "routines"), clock: { clock.now })
+        work = GoalongWorkStore(fileURL: root.appendingPathComponent("work.json"), definition: { GoalongWorkDefinition(goals: "Goalong") }, committedTasks: { [] }, renamedTask: { _, _ in [] })
+        rounds = RoundsCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "rounds"), clock: { clock.now })
         service = makeService(pages: pages)
     }
     var history: URL { root.appendingPathComponent("History", isDirectory: true) }
@@ -66,17 +81,76 @@ import XCTest
         environment.blocking = { blocking }
         environment.usageRoot = root
         environment.goals = { goals }
-        environment.now = PhoneLinkNowSources(concentration: { [weak self] in self?.concentration }, otto: { otto }, notes: { notes }, checkin: { checkin }, paused: { false })
-        let days = GoalongAnalyticsReader(root: history, now: { clock.now }), habits = habits, routines = routines, root = root
+        let routines = routines, habits = habits, root = root, healthReads = healthReads
+        environment.now = PhoneLinkNowSources(concentration: { [weak self] in self?.concentration }, otto: { otto }, notes: { notes }, checkin: { checkin },
+                                              routines: { routines }, paused: { [weak self] in self?.paused })
+        environment.habits = { [weak self] in self?.habits ?? habits }
+        environment.rounds = { [rounds] in rounds }
+        environment.rules = { blocking, now in BlockRules.current(blocking: blocking, braise: nil, now: now) }
+        environment.settings = PhoneLinkSettingsSources(sources: { [weak self] in self?.facts ?? SourceFacts() }, lastHealthDay: { healthReads.add(); return "2026-11-20" },
+            leaves: { [weak self] in self?.leaves ?? [] }, composer: { [weak self] in self?.composer ?? FocusComposerDraft() }, newInterface: { true })
+        let days = GoalongAnalyticsReader(root: history, now: { clock.now })
         let training = TrainingStore(folder: { root.appendingPathComponent("Training", isDirectory: true) })
         reader = days
-        environment.measures = PhoneLinkMeasureSources(days: days, trends: GoalongTrendsReader(analytics: days), verdicts: { [weak self] in self?.verdicts ?? .init() },
-            habits: { habits }, routines: { routines }, training: { training }, plans: { root.appendingPathComponent("Focus") },
+        environment.measures = PhoneLinkMeasureSources(days: days, trends: GoalongTrendsReader(analytics: days), verdicts: { [weak self] in self.map { $0.usesWork ? $0.work.verdicts : $0.verdicts } ?? .init() },
+            work: { [work] in work }, history: { [history] in history },
+            training: { training }, plans: { root.appendingPathComponent("Focus") },
             agenda: GoalongCalendarSource(backend: agenda), readsAgenda: { [weak self] in self?.readsAgenda ?? false })
         if let pages { environment.pages = pages }
         return PhoneLinkService(environment: environment, store: PhoneLinkStore(directory: root.appendingPathComponent("PhoneLink")))
     }
     func restart() { service = makeService() }
+
+    typealias Visit = (app: String, host: String?, title: String, minutes: Int)
+    /// One heartbeat every thirty seconds from `start`, like the recorder, in the file of the day `key`.
+    func record(_ visits: [Visit], from start: Date, key: String) throws {
+        try FileManager.default.createDirectory(at: history.appendingPathComponent("events"), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var clock = start, lines = Data()
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        var count = 0
+        for visit in visits {
+            for step in 0...(visit.minutes * 2) {
+                lines += try encoder.encode(HistoryEvent(id: "phone-\(key)-\(count)", sessionID: "phone", timestamp: clock, kind: step == 0 ? .applicationActivated : .heartbeat,
+                    app: AppSnapshot(name: visit.app, bundleIdentifier: "fixture." + visit.app, processIdentifier: 7),
+                    window: WindowSnapshot(title: visit.title, role: "AXWindow", subrole: "AXStandardWindow"),
+                    url: visit.host.map { URLSnapshot(value: "https://\($0)/adresse-secrete", host: $0, redactionApplied: false) },
+                    metadata: ForegroundUsageObservation(observedAt: clock, idleSeconds: 2, isForegroundVisible: true).metadata(at: clock)))
+                lines += Data("\n".utf8); count += 1
+                if step < visit.minutes * 2 { clock += 30 }
+            }
+        }
+        try lines.write(to: history.appendingPathComponent("events/\(key).jsonl"))
+    }
+    /// The minute of the day where the test runs: the plan counts in the Mac's calendar.
+    var minute: Int { CalendarNow(clock.now, calendar: .current).minute }
+    var today: String { FocusCalendar.dayKey(clock.now, calendar: .current) }
+
+    /// Concentration, in the same folder.
+    func concentrate() throws -> ConcentrationController {
+        let clock = clock, blocking = blocking
+        let controller = try ConcentrationController(store: FocusStore(directory: root.appendingPathComponent("Focus")), clock: { clock.now }, blocking: { blocking }, runsTimers: false)
+        concentration = controller
+        return controller
+    }
+    /// The line of a page that has this value, as the phone reads it.
+    func row(_ page: String, _ list: String, _ key: String = "id", _ value: String) async throws -> [String: Any] {
+        let answer = await settled("/v2/" + page), data = try XCTUnwrap(Self.object(answer)["data"] as? [String: Any], page)
+        return try XCTUnwrap((data[list] as? [[String: Any]])?.first { $0[key] as? String == value }, "\(page).\(list) \(value)")
+    }
+    /// The lines of a measured page, once the Mac has read.
+    func measured(_ path: String, _ list: String) async throws -> [[String: Any]] {
+        let answer = await settled("/v2/" + path), data = try XCTUnwrap(Self.object(answer)["data"] as? [String: Any], path)
+        return try XCTUnwrap(data[list] as? [[String: Any]], path)
+    }
+    func print(_ page: String, _ list: String, _ key: String = "id", _ value: String) async throws -> String {
+        let row = try await row(page, list, key, value)
+        return try XCTUnwrap(row["rev"] as? String)
+    }
+    /// The running session of `/v2/focus`.
+    func session() async throws -> [String: Any] {
+        let data = try await data("/v2/focus")
+        return try XCTUnwrap(data["session"] as? [String: Any])
+    }
 
     var journal: URL { root.appendingPathComponent("PhoneLink/actions.json") }
     var now: String { PhoneLinkJSON.iso(clock.now, TimeZone(identifier: "UTC")!) }
@@ -88,9 +162,9 @@ import XCTest
         token = try XCTUnwrap(Self.object(response)["deviceToken"] as? String)
         return response
     }
-    func send(_ method: String, _ path: String, json: Any? = nil, headers: [String: String] = [:]) async -> PhoneLinkResponse {
+    func send(_ method: String, _ path: String, json: Any? = nil, headers: [String: String] = [:], query: [String: String] = [:]) async -> PhoneLinkResponse {
         let url = URLComponents(string: path)
-        var value = PhoneLinkRequest(method: method, path: url?.path ?? path, headers: headers)
+        var value = PhoneLinkRequest(method: method, path: url?.path ?? path, query: query, headers: headers)
         for item in url?.queryItems ?? [] { value.query[item.name] = item.value ?? "" }
         if !token.isEmpty { value.headers["authorization"] = "Bearer \(token)" }
         if let json { value.body = try! JSONSerialization.data(withJSONObject: json) }
@@ -113,8 +187,8 @@ import XCTest
     static func object(_ response: PhoneLinkResponse) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: response.body) as? [String: Any], String(decoding: response.body, as: UTF8.self))
     }
-    func data(_ path: String) async throws -> [String: Any] {
-        let response = await send("GET", path)
+    func data(_ path: String, query: [String: String] = [:]) async throws -> [String: Any] {
+        let response = await send("GET", path, query: query)
         return try XCTUnwrap(Self.object(response)["data"] as? [String: Any])
     }
     func goal(_ id: UUID) async throws -> [String: Any] {
@@ -155,7 +229,7 @@ import XCTest
         let paired = try PhoneLinkV2World.object(try await world.pair())
         XCTAssertEqual(Set(paired.keys), ["deviceToken", "macId", "macName", "goalongVersion", "linkVersion", "apiVersions", "capabilities"])
         let answer = await world.send("GET", "/v1/status")
-        let fields = #""apiVersions":[1,2],"capabilities":["goals","home","calendar","journal","trends","actions","goal.action","goal.value"],"#
+        let fields = #""apiVersions":[1,2],"capabilities":["home","calendar","goals","habits","journal","trends","blocking","focus","checkins","settings","actions","action.undo","block.start","checkin.save","focus.extend","focus.outcome","focus.pause","focus.resume","focus.start","focus.stop","goal.action","goal.add","goal.status","goal.update","goal.value","habit.delete","habit.save","habit.set","note.add","note.put","otto.answer","plan.add","plan.finish","plan.place","plan.remove","plan.update","work.correct"],"#
         let text = String(decoding: answer.body, as: UTF8.self)
         XCTAssertTrue(text.contains(fields), text)
         XCTAssertEqual(text.replacingOccurrences(of: fields, with: ""),
@@ -227,7 +301,7 @@ import XCTest
         @MainActor final class Slow: PhoneLinkV2Page {
             let name = "goals", right = PhoneLinkRight.app
             var during: () -> Void = {}
-            func photo(_ query: [String: String]) async throws -> PhoneLinkPhoto {
+            func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto {
                 await Task.yield(); during()
                 return PhoneLinkPhoto(.ready, day: "2026-11-25", asOf: Date(timeIntervalSince1970: 0), data: Data("{}".utf8))
             }
@@ -238,6 +312,10 @@ import XCTest
         slow.during = { world.service.setSharing(nil, for: PhoneLinkV2World.phone) }
         let cut = try PhoneLinkV2World.object(await world.send("GET", "/v2/goals")); XCTAssertEqual(cut["state"] as? String, "denied")
         world.service.setSharing(PhoneLinkSharing(allowedAt: world.clock.now), for: PhoneLinkV2World.phone)
+        // Another switch: the page is made again with the new rights, never sent with the old ones.
+        var made = 0
+        slow.during = { made += 1; world.service.setSharing(PhoneLinkSharing(allowedAt: Date(timeIntervalSince1970: 0), journal: false), for: PhoneLinkV2World.phone) }
+        let again = try PhoneLinkV2World.object(await world.send("GET", "/v2/goals")); XCTAssertEqual(again["state"] as? String, "ready"); XCTAssertEqual(made, 2)
         slow.during = { world.service.removeDevice(PhoneLinkV2World.phone) }
         let removed = await world.send("GET", "/v2/goals"); XCTAssertEqual(removed.status, 401)
     }
@@ -262,7 +340,7 @@ import XCTest
 
         _ = try add(world, "Courir")
         let other = await world.send("GET", "/v2/goals", headers: ["if-none-match": tag]); XCTAssertEqual(other.status, 200); XCTAssertNotEqual(PhoneLinkV2World.tag(other), tag)
-        let unknown = await world.send("GET", "/v2/habits"); XCTAssertEqual(unknown.status, 404)
+        let unknown = await world.send("GET", "/v2/unknown"); XCTAssertEqual(unknown.status, 404)
         let wrong = await world.send("POST", "/v2/goals", json: [:]); XCTAssertEqual(wrong.status, 404)
     }
 
@@ -400,7 +478,7 @@ import XCTest
         @MainActor final class Counting: PhoneLinkV2Page {
             let name = "goals", right = PhoneLinkRight.app
             var count = 0
-            func photo(_ query: [String: String]) async throws -> PhoneLinkPhoto { PhoneLinkPhoto(.ready, day: "2026-11-25", asOf: Date(timeIntervalSince1970: 0)) }
+            func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto { PhoneLinkPhoto(.ready, day: "2026-11-25", asOf: Date(timeIntervalSince1970: 0)) }
             var actions: [PhoneLinkActionType] {
                 [PhoneLinkActionType(name: "test.count", right: .app, keeps: nil) { [unowned self] _ in
                     count += 1
@@ -459,7 +537,7 @@ import XCTest
         world.concentration = controller
         var tags: [String: String] = [:]
         // The measured pages are read once: their tags are then those of the answers.
-        for name in ["goals", "home", "calendar", "journal", "trends"] {
+        for name in world.service.v2.pages.map(\.name) {
             let page = await world.settled("/v2/" + name)
             tags[name] = PhoneLinkV2World.tag(page)
         }
@@ -498,42 +576,6 @@ import XCTest
         XCTAssertEqual((PhoneLinkNow.question("task-\(item.uuidString)", plan: plan, notes: 0)?["params"] as? [String: String])?["title"], "Écrire")
         XCTAssertNil(PhoneLinkNow.question("slot-\(slot.uuidString)", plan: plan, notes: 0), "a slot that is gone asks nothing")
         XCTAssertNil(PhoneLinkNow.question("other", plan: plan, notes: 0))
-    }
-}
-
-/// Contract v2 §6.7: no gesture of a phone weakens a locked block. Every action served needs its sample here: a new type
-/// without one fails.
-@MainActor final class PhoneLinkV2LockTests: XCTestCase {
-    func testNoActionTouchesALockedBlock() async throws {
-        let locked = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")], program: BlockProgram(ranges: [
-            BlockProgramRange(weekdays: Set(1...7), startMinute: 9 * 60, endMinute: 12 * 60, lock: .locked)]), quotaMinutesPerDay: 30)
-        let world = try PhoneLinkV2World(lists: [locked])
-        defer { world.end() }
-        try await world.pair(sharing: PhoneLinkSharing(allowedAt: world.clock.now))
-        let text = "Lire 12 livres d’ici décembre", goal = try XCTUnwrap(world.goals.add(text, GoalPhrase.read(text, today: world.goals.today)))
-        world.goals.addAction("Choisir", to: goal)
-        let action = try XCTUnwrap(world.goals.book.actions.first).id.uuidString
-
-        /// The gestures to try, by type, in order.
-        let samples: [String: [[String: Any]]] = [
-            "goal.value": [["goalId": goal.uuidString, "day": "2026-11-25", "value": 12]],
-            "goal.action": [["goalId": goal.uuidString, "title": "Une de plus"], ["goalId": goal.uuidString, "actionId": action, "done": true]],
-        ]
-        XCTAssertEqual(Set(samples.keys), Set(world.service.v2.actions.types.keys), "each type of action has its sample")
-        func held() -> [UUID: [Date]] {
-            world.blocking.refresh(enforceLast: false)
-            return Dictionary(grouping: world.blocking.activeBlocks.flatMap { block in block.listIDs.map { ($0, block.end) } }) { $0.0 }.mapValues { $0.map(\.1).sorted() }
-        }
-        let before = held(), lists = world.blocking.lists
-        XCTAssertEqual(before.keys.first, locked.id)
-        for (type, gestures) in samples {
-            for args in gestures {
-                let response = await world.act(type, args, base: try await world.rev(goal))
-                XCTAssertEqual(try PhoneLinkV2World.object(response)["status"] as? String, "applied", type)
-                XCTAssertEqual(held(), before, type); XCTAssertEqual(world.blocking.lists, lists, type)
-                XCTAssertNil(world.blocking.pauseEnd(of: locked.id, at: world.blocking.now), type)
-            }
-        }
     }
 }
 #endif

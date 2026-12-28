@@ -91,11 +91,12 @@ struct QuickNotesDocument: Codable, Equatable {
         return line.isEmpty ? nil : line
     }
 
-    @discardableResult func add(_ text: String) -> Bool {
+    /// `id` and `at`: a note written on the phone keeps its own.
+    @discardableResult func add(_ text: String, id: UUID = UUID(), at: Date? = nil) -> Bool {
         guard let text = Self.clean(text) else { return false }
         // The file keeps whole seconds.
-        let at = Date(timeIntervalSince1970: clock().timeIntervalSince1970.rounded(.down))
-        return change { $0.notes.append(QuickNote(text: text, at: at)) }
+        let at = Date(timeIntervalSince1970: (at ?? clock()).timeIntervalSince1970.rounded(.down))
+        return change { $0.notes.append(QuickNote(id: id, text: text, at: at)) }
     }
 
     @discardableResult func put(_ id: UUID, _ place: QuickNote.Place?, day: String? = nil, minute: Int? = nil, slotID: UUID? = nil) -> Bool {

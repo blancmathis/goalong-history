@@ -4,7 +4,7 @@ import LocalHistoryCore
 
 /// T-mobile D3: `GET /v2/trends?weeks=4|12|52`. The weeks of the Mac's Journal › Tendances (`GoalongTrendsReader`,
 /// `GoalongTrendWeek`, `GoalongTrends.rows`, `TrainingHistory`). A week not read yet is null. Read only.
-@MainActor final class PhoneLinkTrendsPage: PhoneLinkMeasuredPage {
+@MainActor final class PhoneLinkTrendsPage: PhoneLinkV2Page {
     let name = "trends"
     let right = PhoneLinkRight.journal
     static let maximumBytes = 128 * 1024

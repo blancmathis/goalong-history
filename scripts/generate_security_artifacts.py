@@ -53,11 +53,16 @@ PHONE_LINK_LIST_EDITS = {
 }
 # T-mobile D1: the phone app's pages and actions; see docs/NETWORK.md « The phone app (v2) ». D2-D4 add their routes here.
 PHONE_LINK_V2 = {
-    "routes": ["GET /v2/now", "GET /v2/goals", "GET /v2/home", "GET /v2/calendar", "GET /v2/journal", "GET /v2/trends", "POST /v2/actions"],
+    "routes": ["GET /v2/now", "GET /v2/home", "GET /v2/calendar", "GET /v2/goals", "GET /v2/habits", "GET /v2/journal", "GET /v2/trends",
+               "GET /v2/blocking", "GET /v2/focus", "GET /v2/checkins", "GET /v2/settings", "POST /v2/actions"],
     "defaultForEveryDevice": "denied-until-allowed-on-the-mac-per-device",
     "browsers": "refused",
     "sharingSwitches": {"journal": True, "checkins": True, "health": False},
-    "actions": ["goal.action", "goal.value"],
+    "actions": ["action.undo", "block.start", "checkin.save", "focus.extend", "focus.outcome", "focus.pause",
+                "focus.resume", "focus.start", "focus.stop", "goal.action", "goal.add", "goal.status",
+                "goal.update", "goal.value", "habit.delete", "habit.save", "habit.set", "note.add", "note.put",
+                "otto.answer", "plan.add", "plan.finish", "plan.place", "plan.remove", "plan.update",
+                "work.correct"],
     "actionJournal": "local-0600-file-8-days-500-per-device-same-id-same-answer",
     "passwordFromPhone": "refused",
     "lockedBlocks": "never-weakened-never-lifted",

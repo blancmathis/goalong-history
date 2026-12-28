@@ -25,6 +25,16 @@ struct PhoneLinkAction {
         guard let value = (args[key] as? String).flatMap(HabitDay.init(key:)) else { throw PhoneLinkRefusal(.badRequest, "\(key) doit être une date AAAA-MM-JJ.") }
         return value
     }
+    /// A text, cleaned: nil when it is not sent, empty when it is blank or null. Too long is refused, never cut.
+    @MainActor static func words(_ key: String, in args: [String: Any], maximum: Int) throws -> String? {
+        guard let raw = args[key] else { return nil }
+        if raw is NSNull { return "" }
+        guard let text = raw as? String else { throw PhoneLinkRefusal(.badRequest, "\(key) doit être un texte.") }
+        let clean = PhoneLinkService.cleanText(text, maximum: maximum + 1) ?? ""
+        guard clean.count <= maximum else { throw PhoneLinkRefusal(.badRequest, "\(key) : \(maximum) caractères au plus.") }
+        return clean
+    }
+    @MainActor func words(_ key: String, maximum: Int) throws -> String? { try Self.words(key, in: args, maximum: maximum) }
 }
 
 struct PhoneLinkActionResult {

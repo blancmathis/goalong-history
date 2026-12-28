@@ -10,8 +10,22 @@ struct PhoneLinkNowSources {
     var otto: @MainActor () -> OttoQuestions = { OttoQuestions.current }
     var notes: @MainActor () -> QuickNotes = { QuickNotes.current }
     var checkin: @MainActor () -> CheckinCenter = { CheckinCenter.current }
+    var routines: @MainActor () -> RoutinesCenter = { RoutinesCenter.current }
     /// The recording was paused by the member; nil = not known.
     var paused: @MainActor () -> Bool? = { PhoneLinkRuntime.shared.recordingPaused?() }
+
+    /// The routines at this minute. Not `RoutinesCenter.refresh()`, which closes a place left open: a read writes nothing.
+    @MainActor func routineRules(at now: Date) -> RoutineRules {
+        let moment = RoutinesCenter.moment(now)
+        return RoutineRules(book: routines().book, today: moment.day, minute: moment.minute)
+    }
+    /// The questions Accueil offers now (`HomeMoment`): the plan of the day may be over before the evening. Nil while a
+    /// routine asks them, or will.
+    @MainActor func asked(at now: Date) -> CheckinKind? {
+        let today = concentration().map { HomeToday.make(plan: $0.plan, session: $0.currentSession, phase: $0.phase, now: now) }
+        guard case .questions(let kind)? = HomeMoment.now(checkin: checkin(), routines: routineRules(at: now), today: today) else { return nil }
+        return kind
+    }
 }
 
 /// T-mobile D1: `GET /v2/now`, the only route the phone reads in a loop: the tag of each page, and what runs now.
@@ -30,11 +44,10 @@ struct PhoneLinkNowSources {
         let asksCheckins = device.shares(.checkins)
         var data: [String: Any] = [
             "tags": tags,
-            "session": PhoneLinkJSON.orNull(session(controller, blocking: blocking, now: now)),
+            "session": PhoneLinkJSON.orNull(PhoneLinkFocusPage.session(controller, blocking: blocking, now: now, zone: environment.timeZone())),
             "blocks": blocking.map(blocks) ?? [],
             "otto": NSNull(), "ottoReply": NSNull(),
-            // The end of the day by its plan is not known here (`HomeToday`): the hour alone decides.
-            "checkin": PhoneLinkJSON.orNull(asksCheckins ? sources.checkin().asked(dayIsOver: false)?.rawValue : nil),
+            "checkin": PhoneLinkJSON.orNull(asksCheckins ? sources.asked(at: now)?.rawValue : nil),
             "paused": PhoneLinkJSON.orNull(sources.paused()),
         ]
         if let controller {
@@ -65,19 +78,6 @@ struct PhoneLinkNowSources {
             return ["id": id, "kind": "taskLeft", "params": ["title": String(title.prefix(140))]]
         }
         return nil
-    }
-
-    /// What D1 can say of the running session; the controls (pause, stop, +15 min) come with `/v2/focus` (D2).
-    private func session(_ controller: ConcentrationController?, blocking: BlockingController?, now: Date) -> [String: Any]? {
-        guard let session = controller?.currentSession else { return nil }
-        let phase = FocusPhases.phase(session, at: now)
-        var row: [String: Any] = [
-            "id": session.id.uuidString, "intent": session.intent, "startedAt": iso(session.startedAt),
-            "endsAt": PhoneLinkJSON.orNull(FocusPhases.plannedEnd(session).map(iso)), "phase": phase.kind.rawValue,
-            "listNames": session.blockListIds.compactMap { blocking?.list($0)?.name },
-        ]
-        row["rev"] = PhoneLinkJSON.print(row)
-        return row
     }
 
     private func blocks(_ blocking: BlockingController) -> [[String: Any]] {

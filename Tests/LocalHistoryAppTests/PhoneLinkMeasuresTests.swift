@@ -23,27 +23,13 @@ import XCTest
 
     // MARK: A synthetic history
 
-    private typealias Visit = (app: String, host: String?, title: String, minutes: Int)
+    private typealias Visit = PhoneLinkV2World.Visit
     private let screen: Visit = ("Figma", nil, "Fenêtre secrète", 40), video: Visit = ("Safari", "youtube.com", "Page secrète", 12), notes: Visit = ("Notes", nil, "Idées secrètes", 9)
     private func date(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: today)! }
     private func key(_ offset: Int) -> String { FocusCalendar.dayKey(date(offset), calendar: calendar) }
     /// One heartbeat every thirty seconds from 09:00, like the recorder.
     private func write(_ offset: Int, _ visits: [Visit]) throws {
-        var clock = date(offset).addingTimeInterval(9 * 3_600), lines = Data()
-        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
-        var count = 0
-        for visit in visits {
-            for step in 0...(visit.minutes * 2) {
-                lines += try encoder.encode(HistoryEvent(id: "phone-\(offset)-\(count)", sessionID: "phone", timestamp: clock, kind: step == 0 ? .applicationActivated : .heartbeat,
-                    app: AppSnapshot(name: visit.app, bundleIdentifier: "fixture." + visit.app, processIdentifier: 7),
-                    window: WindowSnapshot(title: visit.title, role: "AXWindow", subrole: "AXStandardWindow"),
-                    url: visit.host.map { URLSnapshot(value: "https://\($0)/adresse-secrete", host: $0, redactionApplied: false) },
-                    metadata: ForegroundUsageObservation(observedAt: clock, idleSeconds: 2, isForegroundVisible: true).metadata(at: clock)))
-                lines += Data("\n".utf8); count += 1
-                if step < visit.minutes * 2 { clock += 30 }
-            }
-        }
-        try lines.write(to: world.history.appendingPathComponent("events/\(key(offset)).jsonl"))
+        try world.record(visits, from: date(offset).addingTimeInterval(9 * 3_600), key: key(offset))
     }
     private func context(_ visit: Visit) -> String {
         GoalongWorkContext.Label(application: visit.app, bundleIdentifier: "fixture." + visit.app, host: visit.host, title: GoalongWorkContext.displayTitle(visit.title)).key
@@ -320,7 +306,7 @@ import XCTest
     func testTheTagsStartTheReadsAndNobodyWaits() async throws {
         try write(0, [screen]); classify()
         let first = try PhoneLinkV2World.object(await world.send("GET", "/v2/now"))
-        XCTAssertEqual(Set(((first["data"] as? [String: Any])?["tags"] as? [String: String] ?? [:]).keys), ["goals", "home", "calendar", "journal", "trends"])
+        XCTAssertEqual(Set(((first["data"] as? [String: Any])?["tags"] as? [String: String] ?? [:]).keys), Set(world.service.v2.pages.map(\.name)))
         var tags: [String: String] = [:]
         for name in ["home", "calendar", "journal", "trends"] { tags[name] = PhoneLinkV2World.tag(await world.settled("/v2/" + name)) }
         let second = try PhoneLinkV2World.object(await world.send("GET", "/v2/now")), said = (second["data"] as? [String: Any])?["tags"] as? [String: String] ?? [:]

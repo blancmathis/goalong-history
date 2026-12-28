@@ -29,11 +29,12 @@ import Foundation
     let controller: ConcentrationController
     var timeZoneID = TimeZone.current.identifier
 
-    func add(_ fields: Fields, day: String) throws -> Change {
+    /// `id`: a block added from a phone keeps the one of its gesture.
+    func add(_ fields: Fields, day: String, id: UUID = UUID()) throws -> Change {
         let old = try controller.plan(on: day)
         var next = old
         // A block with a time is « fixe »: the automatic adjustment of the day moves flexible slots only.
-        try append(FocusAgendaSlot(title: fields.title, startMinute: fields.start, endMinute: fields.end, fixed: true,
+        try append(FocusAgendaSlot(id: id, title: fields.title, startMinute: fields.start, endMinute: fields.end, fixed: true,
                                instructions: fields.instructions, reminder: fields.reminder), to: &next)
         return try save([(old, next)], reason: "Bloc ajouté dans Calendrier")
     }
@@ -75,7 +76,7 @@ import Foundation
     }
 
     /// Gives its time to an action of `day` (« Pas encore prévu ») or to a slot to place again.
-    func place(_ waiting: CalendarWaiting, from day: String, to target: String, start: Int, length: Int) throws -> Change {
+    func place(_ waiting: CalendarWaiting, from day: String, to target: String, start: Int, length: Int, id: UUID = UUID()) throws -> Change {
         if waiting.isSlot {
             guard let slot = try controller.plan(on: day).agenda?.slots.first(where: { $0.id == waiting.id }) else { throw FocusFailure.notFound }
             return try update(waiting.id, on: day, to: target, fields: Fields(title: slot.title, start: start, end: start + length,
@@ -83,7 +84,7 @@ import Foundation
         }
         let old = try controller.plan(on: day)
         guard let item = old.items.first(where: { $0.id == waiting.id }), item.status == .open else { throw FocusFailure.notFound }
-        let slot = FocusAgendaSlot(itemID: item.id, title: item.title, startMinute: start, endMinute: start + length, fixed: true)
+        let slot = FocusAgendaSlot(id: id, itemID: item.id, title: item.title, startMinute: start, endMinute: start + length, fixed: true)
         guard target != day else {
             var next = old
             try append(slot, to: &next)

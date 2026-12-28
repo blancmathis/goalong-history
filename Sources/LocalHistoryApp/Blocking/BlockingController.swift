@@ -1057,8 +1057,8 @@ import LocalHistoryQueryCLI
     /// The same start, with the session's identifier: « Surveillance » follows this session (T-050 B1).
     @discardableResult
     func startSession(listIDs: [UUID], until end: Date, lock: BlockLock, pause: PausePolicy? = nil,
-                      passwordProfileID: UUID? = nil) -> UUID? {
-        createSession(listIDs: listIDs, start: nil, end: end, lock: lock, pause: pause, profile: passwordProfileID)
+                      passwordProfileID: UUID? = nil, id: UUID = UUID()) -> UUID? {
+        createSession(listIDs: listIDs, start: nil, end: end, lock: lock, pause: pause, profile: passwordProfileID, id: id)
     }
 
     @discardableResult
@@ -1068,7 +1068,7 @@ import LocalHistoryQueryCLI
     }
     /// T-060 L2b: a profile counts only with « Mot de passe »; one missing or unreadable refuses the session.
     private func createSession(listIDs: [UUID], start: Date?, end: Date, lock: BlockLock, pause: PausePolicy? = nil,
-                               profile: UUID? = nil) -> UUID? {
+                               profile: UUID? = nil, id: UUID = UUID()) -> UUID? {
         guard admitEdit() else { return nil }
         let now = clock(), end = trusted(end)
         let start = start.map(trusted) ?? now
@@ -1081,7 +1081,7 @@ import LocalHistoryQueryCLI
             error = profile == nil ? tu("Définissez d’abord le mot de passe de blocage.") : "Ce mot de passe n’existe plus ou n’est pas défini."
             return nil
         }
-        var session = BlockSession(listIDs: listIDs, start: start, end: end, lock: lock, pause: pause)
+        var session = BlockSession(id: id, listIDs: listIDs, start: start, end: end, lock: lock, pause: pause)
         session.passwordProfileID = profile
         document.sessions.append(session)
         commit()
@@ -1697,6 +1697,18 @@ import LocalHistoryQueryCLI
                 : "Pauses : \(left) × \(policy.maxPauseMinutes ?? 0) min \(FrenchCount.word(left, "restante", "restantes")) aujourd’hui"
         }
         return PauseEngine.budgetText(policy, usage: document.pauses?[policy.id], now: clock(), calendar: calendar)
+    }
+    /// The same budget in numbers, for the phone. `count` nil = no cap on their number; `next` = the longest next pause.
+    /// A pause in progress counts whole, so the figures do not move with the clock.
+    func pauseBudgetLeft(_ policy: PausePolicy, listID: UUID?) -> (count: Int?, minutes: Int, next: Int) {
+        if let listID, isLegacy(policy, listID: listID) {
+            let count = max(0, (policy.maxPauses ?? 0) - (todayUsage().breaksTaken[listID] ?? 0)), one = policy.maxPauseMinutes ?? 0
+            return (count, count * one, count == 0 ? 0 : one)
+        }
+        let now = clock(), usage = PauseEngine.current(document.pauses?[policy.id], policy: policy, now: now, calendar: calendar)
+        let minutes = Int(PauseEngine.secondsLeft(policy, usage: usage, now: PauseEngine.runningEnd(usage, now: now) ?? now) / 60)
+        let count = policy.maxPauses.map { max(0, $0 - usage.count) }
+        return (count, minutes, count == 0 ? 0 : min(minutes, policy.maxPauseMinutes ?? minutes))
     }
 
     /// D1 point 5: a pause is running over list `listID` but another block without a pause keeps it blocked.

@@ -11,8 +11,10 @@ struct PhoneLinkMeasureSources {
     var days: GoalongAnalyticsReader = .shared
     var trends = GoalongTrendsReader(analytics: .shared)
     var verdicts: @MainActor () -> GoalongWorkVerdicts = { GoalongWorkStore.shared.verdicts }
-    var habits: @MainActor () -> HabitsCenter = { HabitsCenter.current }
-    var routines: @MainActor () -> RoutinesCenter = { RoutinesCenter.current }
+    /// Where « Compte pour » is written.
+    var work: @MainActor () -> GoalongWorkStore = { .shared }
+    /// The folder of the history, for the titles a correction keeps on the Mac.
+    var history: @MainActor () -> URL = { AppPaths.applicationSupportDirectory }
     var training: @MainActor () -> TrainingStore = { TrainingStore.shared }
     /// The folder of the day plans.
     var plans: @MainActor () -> URL = { FocusStore.standard.directory }
@@ -22,37 +24,6 @@ struct PhoneLinkMeasureSources {
     var calendar: () -> Calendar = { .current }
     /// How long an answer waits for a read that began, before it says `reading`.
     var patience: Duration = .milliseconds(700)
-}
-
-/// What one phone asks of a page, with what the member lets it have.
-struct PhoneLinkAsk {
-    let query: [String: String]
-    let sharing: PhoneLinkSharing
-    /// False for the tags of `/v2/now`: the reads start, nobody waits for them.
-    let waits: Bool
-
-    /// A parameter that is a whole number of this list, `standard` when absent.
-    func number(_ name: String, _ standard: Int, in allowed: (Int) -> Bool) throws -> Int {
-        guard let text = query[name] else { return standard }
-        guard let value = Int(text), allowed(value) else { throw PhoneLinkRefusal(.badRequest, "Paramètre \(name) invalide.") }
-        return value
-    }
-    func day(_ name: String, _ standard: HabitDay, in allowed: ClosedRange<Int>) throws -> HabitDay {
-        guard let text = query[name] else { return standard }
-        guard let value = HabitDay(key: text), allowed.contains(value - standard) else { throw PhoneLinkRefusal(.badRequest, "Paramètre \(name) invalide.") }
-        return value
-    }
-}
-
-/// A page made of measures: it takes time the first time, and some of it may need another right than the page's own.
-@MainActor protocol PhoneLinkMeasuredPage: PhoneLinkV2Page {
-    func photo(_ ask: PhoneLinkAsk) async throws -> PhoneLinkPhoto
-}
-extension PhoneLinkMeasuredPage {
-    /// Without a phone: what needs no right but the page's own.
-    func photo(_ query: [String: String]) async throws -> PhoneLinkPhoto {
-        try await photo(PhoneLinkAsk(query: query, sharing: PhoneLinkSharing(allowedAt: .distantPast, journal: right == .journal, checkins: false, health: false), waits: true))
-    }
 }
 
 /// Measures kept in memory, by what was asked. Nothing runs by itself: a read starts when a phone asks and the measure is
@@ -161,27 +132,35 @@ extension PhoneLinkMeasuredPage {
 }
 
 /// With the window closed nobody asks for the measures of the habits, nor turns their day at midnight: once a minute at
-/// most, when a phone looks.
-@MainActor struct PhoneLinkHabitsAsk {
+/// most, when a phone looks. One for all the pages (`Environment.habitsAsk`).
+@MainActor final class PhoneLinkHabitsAsk {
+    private weak var asked: HabitsCenter?
     private var askedAt: Date?
-    mutating func ask(_ habits: HabitsCenter, _ now: Date) {
-        guard askedAt.map({ now.throttleElapsed(since: $0) >= PhoneLinkMeasureSources.freshness }) ?? true || habits.rules.today != HabitDay(now) else { return }
-        askedAt = now
+    nonisolated init() {}
+    func ask(_ habits: HabitsCenter, _ now: Date) {
+        guard asked !== habits || askedAt.map({ now.throttleElapsed(since: $0) >= PhoneLinkMeasureSources.freshness }) ?? true || habits.rules.today != HabitDay(now) else { return }
+        asked = habits; askedAt = now
         habits.refresh()
     }
     /// Measured habits not read yet, or not since the day turned: their marks would say « not measured ».
     static func isWaiting(_ habits: HabitsCenter) -> Bool {
         let measures = habits.rules.measures, isRead = measures.isLoaded && measures.first == habits.rules.today - (HabitsCenter.window - 1)
-        return !habits.isReadOnly && !isRead && habits.habits.contains { $0.kind != .simple }
+        return !habits.isReadOnly && !isRead && habits.habits.contains { !$0.kind.isTicked }
     }
 }
 
 /// The parts the pages share.
 enum PhoneLinkMeasures {
-    /// The routines as they stand. Not `RoutinesCenter.refresh`: it closes a place left yesterday, and a phone that looks writes nothing.
-    @MainActor static func routines(_ center: RoutinesCenter, _ now: Date) -> RoutineRules {
-        let moment = RoutinesCenter.moment(now)
-        return RoutineRules(book: center.book, today: moment.day, minute: moment.minute)
+    /// The rounds (« Sur plusieurs jours ») as they stand. Not `RoundsCenter.refresh`: it writes the round that begins, and a phone that looks
+    /// writes nothing. The one that would begin is shown begun.
+    @MainActor static func rounds(_ center: RoundsCenter, _ today: HabitDay) -> RoundRules {
+        let rules = RoundRules(book: center.rules.book, today: today)
+        var book = rules.book
+        for index in book.rounds.indices where book.rounds[index].closed != nil {
+            let again = rules.look(book.rounds[index]).again
+            if again <= today { book.rounds[index] = rules.begun(book.rounds[index], on: again) }
+        }
+        return RoundRules(book: book, today: today)
     }
     static let titleLimit = 140
     static func title(_ text: String) -> String { String(text.prefix(titleLimit)) }
@@ -196,7 +175,8 @@ enum PhoneLinkMeasures {
         case .rest: return "rest"
         case .ahead: return "ahead"
         case .done: return "done"
-        case .part(let share): return ["m": "part", "share": PhoneLinkJSON.number((share * 100).rounded(.down) / 100)] as [String: Any]
+        // Rounded down: a part is never shown as the whole.
+        case .part(let share): return ["m": "part", "share": PhoneLinkJSON.number((min(0.99, share) * 100).rounded(.down) / 100)] as [String: Any]
         case .missed: return "missed"
         case .open: return "open"
         case .unmeasured: return "unmeasured"
