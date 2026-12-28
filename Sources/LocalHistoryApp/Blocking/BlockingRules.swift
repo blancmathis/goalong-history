@@ -386,6 +386,7 @@ enum BlockingRules {
             if case .trigger(let id) = session.origin, (session.lock != .free || session.listIDs != [id]) { return false }
             if case .focus = session.origin { return false } // App Intents gate: no Focus support yet.
             if case .routine = session.origin { return false } // Computed from the routine, never written: an older build cannot read it.
+            if case .until = session.origin { return false } // The same: computed from `untilRules`.
             return session.start < session.end && !session.listIDs.isEmpty && Set(session.listIDs).isSubset(of: ids)
         }),
             document.usage?.quotaSecondsUsed.values.allSatisfy({ $0.isFinite && $0 >= 0 }) ?? true,

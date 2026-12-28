@@ -75,6 +75,8 @@ enum SupportSourceAllowlist {
         "BlockingTabAXLane.swift",
         "BlockingTimer.swift",
         "BlockingTimerHUD.swift",
+        "BlockingUntil.swift",
+        "BlockingUntilEngine.swift",
         "BlockingWeek.swift",
         "BoundedDiagnosticsLog.swift",
         "BraiseController.swift",

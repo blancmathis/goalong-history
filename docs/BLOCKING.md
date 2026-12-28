@@ -264,6 +264,23 @@ hour of the routine to its limit (15 min to 6 h, never after 4:00) and ends when
 « Arrêter » writes `programSkips[routine id]` until 4:00 the next morning. A setting changed during its window keeps at most
 what was in force; the rest starts with the next window. « Nouvelle interface » off: no routine is read.
 
+### A rule « tant que je n'ai pas fait… » and passes (T-deblocage D1b)
+
+`untilRules`, top level of `blocking.json`: lists, one thing to do (a habit or a routine, on a day or N days of the week), days,
+start, limit hour, lock, passes. An older build ignores the key and keeps it (`unknownKeys`). An unreadable rule is kept as it is and
+blocks nothing; the others stay read. `BlockingUntil.swift` is the pure calculation, `BlockingUntilEngine.swift` the hooks.
+- A day goes from 4:00 to 4:00, a week from Monday 4:00. Blocks are computed beside the programs: origin `.until`, never in `sessions`
+  or `heldPrograms` (validation refuses it). A window that is not « Libre » keeps its day and its end across a zone change (`untilHeld`).
+- Not done: closed, whatever is left of the quota, the grace or the earned minutes; the quota is not spent. Every reader goes through
+  `BlockingRules.quotaAllows(…blocks:)`. Done: this rule opens until the end of the period; the others stay.
+- Not found, unreadable, « Nouvelle interface » off: closes nothing. Not read yet at launch: closed ten seconds at most.
+- Created or changed during its window: acts at the next one (`since`).
+- Passes (`BlockPasses`, also on the ranges of a rule with fixed hours, same id = one counter in `passUses`): one write lowers the
+  counter and sets `programSkips` until 4:00, or the end of the range. The period keeps its absolute end: no zone and no date gives one
+  back. Refused, with nothing taken, when none is left, under « Verrouillé », or when another block would keep the app closed.
+- While it closes, a rule and its passes are read-only at every level. Otherwise anything easier asks the stop of the rule, at any time.
+  Protected rules and counters are in the protected copy (`ProtectedFloor`). `block-list apply` never erases a rule nor its passes.
+
 ## Ralentir (friction)
 
 Decision 2026-10-04 (owner). A list can slow a target down instead of blocking it. Evidence: the

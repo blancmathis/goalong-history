@@ -237,6 +237,7 @@ import LocalHistoryQueryCLI
         case .trigger: return "trigger"
         case .focus: return "focus"
         case .routine: return "routine"
+        case .until: return "until"
         }
     }
 }
