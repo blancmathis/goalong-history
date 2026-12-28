@@ -279,7 +279,13 @@ blocks nothing; the others stay read. `BlockingUntil.swift` is the pure calculat
   counter and sets `programSkips` until 4:00, or the end of the range. The period keeps its absolute end: no zone and no date gives one
   back. Refused, with nothing taken, when none is left, under « Verrouillé », or when another block would keep the app closed.
 - While it closes, a rule and its passes are read-only at every level. Otherwise anything easier asks the stop of the rule, at any time.
-  Protected rules and counters are in the protected copy (`ProtectedFloor`). `block-list apply` never erases a rule nor its passes.
+  Protected rules and counters are in the protected copy (`ProtectedFloor`). `block-list put` and `apply` never erase a rule nor its
+  passes: a range given without `passes` keeps its own. `blocking evaluate`: `quota.allows` is false while such a rule closes the list.
+- What is done comes from `Habits/` through `UntilLinks`, wired in `BlockingRuntime.apply`; any tick, run, new name or deletion makes the
+  engine read again at once. A habit counts by its ticked civil days; « C'est fait » ticks the day of the window (at 1:00, the day before)
+  and notes it in `HabitBook.declared`. Only a simple habit can be waited for. A routine counts when it reached its last step with one done
+  at least (`RoutineRun.isWhole`, never `block.over`); begun again and left, it stays done; started before 4:00, it is on the day before.
+- A protected rule that closes now refuses that its habit or routine be deleted, lose a day or a step, or change kind (`refusal`).
 
 ## Ralentir (friction)
 
