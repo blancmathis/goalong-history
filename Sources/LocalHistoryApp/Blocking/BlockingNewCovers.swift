@@ -197,6 +197,7 @@ extension BlockedSiteVeil {
     }
 
     private func act(_ value: BlockScreenAct) {
+        asksPass = false
         answer = BlockScreenAnswer.heard(onAct(value), over: presentation.screen)
     }
 
@@ -298,6 +299,7 @@ extension CoveredAppShield {
     }
 
     private func act(_ value: BlockScreenAct) {
+        asksPass = false
         answer = BlockScreenAnswer.heard(onAct(value), over: presentation.screen)
     }
 }
