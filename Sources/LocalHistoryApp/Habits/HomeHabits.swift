@@ -6,15 +6,18 @@ import SwiftUI
 struct HomeHabitsCard: View {
     @ObservedObject var center: HabitsCenter
     @ObservedObject var routines: RoutinesCenter = .current
+    @ObservedObject var rounds: RoundsCenter = .current
     let onOpen: () -> Void
     /// A few habits keep their place at the top; a full card shows as many as it can and leads to the page.
     static let shown = 8
 
     var body: some View {
-        let rules = center.rules, digest = center.digest, count = routines.rules.count, done = digest.done + count.done, due = digest.due + count.due
+        let rules = center.rules, digest = center.digest, count = routines.rules.count, longer = rounds.rules.count
+        let done = digest.done + count.done + longer.done, due = digest.due + count.due + longer.due
         // In the order of the day; the last places are for the routines of the evening.
-        let first = routines.rules.mornings.prefix(2), last = routines.rules.others.suffix(2), all = center.habits.count + routines.routines.count
-        let values = center.habits.prefix(Self.shown - first.count - last.count), shown = first.count + values.count + last.count
+        let first = routines.rules.mornings.prefix(2), last = routines.rules.others.suffix(2), steps = rounds.rules.due.prefix(2)
+        let all = center.habits.count + routines.routines.count + longer.due
+        let values = center.habits.prefix(Self.shown - first.count - last.count - steps.count), shown = first.count + values.count + steps.count + last.count
         VStack(alignment: .leading, spacing: 0) {
             Button(action: onOpen) {
                 HStack(spacing: 6) {
@@ -32,6 +35,7 @@ struct HomeHabitsCard: View {
             VStack(alignment: .leading, spacing: shown <= 5 ? 12 : 4) {
                 ForEach(first) { row($0) }
                 ForEach(values) { row($0, rules) }
+                ForEach(steps) { row($0) }
                 ForEach(last) { row($0) }
             }
             if all > shown {
@@ -61,13 +65,30 @@ struct HomeHabitsCard: View {
         .padding(.vertical, 6).accessibilityElement(children: .combine).accessibilityValue(state.done ? "Faite aujourd’hui" : "Pas encore faite aujourd’hui")
     }
 
+    /// The step of today leads: « Construire la première version », then the round it belongs to.
+    private func row(_ round: Round) -> some View {
+        let rules = rounds.rules, tone = center.tone(round), state = rules.look(round)
+        return HStack(alignment: .top, spacing: 10) {
+            RoundCheck(round: round, rules: rules, tone: tone, size: 16) { rounds.toggle(round.id) }.padding(.top, 1)
+            Button { rounds.unfolded = round.id; onOpen() } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(RoundText.today(round, state, rules.today)).homeText(13, .medium, HomeTheme.active).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(state.isSimple ? RoundText.every(round.every) : round.name).homeText(12, HomeTheme.muted).lineLimit(1).truncationMode(.tail)
+                    RoundDays(round: round, rules: rules, tone: tone, isThin: true).padding(.top, 4)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(HomeRowButtonStyle(radius: 6, spread: 4)).accessibilityValue(state.isMet ? "Fait aujourd’hui" : "Pas encore fait aujourd’hui")
+                .accessibilityHint("Ouvre Habitudes").accessibilityIdentifier("home-round-\(round.name)")
+        }
+        .padding(.vertical, 6).accessibilityElement(children: .contain)
+    }
+
     private func row(_ habit: Habit, _ rules: HabitRules) -> some View {
         let tone = center.tone(habit)
         return HStack(alignment: .top, spacing: 10) {
             HabitCheckButton(habit: habit, rules: rules, tone: tone, size: 16) { center.toggle(habit.id) }.padding(.top, 1)
             VStack(alignment: .leading, spacing: 7) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(habit.name).homeText(13, .medium, HomeTheme.active).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(Self.title(habit, rules)).homeText(13, .medium, HomeTheme.active).lineLimit(2).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
                     if let note = Self.note(habit, rules) {
                         Text(note.replacingOccurrences(of: " par semaine", with: " par\nsemaine")).homeText(12, HomeTheme.muted).monospacedDigit()
@@ -81,10 +102,16 @@ struct HomeHabitsCard: View {
         .padding(.vertical, 6).accessibilityElement(children: .contain)
     }
 
+    /// A programme says its session of the day.
+    static func title(_ habit: Habit, _ rules: HabitRules) -> String {
+        let session = rules.session(habit, rules.today)
+        return session.isEmpty ? habit.name : session
+    }
     /// « 5 h 25 / 6 h », « 11 / 12 par semaine », « ou 2 min ».
     static func note(_ habit: Habit, _ rules: HabitRules) -> String? {
         switch habit.kind {
         case .simple: return habit.mini.isEmpty ? nil : "ou \(habit.mini)"
+        case .plan: return !rules.isDue(habit, rules.today) ? "Repos" : habit.mini.isEmpty ? nil : "ou \(habit.mini)"
         case .time:
             guard rules.measures.isLoaded else { return nil }
             if rules.measures.needsDefinition { return "À classer" }
@@ -126,6 +153,7 @@ private struct HabitDash: View {
 /// In a window under 1 240 pt: one line of pills in the card « Aujourd’hui ».
 struct HomeHabitPills: View {
     @ObservedObject var center: HabitsCenter
+    @ObservedObject var rounds: RoundsCenter = .current
     let onOpen: () -> Void
 
     /// The counts per week have no place in one day.
@@ -138,24 +166,38 @@ struct HomeHabitPills: View {
                 .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityHint("Ouvre Habitudes")
             BlockingFlow(spacing: 8) {
                 ForEach(Self.shown(rules)) { habit in pill(habit, rules) }
+                ForEach(rounds.rules.due) { pill($0) }
             }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 9).accessibilityElement(children: .contain).accessibilityIdentifier("home-habit-pills")
     }
 
-    private func pill(_ habit: Habit, _ rules: HabitRules) -> some View {
-        let state = rules.circle(habit), tone = center.tone(habit)
-        return Button { if habit.kind == .simple { center.toggle(habit.id) } else { onOpen() } } label: {
+    private func pill(_ round: Round) -> some View {
+        let state = rounds.rules.look(round), circle = rounds.rules.circle(round), name = RoundText.today(round, state, rounds.rules.today)
+        return Button { if state.isSimple { rounds.toggle(round.id) } else { rounds.unfolded = round.id; onOpen() } } label: {
             HStack(spacing: 6) {
-                HabitCircle(fraction: state.fraction, done: state.done, tone: tone, size: 14, quiet: state.quiet)
-                Text(habit.name).homeText(12, HomeTheme.active).lineLimit(1)
+                HabitCircle(fraction: state.isMet ? 1 : circle.fraction, done: state.isMet, tone: center.tone(round), size: 14, quiet: circle.quiet)
+                Text(name).homeText(12, HomeTheme.active).lineLimit(1)
             }
             .padding(.leading, 7).padding(.trailing, 10).padding(.vertical, 5).frame(height: 26)
             .overlay(Capsule().strokeBorder(HomeTheme.border, lineWidth: 1)).contentShape(Capsule())
         }
-        .buttonStyle(.plain).accessibilityLabel(habit.name).accessibilityValue(state.done ? "Fait aujourd’hui" : "Pas encore fait aujourd’hui")
-        .accessibilityHint(habit.kind == .simple ? "Coche ou décoche" : "Ouvre Habitudes")
+        .buttonStyle(.plain).accessibilityLabel(state.isSimple ? name : "\(name), \(round.name)").accessibilityValue(state.isMet ? "Fait aujourd’hui" : "Pas encore fait aujourd’hui")
+        .accessibilityHint(state.isSimple ? "Coche ou décoche" : "Ouvre Habitudes")
+    }
+    private func pill(_ habit: Habit, _ rules: HabitRules) -> some View {
+        let state = rules.circle(habit), tone = center.tone(habit)
+        return Button { if habit.kind.isTicked { center.toggle(habit.id) } else { onOpen() } } label: {
+            HStack(spacing: 6) {
+                HabitCircle(fraction: state.fraction, done: state.done, tone: tone, size: 14, quiet: state.quiet)
+                Text(HomeHabitsCard.title(habit, rules)).homeText(12, HomeTheme.active).lineLimit(1)
+            }
+            .padding(.leading, 7).padding(.trailing, 10).padding(.vertical, 5).frame(height: 26)
+            .overlay(Capsule().strokeBorder(HomeTheme.border, lineWidth: 1)).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).accessibilityLabel(HomeHabitsCard.title(habit, rules)).accessibilityValue(state.done ? "Fait aujourd’hui" : "Pas encore fait aujourd’hui")
+        .accessibilityHint(habit.kind.isTicked ? "Coche ou décoche" : "Ouvre Habitudes")
     }
 }
 

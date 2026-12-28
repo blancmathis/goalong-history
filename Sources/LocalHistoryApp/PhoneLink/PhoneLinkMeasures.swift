@@ -141,12 +141,23 @@ struct PhoneLinkMeasureSources {
     /// Measured habits not read yet, or not since the day turned: their marks would say « not measured ».
     static func isWaiting(_ habits: HabitsCenter) -> Bool {
         let measures = habits.rules.measures, isRead = measures.isLoaded && measures.first == habits.rules.today - (HabitsCenter.window - 1)
-        return !habits.isReadOnly && !isRead && habits.habits.contains { $0.kind != .simple }
+        return !habits.isReadOnly && !isRead && habits.habits.contains { !$0.kind.isTicked }
     }
 }
 
 /// The parts the pages share.
 enum PhoneLinkMeasures {
+    /// The rounds (« Sur plusieurs jours ») as they stand. Not `RoundsCenter.refresh`: it writes the round that begins, and a phone that looks
+    /// writes nothing. The one that would begin is shown begun.
+    @MainActor static func rounds(_ center: RoundsCenter, _ today: HabitDay) -> RoundRules {
+        let rules = RoundRules(book: center.rules.book, today: today)
+        var book = rules.book
+        for index in book.rounds.indices where book.rounds[index].closed != nil {
+            let again = rules.look(book.rounds[index]).again
+            if again <= today { book.rounds[index] = rules.begun(book.rounds[index], on: again) }
+        }
+        return RoundRules(book: book, today: today)
+    }
     static let titleLimit = 140
     static func title(_ text: String) -> String { String(text.prefix(titleLimit)) }
     /// Whole seconds.

@@ -72,9 +72,13 @@ extension HabitDay: Codable {
     }
 }
 
-/// A habit: ticked by hand, or measured by Goalong (time at work, sessions of Concentration).
+/// A habit: ticked by hand (`plan` has a session per day of the week), or measured by Goalong (time at work, sessions of Concentration).
 struct Habit: Codable, Identifiable, Equatable {
-    enum Kind: String, Codable, CaseIterable { case simple, time, count }
+    enum Kind: String, Codable, CaseIterable {
+        case simple, time, count, plan
+        /// Done by a click; the others are measured.
+        var isTicked: Bool { self == .simple || self == .plan }
+    }
     enum Period: String, Codable { case day, week }
 
     /// What is asked from a day on. A new target adds one: the days before keep theirs.
@@ -85,9 +89,11 @@ struct Habit: Codable, Identifiable, Equatable {
         var minutes: Int?
         var times: Int?
         var per: Period?
+        /// The sessions of a programme, Monday first; empty on a day off.
+        var texts: [String]?
 
         func sameAim(as other: Self) -> Bool {
-            weekdays == other.weekdays && minutes == other.minutes && times == other.times && per == other.per
+            weekdays == other.weekdays && minutes == other.minutes && times == other.times && per == other.per && texts == other.texts
         }
     }
 
@@ -103,6 +109,8 @@ struct Habit: Codable, Identifiable, Equatable {
     var targets: [Target]
     /// The goals it serves.
     var goalIDs: [UUID] = []
+    /// The sessions of a programme done another day.
+    var moves: [HabitMove]?
 
     static let everyDay = [1, 2, 3, 4, 5, 6, 7], workDays = [1, 2, 3, 4, 5], threeDays = [1, 3, 5]
     static let nameLimit = 54
@@ -124,6 +132,7 @@ struct Habit: Codable, Identifiable, Equatable {
             case .simple: return !target.weekdays.isEmpty
             case .time: return !target.weekdays.isEmpty && (1...1_440).contains(target.minutes ?? 0)
             case .count: return (1...999).contains(target.times ?? 0) && target.per != nil
+            case .plan: return target.texts?.count == 7 && !target.weekdays.isEmpty && target.weekdays == HabitProgram.days(target.texts ?? [])
             }
         }
     }
@@ -139,19 +148,20 @@ struct Habit: Codable, Identifiable, Equatable {
     }
 }
 
-/// Everything the page writes: `Habits/habits.json`.
+/// Everything the page writes: `Habits/habits.json`, and `ProgramBook` for the programmes.
 struct HabitBook: Codable, Equatable, PageBook {
     static let current = 1
     var version = Self.current
     /// In the order they were written.
     var habits: [Habit] = []
-    /// The ticked days of each simple habit.
+    /// The ticked days of each habit done by hand.
     var checks: [String: [HabitDay]] = [:]
     /// Advice refused, by habit, on this day.
     var refused: [String: HabitDay] = [:]
 
     func ticks(_ id: UUID) -> Set<HabitDay> { Set(checks[id.uuidString] ?? []) }
-    var isValid: Bool { Set(habits.map(\.id)).count == habits.count && habits.allSatisfy(\.isValid) }
+    /// Of the file: a programme has its own.
+    var isValid: Bool { Set(habits.map(\.id)).count == habits.count && habits.allSatisfy { $0.kind != .plan && $0.isValid } }
 
     mutating func set(_ id: UUID, on day: HabitDay, done: Bool) {
         var days = ticks(id)
@@ -178,7 +188,7 @@ struct HabitMeasures: Equatable {
 
     func amount(_ kind: Habit.Kind, _ day: HabitDay) -> Amount? {
         switch kind {
-        case .simple: return nil
+        case .simple, .plan: return nil
         case .time: return needsDefinition ? nil : work[day]
         case .count: return sessions[day]
         }

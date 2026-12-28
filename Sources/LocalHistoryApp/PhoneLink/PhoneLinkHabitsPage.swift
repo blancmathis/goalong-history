@@ -15,6 +15,10 @@ import Foundation
         let measures: HabitMeasures
         let today: HabitDay
         let routines: RoutineRules?
+        /// False: the file of the programmes cannot be read, they are missing from the list.
+        let hasPrograms: Bool
+        /// Nil: the file cannot be read.
+        let rounds: RoundRules?
         /// The routines that hold lists until they are done.
         let holds: Set<UUID>
         let state: PhoneLinkPhoto.State
@@ -39,11 +43,14 @@ import Foundation
         let center = environment.habits(), routines = environment.now.routines()
         environment.habitsAsk.ask(center, now)
         let waits = PhoneLinkHabitsAsk.isWaiting(center)
-        let state: PhoneLinkPhoto.State = center.isReadOnly && routines.isReadOnly ? .error : center.isReadOnly || routines.isReadOnly ? .partial
+        let rounds = environment.rounds(), hasPrograms = center.isReadOnly || center.canHaveProgram
+        let state: PhoneLinkPhoto.State = center.isReadOnly && routines.isReadOnly && rounds.isReadOnly ? .error
+            : center.isReadOnly || routines.isReadOnly || rounds.isReadOnly || !hasPrograms ? .partial
             // While everything is paused the Mac measures nothing: the phone must not wait for it.
             : waits ? (environment.now.paused() == true ? .partial : .reading) : .ready
         return Input(habits: center.isReadOnly ? nil : center.book, measures: center.rules.measures, today: center.rules.today,
                      routines: routines.isReadOnly ? nil : environment.now.routineRules(at: now),
+                     hasPrograms: hasPrograms, rounds: rounds.isReadOnly ? nil : PhoneLinkMeasures.rounds(rounds, HabitDay(now)),
                      holds: environment.settings.newInterface() ? Set(routines.blockRules.map(\.id)) : [], state: state, day: environment.day)
     }
 
@@ -52,7 +59,13 @@ import Foundation
         let object: [String: Any] = [
             "needsDefinition": input.measures.needsDefinition,
             "habits": PhoneLinkJSON.orNull(rules.map { rules in rules.book.habits.map { row($0, rules) } }),
-            "advice": PhoneLinkJSON.orNull(rules?.advice.map { ["habitId": $0.habit.id.uuidString, "kind": "lower", "minutes": $0.minutes] as [String: Any] }),
+            "programsReadable": input.hasPrograms,
+            // One line at a time, as the Mac: the session missed yesterday, else the advice.
+            "missedSession": PhoneLinkJSON.orNull(rules?.missedSession.map {
+                ["habitId": $0.habit.id.uuidString, "text": $0.text, "from": $0.from.key, "to": $0.to.key, "next": PhoneLinkJSON.orNull($0.next.isEmpty ? nil : $0.next)] as [String: Any]
+            }),
+            "rounds": PhoneLinkJSON.orNull(input.rounds.map { rules in rules.book.rounds.map { round($0, rules) } }),
+            "advice": PhoneLinkJSON.orNull(rules.flatMap { $0.missedSession == nil ? $0.advice : nil }.map { ["habitId": $0.habit.id.uuidString, "kind": "lower", "minutes": $0.minutes] as [String: Any] }),
             "routines": PhoneLinkJSON.orNull(input.routines.map { rules in rules.ordered.map { routine($0, rules, holds: input.holds.contains($0.id)) } }),
         ]
         return PhoneLinkPhoto(input.state, day: input.day, asOf: asOf, data: PhoneLinkPhoto.fit(object, list: "habits", maximum: PhoneLinkGoalsPage.maximumBytes))
@@ -61,7 +74,7 @@ import Foundation
     // MARK: Habits
 
     nonisolated static func row(_ habit: Habit, _ rules: HabitRules) -> [String: Any] {
-        let streak = rules.streak(habit), total = rules.week(habit, of: rules.today), amount = rules.measures.amount(habit.kind, rules.today)
+        let session = rules.session(habit, rules.today), streak = rules.streak(habit), total = rules.week(habit, of: rules.today), amount = rules.measures.amount(habit.kind, rules.today)
         return [
             "id": habit.id.uuidString, "rev": rev(habit, rules.book), "name": habit.name, "kind": habit.kind.rawValue, "anchor": habit.anchor, "mini": habit.mini,
             "target": target(habit), "today": PhoneLinkMeasures.mark(rules.mark(habit, rules.today)),
@@ -69,7 +82,9 @@ import Foundation
             "amount": PhoneLinkJSON.orNull(amount.map { pair($0.value, rules.aim(habit, rules.today), habit.kind) }),
             "week": rules.today.week.map { PhoneLinkMeasures.mark(rules.mark(habit, $0)) }, "month": rules.month(habit).map(PhoneLinkMeasures.mark),
             "weekTotal": PhoneLinkJSON.orNull(total.map { pair($0.got, $0.aim, habit.kind) }),
-            "streak": PhoneLinkJSON.orNull(streak?.days), "streakIsAtLeast": streak?.isAtLeast ?? false, "canTick": habit.kind == .simple,
+            "streak": PhoneLinkJSON.orNull(streak?.days), "streakIsAtLeast": streak?.isAtLeast ?? false, "canTick": habit.kind.isTicked,
+            // A programme: what today asks, and the days of this week whose session is done another day.
+            "session": PhoneLinkJSON.orNull(session.isEmpty ? nil : session), "movedAway": rules.today.week.filter { rules.isMovedAway(habit, $0) }.map(\.key),
         ]
     }
     /// Seconds for a time, a number for the rest.
@@ -83,6 +98,8 @@ import Foundation
         case .simple: return ["weekdays": target.weekdays.sorted()]
         case .time: return ["weekdays": target.weekdays.sorted(), "seconds": (target.minutes ?? 0) * 60]
         case .count: return ["times": target.times ?? 0, "per": (target.per ?? .day).rawValue]
+        // One text per day, Monday first; empty on a day off.
+        case .plan: return ["weekdays": target.weekdays.sorted(), "texts": target.texts ?? HabitProgram.rest]
         }
     }
     /// What was written of this habit: itself and its ticks. Not its measures, which move with the day.
@@ -91,6 +108,21 @@ import Foundation
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return PhoneLinkJSON.print((try? encoder.encode(Written(habit: habit, ticks: book.ticks(habit.id).sorted()))) ?? Data(habit.id.uuidString.utf8))
+    }
+
+    // MARK: Rounds
+
+    nonisolated static func round(_ round: Round, _ rules: RoundRules) -> [String: Any] {
+        let state = rules.look(round)
+        return [
+            "id": round.id.uuidString, "name": round.name, "every": round.every, "number": round.number, "title": round.title, "goalId": PhoneLinkJSON.orNull(round.goalID?.uuidString),
+            "start": round.start.key, "end": state.end.key, "closed": PhoneLinkJSON.orNull(round.closed?.key), "again": state.again.key,
+            // 1 on its first day, 0 or less before it; `over` = days past its end.
+            "day": state.day, "over": state.over, "simple": state.isSimple, "done": state.count, "total": state.of, "dueToday": state.isDue, "metToday": state.isMet,
+            "nextStepId": PhoneLinkJSON.orNull(state.next?.id.uuidString),
+            "steps": state.items.map { ["id": $0.id.uuidString, "name": $0.step.name, "day": $0.at, "done": PhoneLinkJSON.orNull($0.done?.day.key), "late": $0.isLate, "skipped": $0.isSkipped] as [String: Any] },
+            "days": rules.days(round).map { PhoneLinkMeasures.mark($0.mark) },
+        ]
     }
 
     // MARK: Routines

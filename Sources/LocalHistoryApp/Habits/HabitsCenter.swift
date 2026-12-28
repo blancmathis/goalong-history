@@ -54,6 +54,9 @@ import LocalHistoryCore
     var healthGoals: Set<UUID> = [] { didSet { if healthGoals != oldValue { publish(book: book) } } }
 
     private let store: PageFileStore<HabitBook>
+    /// The programmes have their own file: the other one stays readable by an older Goalong.
+    private let programs: PageFileStore<ProgramBook>
+    private var programsAreReadOnly = false
     private let reader: Reader?
     private let clock: () -> Date
     private var measures: HabitMeasures
@@ -64,7 +67,7 @@ import LocalHistoryCore
 
     init(store: PageFileStore<HabitBook>, reader: Reader? = nil, measures: HabitMeasures = HabitMeasures(),
          clock: @escaping () -> Date = { GoalongToday.now }) {
-        self.store = store; self.reader = reader; self.clock = clock; self.measures = measures
+        self.store = store; programs = .init(directory: store.directory, name: "programs"); self.reader = reader; self.clock = clock; self.measures = measures
         var book = HabitBook()
         do {
             let loaded = try store.load()
@@ -80,11 +83,30 @@ import LocalHistoryCore
                 ? "Tes habitudes ont été écrites par une version plus récente de Goalong. Mets Goalong à jour pour les voir."
                 : "Goalong n’a pas pu lire tes habitudes. Le fichier n’a pas été touché."
         }
+        var others = ProgramBook(), said: String?
+        do {
+            let loaded = try programs.load()
+            others = loaded.book
+            switch loaded.origin {
+            case .file, .none: break
+            case .previous: said = "Le fichier de tes programmes était abîmé. Voici la copie d’avant ; l’autre est gardée à côté."
+            case .lost: said = "Le fichier de tes programmes était abîmé. Il est gardé à côté, et tes programmes repartent de zéro."
+            }
+        } catch {
+            programsAreReadOnly = true
+            said = error as? PageFileStore<ProgramBook>.Failure == .newer
+                ? "Tes programmes ont été écrits par une version plus récente de Goalong. Mets Goalong à jour pour les voir."
+                : "Goalong n’a pas pu lire tes programmes. Le fichier n’a pas été touché."
+        }
+        book = HabitBook(book, with: others)
         rules = HabitRules(book: book, measures: measures, today: HabitDay(clock()))
+        if let said { notice = [notice, said].compactMap { $0 }.joined(separator: " ") }
         publish(book: book)
     }
 
     func isHealth(_ habit: Habit) -> Bool { !habit.goalIDs.isEmpty && habit.goalIDs.allSatisfy(healthGoals.contains) }
+
+    var canHaveProgram: Bool { !isReadOnly && !programsAreReadOnly }
 
     private func publish(book: HabitBook) {
         let next = HabitRules(book: book, measures: measures, today: HabitDay(clock()))
@@ -106,7 +128,7 @@ import LocalHistoryCore
         var next = book
         edit(&next)
         guard next != book else { return true }
-        do { try store.save(next) } catch {
+        do { try save(next.files, was: book.files) } catch {
             notice = "Goalong n’a pas pu enregistrer ce changement. Rien n’a été perdu ; réessaie."
             return false
         }
@@ -114,6 +136,19 @@ import LocalHistoryCore
         publish(book: next)
         refresh()
         return true
+    }
+
+    /// Only the file that changed is written; both or none.
+    private func save(_ next: (habits: HabitBook, programs: ProgramBook), was: (habits: HabitBook, programs: ProgramBook)) throws {
+        if next.programs != was.programs {
+            guard !programsAreReadOnly else { throw PageFileStore<ProgramBook>.Failure.newer }
+            try programs.save(next.programs)
+        }
+        guard next.habits != was.habits else { return }
+        do { try store.save(next.habits) } catch {
+            if next.programs != was.programs { try? programs.save(was.programs) }
+            throw error
+        }
     }
 
     /// A new habit, or a changed one. A new target starts today: the days before keep the old one.
@@ -125,7 +160,7 @@ import LocalHistoryCore
 
     func toggle(_ id: UUID) {
         let today = HabitDay(clock())
-        guard let habit = habits.first(where: { $0.id == id }), habit.kind == .simple else { return }
+        guard let habit = habits.first(where: { $0.id == id }), habit.kind.isTicked else { return }
         change { $0.set(id, on: today, done: !$0.ticks(id).contains(today)) }
     }
 
@@ -158,6 +193,21 @@ import LocalHistoryCore
         let today = HabitDay(clock())
         change { $0.refused[id.uuidString] = today }
     }
+    /// The missed session moves to its new day, and « Annuler » puts it back.
+    func postpone(_ missed: HabitRules.Missed) {
+        let id = missed.habit.id, move = HabitMove(from: missed.from, to: missed.to, text: missed.text)
+        guard change({ book in
+            guard let index = book.habits.firstIndex(where: { $0.id == id }) else { return }
+            book.habits[index].moves = (book.habits[index].moves ?? []).filter { $0.from != move.from } + [move]
+        }) else { return }
+        undo = PageUndo(text: "« \(missed.text) » : \(missed.to.text("EEEE d MMMM")).") { [weak self] in
+            self?.change { book in
+                guard let index = book.habits.firstIndex(where: { $0.id == id }) else { return }
+                let rest = (book.habits[index].moves ?? []).filter { $0 != move }
+                book.habits[index].moves = rest.isEmpty ? nil : rest
+            }
+        }
+    }
     func lower(_ id: UUID, to minutes: Int) {
         let today = HabitDay(clock())
         change { book in
@@ -186,7 +236,7 @@ import LocalHistoryCore
         let today = HabitDay(clock())
         if rules.today != today { readings = [:]; publish(book: book) }
         if force { readings = [:] }
-        guard let reader, habits.contains(where: { $0.kind != .simple }) else { return }
+        guard let reader, habits.contains(where: { !$0.kind.isTicked }) else { return }
         guard reading == nil else { again = again || force; return }
         let work = GoalongWorkStore.shared, verdicts = work.verdicts
         if self.verdicts != verdicts { readings = [:]; self.verdicts = verdicts }

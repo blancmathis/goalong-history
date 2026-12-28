@@ -51,7 +51,7 @@ import LocalHistoryCore
             object["day"] = day.key
             object["checkins"] = PhoneLinkJSON.orNull(checkins.map { $0.map(Self.checkin) })
             object["habits"] = PhoneLinkJSON.orNull(rules.map { rules in
-                rules.book.habits.map { ["id": $0.id.uuidString, "name": $0.name, "m": PhoneLinkMeasures.mark(rules.mark($0, day))] as [String: Any] }
+                rules.book.habits.map { ["id": $0.id.uuidString, "name": $0.name, "m": PhoneLinkMeasures.mark(rules.mark($0, day)), "session": PhoneLinkHomePage.session($0, rules, day)] as [String: Any] }
             })
             object["limits"] = PhoneLinkMeasures.limits(limits)
             let state: PhoneLinkPhoto.State = answer.isReading || waitsForHabits ? .reading : answer.failure != nil ? .partial : .ready

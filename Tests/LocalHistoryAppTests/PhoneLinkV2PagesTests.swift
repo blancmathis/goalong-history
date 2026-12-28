@@ -74,6 +74,38 @@ import XCTest
         XCTAssertNotEqual(after[0]["rev"] as? String, before); XCTAssertEqual(after[1]["rev"] as? String, rows[1]["rev"] as? String)
     }
 
+    /// What perso added after the contract: a programme says its session, a round its steps, and nothing says « done » for nothing.
+    func testAProgrammeAndARoundAreShownAsTheyAre() async throws {
+        let world = try await world(), today = HabitDay(world.clock.now)
+        let week = ["", "Côtes", "Fractionné", "", "", "Longue", ""], plan = Habit(name: "Course", kind: .plan, created: today - 10, targets: [HabitProgram.target(week, from: today - 10)])
+        XCTAssertTrue(world.habits.save(plan))
+        let round = Round(name: "Sortir une app", every: 12, start: today - 2, steps: [.init(name: "Construire"), .init(name: "Publier")])
+        XCTAssertTrue(world.rounds.save(round)); XCTAssertTrue(world.rounds.save(Round(name: "Arroser", every: 5, start: today)))
+        let data = try await world.data("/v2/habits"), row = try XCTUnwrap(rows(data["habits"]).first), rules = world.habits.rules
+        XCTAssertEqual(row["kind"] as? String, "plan"); XCTAssertEqual(row["canTick"] as? Bool, true); XCTAssertEqual(row["session"] as? String, "Fractionné")
+        XCTAssertEqual((row["target"] as? [String: Any])?["texts"] as? [String], week)
+        XCTAssertEqual((data["missedSession"] as? [String: Any])?["text"] as? String, "Côtes"); XCTAssertEqual((data["missedSession"] as? [String: Any])?["to"] as? String, (today + 1).key)
+        XCTAssertEqual(json(row["week"]), try read(today.week.map { PhoneLinkMeasures.mark(rules.mark(plan, $0)) }))
+        let sent = try rows(data["rounds"]), look = world.rounds.rules.look(world.rounds.rounds[0])
+        XCTAssertEqual(sent.map { $0["name"] as? String }, ["Sortir une app", "Arroser"]); XCTAssertEqual(sent.map { $0["simple"] as? Bool }, [false, true])
+        XCTAssertEqual(sent[0]["day"] as? Int, 3); XCTAssertEqual((sent[0]["days"] as? [Any])?.count, 12); XCTAssertEqual(sent[0]["total"] as? Int, 2); XCTAssertEqual(sent[0]["dueToday"] as? Bool, look.isDue)
+        XCTAssertEqual(try rows(sent[0]["steps"]).map { $0["day"] as? Int }, [1, 12])
+        let home = try await world.data("/v2/home"), count = world.rounds.rules.count
+        XCTAssertEqual(home["roundsToday"] as? [String: Int], ["done": count.done, "due": count.due]); XCTAssertEqual(try rows(home["rounds"]).map { $0["step"] as? String }, ["Construire", nil])
+
+        // The round closed, and its next one due: shown begun, written by the Mac only.
+        world.rounds.toggle(world.rounds.rounds[1].id); world.clock.now += 6 * 86_400
+        let book = world.rounds.rules.book, later = try rows(try await world.data("/v2/habits")["rounds"])
+        XCTAssertEqual(later[1]["number"] as? Int, 2); XCTAssertEqual(later[1]["dueToday"] as? Bool, true); XCTAssertEqual(world.rounds.rules.book, book)
+
+        let folder = world.root.appendingPathComponent("NewerPrograms"), clock = world.clock
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try Data(#"{"version":99}"#.utf8).write(to: folder.appendingPathComponent("programs.json"))
+        world.habits = HabitsCenter(store: .init(directory: folder, name: "habits"), clock: { clock.now })
+        let value = try PhoneLinkV2World.object(await world.send("GET", "/v2/habits"))
+        XCTAssertEqual(value["state"] as? String, "partial"); XCTAssertEqual((value["data"] as? [String: Any])?["programsReadable"] as? Bool, false)
+    }
+
     func testMeasuresNotReadYetAndAFileThatCannotBeRead() async throws {
         let world = try await world(), today = HabitDay(world.clock.now), clock = world.clock
         world.habits = HabitsCenter(store: .init(directory: world.root.appendingPathComponent("Other"), name: "habits"), clock: { clock.now })

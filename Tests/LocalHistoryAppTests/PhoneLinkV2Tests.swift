@@ -20,6 +20,7 @@ import XCTest
     /// Replaced by a test that needs measures or a damaged file.
     var habits: HabitsCenter
     let routines: RoutinesCenter
+    let rounds: RoundsCenter
     /// What the measured pages read (D3).
     let agenda = GoalongFakeCalendarBackend()
     var readsAgenda = false
@@ -56,6 +57,7 @@ import XCTest
         checkin = CheckinCenter(store: .init(directory: root.appendingPathComponent("Checkin"), name: "checkin"), clock: { clock.now }, plan: { _, _ in })
         habits = HabitsCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "habits"), reader: { _, _ in .init(work: .init(value: 90)) }, clock: { clock.now })
         routines = RoutinesCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "routines"), clock: { clock.now })
+        rounds = RoundsCenter(store: .init(directory: root.appendingPathComponent("Habits"), name: "rounds"), clock: { clock.now })
         service = makeService(pages: pages)
     }
     var history: URL { root.appendingPathComponent("History", isDirectory: true) }
@@ -76,6 +78,7 @@ import XCTest
         environment.now = PhoneLinkNowSources(concentration: { [weak self] in self?.concentration }, otto: { otto }, notes: { notes }, checkin: { checkin },
                                               routines: { routines }, paused: { [weak self] in self?.paused })
         environment.habits = { [weak self] in self?.habits ?? habits }
+        environment.rounds = { [rounds] in rounds }
         environment.rules = { blocking, now in BlockRules.current(blocking: blocking, braise: nil, now: now) }
         environment.settings = PhoneLinkSettingsSources(sources: { [weak self] in self?.facts ?? SourceFacts() }, lastHealthDay: { healthReads.add(); return "2026-11-20" },
             leaves: { [weak self] in self?.leaves ?? [] }, composer: { [weak self] in self?.composer ?? FocusComposerDraft() }, newInterface: { true })

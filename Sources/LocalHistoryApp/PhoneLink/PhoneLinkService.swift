@@ -36,6 +36,8 @@ import LocalHistoryQueryCLI
                                       jev: surveillance.error == nil ? surveillance.document.ranges : [], now: now)
         }
         var settings = PhoneLinkSettingsSources()
+        /// « Sur plusieurs jours ».
+        var rounds: @MainActor () -> RoundsCenter = { RoundsCenter.current }
         /// The measures of the habits, asked for by whichever page looks first.
         let habitsAsk = PhoneLinkHabitsAsk()
         var measures = PhoneLinkMeasureSources()
