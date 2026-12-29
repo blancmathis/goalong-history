@@ -5,7 +5,7 @@ import SwiftUI
 /// « Nouvelle règle » and « Modifier la règle » of the new interface (T-portage C1): one sentence to fill, then what is
 /// optional in rows that open. It is another drawing of `BlockRuleEditor`: same draft, same writes, same refusals.
 extension BlockRuleEditor {
-    enum Fold: Hashable { case reason, pauses, stop, surveillance, screen }
+    enum Fold: Hashable { case reason, pauses, stop, surveillance, screen, warning }
 
     static let sheetWidth: CGFloat = 520
     static let alwaysLockedHelp = "Elle n’a pas de fin : impossible de la verrouiller."
@@ -311,6 +311,7 @@ extension BlockRuleEditor {
             pausesRow
             HomeLine()
             stopRow
+            if trigger == .schedule { HomeLine(); warningRow }
             if showsSurveillance {
                 HomeLine()
                 BlocageFoldRow(title: "Surveillance", value: draft.surveillance == nil ? "Non" : "Oui", open: openFold == .surveillance,
@@ -395,6 +396,20 @@ extension BlockRuleEditor {
             if pauseAllows(value) { draft.setPause(value); otherPause = false }
         }
         .disabled(!pauseAllows(value)).opacity(pauseAllows(value) || selected ? 1 : 0.4)
+    }
+
+    // MARK: Prévenir avant
+
+    private var warningRow: some View {
+        BlocageFoldRow(title: "Prévenir avant", value: ClosingNotices.title(draft.warnMinutes), open: openFold == .warning, toggle: toggle(.warning), id: "warning") {
+            HStack(spacing: 6) {
+                ForEach([nil] + ClosingNotices.choices.map(Optional.some), id: \.self) { minutes in
+                    BlocageChip(title: ClosingNotices.title(minutes), selected: draft.warnMinutes == minutes, fill: true) { draft.warnMinutes = minutes }
+                        .accessibilityIdentifier("block-rule-warning-\(minutes ?? 0)")
+                }
+            }
+            BlocageHelp("Une petite bannière, en haut à droite. L’heure du blocage ne change pas.")
+        }
     }
 
     // MARK: Stop

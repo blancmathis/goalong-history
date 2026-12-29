@@ -443,7 +443,7 @@ struct BlockingRangeDraft: Identifiable {
         if let existing = draft.existing, var next = list,
            let index = next.program.ranges.firstIndex(where: { $0.id == existing }) {
             var edited = range(id: existing)
-            edited.pause = next.program.ranges[index].pause
+            edited.pause = next.program.ranges[index].pause; edited.warnMinutes = next.program.ranges[index].warnMinutes
             next.program.ranges[index] = edited
             failure = controller.save(next)
         } else {

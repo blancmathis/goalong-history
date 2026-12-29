@@ -22,6 +22,7 @@ import XCTest
     private var routines = RoutineBook()
     private var checkin: CheckinBook?
     private var lastSlot: Int?
+    private var lists: [BlockList] = []
     private var zone = TimeZone(identifier: "Europe/Paris")!
     private var calendar: Calendar { var value = Calendar(identifier: .gregorian); value.timeZone = zone; return value }
 
@@ -39,6 +40,7 @@ import XCTest
                                        isOn: { true }, isHeld: { self.held }) { now, opened in
             MomentNoticeRules.all(at: now, calendar: self.calendar, routines: RoutineRules(book: self.routines, today: HabitDay(now, calendar: self.calendar), minute: 0),
                                   checkin: self.checkin, opened: opened) { _ in self.lastSlot }
+                + ClosingNotices.all(self.lists, at: now, calendar: self.calendar)
         }
         value.onStart = { self.started.append($0) }
         return value
@@ -147,6 +149,75 @@ import XCTest
         now = at(9); first.opens(isLaunch: true, boot: at(3, 0, day: friday - 4)); first.locks()
         now = at(9, 30); first.opens(); XCTAssertTrue(screen.shown.isEmpty, "the day had begun before Goalong")
         now = at(9, 0, day: friday + 1); center(screen).opens(isLaunch: true, boot: at(8, 58, day: friday + 1)); XCTAssertEqual(screen.shown.count, 1, "the Mac just started")
+    }
+
+    // MARK: Before a block
+
+    /// Every day, from this hour to 07:00.
+    private func night(_ start: Int, warn: Int?, end: Int = 420, lock: BlockLock? = nil, days: Set<Int> = Set(1...7)) -> BlockProgramRange {
+        var range = BlockProgramRange(weekdays: days, startMinute: start, endMinute: end, lock: lock); range.warnMinutes = warn; return range
+    }
+    private func list(_ name: String, _ ranges: [BlockProgramRange], mode: BlockList.Mode = .block, quota: Int? = nil, action: BlockList.Action? = nil) -> BlockList {
+        BlockList(name: name, mode: mode, sites: [BlockSiteRule(pattern: "example.com")], program: BlockProgram(ranges: ranges), quotaMinutesPerDay: quota, action: action)
+    }
+
+    func testABlockIsSaidOnceBeforeItsHourWithOKOnly() {
+        lists = [list("Tout", [night(0, warn: 60)], mode: .allowOnly)]
+        let screen = Screen(), center = center(screen)
+        look(center, at(22, 59)); XCTAssertTrue(screen.shown.isEmpty)
+        look(center, at(23)); XCTAssertEqual(screen.shown.map(\.title), ["Dans 1 h, le Mac se ferme"]); XCTAssertFalse(screen.shown[0].canWait, "never put off")
+        screen.act?(.gone); look(center, at(23, 15), at(23, 59), at(0, 0, day: friday + 1), at(0, 30, day: friday + 1)); XCTAssertEqual(screen.shown.count, 1)
+        look(center, at(23, 0, day: friday + 1)); XCTAssertEqual(screen.shown.count, 2, "each evening has its own")
+        XCTAssertTrue(started.isEmpty)
+    }
+    func testSeenLateItSaysTheTimeLeftAndNothingOnceItHasBegun() {
+        lists = [list("Tout", [night(0, warn: 60)], mode: .allowOnly)]
+        let screen = Screen(), first = center(screen)
+        look(first, at(22)); look(first, at(23, 40)); XCTAssertEqual(screen.shown.map(\.title), ["Dans 20 min, le Mac se ferme"]); screen.act?(.gone)
+        look(first, at(0, 1, day: friday + 2)); XCTAssertEqual(screen.shown.count, 1, "it has begun")
+    }
+    func testWhatCloses() {
+        func titles() -> [String] { ClosingNotices.all(lists, at: at(22, 45), calendar: calendar).map(\.title).sorted() }
+        let set = night(1_380, warn: 15)
+        lists = [list("Réseaux", [set])]; XCTAssertEqual(titles(), ["Dans 15 min, « Réseaux » se ferme"])
+        lists.append(list("Vidéos", [night(1_380, warn: 15)])); XCTAssertEqual(titles(), ["Dans 15 min, 2 listes se ferment"], "one banner for one hour")
+        lists.append(list("Tout", [night(1_380, warn: 15)], mode: .allowOnly)); XCTAssertEqual(titles(), ["Dans 15 min, le Mac se ferme"])
+        lists = [list("Jeux", [set], action: .slowDown)]; XCTAssertEqual(titles(), ["Dans 15 min, « Jeux » commence"])
+        lists = [list("Jeux", [set], quota: 45)]; XCTAssertEqual(titles(), ["Dans 15 min, « Jeux » commence"])
+        lists = [list("Réseaux", [night(1_380, warn: nil)])]; XCTAssertTrue(titles().isEmpty, "off by default")
+        lists = [list("Réseaux", [night(1_380, warn: 7)])]; XCTAssertTrue(titles().isEmpty, "a value it does not know")
+        lists = [list("Réseaux", [night(1_380, warn: 15), night(1_200, warn: nil, end: 1_380)])]; XCTAssertTrue(titles().isEmpty, "already closed until then")
+    }
+    func testABlockGoesFirstAndReplacesNothing() {
+        lists = [list("Tout", [night(1_380, warn: 60)], mode: .allowOnly)]; routines.routines = [routine("Matin", 1_320)]
+        let screen = Screen(), center = center(screen)
+        look(center, at(21, 59), at(22)); XCTAssertEqual(screen.shown.map(\.title), ["Dans 1 h, le Mac se ferme"])
+        now = at(22, 1); screen.act?(.gone); look(center, at(22, 2)); XCTAssertEqual(screen.shown.count, 2); XCTAssertEqual(screen.shown.last?.title, "Routine du matin")
+    }
+    /// The engine never reads it, and a file without it keeps its bytes.
+    func testTheFileOfTheBlocksIsTheSameWithoutAWarning() throws {
+        let json = #"{"endMinute":420,"id":"00000000-0000-0000-0000-0000000000A1","lock":"password","startMinute":1380,"weekdays":[5]}"#
+        let old = try JSONDecoder().decode(BlockProgramRange.self, from: Data(json.utf8)), encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        XCTAssertNil(old.warnMinutes); XCTAssertEqual(String(decoding: try encoder.encode(old), as: UTF8.self), json)
+
+        let folder = directory.deletingLastPathComponent().appendingPathComponent("Blocking"), store = BlockingStore(directory: folder), file = folder.appendingPathComponent("blocking.json")
+        var plain = old; plain.lock = nil
+        let one = list("Réseaux", [plain]), document = BlockingDocument(lists: [one])
+        _ = try store.save(document, now: at(12))
+        let before = try Data(contentsOf: file)
+        XCTAssertFalse(String(decoding: before, as: UTF8.self).contains("warnMinutes"))
+        _ = try store.save(try store.load(), now: at(12)); XCTAssertEqual(try Data(contentsOf: file), before)
+
+        let rule = try XCTUnwrap(BlockRules.rules(.init(lists: [one], red: nil, runningRanges: [], stoppedRanges: [], redWindows: [:], hasPassword: true, now: at(12), calendar: calendar)).first)
+        var draft = BlockRuleDraft(rule)
+        XCTAssertNil(draft.warnMinutes); XCTAssertTrue(BlockRulePlan.writes(draft, replacing: rule, lists: [one], red: nil).isEmpty)
+        draft.warnMinutes = 60
+        let warned = try XCTUnwrap(BlockRulePlan.writes(draft, replacing: rule, lists: [one], red: nil).lists.first)
+        var expected = one; expected.program.ranges[0].warnMinutes = 60; XCTAssertEqual(warned, expected, "nothing else moves")
+        for (from, to) in [(one, warned), (warned, one)] { XCTAssertNil(BlockingController.programWeakening(from.program, to.program, effectiveLock: { $0 }), "the block is the same") }
+        let hours = [warned, one].map { BlockingSchedule.windows(of: $0.program, at: at(23, 30), calendar: calendar).map { [$0.start, $0.end] } }
+        XCTAssertEqual(hours[0], hours[1])
     }
 
     // MARK: The clock

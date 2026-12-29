@@ -19,6 +19,8 @@ struct BlockRuleDraft: Equatable {
     var passwordProfileID: UUID?
     /// A rule with the red screen only can be switched off without being removed.
     var paused = false
+    /// « Prévenir avant » the hours of a rule that blocks, in minutes. Nil = no banner.
+    var warnMinutes: Int?
     /// « Surveillance » checked, with its settings (T-050 B1). Nil = unchecked.
     var surveillance: JevInterventionSettings?
     /// « Pauses » of the rule or session (T-050 D1). Nil = no pause. Change it with `setPause`.
@@ -33,6 +35,7 @@ struct BlockRuleDraft: Equatable {
     init(_ rule: BlockRule) {
         weekdays = rule.key.weekdays; startMinute = rule.key.start; endMinute = rule.key.end
         listIDs = Set(rule.lists.map(\.id))
+        warnMinutes = rule.lists.lazy.compactMap(\.warnMinutes).first
         lock = rule.key.lock; passwordProfileID = rule.key.passwordProfileID
         if let part = rule.red {
             red = part.intensity > 0 || part.brightness == nil
@@ -72,6 +75,8 @@ struct BlockRuleDraft: Equatable {
     }
 
     var hasRedPart: Bool { red || brightness != nil }
+    /// A rule « tout le temps » never begins.
+    var warning: Int? { key.isAlways ? nil : warnMinutes }
     /// The password profile the ranges get: only for « Mot de passe ».
     var profile: UUID? { lock == .password ? passwordProfileID : nil }
     /// The key of the rule's ranges.
@@ -131,13 +136,14 @@ enum BlockRulePlan {
                 if own.isEmpty {
                     if !next.program.ranges.contains(where: { BlockRule.Key($0) == draft.key }) {
                         var range = draft.newRange
-                        range.pause = newPause(list, draft)
+                        range.pause = newPause(list, draft); range.warnMinutes = draft.warning
                         next.program.ranges.append(range)
                     }
                 } else {
                     next.program.ranges = next.program.ranges.map { range in
                         guard own.contains(range.id) else { return range }
                         var value = edited(range, draft)
+                        value.warnMinutes = draft.warning
                         if timerOnly { value.pause?.timerStops = draft.pause?.timerStops == true } else if changed { value.pause = draft.pause }
                         return value
                     }

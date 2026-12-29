@@ -4,7 +4,8 @@ import LocalHistoryCore
 
 /// Something with an hour of its own: a routine, or questions. Goalong says it once, in a small banner.
 struct MomentNotice: Equatable {
-    enum What: Equatable { case routine(UUID), questions(CheckinKind), set(UUID) }
+    /// `closing`: the hours of a rule of Blocage begin at `minute` of the day, said `warn` minutes before.
+    enum What: Equatable { case routine(UUID), questions(CheckinKind), set(UUID), closing(minute: Int, warn: Int) }
     let what: What
     /// The day it is for: with its name, one moment, whatever the clock does.
     let day: HabitDay
@@ -13,20 +14,24 @@ struct MomentNotice: Equatable {
     let detail: String
     /// « Après chaque séance »: the one that just ended. Each has its own banner.
     var session: UUID?
+    /// Before a block: until it begins. Nil: one hour.
+    var until: Date?
 
     static func id(_ what: What) -> String {
         switch what {
         case .routine(let id): return id.uuidString
         case .questions(let kind): return kind.rawValue
         case .set(let id): return id.uuidString
+        case .closing(let minute, let warn): return "closing-\(minute)-\(warn)"
         }
     }
     static func key(_ id: String, _ day: HabitDay, session: UUID? = nil) -> String { "\(id)\(session.map { "#\($0.uuidString)" } ?? "")|\(day.key)" }
     var id: String { Self.id(what) }
     var key: String { Self.key(id, day, session: session) }
     var isRoutine: Bool { if case .routine = what { return true }; return false }
+    var isClosing: Bool { if case .closing = what { return true }; return false }
     /// Never later than one hour after its moment.
-    var end: Date { due.addingTimeInterval(MomentNoticeRules.life) }
+    var end: Date { until ?? due.addingTimeInterval(MomentNoticeRules.life) }
 }
 
 /// Everything the banners write: `Habits/notices.json`. A file of its own: an older Goalong keeps it as it is.
@@ -132,17 +137,19 @@ enum MomentNoticeRules {
             return shown.closed != true && shown.times < 2 && shown.again.map { now >= $0 } == true
         }
         .sorted { a, b in
+            // Before a block, the time left counts: it goes first, and never stands for another one.
+            if a.isClosing != b.isClosing { return a.isClosing }
             let one = minute(a.due), two = minute(b.due)
             return one != two ? one < two : a.isRoutine != b.isRoutine ? a.isRoutine : (a.due, a.title, a.key) < (b.due, b.title, b.key)
         }
         guard let first = values.first else { return nil }
-        return (first, values.dropFirst().filter { minute($0.due) == minute(first.due) })
+        return (first, first.isClosing ? [] : values.dropFirst().filter { minute($0.due) == minute(first.due) })
     }
     private static func minute(_ date: Date) -> Int { Int((date.timeIntervalSince1970 / 60).rounded(.down)) }
 
     /// « Plus tard » is offered while its hour is not over fifteen minutes from now, and only the first time.
     static func canWait(_ notice: MomentNotice, _ book: MomentNoticeBook, now: Date) -> Bool {
-        (book.shown[notice.key]?.times ?? 0) == 0 && now.addingTimeInterval(later + 120) < notice.end
+        !notice.isClosing && (book.shown[notice.key]?.times ?? 0) == 0 && now.addingTimeInterval(later + 120) < notice.end
     }
 }
 #endif

@@ -54,6 +54,8 @@ struct BlockRule: Identifiable, Equatable {
         var state: State
         /// The pause of this list's ranges in the rule (T-050 D1). Nil = no pause.
         var pause: PausePolicy? = nil
+        /// « Prévenir avant », in minutes.
+        var warnMinutes: Int? = nil
     }
 
     /// The red range of the rule. `intensity` 0 with a `brightness` = the brightness alone is held.
@@ -134,7 +136,7 @@ enum BlockRules {
                     kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : list.effectiveAction == .cover ? .cover : .block,
                     state: listState(ranges, running: input.runningRanges, runningEnds: input.runningRangeEnds, stopped: input.stoppedRanges,
                                      now: input.now, calendar: input.calendar),
-                    pause: ranges.lazy.compactMap(\.pause).first))
+                    pause: ranges.lazy.compactMap(\.pause).first, warnMinutes: ranges.lazy.compactMap(\.warnMinutes).first))
             }
         }
         let redRanges = input.red?.program.ranges ?? []

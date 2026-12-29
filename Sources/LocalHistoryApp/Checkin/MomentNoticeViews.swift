@@ -3,7 +3,7 @@ import AppKit
 import LocalHistoryCore
 import SwiftUI
 
-/// « Routine du matin · 7 étapes · 13 min », [Commencer] [Plus tard].
+/// « Routine du matin · 7 étapes · 13 min », [Commencer] [Plus tard]. Before a block: « Dans 1 h, le Mac se ferme », [OK].
 struct MomentNoticeBanner: View {
     let notice: MomentNotice
     let canWait: Bool
@@ -23,10 +23,14 @@ struct MomentNoticeBanner: View {
             .accessibilityElement(children: .combine)
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
+                if notice.isClosing {
+                    Button("OK") { act(.gone) }.buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("moment-notice-ok")
+                } else {
                 // The second time, or when its hour is nearly over, there is no later.
                 Button(canWait ? "Plus tard" : "Fermer") { act(canWait ? .later : .gone) }.buttonStyle(HomeSecondaryButtonStyle(tall: true))
                     .help(canWait ? "Encore une fois, dans 15 minutes" : "").accessibilityIdentifier("moment-notice-later")
                 Button("Commencer") { act(.start) }.buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("moment-notice-start")
+                }
             }
         }
         .padding(.horizontal, 16).frame(width: Self.size.width, height: Self.size.height).homeCard()

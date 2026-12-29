@@ -115,6 +115,7 @@ enum SupportSourceAllowlist {
         "CheckinCenter.swift",
         "CheckinModel.swift",
         "CheckinPage.swift",
+        "ClosingNotices.swift",
         "CodexAppServerClient.swift",
         "CommitmentUploader.swift",
         "ComputerHistoryPage.swift",

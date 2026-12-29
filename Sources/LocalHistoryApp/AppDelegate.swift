@@ -453,6 +453,7 @@ import AppleScreenTime
                     case .routine(let id): self.dashboardWindowController.show(section: .habits); MomentStage.shared.play(id, go: open)
                     case .questions(let kind): self.dashboardWindowController.show(section: .home); MomentStage.shared.ask(kind, go: open)
                     case .set(let id): self.dashboardWindowController.show(section: .home); MomentStage.shared.ask(id, go: open)
+                    case .closing: break // Its banner only has « OK ».
                     }
                 }
                 let panel = MenuBarPanelModel(

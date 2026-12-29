@@ -223,6 +223,8 @@ struct BlockProgramRange: Codable, Hashable, Identifiable {
     var pause: PausePolicy?
     /// T-060 L2: the password profile of « Mot de passe » and of a password pause. Nil = the global password.
     var passwordProfileID: UUID?
+    /// T-portage T1: « Prévenir avant », in minutes. Absent = no banner. Only `ClosingNotices` reads it, the engine never does.
+    var warnMinutes: Int?
 
     var effectiveLock: BlockLock { lock ?? .free }
 
