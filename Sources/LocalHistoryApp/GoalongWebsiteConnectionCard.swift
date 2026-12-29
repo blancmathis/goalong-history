@@ -202,7 +202,7 @@ struct GoalongWebsiteConnectionSheet: View {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(tu("Relier votre compte Goalong")).font(.title2.weight(.semibold))
+                    Text(tu("Relier votre compte Goalong")).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     Text(tu("Envoi dans votre compte. Les règles de partage configurées sur le site s’appliquent aux dates et champs autorisés."))
                         .font(.subheadline).foregroundStyle(LHTheme.secondaryText)
                 }

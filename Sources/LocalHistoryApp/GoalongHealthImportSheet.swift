@@ -68,9 +68,9 @@ struct GoalongHealthImportSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top) {
-                Image(systemName: "heart.text.clipboard").font(.title).foregroundStyle(LHTheme.secondaryText)
+                Image(systemName: "heart.text.clipboard").font(.title).foregroundStyle(LHTheme.secondaryText).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Apple Santé").font(LHTheme.sheetTitleFont).tracking(-0.4)
+                    Text("Apple Santé").font(LHTheme.sheetTitleFont).tracking(-0.4).accessibilityAddTraits(.isHeader)
                     Text(Self.subtitle)
                         .font(.subheadline).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
                 }

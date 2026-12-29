@@ -97,6 +97,7 @@ struct GoalRow: View {
     let onOpen: () -> Void
     let menu: GoalMenu
     @State private var hovered = false
+    @FocusState private var menuFocused: Bool
 
     var body: some View {
         let state = rules.state(goal), rest = GoalText.rest(goal, today: rules.today)
@@ -127,7 +128,7 @@ struct GoalRow: View {
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
             .accessibilityLabel(goal.title).accessibilityValue(spoken(state, rest)).accessibilityHint("Ouvre l’objectif")
             .accessibilityIdentifier("goal-row-\(goal.id.uuidString)")
-            GoalMenuButton(menu: menu).opacity(hovered ? 1 : 0.001)
+            GoalMenuButton(menu: menu).focused($menuFocused).opacity(hovered || menuFocused ? 1 : 0.001)
         }
         .onHover { hovered = $0 }
         .contextMenu { menu }
@@ -216,7 +217,7 @@ struct GoalAsk: View {
                             ForEach([3, 6, 12], id: \.self) { count in Button(Self.title(count)) { months = count } }
                         }
                     }
-                    Text("Où en es-tu aujourd’hui ?").homeText(13, HomeTheme.body)
+                    Text("Où en es-tu aujourd’hui ?").homeText(13, HomeTheme.body).accessibilityHidden(true)
                 }.frame(height: 34)
                 HStack(spacing: 8) {
                     BlocageField(label: "Où en es-tu aujourd’hui ?", placeholder: placeholder, text: $text)
@@ -373,6 +374,7 @@ struct GoalActionRow: View {
     let onToggle: () -> Void
     let onDelete: () -> Void
     @State private var hovered = false
+    @FocusState private var deleteFocused: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -388,7 +390,7 @@ struct GoalActionRow: View {
             .accessibilityElement(children: .ignore).accessibilityLabel(action.title).accessibilityAddTraits(.isButton)
             .accessibilityValue(action.done == nil ? "À faire" : "Fait").accessibilityIdentifier("goal-action-\(action.id.uuidString)")
             Button(action: onDelete) { HomeIcon(path: HomeIcons.close, size: 12, stroke: 2) }
-                .buttonStyle(HomeIconButtonStyle()).opacity(hovered ? 1 : 0.001).help("Supprimer l’action").accessibilityLabel("Supprimer « \(action.title) »")
+                .buttonStyle(HomeIconButtonStyle()).focused($deleteFocused).opacity(hovered || deleteFocused ? 1 : 0.001).help("Supprimer l’action").accessibilityLabel("Supprimer « \(action.title) »")
         }.onHover { hovered = $0 }
     }
 }

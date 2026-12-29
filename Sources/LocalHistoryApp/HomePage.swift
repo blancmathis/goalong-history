@@ -194,12 +194,12 @@ struct HomePage: View {
         if hasCard {
             if layout.isWide {
                 HStack(alignment: .top, spacing: 20) {
-                    time
+                    time.focusSection() // Tab reads this card to its end before the next one
                     HomeHabitsCard(center: habits, routines: routines, rounds: rounds) { model.selectSection(.habits) }.frame(width: 264)
                 }.fixedSize(horizontal: false, vertical: true)
             } else { time.fixedSize(horizontal: false, vertical: true) }
         } else if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
-            HStack(alignment: .top, spacing: 20) { time; commitments.frame(width: 264) }.fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 20) { time.focusSection(); commitments.frame(width: 264) }.fixedSize(horizontal: false, vertical: true)
         } else {
             time.fixedSize(horizontal: false, vertical: true)
             HomeCommitmentsCard(values: home.commitments, spread: true) { model.openWorkFold(.commitments) }

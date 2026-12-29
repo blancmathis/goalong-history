@@ -89,6 +89,7 @@ struct HomeHabitsCard: View {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(Self.title(habit, rules)).homeText(13, .medium, HomeTheme.active).lineLimit(2).multilineTextAlignment(.leading)
+                        .accessibilityHidden(habit.kind.isTicked) // its circle says the name
                     Spacer(minLength: 0)
                     if let note = Self.note(habit, rules) {
                         Text(note.replacingOccurrences(of: " par semaine", with: " par\nsemaine")).homeText(12, HomeTheme.muted).monospacedDigit()

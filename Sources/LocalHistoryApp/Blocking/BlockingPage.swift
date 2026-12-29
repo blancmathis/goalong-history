@@ -1214,6 +1214,7 @@ struct BlockingLockExplainer: View {
                 }
                 .menuStyle(.borderlessButton).fixedSize()
                 .foregroundStyle(LHTheme.secondaryText)
+                .accessibilityLabel("Actions pour le mot de passe de blocage")
             } else {
                 // UI-9 (1): a button like the group's other actions, not bare text.
                 Button("Choisir…") { passwordPurpose = .create }.buttonStyle(LHSecondaryButtonStyle()).controlSize(.small)

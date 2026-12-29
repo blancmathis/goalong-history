@@ -300,7 +300,7 @@ struct SettingsSheetCross: ViewModifier {
         } footer: {
             Button("Annuler", action: onClose).buttonStyle(HomeLinkButtonStyle()).keyboardShortcut(.cancelAction)
             Spacer(minLength: 0)
-            Button("Enregistrer") { save() }.buttonStyle(HomeMainButtonStyle()).disabled(text == saved).accessibilityIdentifier("settings-guidance-save")
+            Button("Enregistrer") { save() }.buttonStyle(HomeMainButtonStyle()).disabled(text == saved).keyboardShortcut(.defaultAction).accessibilityIdentifier("settings-guidance-save")
         }
     }
 
@@ -344,7 +344,7 @@ struct SettingsSheetCross: ViewModifier {
         } footer: {
             Button("Annuler", action: onClose).buttonStyle(HomeLinkButtonStyle()).keyboardShortcut(.cancelAction)
             Spacer(minLength: 0)
-            Button(working ? "Lecture…" : "Exporter…") { export() }.buttonStyle(HomeMainButtonStyle()).disabled(working).accessibilityIdentifier("settings-export-save")
+            Button(working ? "Lecture…" : "Exporter…") { export() }.buttonStyle(HomeMainButtonStyle()).disabled(working).keyboardShortcut(.defaultAction).accessibilityIdentifier("settings-export-save")
         }
     }
 

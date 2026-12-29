@@ -160,16 +160,11 @@ struct HomeSlider: View {
             @unknown default: break
             }
         }
-        .accessibilityElement().accessibilityLabel(label).accessibilityValue(spoken)
-        .accessibilityAdjustableAction { direction in
-            guard isEnabled else { return }
-            switch direction {
-            case .increment: move(1)
-            case .decrement: move(-1)
-            @unknown default: break
-            }
+        // VoiceOver meets a real slider, not an unknown element.
+        .accessibilityRepresentation {
+            Slider(value: Binding(get: { value }, set: { set($0, rounding: true) }), in: range, step: step) { Text(label) }
+                .accessibilityValue(spoken).accessibilityIdentifier(id).disabled(!isEnabled)
         }
-        .accessibilityIdentifier(id)
     }
 
     private func move(_ count: Double) { set(value + count * step, rounding: true) }

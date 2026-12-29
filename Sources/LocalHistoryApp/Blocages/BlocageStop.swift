@@ -295,7 +295,7 @@ struct BlocageStopButton: View {
     private func field(_ profile: UUID?) -> some View {
         let name = profile.flatMap(blocking.passwordProfileName).map { "Mot de passe « \($0) »" } ?? "Mot de passe de blocage"
         return VStack(alignment: .leading, spacing: 6) {
-            Text(name).homeText(12, .medium, HomeTheme.muted)
+            Text(name).homeText(12, .medium, HomeTheme.muted).accessibilityHidden(true)
             SecureField("", text: Binding(get: { passwords[profile] ?? "" }, set: { passwords[profile] = $0 }))
                 .textFieldStyle(.plain).homeText(14, HomeTheme.ink).focused($focused, equals: .password(profile))
                 .padding(.horizontal, 12).frame(height: 36)

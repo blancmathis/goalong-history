@@ -65,7 +65,7 @@ import AgentActivity
         VStack(spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(tu("Votre analyse ChatGPT")).font(LHTheme.sheetTitleFont)
+                    Text(tu("Votre analyse ChatGPT")).font(LHTheme.sheetTitleFont).accessibilityAddTraits(.isHeader)
                     Text(tu("Choisissez ce qui sort du Mac, puis la façon de rédiger le bilan.")).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 }
                 Spacer()
