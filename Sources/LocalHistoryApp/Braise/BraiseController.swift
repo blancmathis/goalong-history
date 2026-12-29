@@ -107,6 +107,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     private var returns: [UUID: (began: Date, seconds: TimeInterval)] = [:]
     /// The level the return last gave each screen, -1 = the person moved it, so it is left alone.
     private var returned: [UInt32: Double] = [:]
+    /// The returns that could not finish: another rule still holds the light lower, or a screen is not plugged in.
+    private var waiting: [UUID: (held: Bool, missing: Set<String>)] = [:]
 
     init(store: BraiseStore, gamma: BraiseGammaDriving, runsTimers: Bool = true,
          clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent,
@@ -933,10 +935,14 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             guard let run = window.ramp else { continue }
             var evening = evenings[window.rangeID] ?? ScreenRamp.Evening(until: window.end, red: window.intensity, brightness: window.brightness)
             // An evening of another day: this one begins from the screen as it is.
-            if evening.until <= window.start { evening.light = nil }
+            if evening.until <= window.start { evening.light = nil; evening.screens = nil }
             if abs(evening.until.timeIntervalSince(window.end)) > 1 { evening.until = window.end }
             evening.red = window.intensity; evening.brightness = window.brightness
-            if evening.light == nil, window.brightness != nil, now >= run.lightStart { evening.light = screenLevel() }
+            if evening.light == nil, window.brightness != nil, now >= run.lightStart {
+                let levels = screenLevels()
+                evening.light = levels.values.max()
+                evening.screens = levels.isEmpty ? nil : Dictionary(uniqueKeysWithValues: levels.map { (String($0.key), $0.value) })
+            }
             evenings[window.rangeID] = evening
         }
         value.evenings = evenings.isEmpty ? nil : evenings
@@ -947,9 +953,12 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     private static let endSlack: TimeInterval = 2
 
     /// The brightest screen Goalong can drive, before any preview: a ramp begins there, so no screen jumps.
-    private func screenLevel() -> Double? {
-        if let before = previewBrightnessBefore?.values.max() { return before }
-        return brightnessDisplays.filter(\.controllable).compactMap { brightnessDriver.brightness(of: $0.id) }.max()
+    private func screenLevel() -> Double? { screenLevels().values.max() }
+    private func screenLevels() -> [UInt32: Double] {
+        if let before = previewBrightnessBefore, !before.isEmpty { return before }
+        var levels: [UInt32: Double] = [:]
+        for display in brightnessDisplays where display.controllable { levels[display.id] = brightnessDriver.brightness(of: display.id) }
+        return levels
     }
 
     /// The red still on screen after the gradual rules that ended, and what is left to come back (1…0). Read again at each step.
@@ -969,26 +978,67 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             returns[id] = now.timeIntervalSince(evening.until) < ScreenRamp.returnSeconds ? (evening.until, ScreenRamp.returnSeconds) : (now, 6)
         }
         for id in returns.keys where ranges.evenings?[id] == nil || windows.contains(where: { $0.rangeID == id }) { returns[id] = nil }
+        for id in waiting.keys where returns[id] == nil { waiting[id] = nil }
     }
 
-    /// The light goes back up to where the evening began, under what is still held. A screen the person moved stays.
-    private func bringLightBack(_ now: Date, cap: Double?) {
+    /// Each screen's light goes back up to where its evening began, under what is still held. A screen the person moved
+    /// stays. While another rule holds the light lower, the rest of the way waits for that rule's end.
+    /// `rule` = the lowest final level of the rules in progress, whatever a gradual one gives now.
+    private func bringLightBack(_ now: Date, cap: Double?, rule: Double?) {
         var ended = false
-        for (id, step) in returns {
-            guard let evening = ranges.evenings?[id] else { continue }
+        let screens = brightnessDisplays.filter(\.controllable), present = Set(screens.map { String($0.id) })
+        let limit = [cap, rule].compactMap { $0 }.min()
+        for (id, began) in returns {
+            guard var evening = ranges.evenings?[id] else { continue }
+            var step = began
+            let rises = evening.light.flatMap { base in evening.brightness.map { base > $0 } } ?? false
+            let blocked = rises && (rule.map { $0 < (evening.light ?? 0) - BrightnessLockRules.tolerance } ?? false)
+            let missing = rises ? Set((evening.screens ?? [:]).keys).subtracting(present) : []
+            if let wait = waiting[id] {
+                guard (wait.held && !blocked) || !wait.missing.isSubset(of: missing) else {
+                    if blocked { followRule(cap, evening) }
+                    continue
+                }
+                // The way is free: the rest comes back slowly, from the light of now. The red was back already.
+                waiting[id] = nil
+                let held = evening.brightness ?? 1
+                var lowest = held
+                for display in screens {
+                    guard let current = brightnessDriver.brightness(of: display.id) else { continue }
+                    if abs(current - (returned[display.id] ?? held)) > 0.02 { returned[display.id] = -1 } else { returned[display.id] = current; lowest = min(lowest, current) }
+                }
+                evening.brightness = lowest
+                evening.red = 0
+                ranges.evenings?[id] = evening
+                step = (now, ScreenRamp.returnSeconds); returns[id] = step; ended = true
+            }
+            if blocked { followRule(cap, evening) }
             let part = min(1, max(0, now.timeIntervalSince(step.began) / step.seconds))
-            if let base = evening.light, let held = evening.brightness, base > held {
-                let level = min(cap ?? 1, held + (base - held) * part)
-                for display in brightnessDisplays where display.controllable {
+            if let brightest = evening.light, let held = evening.brightness {
+                for display in screens {
+                    let base = evening.screens?[String(display.id)] ?? brightest
+                    guard base > held else { continue }
+                    let level = min(limit ?? 1, held + (base - held) * part)
                     guard let current = brightnessDriver.brightness(of: display.id) else { continue }
                     let last = returned[display.id] ?? held
                     if abs(current - last) > 0.02 { returned[display.id] = -1; continue }
                     if level > current + BrightnessLockRules.tolerance, brightnessDriver.setBrightness(level, of: display.id) { returned[display.id] = level }
                 }
             }
-            if part >= 1 { returns[id] = nil; ranges.evenings?[id] = nil; ended = true }
+            if part >= 1 {
+                if blocked || !missing.isEmpty { waiting[id] = (blocked, missing) }
+                else { returns[id] = nil; ranges.evenings?[id] = nil; ended = true }
+            }
         }
         if ended { if ranges.evenings?.isEmpty == true { ranges.evenings = nil }; saveRangesNow() }
+    }
+    /// A screen that another rule lowered was not moved by the person: its light may still come back after that rule.
+    private func followRule(_ cap: Double?, _ evening: ScreenRamp.Evening) {
+        guard let cap, let held = evening.brightness else { return }
+        for display in brightnessDisplays where display.controllable {
+            guard let current = brightnessDriver.brightness(of: display.id), current < returned[display.id] ?? held, current >= cap - 0.02 else { continue }
+            returned[display.id] = current
+        }
     }
 
     /// Applies `brought(now)`: ranges.json is written when a hold, skip or raise changed.
@@ -1123,7 +1173,9 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             for (id, level) in before { _ = brightnessDriver.setBrightness(level, of: id) }
         }
         if preview?.brightness == nil, previewBrightnessBefore != nil { previewBrightnessBefore = nil; store.savePreviewBrightness(nil) }
-        if preview == nil, !returns.isEmpty { bringLightBack(now, cap: target) }
+        if preview == nil, !returns.isEmpty {
+            bringLightBack(now, cap: target, rule: verdict.shown.compactMap { $0.fullBrightness ?? $0.brightness }.min())
+        }
         // A rule that holds the brightness alone (red at 0) tints nothing: the filter's own dimming must not run for it
         // (T-050 lot A2). The manual red and any real red keep the filter.
         let tints = screen.active && (manual || screen.intensity > 0)
@@ -1150,7 +1202,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     /// The gradual rules live on the 30 s of `maintenanceTimer`: a step more in between only while they move fast, one a
     /// second during the return, none when nothing moves.
     private func nextStep(after now: Date, shown: [RedScreenWindow]) -> Date? {
-        if !returns.isEmpty { return now.addingTimeInterval(1) }
+        if returns.keys.contains(where: { waiting[$0] == nil }) { return now.addingTimeInterval(1) }
         let soon = now.addingTimeInterval(30)
         let fast = shown.contains { window in
             guard let run = window.ramp else { return false }

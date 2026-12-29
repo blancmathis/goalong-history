@@ -238,6 +238,58 @@ import XCTest
         XCTAssertEqual(level(screens), 0.25); XCTAssertEqual(c.appliedIntensity, 0)
     }
 
+    /// Each screen goes back to its own light, not to the brightest one's.
+    func testEachScreenGoesBackToItsOwnLight() throws {
+        let screens = FakeBrightness(screens: [1, 2].map { BrightnessDisplay(id: $0, builtIn: $0 == 1, controllable: true) })
+        screens.userSets(0.5, of: 2)
+        let (c, clocks) = try atTheEnd(screens)
+        XCTAssertEqual(level(screens), 0.4, accuracy: 0.01); XCTAssertEqual(screens.brightness(of: 2) ?? -1, 0.4, accuracy: 0.01)
+        for _ in 0..<92 { step(c, clocks, 1) }
+        XCTAssertEqual(level(screens), 0.8, accuracy: 0.01); XCTAssertEqual(screens.brightness(of: 2) ?? -1, 0.5, accuracy: 0.01)
+        XCTAssertNil(c.ranges.evenings)
+    }
+
+    /// Two rules in a row, 21:30 to midnight then midnight to 07:00: the light stays low between them, and comes back after the second.
+    func testTheLightComesBackAfterTheLastOfTwoRules() throws {
+        for (second, light) in [(nil, 0.4), (ramp(), 0.4), (nil, 0.2), (ramp(), 0.2)] as [(ScreenRamp?, Double)] {
+            let clocks = Clocks(evening), screens = FakeBrightness(), c = try controller(clocks, screens: screens)
+            let first = BlockProgramRange(weekdays: Set(1...7), startMinute: start, endMinute: 0, lock: .free)
+            let night = BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: end, lock: .free)
+            try c.saveRanges([write(first, ramp()), .init(range: night, intensity: 0.8, brightness: .some(light), ramp: .some(second))])
+            run(c, clocks, to: utc("2026-11-04T23:00"))
+            for _ in 0..<200 { step(c, clocks, 1); XCTAssertLessThanOrEqual(level(screens), 0.41, "never brighter between the two") }
+            run(c, clocks, to: utc("2026-11-05T06:00"))
+            XCTAssertEqual(level(screens), light, accuracy: 0.01)
+            for _ in 0..<45 { step(c, clocks, 1) }
+            XCTAssertLessThan(level(screens), 0.7, "slowly")
+            for _ in 0..<50 { step(c, clocks, 1) }
+            XCTAssertEqual(level(screens), 0.8, accuracy: 0.01); XCTAssertEqual(c.appliedIntensity, 0); XCTAssertNil(c.ranges.evenings)
+        }
+    }
+
+    /// A screen unplugged at the end gets its light back when it returns.
+    func testAnUnpluggedScreenGetsItsLightWhenItReturns() throws {
+        let both = [1, 2].map { BrightnessDisplay(id: $0, builtIn: $0 == 1, controllable: true) }
+        let screens = FakeBrightness(screens: both), clocks = Clocks(evening), c = try controller(clocks, screens: screens)
+        try c.saveRanges([write(range(), ramp())]); run(c, clocks, to: utc("2026-11-05T05:00"))
+        screens.screens = [both[0]]; c.handleSystemChange(); run(c, clocks, to: utc("2026-11-05T06:00"))
+        for _ in 0..<95 { step(c, clocks, 1) }
+        XCTAssertEqual(level(screens), 0.8, accuracy: 0.01); XCTAssertEqual(screens.brightness(of: 2) ?? -1, 0.4, accuracy: 0.01)
+        run(c, clocks, to: utc("2026-11-05T08:00")); screens.screens = both; c.handleSystemChange()
+        for _ in 0..<95 { step(c, clocks, 1) }
+        XCTAssertEqual(level(screens), 0.8, accuracy: 0.01); XCTAssertEqual(screens.brightness(of: 2) ?? -1, 0.8, accuracy: 0.01); XCTAssertNil(c.ranges.evenings)
+    }
+
+    /// The person lowers the light during the second rule: it stays where they put it.
+    func testALightLoweredDuringTheSecondRuleStays() throws {
+        let clocks = Clocks(evening), screens = FakeBrightness(), c = try controller(clocks, screens: screens)
+        try c.saveRanges([write(BlockProgramRange(weekdays: Set(1...7), startMinute: start, endMinute: 0, lock: .free), ramp()),
+                          write(BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: end, lock: .free), nil)])
+        run(c, clocks, to: utc("2026-11-05T02:00")); screens.userSets(0.15); run(c, clocks, to: utc("2026-11-05T06:00"))
+        for _ in 0..<95 { step(c, clocks, 1) }
+        XCTAssertEqual(level(screens), 0.15); XCTAssertNil(c.ranges.evenings)
+    }
+
     /// The Mac sleeps through the end. At noon the colours are the day's and the light comes back; in the evening it is left alone.
     func testAMacOpenedAfterTheEnd() throws {
         for (seconds, back) in [(5 * 3_600.0, 0.8), (13 * 3_600.0, 0.4)] {

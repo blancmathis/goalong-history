@@ -10,17 +10,18 @@ on:
 permissions:
   contents: read
 
-# The same Xcode as the owner's Mac.
-env:
-  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-
 concurrency:
   group: portage-tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # xcode-27 = the owner's Xcode; macos-26 starts sooner. A machine not obtained in 15 minutes does not stop the other.
   tests:
-    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-26, xcode-27]
+    runs-on: ${{ matrix.image }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -49,7 +50,7 @@ jobs:
           exit "$STATUS"
 
   gallery:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

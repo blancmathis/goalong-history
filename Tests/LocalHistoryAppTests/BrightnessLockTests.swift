@@ -9,7 +9,8 @@ import XCTest
 final class FakeBrightness: DisplayBrightnessDriving, @unchecked Sendable {
     private let lock = NSLock()
     private var levels: [UInt32: Double]
-    private let screens: [BrightnessDisplay]
+    /// Changed by a test = a screen plugged or unplugged.
+    var screens: [BrightnessDisplay]
     let available: Bool
     private(set) var sets = 0
     init(screens: [BrightnessDisplay] = [BrightnessDisplay(id: 1, builtIn: true, controllable: true)], level: Double = 0.8, available: Bool = true) {

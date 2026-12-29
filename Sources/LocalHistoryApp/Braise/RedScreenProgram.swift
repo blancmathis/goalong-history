@@ -81,7 +81,7 @@ struct RedScreenProgram: Codable, Equatable {
         let durations = Dictionary(program.ranges.map { ($0.id, $0.durationMinutes) }, uniquingKeysWith: { a, _ in a })
         let gradual = (ramps ?? [:]).filter { known.contains($0.key) }
         ramps = gradual.isEmpty ? nil : Dictionary(uniqueKeysWithValues: gradual.map { ($0.key, $0.value.fitted(durations[$0.key] ?? 0)) })
-        let kept = (evenings ?? [:]).filter { known.contains($0.key) && $0.value.red.isFinite && $0.value.light?.isFinite != false && $0.value.brightness?.isFinite != false }
+        let kept = (evenings ?? [:]).filter { known.contains($0.key) && $0.value.red.isFinite && $0.value.light?.isFinite != false && $0.value.screens?.values.allSatisfy(\.isFinite) != false && $0.value.brightness?.isFinite != false }
         evenings = kept.isEmpty ? nil : kept
     }
 

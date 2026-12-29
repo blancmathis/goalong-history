@@ -143,6 +143,8 @@ struct ScreenRamp: Codable, Equatable {
         var until: Date
         /// The screen's real level when the light began to go down.
         var light: Double?
+        /// The level of each screen at that time, by display number: each one goes back to its own.
+        var screens: [String: Double]?
         /// The final levels.
         var red: Double
         var brightness: Double?
