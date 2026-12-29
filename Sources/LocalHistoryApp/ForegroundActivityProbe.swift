@@ -133,7 +133,7 @@ final class ForegroundActivityProbe {
         guard let id = identifier?.lowercased() else { return false }
         return ["us.zoom.xos", "com.microsoft.teams", "com.microsoft.teams2",
                 "com.apple.facetime", "com.cisco.webexmeetingsapp", "com.webex.meetingmanager",
-                "com.hnc.discord", "com.skype.skype"].contains(id)
+                "com.hnc.discord", "com.skype.skype", "com.tinyspeck.slackmacgap"].contains(id)
     }
 
     private static func hasVisibleWindow(pid: pid_t) -> Bool {

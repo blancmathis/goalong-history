@@ -9,16 +9,17 @@ extension GalleryCatalog {
     static var journalEntries: [GalleryEntry] {
         func journal(_ id: String, section: DashboardSection = .history, widths: [Int] = [1_240], windows: [GallerySize] = [], themes: [GalleryTheme] = GalleryTheme.standard,
                      fixture: GalleryFixtureHome.Kind = .classified, day offset: Int = 0, period: Int = 1, hook: JournalDayPage.Gallery? = nil, trends: JournalTrendsPage.Gallery? = nil,
+                     extras: JournalDayExtras.Gallery? = nil,
                      paused: Bool = false, manuallyPaused: Bool = false, environment: ((inout GalleryEnvironment) -> Void)? = nil,
                      note: String? = nil, prepare: (@MainActor () throws -> Void)? = nil) -> [GalleryEntry] {
             // A whole page has one image per id: its width is in the id, except 1 240.
             let full = widths.map { (id: $0 == 1_240 ? id : "\(id)-\($0)", sizes: [GallerySize.full(CGFloat($0))]) }
             return (full + (windows.isEmpty ? [] : [(id: id, sizes: windows)])).map { one in dashboard(one.id, section: section, sizes: one.sizes, themes: themes, environment: environment, paused: paused, manuallyPaused: manuallyPaused,
-                      fixture: fixture, period: period, note: note, reached: { JournalDayModel.inFlight == 0 && JournalTrendsModel.inFlight == 0 }, prepare: { ctx in
+                      fixture: fixture, period: period, note: note, reached: { JournalDayModel.inFlight == 0 && JournalTrendsModel.inFlight == 0 && JournalDayExtrasModel.inFlight == 0 }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
-                JournalDayPage.gallery = hook; JournalTrendsPage.gallery = trends
-                ctx.cleanups.append { JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; GoalongNewInterface.currentOverride = nil }
+                JournalDayPage.gallery = hook; JournalTrendsPage.gallery = trends; JournalDayExtras.gallery = extras
+                ctx.cleanups.append { JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; JournalDayExtras.gallery = nil; GoalongNewInterface.currentOverride = nil }
                 try prepare?()
             }, configure: { model, _ in
                 if offset != 0 { model.selectDay(GalleryClock.at(0, 0, dayOffset: offset)) }
@@ -48,6 +49,15 @@ extension GalleryCatalog {
             journal("journal/suspendu", widths: [], windows: [.window], paused: true),
             journal("journal/chargement", widths: [900, 1_240], hook: .init(loading: true)),
             journal("journal/erreur", hook: .init(error: "Cette journée n’a pas pu être lue.")),
+            journal("journal/micro-camera", widths: [900, 1_240], day: -1, extras: .init(calls: true), note: "Une app avec la caméra, une app seule, une caméra sans app.",
+                    prepare: { try full(); try GalleryJournalFixtures.writeCalls() }),
+            journal("journal/micro-camera-long", widths: [900, 1_240], day: -1, extras: .init(calls: true), note: "Quatorze moments : huit, puis « Voir les 6 autres moments ».",
+                    prepare: { try full(); try GalleryJournalFixtures.writeManyCalls() }),
+            journal("journal/micro-camera-vide", widths: [900, 1_240], day: -1, extras: .init(calls: true), note: "Aucune mesure gardée : jamais un zéro.", prepare: full),
+            journal("journal/micro-camera-pause", extras: .init(calls: true), manuallyPaused: true),
+            journal("journal/sans-geste", widths: [900, 1_240], day: -1, extras: .init(quiet: true), prepare: { try GalleryJournalFixtures.writeFullDay(.reading) }),
+            journal("journal/sans-geste-aucun", day: -1, extras: .init(quiet: true), prepare: full),
+            journal("journal/sans-geste-avant", day: -1, extras: .init(quiet: true), note: "Un jour d’avant cette mesure.", prepare: { try GalleryJournalFixtures.writeFullDay(.none) }),
             journal("journal/jour-incomplet", day: -1, prepare: { try full(); try GalleryHomeFixtures.damageDay(offset: 1) }),
         ].joined()) + trendEntries(journal: { id, widths, themes, fixture, hook, paused, manual, note, prepare in
             journal(id, section: .overview, widths: widths, themes: themes, fixture: fixture, trends: hook, paused: paused, manuallyPaused: manual, note: note, prepare: prepare)
@@ -94,22 +104,38 @@ extension GalleryCatalog {
         }
     }
 
-    static func writeFullDay() throws {
+    /// A Zoom call with its camera, a browser alone, then a camera nobody claimed.
+    static func writeCalls() throws {
+        try call(9, 30, 42, "Zoom", "us.zoom.xos"); try call(9, 32, 30, nil, nil, camera: true)
+        try call(13, 30, 6, "Safari", "com.apple.Safari"); try call(15, 0, 2, nil, nil, camera: true)
+    }
+    static func writeManyCalls() throws {
+        for index in 0..<14 { try call(9 + index / 2, index % 2 * 30, 4 + Double(index), index % 3 == 0 ? "Slack" : "Zoom", index % 3 == 0 ? "com.tinyspeck.slackmacgap" : "us.zoom.xos") }
+    }
+    private static func call(_ hour: Int, _ minute: Int, _ minutes: Double, _ app: String?, _ bundle: String?, camera: Bool = false) throws {
+        let start = GalleryClock.at(hour, minute, dayOffset: -1)
+        try GoalongCallStore.save(.init(start: start, end: start.addingTimeInterval(minutes * 60), bundleIdentifier: bundle, application: app,
+                                        microphone: !camera, camera: camera), root: AppPaths.applicationSupportDirectory)
+    }
+
+    /// What the rows say of the gestures: always recent, minutes of reading, or nothing (a day from before the measure).
+    enum Gestures { case recent, reading, none }
+    static func writeFullDay(_ gestures: Gestures = .recent) throws {
         let day = GalleryClock.at(0, 0, dayOffset: -1)
         var events: [HistoryEvent] = [], now = GalleryClock.at(8, 10, dayOffset: -1)
-        func event(_ kind: EventKind, _ window: Window? = nil, _ reason: SuppressionReason? = nil) {
+        func event(_ kind: EventKind, _ window: Window? = nil, _ reason: SuppressionReason? = nil, idle: TimeInterval = 4) {
             events.append(HistoryEvent(id: "galerie-j-\(events.count)", sessionID: "galerie", timestamp: now, kind: kind,
                 app: window.map { AppSnapshot(name: $0.app, bundleIdentifier: $0.bundle, processIdentifier: 400) },
                 window: window.map { WindowSnapshot(title: $0.title, role: "AXWindow", subrole: "AXStandardWindow") },
                 url: window?.host.map { URLSnapshot(value: "https://\($0)/", host: $0, redactionApplied: false) },
                 suppressionReason: reason,
-                metadata: window == nil ? nil : ForegroundUsageObservation(observedAt: now, idleSeconds: 4, isForegroundVisible: true).metadata(at: now)))
+                metadata: window == nil || gestures == .none ? nil : ForegroundUsageObservation(observedAt: now, idleSeconds: idle, isForegroundVisible: true).metadata(at: now)))
         }
         for step in steps {
             switch step {
             case let .window(window, minutes):
                 event(.applicationActivated, window)
-                for _ in 0..<Int(minutes * 2) { now += 30; event(.heartbeat, window) }
+                for index in 0..<Int(minutes * 2) { now += 30; event(.heartbeat, window, idle: gestures == .reading ? Double((index + 1) % 8 * 30 + 4) : 4) }
             case let .away(minutes): event(.sessionLocked); now += minutes * 60
             case let .hidden(minutes):
                 for _ in 0..<Int(minutes) { event(.heartbeat, nil, .privateBrowserWindow); now += 60 }

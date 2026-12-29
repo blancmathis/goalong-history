@@ -17,6 +17,7 @@ Les tests utilisent des répertoires temporaires ; les titres d’agenda restent
 | `GoalongSystemSourcesReader` | même fichier | actor ; read(day:callsEnabled:calendarEnabled:screenTimeEnabled:) |
 | `GoalongSystemSourcesDay`, `GoalongOtherDevicesLane`, `GoalongHealthLane` | même fichier | valeur du jour ; statuts et données de chaque lane, note et noteStatus |
 | `GoalongSystemSourcesModel` | même fichier | ObservableObject MainActor ; value, loading, error, calendarEnabled, callPresenceEnabled, calendarPermission, remindersPermission ; refresh(day:), setCalendarEnabled, requestCalendarPermissions, setNote, deleteNote |
+| `JournalCalls`, `JournalDayExtrasModel` | `Sources/LocalHistoryApp/JournalDayExtrasModel.swift` | Journal › Jour : moments « Micro ou caméra » du même `lane(…)`, lecture seule ; une absence de mesure est dite, jamais un zéro |
 | `GoalongSystemRecapSelection` | `Sources/LocalHistoryApp/GoalongSystemRecapSections.swift` | cinq choix indépendants, tous désactivés par défaut ; `GoalongAnalysisSelection.systemSources` optionnel pour migrer les choix existants |
 
 `GoalongCapability.calendar` est le consentement Goalong, séparé des deux autorisations macOS.

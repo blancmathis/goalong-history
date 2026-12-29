@@ -289,7 +289,13 @@ struct JournalDayPage: View {
                     JournalNotice(title: "Ta journée ne s’affiche pas", text: text, action: "Réessayer") { forceNext = true; refresh() }
                 case .loading: JournalSkeleton(isNarrow: layout.isNarrow)
                 case .empty: if isToday { emptyToday } else { JournalMessage(title: "Aucune activité ce jour-là.", text: nil) }
-                case .day: if let shown { dayCard(shown, layout) }
+                case .day:
+                    if let shown {
+                        dayCard(shown, layout)
+                        JournalDayExtras(day: shown, isToday: isToday, now: now, isStoppedNow: ongoing != nil,
+                                         localEnabled: consents.isEnabled(.localComputerHistory), columns: JournalColumns(isNarrow: layout.isNarrow))
+                            .id(shown.date)
+                    }
                 }
                 if state != .suspended, state != .loading {
                     CheckinDayCard(day: HabitDay(date), center: .current, routines: .current)

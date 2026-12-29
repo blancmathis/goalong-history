@@ -37,6 +37,10 @@ final class ForegroundActivityProbeTests: XCTestCase {
         XCTAssertEqual(ForegroundActivityProbe.resolve(isBrowser: false, isCallApplication: true,
             control: .unknown, holdsDisplayAssertion: true), .call)
     }
+    func testSlackIsACallApplicationAndItsNeighboursAreNot() {
+        for id in ["com.tinyspeck.slackmacgap", "com.tinyspeck.Slackmacgap", "us.zoom.xos"] { XCTAssertTrue(ForegroundActivityProbe.isCallApplication(id)) }
+        for id in ["com.tinyspeck.slackmacgap.helper", "com.apple.mail", nil] { XCTAssertFalse(ForegroundActivityProbe.isCallApplication(id)) }
+    }
     func testMutedCallAndSilentVideoDoNotRequireAudioOrKeyboard() {
         XCTAssertEqual(ForegroundActivityProbe.resolve(isBrowser: true, isCallApplication: false,
             control: .call, holdsDisplayAssertion: false), .call)

@@ -101,6 +101,33 @@ public struct ForegroundUsageObservation: Equatable, Sendable {
         return active
     }
 
+    /// After this long without a gesture, counted time is also said apart (« Temps sans geste »).
+    public static let quietAfter: TimeInterval = 60
+
+    /// The part of `activeDuration` spent more than `quietAfter` after the last gesture, without a recognised video or
+    /// call. It only describes counted time: it never adds to it, removes from it or changes its limit.
+    /// nil: no such time, or a row from before the last gesture was recorded.
+    public static func quietInterval(after event: HistoryEvent, until end: Date,
+                                     nextEvent: HistoryEvent? = nil, isTail: Bool = false) -> DateInterval? {
+        guard usesPresencePolicy(event), ForegroundActivityEvidence.evidence(in: event) == nil,
+              let idle = recordedIdleSeconds(event) else { return nil }
+        let active = activeDuration(after: event, until: end, nextEvent: nextEvent, isTail: isTail)
+        guard active > 0 else { return nil }
+        let start = event.timestamp.addingTimeInterval(max(0, quietAfter - idle))
+        var stop = event.timestamp.addingTimeInterval(active)
+        // The next observation knows a gesture made since this one: the quiet time ended there.
+        if let nextEvent, let since = recordedIdleSeconds(nextEvent) {
+            let gesture = nextEvent.timestamp.addingTimeInterval(-since)
+            if gesture > event.timestamp { stop = min(stop, gesture) }
+        }
+        return stop > start ? DateInterval(start: start, end: stop) : nil
+    }
+
+    private static func recordedIdleSeconds(_ event: HistoryEvent) -> TimeInterval? {
+        guard let raw = event.metadata?["idle_seconds"], let idle = Double(raw), idle.isFinite, idle >= 0 else { return nil }
+        return idle
+    }
+
     /// Shared by app totals, websites and local analytics. Modern observations
     /// never extrapolate a final sample or bridge missing/failed observations.
     public static func activeDuration(after event: HistoryEvent, until end: Date,

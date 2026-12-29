@@ -3302,3 +3302,17 @@ tours/   # T-portage H1 : nouveaux écrans, « Sur plusieurs jours »
 habitudes/nouvelle   # T-portage H1 : lien « + Une chose à refaire tous les quelques jours »
 habitudes/vide   # T-portage H1 : même lien
 routines/vide   # T-portage H1 : même lien
+journal/jour   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/fenetre   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/bloc-ouvert   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/compte-pour   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/a-verifier   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/calendrier   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/recherche   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/a-classer   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/permission-retiree   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/disque-plein   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/ecriture-refusee   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/en-pause   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/micro-camera   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/sans-geste   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
