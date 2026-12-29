@@ -5,7 +5,8 @@ import LocalHistoryCore
 /// Something with an hour of its own: a routine, or questions. Goalong says it once, in a small banner.
 struct MomentNotice: Equatable {
     /// `closing`: the hours of a rule of Blocage begin at `minute` of the day, said `warn` minutes before.
-    enum What: Equatable { case routine(UUID), questions(CheckinKind), set(UUID), closing(minute: Int, warn: Int) }
+    /// `less`: a maximum of Objectifs is over.
+    enum What: Equatable { case routine(UUID), questions(CheckinKind), set(UUID), closing(minute: Int, warn: Int), less(UUID) }
     let what: What
     /// The day it is for: with its name, one moment, whatever the clock does.
     let day: HabitDay
@@ -23,13 +24,15 @@ struct MomentNotice: Equatable {
         case .questions(let kind): return kind.rawValue
         case .set(let id): return id.uuidString
         case .closing(let minute, let warn): return "closing-\(minute)-\(warn)"
+        case .less(let id): return "less-\(id.uuidString)"
         }
     }
     static func key(_ id: String, _ day: HabitDay, session: UUID? = nil) -> String { "\(id)\(session.map { "#\($0.uuidString)" } ?? "")|\(day.key)" }
     var id: String { Self.id(what) }
     var key: String { Self.key(id, day, session: session) }
     var isRoutine: Bool { if case .routine = what { return true }; return false }
-    var isClosing: Bool { if case .closing = what { return true }; return false }
+    /// Only « OK », said first, never in place of another one: before a block, or a maximum that is over.
+    var isClosing: Bool { switch what { case .closing, .less: return true; case .routine, .questions, .set: return false } }
     /// Never later than one hour after its moment.
     var end: Date { until ?? due.addingTimeInterval(MomentNoticeRules.life) }
 }

@@ -11,6 +11,7 @@ struct GoalsPage: View {
     @ObservedObject private var runtimeStore: DashboardRuntimeState
     @ObservedObject private var center: GoalsCenter
     @ObservedObject private var habits: HabitsCenter
+    @ObservedObject private var less: LessCenter
     @StateObject private var limits = GoalsLimits()
     @State private var adding = false
     @State private var why = false
@@ -34,6 +35,7 @@ struct GoalsPage: View {
         let center = GoalsCenter.current
         _center = ObservedObject(wrappedValue: center)
         _habits = ObservedObject(wrappedValue: HabitsCenter.current)
+        _less = ObservedObject(wrappedValue: LessCenter.current)
         #if DEBUG
         _adding = State(initialValue: Self.gallerySentence != nil)
         if let opens = Self.galleryOpens { center.opened = opens(center) }
@@ -51,7 +53,8 @@ struct GoalsPage: View {
                     if let goal = opened {
                         GoalDetail(goal: goal, center: center, habits: habits, narrow: narrow, addsChild: addingUnder == goal.id,
                                    onSheet: { sheet = $0 }, onClassify: { model.openSettingsPane(.work) },
-                                   onChild: { addingUnder = $0; center.open($0) }).id(goal.id)
+                                   onChild: { addingUnder = $0; center.open($0) },
+                                   onRound: { GoalsLinks.showRound($0) { model.selectSection($0) } }).id(goal.id)
                     } else { list(narrow: narrow) }
                 }
                 .frame(maxWidth: 1_024)
@@ -64,18 +67,20 @@ struct GoalsPage: View {
         .background(HomeTheme.canvas)
         .overlay(alignment: .bottom) { PageUndoBar(undo: $center.undo) }
         .sheet(item: $sheet) { value in
-            GoalSheetView(sheet: value, center: center) { sheet = nil }.goalongControls()
+            GoalSheetView(sheet: value, center: center, onBlocage: { model.selectSection(.blocking) }) { sheet = nil }.goalongControls()
         }
-        .onAppearWhenShown { center.refresh(); limits.refresh(); habits.refresh() }
-        .onReceiveWhileShown(timer) { _ in if runtimeStore.dashboardIsVisible { center.refresh(); limits.refresh() } }
-        .onChange(of: runtimeStore.dashboardIsVisible) { if $0 { center.refresh(); limits.refresh() } }
+        .onAppearWhenShown { refresh(); habits.refresh() }
+        .onReceiveWhileShown(timer) { _ in if runtimeStore.dashboardIsVisible { refresh() } }
+        .onChange(of: runtimeStore.dashboardIsVisible) { if $0 { refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
-            if navigationStore.selectedSection == .goals { center.refresh(); limits.refresh() }
+            if navigationStore.selectedSection == .goals { refresh() }
         }
         .onChange(of: center.opened) { if $0 != addingUnder { addingUnder = nil } }
         .onDisappear { sheet = nil }
         .accessibilityIdentifier("goals-page")
     }
+
+    private func refresh() { center.refresh(); limits.refresh(); less.refresh(); RoundsCenter.current.refresh() }
 
     // MARK: The list
 
@@ -86,10 +91,10 @@ struct GoalsPage: View {
         if !center.isReadOnly {
             if let first = rules.first { otto(first, rules, narrow: narrow) }
             if adding || tops.isEmpty {
-                GoalAdd(center: center, takesFocus: !tops.isEmpty, sentence: startSentence) { adding = false }
+                GoalAdd(center: center, takesFocus: !tops.isEmpty, sentence: startSentence, onLess: less.isReadOnly ? nil : { sheet = .less($0) }) { adding = false }
                     .padding(.horizontal, 24).padding(.vertical, 20).homeCard(shadow: true)
             }
-            if tops.isEmpty, limits.values.isEmpty, rules.drawer(.paused).isEmpty, rules.drawer(.finished).isEmpty {
+            if tops.isEmpty, limits.values.isEmpty, less.book.limits.isEmpty, rules.drawer(.paused).isEmpty, rules.drawer(.finished).isEmpty {
                 Text("Tes objectifs s’affichent ici. Écris le premier ci-dessus, avec tes mots.")
                     .homeText(13, HomeTheme.soft).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 24).padding(.vertical, 22).homeCard().accessibilityIdentifier("goals-empty")
@@ -100,9 +105,11 @@ struct GoalsPage: View {
                 ForEach(tops.filter { $0.side == side }) { goal in card(goal, rules, narrow: narrow) }
             }
         }
-        if !limits.values.isEmpty {
+        if let notice = less.notice { PageNotice(text: notice) }
+        if !limits.values.isEmpty || !less.book.limits.isEmpty || !less.isReadOnly {
             head("Réduire", HomeTheme.rest)
-            GoalLimitsCard(values: limits.values, narrow: narrow) { model.selectSection(.blocking) }
+            GoalLimitsCard(values: limits.values, less: less.book.limits.map { ($0, less.day($0)) }, narrow: narrow, onOpen: { model.selectSection(.blocking) },
+                           onLess: { sheet = .less(LessDraft(limitID: $0)) }, onNew: less.isReadOnly ? nil : { sheet = .less(LessDraft()) })
         }
         if !center.isReadOnly { drawers(rules) }
     }
@@ -260,6 +267,13 @@ struct GoalFinishedRow: View {
 
 /// The lists of Blocage with a time a day. Read only: the limit itself is changed in Blocage.
 @MainActor final class GoalsLimits: ObservableObject {
+    /// Nil: Blocage is off.
+    static var live: BlockingController? {
+        #if DEBUG
+        if let gallery = HomeModel.gallery { return gallery.blocking }
+        #endif
+        return BlockingRuntime.shared.controller
+    }
     @Published private(set) var values: [HomeLimit] = []
     private var controller: BlockingController?
     private var subscription: AnyCancellable?, change: AnyCancellable?
@@ -282,10 +296,15 @@ struct GoalFinishedRow: View {
     }
 }
 
+/// What the person wants less of: the times of Blocage, then those that only speak.
 struct GoalLimitsCard: View {
     let values: [HomeLimit]
+    let less: [(limit: LessLimit, day: LessRules.Day)]
     let narrow: Bool
     let onOpen: () -> Void
+    let onLess: (UUID) -> Void
+    /// Nil: nothing can be written.
+    let onNew: (() -> Void)?
 
     /// « Encore 34 min », « 5 min de trop ».
     static func rest(_ value: HomeLimit) -> String {
@@ -306,13 +325,20 @@ struct GoalLimitsCard: View {
                         HomeBar(fraction: value.fraction, color: value.isOver ? HomeTheme.muted : HomeTheme.rest, height: 6).frame(width: 84)
                         HabitFigure(got: value.usedText, of: value.limitText).frame(width: 112, alignment: .trailing)
                         Text(Self.rest(value)).homeText(13, HomeTheme.muted).lineLimit(1).frame(width: narrow ? 110 : 136, alignment: .leading)
-                        if !narrow { Color.clear.frame(width: 106, height: 1) }
+                        if !narrow { LessKind(blocks: true) }
                     }
                     .monospacedDigit().padding(.trailing, narrow ? 0 : 28).frame(height: 44)
                 }
                 .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-                .accessibilityLabel(value.list.name).accessibilityValue("\(value.usedText) sur \(value.limitText) aujourd’hui, \(Self.rest(value))")
+                .accessibilityLabel(value.list.name).accessibilityValue("\(value.usedText) sur \(value.limitText) aujourd’hui, \(Self.rest(value)), bloqué ensuite")
                 .accessibilityHint("Ouvre Blocage")
+            }
+            ForEach(less, id: \.limit.id) { value in LessRow(limit: value.limit, day: value.day, narrow: narrow) { onLess(value.limit.id) } }
+            if let onNew {
+                Button(action: onNew) {
+                    Text("+ Moins de… une app ou un site, avec un maximum par jour").homeText(13, HomeTheme.faint).lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading).frame(height: 40)
+                }.buttonStyle(HomeRowButtonStyle(radius: 6, spread: 12)).accessibilityLabel("Moins de : ajouter un maximum par jour").accessibilityIdentifier("less-new")
             }
         }
         .padding(.horizontal, 24).padding(.vertical, 20)

@@ -89,6 +89,7 @@ enum MomentNoticeAnswer { case start, later, gone }
             guard let plan = ConcentrationRuntime.shared.controller?.plan, plan.day == day.key else { return nil }
             return plan.agenda?.slots.filter { $0.state != .skipped && $0.state != .unscheduled }.map(\.endMinute).max()
         } + ClosingNotices.all(BlockingRuntime.shared.controller?.lists ?? [], at: now, calendar: calendar)
+            + LessCenter.current.notices(at: now, calendar: calendar)
     }
     /// A focus session, the screen of a block, or something that already takes the window.
     static func somethingElse() -> Bool {

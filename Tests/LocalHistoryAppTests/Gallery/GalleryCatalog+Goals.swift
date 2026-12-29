@@ -11,11 +11,13 @@ extension GalleryCatalog {
             let habits = try GalleryHabits.center(state == .empty ? .empty : .full)
             HabitsCenter.gallery = habits
             GoalsCenter.gallery = try GalleryGoals.center(state, habits: habits)
+            LessCenter.gallery = try GalleryLess.center(.none)
+            RoundsCenter.gallery = try GalleryRounds.center(.none)
             if limits { HomeModel.gallery = try GalleryHomeFixtures.make(.full) }
             ctx.defaults.set(true, forKey: GoalongNewInterface.key)
             GoalongNewInterface.currentOverride = true
             ctx.cleanups.append {
-                HabitsCenter.gallery = nil; GoalsCenter.gallery = nil; HomeModel.gallery = nil; GoalongNewInterface.currentOverride = nil
+                HabitsCenter.gallery = nil; GoalsCenter.gallery = nil; LessCenter.gallery = nil; RoundsCenter.gallery = nil; HomeModel.gallery = nil; GoalongNewInterface.currentOverride = nil
                 GoalsPage.gallerySentence = nil; GoalsPage.galleryOpens = nil; HomePage.galleryPeriod = nil
             }
         }
@@ -61,7 +63,7 @@ extension GalleryCatalog {
             page("objectifs/sans-mesure", .full, goal: "Garder du temps"),
             sheet("objectifs/deplacer", width: 440, of: "Lancer la plateforme") { .move($0) },
             sheet("objectifs/modifier", width: 480, of: "Lancer la plateforme") { .edit($0) },
-        ]
+        ] + lessEntries
     }
 }
 
