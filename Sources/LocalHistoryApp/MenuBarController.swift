@@ -713,7 +713,7 @@
                 confirmDestructiveAction(
                     title: "Effacer l’historique \(label) ?",
                     message:
-                        "Les événements détaillés correspondants seront supprimés de ce Mac, ainsi que leurs analyses et mémoires, et les appels et l’activité de développement des jours concernés (journée entière). Les notes du jour sont conservées. Les sceaux cryptographiques sont conservés ; les périodes effacées apparaîtront comme privées."
+                        "Les événements détaillés correspondants seront supprimés de ce Mac, ainsi que leurs analyses et mémoires, et les appels et l’activité de développement des jours concernés (journée entière). Un texte vu pendant la période part aussi des autres moments du même jour où il apparaît. Les notes du jour sont conservées. Les sceaux cryptographiques sont conservés ; les périodes effacées apparaîtront comme privées."
                         + Self.commitmentWarning(since: cutoff)
                 )
             else { return }

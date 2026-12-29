@@ -532,7 +532,7 @@
                         Text("Supprimer l’activité locale et les souvenirs dérivés")
                             .font(.system(size: 14, weight: .semibold))
                         Text(
-                            "Supprimer l’activité retire aussi son contexte, ses analyses et ses vues dérivées, ainsi que les appels et l’activité de développement des jours concernés (journée entière). La note du jour n’est effacée qu’avec toute l’activité. L’index des conversations IA, le Temps d’écran, les engagements et les reçus sont conservés."
+                            "Supprimer l’activité retire aussi son contexte, ses analyses et ses vues dérivées, ainsi que les appels et l’activité de développement des jours concernés (journée entière). Un texte vu pendant la période part aussi des autres moments du même jour où il apparaît. La note du jour n’est effacée qu’avec toute l’activité. L’index des conversations IA, le Temps d’écran, les engagements et les reçus sont conservés."
                         )
                         .font(.system(size: 12))
                         .foregroundStyle(LHTheme.secondaryText)
@@ -702,7 +702,7 @@
 
         var message: String {
             (self == .all ? "Les verdicts et corrections du classement du travail sont aussi effacés. " : "")
-                + "Les événements détaillés de la période, leur contexte et toutes les analyses qui en dérivent seront définitivement supprimés de ce Mac, ainsi que les appels et l’activité de développement des jours concernés (journée entière). La note du jour n’est effacée qu’avec toute l’activité. L’index des conversations IA, le Temps d’écran, les sceaux cryptographiques et les reçus sont conservés."
+                + "Les événements détaillés de la période, leur contexte et toutes les analyses qui en dérivent seront définitivement supprimés de ce Mac, ainsi que les appels et l’activité de développement des jours concernés (journée entière). Un texte vu pendant la période part aussi des autres moments du même jour où il apparaît. La note du jour n’est effacée qu’avec toute l’activité. L’index des conversations IA, le Temps d’écran, les sceaux cryptographiques et les reçus sont conservés."
         }
     }
 #endif

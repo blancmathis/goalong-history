@@ -1100,10 +1100,17 @@ import AppleScreenTime
             case .endEverything:
                 // The observer of the pause applies the consents again, then asks again for the pause made by hand.
                 do { try GoalongGlobalPause.setPaused(false) }
-                catch { Diagnostics.write("The end of the pause could not be applied: \(error.localizedDescription)") }
+                catch {
+                    Diagnostics.write("The end of the pause could not be applied: \(error.localizedDescription)")
+                    // A full disk, for example: asked again, or nothing would record until the Mac wakes.
+                    next = now.addingTimeInterval(60)
+                }
             case .moveEverything(let end):
                 do { try GoalongGlobalPause.setPaused(true, endsAt: end, now: now) }
-                catch { Diagnostics.write("The end of the pause could not follow the clock: \(error.localizedDescription)") }
+                catch {
+                    Diagnostics.write("The end of the pause could not follow the clock: \(error.localizedDescription)")
+                    next = now.addingTimeInterval(60)
+                }
             case .endByHand:
                 resumeManualPause(message: "Recording resumed: the pause reached its end")
                 configureCallPresence()
