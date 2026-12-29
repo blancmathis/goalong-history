@@ -98,8 +98,8 @@ import XCTest
         XCTAssertEqual(value.bars.map(\.parts.health), [2_400, 0])
         XCTAssertEqual(value.parts.work, without.parts.work); XCTAssertEqual(value.parts.total, without.parts.total)
         XCTAssertEqual(without.parts.health, 0)
-        XCTAssertTrue(HomeTimeCard.spoken(value.bars[0]).contains("Santé"))
-        XCTAssertFalse(HomeTimeCard.spoken(value.bars[1]).contains("Santé"))
+        XCTAssertTrue(HomeChart.spoken(value.bars[0]).contains("Santé"))
+        XCTAssertFalse(HomeChart.spoken(value.bars[1]).contains("Santé"))
     }
 
     func testAWorkoutFillsTheHoursItWentThrough() {
