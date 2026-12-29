@@ -58,6 +58,9 @@ struct LessSheet: View {
     @State private var blocks = false
     @State private var apps: [BlockAppRule] = []
     @State private var problem: String?
+    /// The apps of this Mac are read once; a name written before that is looked for right after.
+    @State private var appsAreRead = false
+    @State private var choosesLater = false
     @State private var stage = Stage.form
     /// The time a day in Blocage before its window opened.
     @State private var before: Int?
@@ -147,6 +150,8 @@ struct LessSheet: View {
         .taskWhenShown(id: draft.id) {
             less.refresh(always: true)
             if limit == nil, apps.isEmpty { apps = await BlockingController.installedApps() }
+            appsAreRead = true
+            if choosesLater { choosesLater = false; choose() }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("less-sheet")
     }
@@ -191,6 +196,7 @@ struct LessSheet: View {
     /// Reads the field. False: the reason is under it.
     @discardableResult private func choose() -> Bool {
         if thing != nil { return true }
+        guard appsAreRead else { choosesLater = !typed.isEmpty; return false }
         switch LessPhrase.find(typed, apps: apps) {
         case .thing(let found)?: thing = found; problem = nil; return true
         case .page?: problem = "Goalong mesure un site entier, pas une seule page. Écris seulement le site, par exemple youtube.com."

@@ -46,6 +46,7 @@ struct JournalDayExtras: View {
             await model.readCalls(day, isToday: isToday, isStoppedNow: isStoppedNow, localEnabled: localEnabled)
         }
         .onChange(of: day) { new in if quietIsOpen { model.readQuiet(new, now: now) } }
+        .onDisappear { model.leaveQuiet() }
     }
 
     private func openGallery() {

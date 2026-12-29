@@ -35,6 +35,8 @@ struct JournalCalls: Equatable, Sendable {
 
     /// Two uses this close are one moment.
     static let near: TimeInterval = 60
+    /// The two devices of one call never stop at the very same second.
+    static let edge: TimeInterval = 5
 
     init(_ lane: GoalongCallLane, isStoppedNow: Bool, isMeasuredDay: Bool) {
         let uses = lane.intervals.filter { $0.end > $0.start }
@@ -66,9 +68,10 @@ struct JournalCalls: Equatable, Sendable {
         // The camera is known per device, never per application: it joins a moment only when one application had the
         // microphone during all of it. Otherwise it stays a line of its own, without a name.
         for use in ordered where !isKnown(use) {
-            let hosts = result.indices.filter {
+            let hosts = !use.camera ? [] : result.indices.filter {
                 (result[$0].bundleIdentifier != nil || result[$0].application != nil)
-                    && use.start >= result[$0].start.addingTimeInterval(-near) && use.end <= result[$0].end.addingTimeInterval(near)
+                    && use.start >= result[$0].start.addingTimeInterval(-edge) && use.end <= result[$0].end.addingTimeInterval(edge)
+                    && result[$0].parts.contains { $0.start < use.end && use.start < $0.end }
             }
             if hosts.count == 1 { result[hosts[0]].add(use) }
             else { join(use) { $0.bundleIdentifier == nil && $0.application == nil } }
@@ -123,7 +126,7 @@ enum JournalExtrasText {
     }
     static func sentence(_ absence: JournalCalls.Absence) -> String {
         switch absence {
-        case .off: return "Goalong ne note pas quand le micro ou la caméra servent : ce choix est coupé."
+        case .off: return "Goalong ne note pas quand le micro ou la caméra servent : ce choix est coupé. Les usages déjà notés restent cachés."
         case .paused: return "Rien d’enregistré aujourd’hui. L’enregistrement est arrêté : si le micro ou la caméra servent, Goalong ne le voit pas."
         case .notMeasured: return "Goalong n’a pas de mesure pour ce jour : il date d’avant, ou son détail n’est plus gardé."
         case .nothing: return "Aucun usage du micro ou de la caméra n’est enregistré pour ce jour."
@@ -195,6 +198,7 @@ enum JournalExtrasText {
     private var callsRequest = 0
     private var quietToken: GoalongWorkStateModel.LoadToken?
     private var lastQuietRead = Date.distantPast
+    private var quietDay: Date?
 
     func readCalls(_ day: JournalDay, isToday: Bool, isStoppedNow: Bool, localEnabled: Bool,
                    root: URL = AppPaths.applicationSupportDirectory) async {
@@ -210,6 +214,9 @@ enum JournalExtrasText {
 
     /// Once at the opening, then every two minutes at most while today goes on.
     func readQuiet(_ day: JournalDay, now: Date, force: Bool = false, root: URL = AppPaths.applicationSupportDirectory) {
+        // Another day: what was read is not about it.
+        if let quietDay, quietDay != day.date { leaveQuiet(); quiet = nil; lastQuietRead = .distantPast }
+        quietDay = day.date
         guard day.hasDetail else { quiet = .notKept; return }
         guard force || Date().throttleElapsed(since: lastQuietRead) >= 120 else { return }
         lastQuietRead = Date()
@@ -219,24 +226,30 @@ enum JournalExtrasText {
         isReadingQuiet = true
         Self.inFlight += 1
         Task { [weak self] in
-            let found: GoalongQuietTime? = await withCheckedContinuation { continuation in
+            let (found, isPaused): (GoalongQuietTime?, Bool) = await withCheckedContinuation { continuation in
                 GoalongWorkStateModel.readQueue.async {
                     var value: GoalongQuietTime?
                     // Today's journal is being written: a read it interrupts is done again.
                     for _ in 0..<3 where value == nil && !token.isCancelled {
                         value = GoalongQuietTime.read(root: root, day: date, now: now, shouldContinue: { !token.isCancelled })
                     }
-                    continuation.resume(returning: value)
+                    continuation.resume(returning: (value, GoalongGlobalPause.isPaused(in: root)))
                 }
             }
             Self.inFlight -= 1
             guard let self, !token.isCancelled else { return }
             self.isReadingQuiet = false
-            guard !GoalongGlobalPause.isPaused(in: root) else { self.quiet = nil; return }
+            guard !isPaused else { self.quiet = nil; return }
             // A refresh that failed keeps what was read before.
             if found == nil, case .time? = self.quiet { return }
             self.quiet = JournalQuiet(found)
         }
+    }
+
+    /// The page is left: a read in progress stops, and the next opening reads again.
+    func leaveQuiet() {
+        guard isReadingQuiet else { return }
+        quietToken?.cancel(); quietToken = nil; isReadingQuiet = false; lastQuietRead = .distantPast
     }
 }
 #endif

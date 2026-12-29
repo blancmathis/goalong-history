@@ -43,6 +43,10 @@ import XCTest
         XCTAssertEqual(LessPhrase.read("au plus 30 min de TikTok par jour"), LessPhrase(name: "TikTok", minutes: 30))
         XCTAssertEqual(LessPhrase.read("passer moins de 1 h 15 sur YouTube"), LessPhrase(name: "YouTube", minutes: 75))
         XCTAssertEqual(LessPhrase.read("pas plus d’1 h de youtube.com par jour"), LessPhrase(name: "youtube.com", minutes: 60))
+        XCTAssertEqual(LessPhrase.read("moins de 30 min par jour sur TikTok"), LessPhrase(name: "TikTok", minutes: 30))
+        XCTAssertEqual(LessPhrase.read("moins d’une heure de TikTok"), LessPhrase(name: "TikTok", minutes: 60))
+        XCTAssertEqual(LessPhrase.read("pas plus d'une demi-heure par jour sur YouTube"), LessPhrase(name: "YouTube", minutes: 30))
+        XCTAssertEqual(LessPhrase.read("au plus une heure et demie de YouTube"), LessPhrase(name: "YouTube", minutes: 90))
         XCTAssertEqual(LessPhrase.read("45 minutes de Reddit par jour maximum"), LessPhrase(name: "Reddit", minutes: 45))
     }
     func testAGoalStaysAGoal() {

@@ -34,6 +34,8 @@ import XCTest
         XCTAssertEqual(one.map(JournalExtrasText.name), ["Zoom"]); XCTAssertEqual(one.map(JournalExtrasText.device), ["Micro et caméra"])
         let two = calls([use(600, 640), use(600, 640, "Slack"), use(602, 630, nil, camera: true)]).moments
         XCTAssertEqual(Set(two.map(JournalExtrasText.name)), ["Zoom", "Slack", "App inconnue"], "Nobody knows which of the two")
+        let before = calls([use(601, 601.5, nil, camera: true), use(601.8, 602.2)]).moments
+        XCTAssertEqual(before.map(JournalExtrasText.name), ["App inconnue", "Zoom"], "No moment in common: nobody knows"); XCTAssertEqual(before[1].seconds, 24, accuracy: 0.01)
         let alone = calls([use(600, 602, nil, camera: true)]).moments
         XCTAssertEqual(alone.map(JournalExtrasText.device), ["Caméra"]); XCTAssertEqual(alone.map(JournalExtrasText.name), ["App inconnue"])
     }

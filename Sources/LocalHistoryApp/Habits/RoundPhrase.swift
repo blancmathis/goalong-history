@@ -10,14 +10,29 @@ enum RoundPhrase {
         var name: String
     }
 
-    private static let words: [String: Int] = [
+    private static let simple: [String: Int] = [
         "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9, "dix": 10, "onze": 11, "douze": 12, "treize": 13,
         "quatorze": 14, "quinze": 15, "seize": 16, "dix-sept": 17, "dix-huit": 18, "dix-neuf": 19, "vingt": 20, "trente": 30,
         "quarante": 40, "cinquante": 50, "soixante": 60,
     ]
-    private static let rhythm = #"(?<![\p{L}\d])tou(?:te)?s\s+les\s+(?:(\d{1,4}|\p{L}[\p{L}-]*)\s+)?(jours?|semaines?|mois)(?![\p{L}\d])"#
-    private static let oneIn = #"(?<![\p{L}\d])un\s+jour\s+sur\s+(\d{1,4}|\p{L}[\p{L}-]*)(?![\p{L}\d])"#
-    private static let length = #"^(\d{1,4}|\p{L}[\p{L}-]*)(?:\s*(jours?|j|semaines?|mois))?$"#
+    /// And « vingt et un », « trente-deux », « soixante-dix », « quatre-vingt-quinze ».
+    private static let words: [String: Int] = {
+        var words = simple
+        for (ten, value) in simple where value >= 20 {
+            words[ten + "-et-un"] = value + 1; words[ten + "-et-une"] = value + 1
+            for (unit, more) in simple where (2...9).contains(more) { words[ten + "-" + unit] = value + more }
+        }
+        words["soixante-et-onze"] = 71; words["quatre-vingts"] = 80; words["quatre-vingt"] = 80; words["quatre-vingt-un"] = 81; words["quatre-vingt-une"] = 81
+        for (unit, more) in simple where (2...19).contains(more) {
+            words["quatre-vingt-" + unit] = 80 + more
+            if more == 10 || more > 11 { words["soixante-" + unit] = 60 + more }
+        }
+        return words
+    }()
+    private static let count = #"(\d{1,4}|\p{L}[\p{L}-]*(?:\s+et\s+(?:une?|onze)(?!\p{L}))?)"#
+    private static let rhythm = #"(?<![\p{L}\d])tou(?:te)?s\s+les\s+(?:"# + count + #"\s+)?(jours?|semaines?|mois)(?![\p{L}\d])"#
+    private static let oneIn = #"(?<![\p{L}\d])un\s+jour\s+sur\s+"# + count + #"(?![\p{L}\d])"#
+    private static let length = #"^"# + count + #"(?:\s*(jours?|j|semaines?|mois))?$"#
 
     /// Nil without a rhythm, and for « tous les jours » or « toutes les semaines »: those are habits. A number a round
     /// cannot have is given as it is written, so that the sheet can say why.
@@ -42,7 +57,7 @@ enum RoundPhrase {
         return match.groups[0].flatMap(number).map { $0 * (match.groups[1].map(size) ?? 1) }
     }
 
-    private static func number(_ text: String) -> Int? { Int(text) ?? words[text.lowercased()] }
+    private static func number(_ text: String) -> Int? { Int(text) ?? words[text.lowercased().replacingOccurrences(of: #"\s+"#, with: "-", options: .regularExpression)] }
     private static func size(_ unit: String) -> Int {
         switch unit.lowercased().first {
         case "s": return 7

@@ -11,13 +11,17 @@ struct LessPhrase: Equatable {
     private static let start = "^(?:passer |rester |être )?", day = "(?:\\s+(?:par|chaque) jour)?"
     private static let most = "(?:(?:au plus|au maximum|maximum|max) |(?:pas plus|moins) d(?:e |'))"
 
+    /// The times people say in words; the longest first.
+    private static let spoken = [("une heure et demie", "1 h 30"), ("une demi[- ]heure", "30 min"), ("un quart d'heure", "15 min"), ("une heure", "1 h")]
+
     static func read(_ text: String) -> Self? {
-        let clean = text.replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "[\\s\u{a0}\u{202f}]+", with: " ", options: .regularExpression)
+        var clean = text.replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "[\\s\u{a0}\u{202f}]+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: " .!"))
+        for (words, figures) in spoken { clean = clean.replacingOccurrences(of: "\\b" + words + "\\b", with: figures, options: [.regularExpression, .caseInsensitive]) }
         // « au plus 30 min de TikTok par jour »
-        if let found = match(start + most + length + "\\s+(?:de |d'|sur )(.+?)" + day + "$", clean) { return make(found[1], found[0]) }
+        if let found = match(start + most + length + day + "\\s+(?:de |d'|sur )(.+?)" + day + "$", clean) { return make(found[1], found[0]) }
         // « 30 min de TikTok par jour au maximum »
-        if let found = match(start + length + "\\s+(?:de |d'|sur )(.+?)" + day + "\\s+(?:au plus|au maximum|maximum|max)$", clean) { return make(found[1], found[0]) }
+        if let found = match(start + length + day + "\\s+(?:de |d'|sur )(.+?)" + day + "\\s+(?:au plus|au maximum|maximum|max)$", clean) { return make(found[1], found[0]) }
         // « moins de YouTube »
         if let found = match(start + "(?:moins de |moins d'|réduire )(?:temps (?:sur|dans) )?([^\\d\\s].*?)" + day + "$", clean) { return make(found[0], nil) }
         return nil

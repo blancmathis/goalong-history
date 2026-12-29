@@ -27,7 +27,9 @@ import XCTest
             ("sortir tous les douze jours une app", 12, "Sortir une app"), ("Changer les draps toutes les 2 semaines", 14, "Changer les draps"),
             ("TOUTES LES TROIS SEMAINES : appeler", 21, "Appeler"), ("Payer le loyer tous les mois", 30, "Payer le loyer"),
             ("Écrire tous les dix-huit jours.", 18, "Écrire"), ("Courir un jour sur deux", 2, "Courir"), ("tous les 12 jours", 12, ""),
-            ("Trier tous les 120 jours", 120, "Trier"),
+            ("Trier tous les 120 jours", 120, "Trier"), ("Trier tous les vingt et un jours", 21, "Trier"), ("Trier tous les trente-deux jours", 32, "Trier"),
+            ("Trier tous les soixante et onze jours", 71, "Trier"), ("Trier tous les soixante-dix jours", 70, "Trier"), ("Courir un jour sur vingt-et-un", 21, "Courir"),
+            ("Trier tous les quatre-vingt-dix jours", 90, "Trier"), ("Trier et ranger tous les deux jours", 2, "Trier et ranger"),
         ]
         for (text, every, name) in known { XCTAssertEqual(RoundPhrase.read(text), RoundPhrase.Found(every: every, name: name), text) }
     }
