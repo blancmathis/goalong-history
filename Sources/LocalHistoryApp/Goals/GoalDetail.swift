@@ -338,8 +338,9 @@ struct GoalChart: View {
                 Path { $0.addLines(curve) }.stroke(tone, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                 Circle().fill(tone).frame(width: 9, height: 9).overlay(Circle().strokeBorder(HomeTheme.card, lineWidth: 1.5).padding(-1.5)).position(last)
                 ForEach(labels(from: from, end: end, due: plan, width: box.width), id: \.self) { day in
-                    Text(GoalText.day(day, today: today, short: true)).homeText(11, day == today ? .semibold : .regular, day == today ? HomeTheme.ink : HomeTheme.muted)
-                        .lineLimit(1).fixedSize().position(x: min(area.size.width - 24, max(24, x(day))), y: box.maxY + 16)
+                    let words = GoalText.day(day, today: today, short: true), half = max(24, CGFloat(words.count) * 3.2 + 2) // « 28 sept. 2027 » stays inside
+                    Text(words).homeText(11, day == today ? .semibold : .regular, day == today ? HomeTheme.ink : HomeTheme.muted)
+                        .lineLimit(1).fixedSize().position(x: min(area.size.width - half, max(half, x(day))), y: box.maxY + 16)
                 }
             }
         }

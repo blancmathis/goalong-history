@@ -3330,3 +3330,5 @@ accueil/habit-blocking-surfaces-voile-   # T-portage B1 : pauses, sursis, code e
 accueil/habit-blocking-surfaces-couverture-code-saisie   # T-portage B1 : le code se saisit dans « Autres choix »
 bilan-semaine/   # T-portage W1 : nouveaux écrans, bilan de la semaine et programmes du jour dans le Journal
 journal/   # T-portage W1 : ligne « Bilan de la semaine » sous le jour
+journal/   # T-portage : la galerie du Journal a ses propres objectifs vides ; plus de fausse alerte de lecture
+objectifs/fiche   # T-portage : la dernière date de l’axe reste dans le graphique

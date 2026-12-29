@@ -20,6 +20,9 @@ extension GalleryCatalog {
                 GoalongNewInterface.currentOverride = true
                 JournalDayPage.gallery = hook; JournalTrendsPage.gallery = trends; JournalDayExtras.gallery = extras
                 ctx.cleanups.append { HabitsCenter.gallery = nil; GoalsCenter.gallery = nil; JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; JournalDayExtras.gallery = nil; GoalongNewInterface.currentOverride = nil }
+                // Without goals of its own, the page says it could not read files that are not there (HOME is behind the link `/tmp`).
+                let habits = try GalleryHabits.center(.empty)
+                HabitsCenter.gallery = habits; GoalsCenter.gallery = try GalleryGoals.center(.empty, habits: habits)
                 try prepare?()
             }, configure: { model, _ in
                 if offset != 0 { model.selectDay(GalleryClock.at(0, 0, dayOffset: offset)) }
