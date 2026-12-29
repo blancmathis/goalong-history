@@ -32,6 +32,9 @@ extension GalleryCatalog {
                 if let skipped { document.programSkips = [skipped: BlockUntilDay.end(of: BlockUntilDay.civil(at: now, calendar: calendar), calendar: calendar)] }
                 let blocking = BlockingController(document: document, clock: { now }, calendar: calendar, continuous: { now.timeIntervalSince1970 }, runningApps: F.noApps)
                 blocking.untilFacts = { thing in
+                    if thing.kind.isMeasured {
+                        return .known(BlockUntilProgress(title: "", source: .measured, measures: [today: .init(value: thing.countsMinutes ? 38 : 1)], blind: thing.kind == .work ? .paused : nil))
+                    }
                     switch thing.id {
                     case "run": return .known(BlockUntilProgress(title: "Courir"))
                     case "read": return .known(BlockUntilProgress(title: "Lire", doneDays: [today]))
@@ -51,6 +54,10 @@ extension GalleryCatalog {
         var locked = rule(7, "run", list: F.socialID)
         locked.lock = .locked; locked.limitMinute = 18 * 60; locked.passes = nil
 
+        // T-deblocage D2: several things, and what the Mac measures.
+        var several = rule(8, "run", list: F.socialID), either = rule(9, "run", list: F.videoID), work = rule(0, "run", list: F.videoID)
+        several.things += [.work(60), .training()]; either.things += [.sessions(2)]; either.need = .any; work.things = [.work(60)]
+
         // MARK: The screens
         let next = GalleryClock.at(4, 0, dayOffset: 7), limit = GalleryClock.at(20, 0)
         func pass(_ left: Int = 1, day: Bool = true, _ refusal: String? = nil) -> BlockPassOffer {
@@ -59,6 +66,20 @@ extension GalleryCatalog {
         func habit(_ pass: BlockPassOffer?, progress: String? = "1 fois sur 3 cette semaine", marked: Bool = false, limit: Date? = nil) -> BlockScreenOffer {
             BlockScreenOffer(listID: F.socialID, until: BlockUntilOffer(ruleID: ruleID, line: "Courir d’abord", progress: progress, canDeclare: true, isMarked: marked, limit: limit, pass: pass))
         }
+        let morningID = UUID(uuidString: "00000000-0000-0000-0000-0000000000D1")!
+        func steps(_ steps: [BlockUntilStep], any: Bool = false, line: String? = nil, _ pass: BlockPassOffer?, limit: Date? = nil) -> BlockScreenOffer {
+            BlockScreenOffer(listID: F.socialID, until: BlockUntilOffer(ruleID: ruleID, line: line ?? (any ? "D’abord, une au choix" : "D’abord, tout ça"), canDeclare: false,
+                                                                        limit: limit, pass: pass, steps: steps, isAny: any))
+        }
+        let ran = BlockUntilStep(thing: .init(kind: .habit, id: "run"), title: "Courir", isDone: true, detail: "fait")
+        let toRun = BlockUntilStep(thing: .init(kind: .habit, id: "run"), title: "Courir", canDeclare: true)
+        let hour = BlockUntilStep(thing: .work(60), title: "1 h de travail", detail: "38 min sur 1 h")
+        let paused = BlockUntilStep(thing: .work(60), title: "1 h de travail", detail: "38 min sur 1 h", reason: BlockUntilBlind.paused.text, canDeclare: true, canResume: true)
+        let unseen = BlockUntilStep(thing: .work(600, per: .week), title: "10 h de travail", detail: "6 h 40 sur 10 h cette semaine", reason: BlockUntilBlind.unseen.text, canDeclare: true)
+        let workout = BlockUntilStep(thing: .training(), title: "1 entraînement")
+        let begun = BlockUntilStep(thing: .init(kind: .routine, id: morningID.uuidString), title: "Routine du matin", detail: "étape 3 sur 7", routineID: morningID, hasBegun: true)
+        let long = BlockUntilStep(thing: .init(kind: .habit, id: "long"), title: "Ranger le bureau, préparer les affaires du lendemain et relire la liste de la semaine",
+                                  detail: "2 fois sur 3 cette semaine", canDeclare: true)
         func routine(begun: Bool) -> BlockScreenOffer {
             BlockScreenOffer(listID: F.socialID, until: BlockUntilOffer(ruleID: ruleID, line: "Ta routine du matin d’abord", progress: begun ? "étape 3 sur 7" : nil,
                                                                         canDeclare: false, routineID: UUID(), hasBegun: begun, pass: pass()))
@@ -83,7 +104,16 @@ extension GalleryCatalog {
         }
         let hours = BlockScreenOffer(listID: F.socialID, pass: pass(2, day: false))
         let none = "Plus de passage. Le prochain : \(HomeDate.text(next, "EEEE d MMMM"))."
-        return [
+        let things: [GalleryEntry] = [
+            page("plusieurs", [several, either, work]), page("plusieurs-836", width: 836, [several, either]),
+            app("tout", steps([ran, hour, workout], pass()), themes: GalleryTheme.withContrast), app("une-au-choix", steps([toRun, hour], any: true, pass(), limit: limit)),
+            app("mesure-seule", steps([hour], line: "1 h de travail d’abord", pass())), app("en-pause", steps([ran, paused], pass())),
+            app("pas-verifiable", steps([unseen, begun], pass(0, none))), app("tout-long", steps([long, begun, paused], pass(), limit: limit)),
+            app("verifie", steps([ran, hour], pass()), says: BlockingUntilWords.checked),
+            site("tout", steps([ran, hour, workout], pass()), themes: GalleryTheme.withContrast), site("une-au-choix", steps([toRun, hour], any: true, pass())),
+            site("tout-long", steps([long, begun, paused], pass(), limit: limit)), site("lecture", steps([ran, hour], pass()), says: BlockingUntilWords.checking),
+        ]
+        let one: [GalleryEntry] = [
             page("en-cours", [limited, morning]), page("etats", [read, swim, gone, skipped], skipped: skipped.id, unreadable: 1),
             page("etats-836", width: 836, [limited, read, gone]), page("verrouille", [locked]), page("illisible", [], unreadable: 2),
             app("habitude", habit(pass()), themes: GalleryTheme.withContrast), app("habitude-jour", habit(nil, progress: nil, limit: limit)),
@@ -97,6 +127,7 @@ extension GalleryCatalog {
             site("note", habit(pass()), says: "C’est noté. Une journée compte une seule fois."),
             site("navigateur", habit(nil), reason: .unsupportedBrowser("Orion")),
         ]
+        return things + one
     }
 }
 #endif

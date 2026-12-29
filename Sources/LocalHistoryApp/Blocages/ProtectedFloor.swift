@@ -153,6 +153,8 @@ struct BlockingFloor: Codable, Equatable {
     /// T-deblocage D1b: the protected rules « tant que », and the counters of the passes. Nil in a copy of an older build.
     var untilRules: [BlockUntilRule]?
     var passUses: [UUID: BlockPassUse]?
+    /// D2: what the protected rules hold as done. A mark that is not here was not written by Goalong.
+    var untilMarks: [BlockUntilMark]?
     /// T-057 L4 (blocage-04): the document's trusted-clock sample at this save. With both files lost, the load still
     /// measures « now » in the frame the ends were written in. Nil in a copy of an older build.
     var clock: BlockingClockState?
@@ -178,6 +180,7 @@ struct BlockingFloor: Codable, Equatable {
         floor.pauses = document.pauses
         floor.programSkips = document.programSkips
         floor.passUses = document.passUses
+        if !until.isEmpty { floor.untilMarks = (document.untilMarks ?? []).filter { mark in until.contains { $0.id == mark.rule } } }
         floor.clock = document.clock
         return floor
     }
@@ -222,6 +225,11 @@ struct BlockingFloor: Codable, Equatable {
         }
         // Nil: a copy of a build before D1b, or no pass ever taken.
         if let uses = floor.passUses, next.passUses != uses { next.passUses = uses; count += 1 }
+        // Nil: a copy of a build before D2.
+        if let marks = floor.untilMarks, let written = next.untilMarks {
+            let held = Set((floor.untilRules ?? []).map(\.id)), kept = written.filter { !held.contains($0.rule) || marks.contains($0) }
+            if kept.count < written.count { next.untilMarks = kept.isEmpty ? nil : kept; count += 1 }
+        }
         if let freeze = floor.freeze, freeze.end > now, (next.freeze?.end ?? .distantPast) < freeze.end {
             next.freeze = freeze; count += 1
         }

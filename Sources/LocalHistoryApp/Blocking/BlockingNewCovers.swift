@@ -177,6 +177,7 @@ extension BlockedSiteVeil {
             Group {
                 if let first { Text(first).homeText(15, .medium, HomeTheme.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
                 if let until {
+                    BlockingUntilSteps(offer: until, now: now, onAct: act, onRoutine: onRoutine)
                     BlockingUntilRoutineButton(offer: until, now: now, onRoutine: onRoutine)
                     BlockingUntilDoneButton(offer: until, now: now, main: true, onAct: act)
                 }
@@ -198,7 +199,7 @@ extension BlockedSiteVeil {
 
     private func act(_ value: BlockScreenAct) {
         asksPass = false
-        answer = BlockScreenAnswer.heard(onAct(value), over: presentation.screen)
+        BlockScreenAnswer.ask(value, over: presentation.screen, onAct) { answer = $0 }
     }
 
     private var newIcon: BlockingItem {
@@ -273,7 +274,10 @@ extension CoveredAppShield {
             Button(Self.hideLabel(value)) { onHide() }.buttonStyle(BlockingCoverButtonStyle(main: !leads))
                 .keyboardShortcut(isDefault && !leads ? .defaultAction : nil).accessibilityIdentifier("blocking-cover-hide")
             Group {
-                if let until { BlockingUntilDoneButton(offer: until, now: now, main: false, onAct: act) }
+                if let until {
+                    BlockingUntilSteps(offer: until, now: now, onAct: act, onRoutine: onRoutine)
+                    BlockingUntilDoneButton(offer: until, now: now, main: false, onAct: act)
+                }
                 BlockingPassRow(pass: BlockingUntilWords.pass(screen), said: answer.said, asks: $asksPass, onAct: act)
             }
             HStack(spacing: 8) {
@@ -300,7 +304,7 @@ extension CoveredAppShield {
 
     private func act(_ value: BlockScreenAct) {
         asksPass = false
-        answer = BlockScreenAnswer.heard(onAct(value), over: presentation.screen)
+        BlockScreenAnswer.ask(value, over: presentation.screen, onAct) { answer = $0 }
     }
 }
 

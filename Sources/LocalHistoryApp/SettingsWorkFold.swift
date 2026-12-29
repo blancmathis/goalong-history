@@ -171,6 +171,7 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
             }
             row(.passwords, blocking.hasPassword || !blocking.passwordProfiles.isEmpty ? "Défini. Impossible de le retrouver." : "Non défini.",
                 blocking.hasPassword ? "Changer…" : "Choisir…")
+            if filter.shows(.passwords) { BlockDefaultLockRow(hasPassword: blocking.hasPassword) }
         } else if filter.shows([.level, .browsers, .passwords]) {
             SettingsFoldRow(title: "Blocage", detail: BlocagesPageContent.continuityRunsWithModuleOff ? BlocagesPageContent.continuityOffText
                                 : "Éteint. Tes règles et tes listes sont gardées.", first: true) {

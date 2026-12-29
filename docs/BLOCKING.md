@@ -266,7 +266,7 @@ what was in force; the rest starts with the next window. « Nouvelle interface �
 
 ### A rule « tant que je n'ai pas fait… » and passes (T-deblocage D1b)
 
-`untilRules`, top level of `blocking.json`: lists, one thing to do (a habit or a routine, on a day or N days of the week), days,
+`untilRules`, top level of `blocking.json`: lists, one to three things to do (see D2 below), days,
 start, limit hour, lock, passes. An older build ignores the key and keeps it (`unknownKeys`). An unreadable rule is kept as it is and
 blocks nothing; the others stay read. `BlockingUntil.swift` is the pure calculation, `BlockingUntilEngine.swift` the hooks.
 - A day goes from 4:00 to 4:00, a week from Monday 4:00. Blocks are computed beside the programs: origin `.until`, never in `sessions`
@@ -299,6 +299,24 @@ blocks nothing; the others stay read. `BlockingUntil.swift` is the pure calculat
   (« C'est fait », « Continuer la routine », « Passer »). A click goes through `BlockingEnforcementBackend.screenAct` to `answer(_:asked:target:)`:
   one write, then the engine decides what opens. A refusal is said on the screen. « C'est fait » has no key. The app is covered, never closed.
 - A protected rule that closes now refuses that its habit or routine be deleted, lose a day or a step, or change kind (`refusal`).
+  Under « Mot de passe » and « Verrouillé », at any time (`untilHoldRefusal`).
+
+**Several things, and what the Mac measures (T-deblocage D2).** `things` holds one to three things, `need` is `all` (« Tout ») or
+`any` (« Une au choix »). Besides `habit` and `routine`: `work` (minutes), `focus` (`sessions` or `minutes`, finished sessions,
+breaks left out, a session counts from 15 minutes), `training` (`runs`, `TrainingRun.finished`), on a day or a week, 4:00 to 4:00.
+- A thing not found or not planned that day is passed over; none left: the rule closes nothing and says so.
+- `Habits/UntilMeasures.swift` reads the same files as Habitudes, on the Mac only: every 30 s while a rule waits for a measure
+  (every 5 min far from its hours), never without such a rule. « Vérifier maintenant » reads at once.
+- A measure never opens by doubt. Not read yet: closed. Paused, off, undefined, unreadable, or too much time not seen: closed, with its
+  reason and « C'est fait » for it alone, noted as declared.
+- `untilMarks`: a goal reached or declared stays done until its period ends, even if the figure goes down, and after a relaunch.
+  The marks of protected rules are in `ProtectedFloor`: one that the copy does not know is dropped.
+- While a rule that is not « Libre » still waits for work, time classed « hors travail » cannot be classed again as something else, nor the
+  definition of work changed (`UntilLinks.reclassifyRefusal`). Time never classed can still be answered.
+- A thing removed, replaced or lowered, a thing added under « Une au choix », « Tout » turned into « Une au choix »: easier, so the stop is asked.
+- A build of D1b reads `work`, `focus` and `training` as unknown: that whole rule closes nothing, its line says « Ne bloque rien », and
+  the rule and its marks are kept. An older build ignores `untilRules`.
+- `BlockDefaultLock` (Réglages): the stop level a new rule starts with. « Verrouillé » is never one. No existing rule changes.
 
 ## Ralentir (friction)
 

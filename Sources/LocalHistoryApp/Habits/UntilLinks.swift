@@ -18,6 +18,8 @@ import SwiftUI
     static var holdRefusal: ((BlockUntilThing.Kind, String) -> String?)?
     /// Why « Nouvelle interface » cannot be switched off now (`GoalongNewInterface.offRefusal`). Nil: it can.
     static var interfaceRefusal: (() -> String?)?
+    /// Why time cannot be classed as work now: a rule that is not « Libre » waits for it (`GoalongWorkStore`). Nil: it can.
+    static var reclassifyRefusal: (() -> String?)?
     /// Every rule that waits for this thing.
     static var rules: ((BlockUntilThing.Kind, String) -> [Rule])?
     /// Shows one rule. Nil: the page « Blocage » opens.
@@ -36,6 +38,7 @@ import SwiftUI
         switch thing.kind {
         case .habit: return HabitsCenter.current.untilFact(thing.id)
         case .routine: return RoutinesCenter.current.untilFact(thing.id)
+        case .work, .focus, .training: return UntilMeasures.shared.fact(thing)
         case .other: return .missing
         }
     }

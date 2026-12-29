@@ -1,7 +1,7 @@
 #if os(macOS)
 import SwiftUI
 
-/// A thing a rule « tant que… » can wait for: a habit done by a click, or a routine.
+/// A thing a rule « tant que… » can wait for: a habit done by a click, a routine, or what the Mac measures.
 struct BlocageUntilChoice: Identifiable, Equatable {
     var kind: BlockUntilThing.Kind
     var thingID: String
@@ -13,6 +13,21 @@ struct BlocageUntilChoice: Identifiable, Equatable {
     static func all(habits: [Habit], routines: [Routine]) -> [Self] {
         habits.filter { $0.kind == .simple }.map { Self(kind: .habit, thingID: $0.id.uuidString, title: $0.name) }
             + routines.filter { !$0.steps.isEmpty }.map { Self(kind: .routine, thingID: $0.id.uuidString, title: RoutineText.title($0)) }
+    }
+
+    /// What the Mac measures by itself (T-deblocage D2): always there.
+    static let measured: [Self] = [
+        .init(kind: .work, thingID: BlockUntilThing.workID, title: "Temps de travail"),
+        .init(kind: .focus, thingID: BlockUntilThing.focusSessions, title: "Séances de concentration"),
+        .init(kind: .focus, thingID: BlockUntilThing.focusMinutes, title: "Minutes de concentration"),
+        .init(kind: .training, thingID: BlockUntilThing.trainingID, title: "Entraînement guidé")
+    ]
+
+    /// The thing with the first amount proposed for a period.
+    func thing(_ per: BlockUntilThing.Per = .day) -> BlockUntilThing {
+        var thing = BlockUntilThing(kind: kind, id: thingID, amount: 1, per: per)
+        if thing.countsMinutes { thing.amount = per == .day ? 60 : 300 } else if per == .week { thing.amount = kind == .focus ? 5 : 3 }
+        return thing
     }
 
     func names(_ thing: BlockUntilThing?) -> Bool { thing.map { $0.kind == kind && $0.id == thingID } ?? false }
@@ -30,11 +45,11 @@ extension EnvironmentValues {
 /// « Bloquer Jeux tant que je n’ai pas fait… » (T-deblocage D1b): the same sheet as the other rules, for the rules the
 /// engine keeps apart (`BlockUntilRule`). Every check is the engine's (`untilRefusal`, `saveUntilRule`).
 @MainActor struct BlocageUntilForm: View {
-    enum Fold: Hashable { case passes, stop }
+    enum Fold: Hashable { case reason, passes, stop }
     static let kindTitle = "tant que je n’ai pas fait…"
     static let foreignText = "Cette règle vient d’une version plus récente de Goalong. Tu peux seulement la supprimer."
     static let hourText = "Écris l’heure comme 09:00."
-    static let nothingText = "Il te faut une habitude à cocher ou une routine."
+    static let most = 3
     static let farText = "Rien à bloquer dans les huit prochains jours."
 
     @ObservedObject var blocking: BlockingController
@@ -49,6 +64,8 @@ extension EnvironmentValues {
     private let initial: BlockUntilRule
 
     @State private var draft: BlockUntilRule
+    /// « Pourquoi », as typed. Nil: untouched.
+    @State private var reason: String?
     @State private var openFold: Fold?
     @State private var refusal: String?
     @State private var unreadableFields: Set<String> = []
@@ -61,17 +78,17 @@ extension EnvironmentValues {
          onDirty: @escaping (Bool) -> Void = { _ in }, onClose: @escaping () -> Void) {
         _blocking = ObservedObject(wrappedValue: blocking)
         self.now = now; self.cap = cap; self.onMoment = onMoment; self.onDirty = onDirty; self.onClose = onClose
-        self.choices = choices ?? BlocageUntilChoice.all(habits: HabitsCenter.current.habits, routines: RoutinesCenter.current.routines)
+        self.choices = (choices ?? BlocageUntilChoice.all(habits: HabitsCenter.current.habits, routines: RoutinesCenter.current.routines)) + BlocageUntilChoice.measured
         initial = rule
         _draft = State(initialValue: rule)
         _openFold = State(initialValue: fold)
         _refusal = State(initialValue: refusal)
     }
 
-    /// A new rule: every day from 4 h, « Libre », one pass a week that is not carried over.
+    /// A new rule: every day from 4 h, the stop level chosen in Réglages, one pass a week that is not carried over.
     static func fresh(lists: [UUID]) -> BlockUntilRule {
         var rule = BlockUntilRule(listIDs: lists, things: [])
-        rule.passes = BlockPasses(id: rule.id)
+        rule.passes = BlockPasses(id: rule.id); rule.lock = BlockDefaultLock.current()
         return rule
     }
 
@@ -91,7 +108,13 @@ extension EnvironmentValues {
     }
 
     private var saved: Bool { blocking.untilRule(draft.id) != nil }
-    private var isForeign: Bool { initial.things.count > 1 }
+    /// Written by a newer build: this one could only damage it.
+    private var isForeign: Bool {
+        initial.things.count > Self.most || initial.things.contains {
+            if case .other = $0.kind { return true }
+            return $0.kind.isMeasured && !$0.isKnownMeasure
+        }
+    }
 
     var body: some View {
         if creatingList {
@@ -125,7 +148,12 @@ extension EnvironmentValues {
             HomeLine()
             footer(readsOnly: readsOnly, closing: closing, saved: saved, problem: problem)
         }
-        .onChange(of: draft) { value in onDirty(value != initial) }
+        .onChange(of: draft) { value in onDirty(value != initial || reason != nil) }
+        .onChange(of: reason) { value in onDirty(draft != initial || value != nil) }
+        // The figures of a measure just chosen are read once, for the line « Bloqué dès… ».
+        .onChange(of: draft.things) { blocking.untilPrepare?($0) }
+        .onAppear { blocking.untilPrepare?(draft.things) }
+        .onDisappear { blocking.untilPrepare?([]) }
         .alert("Supprimer cette règle ?", isPresented: $confirmingDelete) {
             Button("Supprimer", role: .destructive) { finish(blocking.deleteUntilRule(draft.id)) }
             Button("Annuler", role: .cancel) {}
@@ -139,6 +167,10 @@ extension EnvironmentValues {
     @ViewBuilder private func readPart(closing: Bool) -> some View {
         Text(blocking.untilSentence(initial)).homeText(14, .medium, HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
         BlocageFoldFrame {
+            if !reasonText.isEmpty {
+                BlocageFoldRow(title: "Pourquoi", value: reasonText, id: "reason")
+                HomeLine()
+            }
             BlocageFoldRow(title: "Passages", value: BlocagePassWords.title(initial.livePasses), id: "passes")
             HomeLine()
             BlocageFoldRow(title: "Pour l’arrêter", value: BlocageWords.level(initial.lock, passwordName: passwordName(initial)),
@@ -155,10 +187,11 @@ extension EnvironmentValues {
                 Text("Bloquer").homeText(14, HomeTheme.muted).frame(height: 33)
                 listMenu
                 kindMenu
-                thingMenu
+                if draft.things.isEmpty { thingMenu(nil) }
             }
-            if choices.isEmpty { nothingToDo }
-            periodRow
+            if draft.things.count > 1 { needRow }
+            ForEach(Array(draft.things.indices), id: \.self) { thingRow($0) }
+            if !draft.things.isEmpty, draft.things.count < Self.most { addMenu }
             hoursRow
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -168,6 +201,7 @@ extension EnvironmentValues {
         if problem == nil {
             BlocageHelp(blocking.untilEffectLine(Self.written(draft)) ?? Self.farText).accessibilityIdentifier("block-rule-until-effect")
         }
+        if let clash = blocking.untilClash(Self.written(draft)) { BlocageHelp(clash).accessibilityIdentifier("block-rule-until-clash") }
         folds
         if showsConsent { BlocageHelp(GuardConsent.text).accessibilityIdentifier("block-rule-guard-consent") }
     }
@@ -203,57 +237,129 @@ extension EnvironmentValues {
         }
     }
 
-    // MARK: The thing to do
+    // MARK: The things to do
 
-    private var thing: BlockUntilThing? { draft.things.first }
+    /// The ids of the first line stay those of a rule with one thing.
+    private static func suffix(_ index: Int?) -> String { (index ?? 0) == 0 ? "" : "-\((index ?? 0) + 1)" }
 
-    private var thingMenu: some View {
-        let chosen = choices.first { $0.names(thing) }
-        let habits = choices.filter { $0.kind == .habit }, routines = choices.filter { $0.kind == .routine }
-        return BlocageMenu(title: chosen?.title ?? (thing == nil ? "Choisir une chose" : "Introuvable"), label: "Chose à faire", placeholder: chosen == nil) {
-            if !habits.isEmpty { Section("Habitudes") { ForEach(habits) { choiceToggle($0) } } }
-            if !routines.isEmpty { Section("Routines") { ForEach(routines) { choiceToggle($0) } } }
-            if openHabits != nil { Button("+ Nouvelle habitude…", action: leaveForHabits) }
+    private var needRow: some View {
+        HStack(spacing: 6) {
+            BlocageChip(title: "Tout", selected: draft.need == .all) { draft.need = .all }
+                .accessibilityHint("Ouvre quand tout est fait").accessibilityIdentifier("block-rule-until-all")
+            BlocageChip(title: "Une au choix", selected: draft.need == .any) { draft.need = .any }
+                .accessibilityHint("Ouvre dès que l’une est faite").accessibilityIdentifier("block-rule-until-any")
         }
-        .accessibilityIdentifier("block-rule-until-thing")
     }
 
-    private func choiceToggle(_ choice: BlocageUntilChoice) -> some View {
-        Toggle(choice.title, isOn: Binding(get: { choice.names(thing) }, set: { _ in
-            draft.things = [BlockUntilThing(kind: choice.kind, id: choice.thingID, amount: thing?.amount ?? 1, per: thing?.per ?? .day)]
-        }))
+    /// One line: what, how much, today or this week, and × when there are several.
+    @ViewBuilder private func thingRow(_ index: Int) -> some View {
+        if draft.things.indices.contains(index) {
+            let thing = draft.things[index]
+            HStack(alignment: .top, spacing: 6) {
+                BlockingFlow(spacing: 6) {
+                    thingMenu(index)
+                    if !(thing.per == .day && thing.amounts.count == 1) { amountMenu(index, thing) }
+                    HStack(spacing: 6) {
+                        BlocageChip(title: "Aujourd’hui", selected: thing.per == .day) { period(.day, at: index) }
+                            .accessibilityIdentifier("block-rule-until-day" + Self.suffix(index))
+                        BlocageChip(title: "Cette semaine", selected: thing.per == .week) { period(.week, at: index) }
+                            .accessibilityIdentifier("block-rule-until-week" + Self.suffix(index))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if draft.things.count > 1 {
+                    Button { remove(index) } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(HomeTheme.muted)
+                            .frame(width: 31, height: 31).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Retirer \(title(thing) ?? "cette chose")")
+                    .accessibilityIdentifier("block-rule-until-remove" + Self.suffix(index))
+                }
+            }
+            .accessibilityElement(children: .contain)
+        }
     }
 
-    private var nothingToDo: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            BlocageHelp(Self.nothingText)
-            if openHabits != nil {
-                Button("Créer une habitude →", action: leaveForHabits).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-until-create")
+    private func title(_ thing: BlockUntilThing) -> String? { choices.first { $0.names(thing) }?.title }
+    private func remove(_ index: Int) {
+        guard draft.things.count > 1, draft.things.indices.contains(index) else { return }
+        draft.things.remove(at: index)
+        if draft.things.count < 2 { draft.need = .all }
+    }
+
+    /// Nil: nothing chosen yet.
+    private func thingMenu(_ index: Int?) -> some View {
+        let thing = index.flatMap { draft.things.indices.contains($0) ? draft.things[$0] : nil }, chosen = thing.flatMap { title($0) }
+        return BlocageMenu(title: chosen ?? (thing == nil ? "Choisir une chose" : "Introuvable"), label: (index ?? 0) == 0 ? "Chose à faire" : "Chose à faire \((index ?? 0) + 1)",
+                           placeholder: chosen == nil) {
+            choiceItems(chosen: thing) { choice in
+                if let index, draft.things.indices.contains(index) {
+                    let old = draft.things[index]
+                    if !choice.names(old) { draft.things[index] = choice.thing(old.per == .week ? .week : .day) }
+                } else {
+                    draft.things = [choice.thing()]
+                }
+            }
+        }
+        .accessibilityIdentifier("block-rule-until-thing" + Self.suffix(index))
+    }
+
+    private var addMenu: some View {
+        BlocageMenu(title: "+ Ajouter", label: "Ajouter une chose à faire", placeholder: true) {
+            choiceItems(chosen: nil) { choice in if draft.things.count < Self.most { draft.things.append(choice.thing()) } }
+        }
+        .accessibilityIdentifier("block-rule-until-add")
+    }
+
+    /// Every thing not taken by another line.
+    @ViewBuilder private func choiceItems(chosen: BlockUntilThing?, pick: @escaping (BlocageUntilChoice) -> Void) -> some View {
+        let taken = draft.things.filter { $0 != chosen }
+        let free = choices.filter { choice in !taken.contains { choice.names($0) } }
+        choiceSection("Habitudes", free.filter { $0.kind == .habit }, chosen, pick)
+        choiceSection("Routines", free.filter { $0.kind == .routine }, chosen, pick)
+        choiceSection("Mesuré par Goalong", free.filter(\.kind.isMeasured), chosen, pick)
+        if openHabits != nil { Button("+ Nouvelle habitude…", action: leaveForHabits) }
+    }
+
+    @ViewBuilder private func choiceSection(_ title: String, _ items: [BlocageUntilChoice], _ chosen: BlockUntilThing?,
+                                            _ pick: @escaping (BlocageUntilChoice) -> Void) -> some View {
+        if !items.isEmpty {
+            Section(title) {
+                ForEach(items) { choice in Toggle(choice.title, isOn: Binding(get: { choice.names(chosen) }, set: { _ in pick(choice) })) }
             }
         }
     }
 
     private func leaveForHabits() { onClose(); openHabits?() }
 
-    @ViewBuilder private var periodRow: some View {
-        if let thing {
-            HStack(spacing: 6) {
-                BlocageChip(title: "Aujourd’hui", selected: thing.per == .day) { period(.day, 1) }.accessibilityIdentifier("block-rule-until-day")
-                BlocageChip(title: "Cette semaine", selected: thing.per == .week) { if thing.per != .week { period(.week, 3) } }
-                    .accessibilityIdentifier("block-rule-until-week")
-                if thing.per == .week {
-                    BlocageMenu(title: "\(thing.amount) fois", label: "Nombre de fois cette semaine") {
-                        ForEach(1...7, id: \.self) { count in Button("\(count) fois") { period(.week, count) } }
-                    }
-                    .accessibilityIdentifier("block-rule-until-amount")
-                }
+    private func amountMenu(_ index: Int, _ thing: BlockUntilThing) -> some View {
+        BlocageMenu(title: Self.amountText(thing, thing.amount), label: thing.countsMinutes ? "Durée" : thing.per == .week ? "Nombre de fois cette semaine" : "Nombre") {
+            ForEach(Self.amounts(thing), id: \.self) { value in
+                Button(Self.amountText(thing, value)) { if draft.things.indices.contains(index) { draft.things[index].amount = value } }
             }
         }
+        .accessibilityIdentifier("block-rule-until-amount" + Self.suffix(index))
     }
 
-    private func period(_ per: BlockUntilThing.Per, _ amount: Int) {
-        guard !draft.things.isEmpty else { return }
-        draft.things[0].per = per; draft.things[0].amount = amount
+    static func amountText(_ thing: BlockUntilThing, _ value: Int) -> String {
+        if thing.countsMinutes { return BlockUntilThing.length(value) }
+        return thing.kind == .focus ? FrenchCount.count(value, "séance", "séances") : "\(value) fois"
+    }
+    /// What the menu offers, and the amount already written when it is another one.
+    static func amounts(_ thing: BlockUntilThing) -> [Int] {
+        let offered: [Int]
+        if thing.countsMinutes {
+            offered = thing.per == .day ? [15, 25, 30, 45, 60, 90, 120, 180, 240, 300, 360, 420, 480] : [60, 120, 180, 300, 450, 600, 900, 1_200, 1_500, 1_800, 2_100, 2_400]
+        } else {
+            offered = Array(1...(thing.kind == .focus ? (thing.per == .day ? 8 : 20) : 7))
+        }
+        return offered.contains(thing.amount) ? offered : (offered + [thing.amount]).sorted()
+    }
+
+    private func period(_ per: BlockUntilThing.Per, at index: Int) {
+        guard draft.things.indices.contains(index), draft.things[index].per != per else { return }
+        let old = draft.things[index]
+        draft.things[index] = BlocageUntilChoice(kind: old.kind, thingID: old.id, title: "").thing(per)
     }
 
     private var hoursRow: some View {
@@ -290,10 +396,25 @@ extension EnvironmentValues {
 
     private var folds: some View {
         BlocageFoldFrame {
+            if draft.listIDs.count <= 1 { reasonRow; HomeLine() }
             BlocagePassesRow(passes: draft.passes, counter: draft.id, day: true, locked: draft.lock == .locked, open: openFold == .passes,
                              toggle: toggle(.passes), set: { draft.passes = $0 })
             HomeLine()
             stopRow
+        }
+    }
+
+    /// « Pourquoi » is the reason of the list, as for « à heures fixes »: read again before the rule is stopped.
+    private var writtenReason: String? { draft.listIDs.count == 1 ? blocking.lists.first { $0.id == draft.listIDs[0] }?.reason : nil }
+    private var reasonText: String { reason ?? writtenReason ?? "" }
+
+    private var reasonRow: some View {
+        BlocageFoldRow(title: "Pourquoi", value: reasonText.isEmpty ? "Ajouter une raison" : reasonText, open: openFold == .reason,
+                       toggle: toggle(.reason), id: "reason") {
+            BlocageField(label: "Pourquoi", placeholder: "Une phrase avec tes mots",
+                         text: Binding(get: { reasonText }, set: { reason = String($0.prefix(140)) }))
+                .accessibilityIdentifier("block-rule-reason")
+            BlocageHelp("Tu la reliras si tu veux arrêter ou changer la règle.")
         }
     }
 
@@ -351,7 +472,11 @@ extension EnvironmentValues {
     }
 
     private func save() {
-        let consent = showsConsent, answer = blocking.saveUntilRule(Self.written(draft))
+        let consent = showsConsent
+        if draft.listIDs.count == 1, let reason, reason != writtenReason ?? "", case .refused(let why) = blocking.setReason(reason, for: draft.listIDs[0]) {
+            refusal = why; return
+        }
+        let answer = blocking.saveUntilRule(Self.written(draft))
         // The consent is recorded only where its text was shown.
         if answer == nil, consent { BlockingRuntime.shared.recordGuardConsent() }
         finish(answer)
