@@ -145,13 +145,63 @@ import XCTest
         XCTAssertEqual(MenuBarPanelModel.untilDetail("Courir", limit: nil), "Courir d’abord")
     }
 
+    // MARK: One action, and « Autres choix »
+
+    private func things(_ steps: [BlockUntilStep]) -> BlockScreenOffer {
+        BlockScreenOffer(listID: games.id, until: BlockUntilOffer(ruleID: UUID(), line: "D’abord, tout ça", canDeclare: false, steps: steps))
+    }
+
+    /// Nothing is lost and nothing is new: the main action and the others are exactly the ways of the rule.
+    func testEveryWayIsKept() throws {
+        let id = UUID(), run = BlockUntilThing(kind: .habit, id: "run")
+        let asked = things([BlockUntilStep(thing: run, title: "Courir", canDeclare: true),
+                            BlockUntilStep(thing: .work(60), title: "1 h de travail", detail: "38 min sur 1 h", canDeclare: true, canResume: true),
+                            BlockUntilStep(thing: .init(kind: .routine, id: id.uuidString), title: "Routine du matin", routineID: id, hasBegun: true)])
+        let rule = try XCTUnwrap(asked.until).ruleID
+        let ways: Set<BlockScreenMain> = [.act(.declareThing(rule, run)), .act(.declareThing(rule, .work(60))), .act(.resume(rule)), .untilRoutine(id), .act(.check(rule))]
+        // An app is hidden first: every way of the rule waits.
+        XCTAssertEqual(BlockScreenMain.of(asked, app: true), .hide); XCTAssertNil(BlockScreenWay.main(asked, app: true))
+        XCTAssertEqual(Set(BlockScreenWay.others(asked, app: true).map(\.main)), ways); XCTAssertEqual(BlockScreenWay.others(asked, app: true).count, ways.count)
+        // On a site the routine leads, and is not said twice.
+        let main = try XCTUnwrap(BlockScreenWay.main(asked, app: false))
+        XCTAssertEqual(main.main, .untilRoutine(id)); XCTAssertEqual(main.title, "Continuer la routine")
+        XCTAssertEqual(Set(BlockScreenWay.others(asked, app: false).map(\.main)), ways.subtracting([main.main]))
+        XCTAssertEqual(BlockScreenWay.others(asked, app: false).first?.title, "C’est fait : Courir")
+    }
+
+    /// What Goalong can read comes before « C’est fait ».
+    func testTheMainActionOfASite() throws {
+        let run = BlockUntilStep(thing: .init(kind: .habit, id: "run"), title: "Courir", canDeclare: true)
+        var hour = BlockUntilStep(thing: .work(60), title: "1 h de travail", detail: "38 min sur 1 h")
+        XCTAssertEqual(BlockScreenWay.main(things([run, hour]), app: false)?.title, "Vérifier maintenant")
+        hour.canResume = true; hour.canDeclare = true
+        XCTAssertEqual(BlockScreenWay.main(things([run, hour, hour]), app: false)?.title, "Reprendre l’enregistrement")
+        XCTAssertEqual(BlockScreenWay.main(things([run]), app: false)?.title, "C’est fait : Courir")
+        let habit = screen(controller([rule()]))
+        XCTAssertEqual(BlockScreenWay.main(habit, app: false)?.title, "C’est fait"); XCTAssertTrue(BlockScreenWay.others(habit, app: false).isEmpty)
+        // Counted today, or no rule « tant que »: nothing to do but wait.
+        var marked = habit; marked.until?.isMarked = true
+        XCTAssertNil(BlockScreenMain.of(marked, app: false)); XCTAssertNil(BlockScreenMain.of(BlockScreenOffer(listID: games.id), app: false))
+        XCTAssertTrue(BlockScreenWay.others(marked, app: true).isEmpty)
+    }
+
+    /// The routine that blocks by itself leads; what the rule asks for is still there.
+    func testTheRoutineOfTheBlockLeads() {
+        var asked = screen(controller([rule()]))
+        let id = UUID()
+        asked.routine = BlockRoutineOffer(id: id, title: "Routine du matin", steps: 7, limit: now)
+        for app in [true, false] {
+            XCTAssertEqual(BlockScreenMain.of(asked, app: app), .routine(id))
+            XCTAssertEqual(BlockScreenWay.others(asked, app: app).map(\.title), ["C’est fait"])
+        }
+    }
+
     /// « C’est fait » is wanted: no key does it.
-    func testDoneHasNoKey() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/LocalHistoryApp/Blocking/BlockingUntilCover.swift")
-        let text = try String(contentsOf: url, encoding: .utf8)
-        let button = try XCTUnwrap(text.components(separatedBy: "struct BlockingUntilDoneButton").last?.components(separatedBy: "struct BlockingPassRow").first)
-        XCTAssertTrue(button.contains(".declare(")); XCTAssertFalse(button.contains("keyboardShortcut"))
+    func testDoneHasNoKey() {
+        let id = UUID()
+        XCTAssertFalse(BlockScreenMain.act(.declare(id)).takesReturn)
+        XCTAssertFalse(BlockScreenMain.act(.declareThing(id, .work(60))).takesReturn)
+        XCTAssertTrue(BlockScreenMain.hide.takesReturn); XCTAssertTrue(BlockScreenMain.untilRoutine(id).takesReturn)
     }
 
     // MARK: The page

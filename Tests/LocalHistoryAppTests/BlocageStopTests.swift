@@ -140,5 +140,29 @@ import XCTest
         backend.shutdown()
         XCTAssertFalse(backend.codePanelIsOpen)
     }
+
+    /// B1: while the member types the password, the page behind is still covered; then the veil follows the rule again.
+    func testThePageStaysCoveredWhileThePasswordIsTyped() async throws {
+        let backend = StandardBlockingBackend(), now = Date()
+        defer { backend.shutdown() }
+        final class Typing { var on = true }
+        let typing = Typing()
+        var asked = 0
+        backend.typesIn = { _ in typing.on }
+        backend.codeRelease = { _, _, _ in asked += 1; return .refused(reason: "essai") }
+        var presentation = BlockingVeilPresentation(reason: .site("exemple.fr"), listName: "Essai", start: now, end: now.addingTimeInterval(600), lock: .password)
+        presentation.keepsTab = true
+        presentation.screen = BlockScreenOffer(listID: UUID(), codeRelease: true)
+        backend.blockSite(BlockingObservation(bundleIdentifier: "com.apple.Safari", pid: -1, windowFrame: CGRect(x: 100, y: 100, width: 300, height: 200),
+                                              isBrowser: true, url: "exemple.fr", privateWindow: false, at: now), presentation: presentation, onBreak: {})
+        backend.showCodePanel(presentation.screen)
+        backend.clearSite()
+        try await Task.sleep(nanoseconds: 3_600_000_000)
+        XCTAssertTrue(backend.veilIsShown, "the page is not uncovered by typing"); XCTAssertTrue(backend.codePanelIsOpen)
+        // The member goes to another app: the veil leaves by itself, with no other call.
+        typing.on = false
+        try await Task.sleep(nanoseconds: 2_300_000_000)
+        XCTAssertFalse(backend.veilIsShown); XCTAssertEqual(asked, 0, "nothing opens without the password")
+    }
 }
 #endif

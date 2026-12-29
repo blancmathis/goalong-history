@@ -138,6 +138,15 @@ enum BlockingAppQuit {
     var codePanelIsOpen: Bool { codePanel?.isVisible == true }
     /// « Noter pour ce soir » over a blocked site.
     private var notePanel: NSPanel?
+    /// The page of a blocked site is covered (tests).
+    var veilIsShown: Bool { veil != nil }
+    /// The member types in this small window. A test answers in place of the window server.
+    var typesIn: @MainActor (NSPanel) -> Bool = { NSApp.isActive && $0.isKeyWindow }
+    /// The password or the note is being typed over a page that is still blocked.
+    private var typesOverVeil: Bool {
+        guard let end = veilPresentation?.end, end > Date() else { return false } // wall: the controller sends the veil in the wall frame
+        return [codePanel, notePanel].contains { panel in panel.map { $0.isVisible && typesIn($0) } == true }
+    }
     var siteActionDeadline: ((BlockingObservation) -> Date?)?
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)?
     private(set) var appNoticeFeedback: BlockingListFeedback?
@@ -394,8 +403,8 @@ enum BlockingAppQuit {
         let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         configure(panel); panel.hasShadow = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
-        let card = BlockingCodeReleaseView(release: release, onCancel: { [weak self] in self?.closeCodePanel() },
-                                           onDone: { [weak self] in self?.closeCodePanel() })
+        let card = BlockingCodeReleaseView(release: release, onCancel: { [weak self] in self?.endTyping { $0.closeCodePanel() } },
+                                           onDone: { [weak self] in self?.endTyping { $0.closeCodePanel() } })
             .padding(24).frame(width: size.width, height: size.height)
             .background(LHTheme.pageBackground).foregroundStyle(LHTheme.text)
         panel.contentView = host(card, frame: frame)
@@ -413,12 +422,21 @@ enum BlockingAppQuit {
         let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         configure(panel); panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
-        panel.contentView = host(BlockingNotePanelView(notes: .current) { [weak self] in self?.closeNotePanel() }, frame: frame)
+        panel.contentView = host(BlockingNotePanelView(notes: .current) { [weak self] in self?.endTyping { $0.closeNotePanel() } }, frame: frame)
         panel.setFrame(frame, display: true)
         notePanel = panel
         NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
     }
     private func closeNotePanel() { notePanel?.close(); notePanel = nil }
+    /// The small window is done: the browser comes back in front (activation only, never a launch), and the next reading of its
+    /// page covers it again or opens it. A member who already went elsewhere is not called back.
+    private func endTyping(_ close: (StandardBlockingBackend) -> Void) {
+        let back = typesOverVeil ? veilTarget : nil
+        close(self)
+        guard let back, let running = NSRunningApplication(processIdentifier: back.pid), running.bundleIdentifier == back.bundleIdentifier,
+              !running.isTerminated else { return }
+        running.activate(options: [.activateIgnoringOtherApps])
+    }
     private func returnFromCover() {
         guard let back = coverReturn else { return }
         // Activation only, never a launch (privacy audit: one reviewed launcher in this file).
@@ -522,13 +540,15 @@ enum BlockingAppQuit {
         guard veil != nil, veilClear == nil else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            // The password or the note being typed puts Goalong in front: the page behind stays covered until that is done.
+            if self.typesOverVeil { self.veilClear = nil; self.clearSite(); return }
             let panel = self.veil
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = GoalongMotionPreference.reduced() ? 0 : 0.2; panel?.animator().alphaValue = 0
             } completionHandler: { panel?.close() }
             self.veil = nil; self.veilHost = nil; self.veilPresentation = nil; self.veilTarget = nil; self.veilClear = nil
-            // The note and the password window stay: typing in them puts Goalong in front, and that alone lifts the
-            // veil. Neither opens anything: the password is still asked.
+            // The note and the password window stay when the member goes to another app and comes back. Neither opens
+            // anything: the password is still asked.
         }
         veilClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }
