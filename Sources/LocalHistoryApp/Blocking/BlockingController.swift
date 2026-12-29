@@ -114,6 +114,8 @@ import LocalHistoryQueryCLI
     var routineRules: () -> [BlockRoutineRule] = { [] }
     /// T-deblocage D1b: what is known of the thing a rule « tant que » waits for. Nil until it is wired: not read yet.
     var untilFacts: ((BlockUntilThing) -> BlockUntilFact)?
+    /// The same, read whatever the interface: asked for a rule that is not « Libre » when `untilFacts` says `.off`.
+    var untilFactsWhenOff: ((BlockUntilThing) -> BlockUntilFact)?
     /// « C’est fait » (true) or its undo, on a day `yyyy-MM-dd`. False: not written.
     var markUntil: ((BlockUntilThing, String, Bool) -> Bool)?
     /// The trusted instant this controller started.
@@ -3096,9 +3098,11 @@ import LocalHistoryQueryCLI
             value.routineRules = { RoutinesCenter.blockRules }
             RoutinesCenter.onBlockChange = { [weak value] in value?.routinesChanged() }
             value.untilFacts = { UntilLinks.fact($0) }
+            value.untilFactsWhenOff = { UntilLinks.known($0) }
             value.markUntil = { UntilLinks.mark($0, on: $1, done: $2) }
             UntilLinks.onChange = { [weak value] in value?.untilFactsChanged() }
             UntilLinks.holdRefusal = { [weak value] in value?.untilHoldRefusal($0, id: $1) }
+            UntilLinks.interfaceRefusal = { [weak value] in value?.untilInterfaceRefusal() }
             UntilLinks.rules = { [weak value] kind, id in value?.untilLinks(kind, id: id) ?? [] }
             UntilLinks.openRule = { UntilRuleRequest.shared.ask($0) }
             if !RoutinesCenter.blockRules.isEmpty || !value.untilRules.isEmpty { value.refresh(enforceLast: false) }

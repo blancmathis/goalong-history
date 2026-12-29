@@ -337,6 +337,8 @@ enum SettingsIdle {
     let context: SettingsFoldContext
     @AppStorage(GoalongMotionPreference.offKey) private var motionOff = false
     @AppStorage(GoalongNewInterface.key) private var newInterface: Bool?
+    /// Why the new interface stays on, after a click that was refused.
+    @State private var interfaceRefusal: String?
     @Environment(\.accessibilityReduceMotion) private var system
 
     var body: some View {
@@ -352,12 +354,21 @@ enum SettingsIdle {
                 }
             }
             if offered, filter.shows(.newInterface) {
-                SettingsFoldRow(title: SettingsRow.newInterface.title, detail: "Éteins-la pour revenir à l’ancienne. Tes données ne changent pas.", first: filter.first(.newInterface)) {
-                    SettingsSwitch(SettingsRow.newInterface.title, isOn: Binding(get: { GoalongNewInterface.isOn(stored: newInterface) },
-                                                                                 set: { GoalongNewInterface.follow($0); newInterface = $0 }), id: "settings-new-interface")
+                SettingsFoldRow(title: SettingsRow.newInterface.title, detail: "Éteins-la pour revenir à l’ancienne. Tes données ne changent pas.",
+                                warning: interfaceRefusal, first: filter.first(.newInterface)) {
+                    SettingsSwitch(SettingsRow.newInterface.title, isOn: Binding(get: { GoalongNewInterface.isOn(stored: newInterface) }, set: { turnInterface($0) }),
+                                   id: "settings-new-interface")
                 }
             }
         }
+    }
+
+    private func turnInterface(_ on: Bool) {
+        let why = on ? nil : GoalongNewInterface.offRefusal
+        interfaceRefusal = why
+        guard why == nil else { return }
+        GoalongNewInterface.follow(on)
+        newInterface = on
     }
 }
 

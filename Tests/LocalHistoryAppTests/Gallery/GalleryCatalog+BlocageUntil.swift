@@ -31,7 +31,7 @@ extension GalleryCatalog {
                 blocking.refresh()
                 return AnyView(BlocageUntilForm(blocking: blocking, rule: value, now: now, cap: 4_000, choices: choices ?? offered, fold: fold, refusal: refusal,
                                                 onMoment: saved ? nil : { _, _ in }, onClose: {})
-                    .environment(\.openHabits) {}
+                    .environment(\.openHabits, {})
                     .frame(width: BlockRuleEditor.sheetWidth).background(HomeTheme.card).foregroundStyle(HomeTheme.body))
             }
         }

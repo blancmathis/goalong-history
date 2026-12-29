@@ -16,6 +16,8 @@ import SwiftUI
     static var onChange: (() -> Void)?
     /// Why a protected rule that blocks now refuses that this thing be deleted or lightened. Nil: it can.
     static var holdRefusal: ((BlockUntilThing.Kind, String) -> String?)?
+    /// Why « Nouvelle interface » cannot be switched off now (`GoalongNewInterface.offRefusal`). Nil: it can.
+    static var interfaceRefusal: (() -> String?)?
     /// Every rule that waits for this thing.
     static var rules: ((BlockUntilThing.Kind, String) -> [Rule])?
     /// Shows one rule. Nil: the page « Blocage » opens.
@@ -27,7 +29,10 @@ import SwiftUI
 
     /// What the engine is told of one thing (`BlockingController.untilFacts`).
     static func fact(_ thing: BlockUntilThing) -> BlockUntilFact {
-        guard GoalongNewInterface.current else { return .off }
+        GoalongNewInterface.current ? known(thing) : .off
+    }
+    /// The same, whatever the interface (`BlockingController.untilFactsWhenOff`).
+    static func known(_ thing: BlockUntilThing) -> BlockUntilFact {
         switch thing.kind {
         case .habit: return HabitsCenter.current.untilFact(thing.id)
         case .routine: return RoutinesCenter.current.untilFact(thing.id)
