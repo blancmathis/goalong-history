@@ -3302,3 +3302,4 @@ tours/   # T-portage H1 : nouveaux écrans, « Sur plusieurs jours »
 habitudes/nouvelle   # T-portage H1 : lien « + Une chose à refaire tous les quelques jours »
 habitudes/vide   # T-portage H1 : même lien
 routines/vide   # T-portage H1 : même lien
+objectifs/   # T-portage L2 : « Moins de » (nouveaux écrans, ligne « + Moins de… » dans la liste) et programmes dans la fiche

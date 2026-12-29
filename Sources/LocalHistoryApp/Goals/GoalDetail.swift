@@ -11,15 +11,16 @@ struct GoalDetail: View {
     let onSheet: (GoalSheet) -> Void
     let onClassify: () -> Void
     let onChild: (UUID) -> Void
+    let onRound: (UUID) -> Void
     @State private var sentence: String
     @State private var childField: Bool
     @State private var actionField = false
     @FocusState private var sentenceFocused: Bool
 
     init(goal: Goal, center: GoalsCenter, habits: HabitsCenter, narrow: Bool, addsChild: Bool, onSheet: @escaping (GoalSheet) -> Void,
-         onClassify: @escaping () -> Void, onChild: @escaping (UUID) -> Void) {
+         onClassify: @escaping () -> Void, onChild: @escaping (UUID) -> Void, onRound: @escaping (UUID) -> Void) {
         self.goal = goal; self.center = center; self.habits = habits; self.narrow = narrow; self.addsChild = addsChild
-        self.onSheet = onSheet; self.onClassify = onClassify; self.onChild = onChild
+        self.onSheet = onSheet; self.onClassify = onClassify; self.onChild = onChild; self.onRound = onRound
         _sentence = State(initialValue: goal.doneWhen); _childField = State(initialValue: addsChild)
     }
 
@@ -42,6 +43,7 @@ struct GoalDetail: View {
             if !children.isEmpty || !finished.isEmpty || childField { childrenCard(children, finished) }
             if !actions.isEmpty || actionField { actionsCard(actions) }
             if !own.isEmpty { habitsCard(own) }
+            GoalRoundsCard(goalID: goal.id, habits: habits, narrow: narrow, onOpen: onRound)
             if isActive { foot(hasChildren: !children.isEmpty || !finished.isEmpty || childField, hasActions: !actions.isEmpty || actionField, hasHabits: !own.isEmpty) }
         }
         .onChange(of: addsChild) { if $0 { childField = true } }
