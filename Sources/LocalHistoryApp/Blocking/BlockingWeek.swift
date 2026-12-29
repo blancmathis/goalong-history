@@ -444,6 +444,7 @@ struct BlockingRangeDraft: Identifiable {
            let index = next.program.ranges.firstIndex(where: { $0.id == existing }) {
             var edited = range(id: existing)
             edited.pause = next.program.ranges[index].pause; edited.warnMinutes = next.program.ranges[index].warnMinutes
+            edited.passes = next.program.ranges[index].passes
             next.program.ranges[index] = edited
             failure = controller.save(next)
         } else {

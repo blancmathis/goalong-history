@@ -186,9 +186,9 @@ enum BlocageThings {
         return value
     }
 
-    /// Things without a time limit are one line only when nothing tells them apart: hours, action, stop, pauses, state.
+    /// Things without a time limit are one line only when nothing tells them apart: hours, action, stop, pauses, state, banner, passes (one counter).
     private struct Same: Hashable {
-        struct Limit: Hashable { var key: BlockRule.Key; var action: String; var pause: PausePolicy?; var state: String }
+        struct Limit: Hashable { var key: BlockRule.Key; var action: String; var pause: PausePolicy?; var state: String; var warnMinutes: Int?; var passes: BlockPasses? }
         var limits: Set<Limit>
 
         init?(_ thing: BlocageThing) {
@@ -199,7 +199,7 @@ enum BlocageThings {
                     let action = list?.effectiveAction == .slowDown ? "slow-\(list?.delaySeconds ?? 0)" : "\(part.kind)"
                     var pause = part.pause
                     pause?.id = UUID(uuid: UUID_NULL)
-                    return Limit(key: rule.key, action: action, pause: pause, state: "\(part.state)")
+                    return Limit(key: rule.key, action: action, pause: pause, state: "\(part.state)", warnMinutes: part.warnMinutes, passes: part.passes)
                 }
             })
         }
