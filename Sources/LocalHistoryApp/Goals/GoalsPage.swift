@@ -21,6 +21,8 @@ struct GoalsPage: View {
     @State private var sheet: GoalSheet?
     /// The menu « Ajouter un sous-objectif » opens the page of the goal with its field.
     @State private var addingUnder: UUID?
+    /// Each refresh of the page: the time of the open goal is read again.
+    @State private var tick = 0
     private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
     #if DEBUG
     static var gallerySentence: String?
@@ -54,7 +56,8 @@ struct GoalsPage: View {
                         GoalDetail(goal: goal, center: center, habits: habits, narrow: narrow, addsChild: addingUnder == goal.id,
                                    onSheet: { sheet = $0 }, onClassify: { model.openSettingsPane(.work) },
                                    onChild: { addingUnder = $0; center.open($0) },
-                                   onRound: { GoalsLinks.showRound($0) { model.selectSection($0) } }).id(goal.id)
+                                   onRound: { GoalsLinks.showRound($0) { model.selectSection($0) } },
+                                   reader: model.analyticsReader, tick: tick, onJournal: { model.selectSection(.history) }).id(goal.id)
                     } else { list(narrow: narrow) }
                 }
                 .frame(maxWidth: 1_024)
@@ -80,7 +83,7 @@ struct GoalsPage: View {
         .accessibilityIdentifier("goals-page")
     }
 
-    private func refresh() { center.refresh(); limits.refresh(); less.refresh(); RoundsCenter.current.refresh() }
+    private func refresh() { tick += 1; center.refresh(); limits.refresh(); less.refresh(); RoundsCenter.current.refresh() }
 
     // MARK: The list
 

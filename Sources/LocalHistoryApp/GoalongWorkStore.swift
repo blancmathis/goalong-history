@@ -139,6 +139,7 @@ extension Notification.Name {
              GoalongWorkStore.openTaskNames(controller: ConcentrationRuntime.shared.controller, store: .standard)
          },
          renamedTask: @escaping @MainActor (String, String) -> [String] = { old, new in
+             GoalsCenter.current.time.renameTask(old, to: new)
              if let controller = ConcentrationRuntime.shared.controller { return controller.renamePlanProject(from: old, to: new) }
              return (try? FocusStore.standard.renamePlanProjectReporting(from: old, to: new).skipped) ?? []
          }) {

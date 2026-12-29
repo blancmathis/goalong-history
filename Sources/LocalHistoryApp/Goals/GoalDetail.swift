@@ -5,6 +5,7 @@ import SwiftUI
 struct GoalDetail: View {
     let goal: Goal
     @ObservedObject var center: GoalsCenter
+    @ObservedObject private var time: GoalTimeCenter
     @ObservedObject var habits: HabitsCenter
     let narrow: Bool
     let addsChild: Bool
@@ -12,21 +13,40 @@ struct GoalDetail: View {
     let onClassify: () -> Void
     let onChild: (UUID) -> Void
     let onRound: (UUID) -> Void
+    let reader: GoalongAnalyticsReader
+    /// Counts the refreshes of the page.
+    let tick: Int
+    let onJournal: () -> Void
+    @State private var showsTime: Bool
+    #if DEBUG
+    /// Test gallery only: « + Temps » was clicked.
+    static var galleryShowsTime = false
+    #endif
     @State private var sentence: String
     @State private var childField: Bool
     @State private var actionField = false
     @FocusState private var sentenceFocused: Bool
 
     init(goal: Goal, center: GoalsCenter, habits: HabitsCenter, narrow: Bool, addsChild: Bool, onSheet: @escaping (GoalSheet) -> Void,
-         onClassify: @escaping () -> Void, onChild: @escaping (UUID) -> Void, onRound: @escaping (UUID) -> Void) {
+         onClassify: @escaping () -> Void, onChild: @escaping (UUID) -> Void, onRound: @escaping (UUID) -> Void,
+         reader: GoalongAnalyticsReader, tick: Int, onJournal: @escaping () -> Void) {
         self.goal = goal; self.center = center; self.habits = habits; self.narrow = narrow; self.addsChild = addsChild
         self.onSheet = onSheet; self.onClassify = onClassify; self.onChild = onChild; self.onRound = onRound
+        self.reader = reader; self.tick = tick; self.onJournal = onJournal
+        _time = ObservedObject(wrappedValue: center.time)
+        #if DEBUG
+        _showsTime = State(initialValue: Self.galleryShowsTime)
+        #else
+        _showsTime = State(initialValue: false)
+        #endif
         _sentence = State(initialValue: goal.doneWhen); _childField = State(initialValue: addsChild)
     }
 
     private var rules: GoalRules { center.rules }
     private var tone: Color { rules.side(goal).tone }
     private var isActive: Bool { goal.status == .active }
+    /// Some time was given to it, or to a goal under it.
+    private var hasTime: Bool { !rules.family(goal.id).isDisjoint(with: time.rules.goals) }
 
     var body: some View {
         let children = rules.children(goal.id), finished = rules.finished(under: goal.id), actions = rules.actions(goal.id)
@@ -40,6 +60,9 @@ struct GoalDetail: View {
             }
             if let notice = center.notice { PageNotice(text: notice) }
             if goal.measure != nil { measure }
+            if hasTime || showsTime {
+                GoalTimeCard(goal: goal, rules: rules, time: time, reader: reader, narrow: narrow, tick: tick, onJournal: onJournal)
+            }
             if !children.isEmpty || !finished.isEmpty || childField { childrenCard(children, finished) }
             if !actions.isEmpty || actionField { actionsCard(actions) }
             if !own.isEmpty { habitsCard(own) }
@@ -257,6 +280,7 @@ struct GoalDetail: View {
             if !hasActions { Button("+ Action") { actionField = true }.accessibilityIdentifier("goal-foot-action") }
             if !hasHabits, !habits.isReadOnly { Button("+ Habitude", action: newHabit).accessibilityIdentifier("goal-foot-habit") }
             if goal.measure == nil { Button("+ Mesure") { onSheet(.edit(goal.id)) }.accessibilityIdentifier("goal-foot-measure") }
+            if !hasTime, !showsTime { Button("+ Temps") { showsTime = true }.accessibilityHint("Dit comment compter du temps du Journal").accessibilityIdentifier("goal-foot-time") }
         }.buttonStyle(HomeLinkButtonStyle())
     }
 }

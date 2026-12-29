@@ -19,13 +19,23 @@ extension GalleryCatalog {
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
                 JournalDayPage.gallery = hook; JournalTrendsPage.gallery = trends; JournalDayExtras.gallery = extras
-                ctx.cleanups.append { JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; JournalDayExtras.gallery = nil; GoalongNewInterface.currentOverride = nil }
+                ctx.cleanups.append { HabitsCenter.gallery = nil; GoalsCenter.gallery = nil; JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; JournalDayExtras.gallery = nil; GoalongNewInterface.currentOverride = nil }
                 try prepare?()
             }, configure: { model, _ in
                 if offset != 0 { model.selectDay(GalleryClock.at(0, 0, dayOffset: offset)) }
             }) }
         }
         let full = { try GalleryJournalFixtures.writeFullDay() }
+        /// The same day, with the goals of the mock-up and their tasks.
+        func goals(_ counted: Bool = true, more: Int = 0) -> @MainActor () throws -> Void {
+            return {
+                try GalleryJournalFixtures.writeFullDay()
+                let habits = try GalleryHabits.center(.full), center = try GalleryGoals.center(.full, habits: habits)
+                HabitsCenter.gallery = habits; GoalsCenter.gallery = center
+                if counted { GalleryGoals.count(center) }
+                for index in 0..<more { _ = center.add("Un objectif au nom assez long pour ne pas tenir sur sa ligne, numéro \(index + 1)") }
+            }
+        }
         return Array([
             journal("journal/jour", widths: [900, 1_240, 1_720]),
             journal("journal/jour-passe", widths: [900, 1_240, 1_720], day: -1, note: "Une journée entière : tâches, détours, trou, privé, arrêt, divers.", prepare: full),
@@ -34,6 +44,11 @@ extension GalleryCatalog {
             journal("journal/bloc-ouvert", widths: [900, 1_240], day: -1, hook: .init(opensLongest: true), prepare: full),
             journal("journal/compte-pour", widths: [], windows: [.window, .minimum], day: -1, hook: .init(counts: 1), prepare: full),
             journal("journal/compte-pour-bas", widths: [], windows: [.window], day: -1, hook: .init(counts: 3), prepare: full),
+            journal("journal/objectif-lignes", widths: [900, 1_240], day: -1, note: "Le nom de l’objectif à la place de « Travail ».", prepare: goals()),
+            journal("journal/compte-pour-objectif", widths: [], windows: [.window, .minimum], day: -1, hook: .init(counts: 1), prepare: goals()),
+            journal("journal/objectif-choix", widths: [], windows: [.window, .minimum], day: -1, hook: .init(counts: 1, goals: true), prepare: goals()),
+            journal("journal/objectif-aucun", widths: [], windows: [.window], day: -1, hook: .init(counts: 1, goals: true), note: "Rien n’est encore choisi.", prepare: goals(false)),
+            journal("journal/objectif-choix-long", widths: [], windows: [.window, .minimum], day: -1, hook: .init(counts: 1, goals: true), prepare: goals(more: 14)),
             journal("journal/a-verifier", widths: [900, 1_240], hook: .init(checks: true), note: "Notes et Mail ne sont pas classés.", prepare: GalleryJournalFixtures.forgetNotes),
             journal("journal/calendrier", widths: [], windows: [.window, .minimum], day: -1, hook: .init(calendar: true), prepare: full),
             journal("journal/recherche", widths: [900, 1_240], day: -1, hook: .init(query: "Discord"), prepare: full),

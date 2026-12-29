@@ -28,6 +28,8 @@ import Foundation
     private(set) var isReadOnly = false
 
     var book: GoalBook { rules.book }
+    /// Which time of the Journal counts for them, in a file beside theirs.
+    let time: GoalTimeCenter
     private let store: PageFileStore<GoalBook>
     /// Told the names and the sides of the goals.
     private weak var habits: HabitsCenter?
@@ -36,6 +38,7 @@ import Foundation
 
     init(store: PageFileStore<GoalBook>, habits: HabitsCenter? = nil, clock: @escaping () -> Date = { GoalongToday.now }) {
         self.store = store; self.habits = habits; self.clock = clock
+        time = GoalTimeCenter(store: PageFileStore(directory: store.directory, name: "goal-time"), clock: clock)
         var book = GoalBook()
         do {
             let loaded = try store.load()
@@ -53,6 +56,7 @@ import Foundation
         }
         rules = GoalRules(book: book, today: HabitDay(clock()))
         tellHabits()
+        time.follow(book.goals)
     }
 
     /// Midnight has passed.
@@ -80,6 +84,7 @@ import Foundation
         if notice?.hasPrefix("Goalong n’a pas pu enregistrer") == true { notice = nil }
         rules = GoalRules(book: next, today: today)
         tellHabits()
+        time.follow(next.goals)
         return true
     }
 

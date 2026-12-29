@@ -18,7 +18,7 @@ extension GalleryCatalog {
             GoalongNewInterface.currentOverride = true
             ctx.cleanups.append {
                 HabitsCenter.gallery = nil; GoalsCenter.gallery = nil; LessCenter.gallery = nil; RoundsCenter.gallery = nil; HomeModel.gallery = nil; GoalongNewInterface.currentOverride = nil
-                GoalsPage.gallerySentence = nil; GoalsPage.galleryOpens = nil; HomePage.galleryPeriod = nil
+                GoalsPage.gallerySentence = nil; GoalsPage.galleryOpens = nil; GoalDetail.galleryShowsTime = false; HomePage.galleryPeriod = nil
             }
         }
         func page(_ id: String, _ state: GalleryGoals.State, sizes: [GallerySize] = [.full(1_240)], themes: [GalleryTheme] = GalleryTheme.standard,
@@ -27,6 +27,17 @@ extension GalleryCatalog {
                 try use(state, ctx, limits: state != .empty)
                 GoalsPage.gallerySentence = sentence
                 if let goal { GoalsPage.galleryOpens = { center in center.book.goals.first { $0.title.hasPrefix(goal) }?.id } }
+            })
+        }
+        /// The card « Temps » of the page of a goal, on the days of the fixture.
+        func time(_ id: String, width: CGFloat = 1_240, themes: [GalleryTheme] = GalleryTheme.standard, goal: String, paused: Bool = false, note: String? = nil,
+                  extra: (@MainActor () throws -> Void)? = nil) -> GalleryEntry {
+            dashboard(id, section: .goals, sizes: [.full(width)], themes: themes, paused: paused, fixture: .classified, note: note,
+                      reached: { GoalTimeModel.inFlight == 0 }, prepare: { ctx in
+                try use(.full, ctx)
+                GalleryGoals.count(GoalsCenter.current)
+                GoalsPage.galleryOpens = { center in center.book.goals.first { $0.title.hasPrefix(goal) }?.id }
+                try extra?()
             })
         }
         func home(_ id: String, _ state: GalleryGoals.State, sizes: [GallerySize], period: HomePeriod = .week) -> GalleryEntry {
@@ -45,6 +56,20 @@ extension GalleryCatalog {
         }
         // One entry a width: the width is not in the file name of a full page.
         let widths: [(String, CGFloat)] = [("-900", 900), ("", 1_240), ("-1720", 1_720)]
+        let sized: [GalleryEntry] = widths.flatMap { name, width -> [GalleryEntry] in
+            [
+                time("objectifs/temps\(name)", width: width, goal: "Atteindre 1 M", note: "Avec ses sous-objectifs : deux tâches, plusieurs apps et sites."),
+                time("objectifs/temps-long\(name)", width: width, goal: "Lancer la plateforme", note: "Sept tâches : quatre, puis « Tout voir ».",
+                     extra: { try GalleryJournalFixtures.writeFullDay() }),
+            ]
+        }
+        let times: [GalleryEntry] = sized + [
+            time("objectifs/temps-contraste", themes: GalleryTheme.withContrast, goal: "Atteindre 1 M"),
+            time("objectifs/temps-non-mesure", goal: "Lancer la plateforme", note: "Lundi et mardi sans mesure : dit, jamais compté zéro.", extra: { try GalleryGoals.forgetDays([4, 3]) }),
+            time("objectifs/temps-fini", goal: "Sortir Goalong", note: "La semaine où il a fini ; rien après."),
+            time("objectifs/temps-suspendu", goal: "Lancer la plateforme", paused: true),
+            time("objectifs/temps-vide", goal: "Garder du temps", note: "Après « + Temps » : comment faire, en une phrase.", extra: { GoalDetail.galleryShowsTime = true }),
+        ]
         return widths.flatMap { name, width in
             [
                 page("objectifs/liste\(name)", .full, sizes: [.full(width)]),
@@ -63,7 +88,7 @@ extension GalleryCatalog {
             page("objectifs/sans-mesure", .full, goal: "Garder du temps"),
             sheet("objectifs/deplacer", width: 440, of: "Lancer la plateforme") { .move($0) },
             sheet("objectifs/modifier", width: 480, of: "Lancer la plateforme") { .edit($0) },
-        ] + lessEntries
+        ] + times + lessEntries
     }
 }
 
@@ -91,6 +116,26 @@ extension GalleryCatalog {
             for habit in habits.habits where habit.kind != .simple { var habit = habit; habit.goalIDs = [goal.id]; habits.save(habit) }
         }
         return center
+    }
+
+    /// The tasks of the fixtures, given to goals « toujours », and one goal that had « Atlas » before it ended.
+    static func count(_ center: GoalsCenter) {
+        func id(_ title: String) -> UUID? { center.book.goals.first { $0.title.hasPrefix(title) }?.id }
+        let long = ["Écrans de prise en main", "Parcours d’inscription", "États vides", "Tests d’inscription", "RFC d’architecture"]
+        center.time.change { book in
+            let day = GalleryClock.at(0, 0), now = GalleryClock.now
+            book.set(.task, "atlas", goal: id("Sortir Goalong"), shown: day, now: now)
+            book.follow(center.book.goals, now: now)
+            for task in ["Atlas"] + long { book.set(.task, GoalTimeLink.target(task: task), goal: id("Lancer la plateforme"), shown: day, now: now) }
+            book.set(.task, "lancement", goal: id("Écrire et publier"), shown: day, now: now)
+        }
+    }
+    /// Days without any measure, that many days ago.
+    static func forgetDays(_ offsets: [Int]) throws {
+        for offset in offsets {
+            let url = AppPaths.eventsDirectory.appendingPathComponent("\(FocusCalendar.dayKey(GalleryClock.at(12, 0, dayOffset: -offset))).jsonl")
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        }
     }
 
     private static func book() -> GoalBook {
