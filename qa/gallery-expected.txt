@@ -3321,3 +3321,5 @@ habitudes/phrase-   # T-portage L3 : nouveau rendu, « tous les 12 jours » comp
 habitudes/fiche-programme   # T-portage L3 : lien « Proposer une semaine »
 tours/   # T-portage L3 : « Concentration » sur l’étape du jour, listes prêtes, phrases
 objectifs/   # T-portage L2 : « Moins de » (nouveaux écrans, ligne « + Moins de… » dans la liste) et programmes dans la fiche
+bilan-semaine/   # T-portage W1 : nouveaux écrans, bilan de la semaine et programmes du jour dans le Journal
+journal/   # T-portage W1 : ligne « Bilan de la semaine » sous le jour
