@@ -62,13 +62,16 @@ struct CalendarDeadline: Identifiable, Equatable {
     let rest: String
 
     static func make(_ rules: GoalRules, from day: HabitDay) -> [CalendarDeadline] {
-        rules.book.goals.compactMap { goal in goal.status == .active ? goal.due.map { (goal, $0) } : nil }
-            .filter { $0.1 >= day }
-            .sorted { $0.1 == $1.1 ? $0.0.title < $1.0.title : $0.1 < $1.1 }
-            .map { goal, due in
-                CalendarDeadline(id: goal.id, title: goal.title, side: rules.side(goal), date: GoalText.day(due, today: rules.today, short: true),
-                                 rest: GoalText.rest(goal, today: rules.today) ?? "")
-            }
+        var dated: [(goal: Goal, due: HabitDay)] = []
+        for goal in rules.book.goals where goal.status == .active {
+            if let due = goal.due, due >= day { dated.append((goal: goal, due: due)) }
+        }
+        dated.sort { a, b in a.due == b.due ? a.goal.title < b.goal.title : a.due < b.due }
+        return dated.map { value -> CalendarDeadline in
+            let date: String = GoalText.day(value.due, today: rules.today, short: true)
+            let rest: String = GoalText.rest(value.goal, today: rules.today) ?? ""
+            return CalendarDeadline(id: value.goal.id, title: value.goal.title, side: rules.side(value.goal), date: date, rest: rest)
+        }
     }
 }
 
