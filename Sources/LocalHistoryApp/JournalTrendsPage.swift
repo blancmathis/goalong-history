@@ -12,6 +12,7 @@ struct JournalTrendsSection: View {
     @StateObject private var trends: JournalTrendsModel
     @State private var choice = JournalTrendsPage.Choice()
     @State private var showsDetail = false
+    @ObservedObject private var review = WeekReviewRoute.shared
 
     init(model: DashboardViewModel, navigation: Binding<GoalongActivityNavigation>, analytics: GoalongAnalyticsModel) {
         self.model = model; _navigation = navigation; self.analytics = analytics
@@ -22,7 +23,7 @@ struct JournalTrendsSection: View {
     }
 
     var body: some View {
-        if showsDetail {
+        if let place = review.place { WeekReviewHost(model: model, place: place) } else if showsDetail {
             GoalongAnalyticsPage(model: model, navigation: $navigation, analytics: analytics)
                 .safeAreaInset(edge: .top, spacing: 0) { SettingsBackBar(title: "Retour aux tendances") { showsDetail = false } }
         } else {
@@ -266,6 +267,7 @@ struct JournalTrendsPage: View {
                     } onTraining: { index in
                         choice.topic = .training; choice.training = TrainingHistoryChoice(); choice.week = index.flatMap { starts[$0] }
                     }
+                    WeekReviewLink()
                 case .work:
                     JournalTrendsMetricCard(trends: shown, starts: starts, isNarrow: layout.isNarrow, metric: choice.metric, chosen: chosen,
                                             onMetric: { choice.metric = $0 },

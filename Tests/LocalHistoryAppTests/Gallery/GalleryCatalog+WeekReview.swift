@@ -4,14 +4,15 @@ import SwiftUI
 @testable import LocalHistoryApp
 @testable import LocalHistoryCore
 
-/// T-portage W1: « Bilan de la semaine » over the window, and the two cards it adds to the Journal.
+/// T-portage W1 and W2: the reviews of the week and of the month in the Journal, and the two cards they add to a day.
 extension GalleryCatalog {
     static var weekReviewEntries: [GalleryEntry] {
         func review(_ id: String, _ state: GalleryWeek.State, width: CGFloat = 1_240, height: CGFloat = 900, themes: [GalleryTheme] = GalleryTheme.standard,
-                    note: String? = nil) -> GalleryEntry {
+                    month: Bool = false, unfolded: Set<WeekReviewPage.Fold> = [], note: String? = nil) -> GalleryEntry {
             panel("bilan-semaine/" + id, width: width, height: height, themes: themes, clock: .injected, note: note) { ctx in
                 let reading = try GalleryWeek.use(state, ctx)
-                return AnyView(WeekReviewPage(week: GalleryWeek.today.monday, reading: reading, onClose: {}, onOpen: { _, _ in }).frame(width: width, height: height))
+                let place: WeekReviewRoute.Place = month ? .month(WeekReviewRules.first(of: GalleryWeek.today)) : .week(GalleryWeek.today.monday)
+                return AnyView(WeekReviewPage(place: place, reading: reading, unfolded: unfolded, onClose: {}, onOpen: { _, _ in }).frame(width: width, height: height))
             }
         }
         func rounds(_ id: String, _ state: GalleryRounds.State, day: Int, width: CGFloat = 904) -> GalleryEntry {
@@ -25,8 +26,22 @@ extension GalleryCatalog {
             }
         }
         return [
+            dashboard("bilan-semaine/journal", section: .overview, sizes: [.full(1_240)], fixture: .classified, note: "Dans le Journal, menu visible, lu par le vrai lecteur.",
+                      reached: { JournalTrendsModel.inFlight == 0 && WeekReviewReading.inFlight == 0 && WeekReviewRoute.shared.place != nil }, prepare: { ctx in
+                ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                GoalongNewInterface.currentOverride = true
+                try GalleryTrendsFixtures.writeWeeks()
+                _ = try GalleryWeek.use(.full, ctx)
+                GalleryGoals.count(GoalsCenter.current)
+                ctx.cleanups.append { GoalongNewInterface.currentOverride = nil; WeekReviewRoute.shared.close() }
+            }, configure: { _, _ in WeekReviewRoute.shared.show(GalleryWeek.today) }),
             review("plein", .full, themes: GalleryTheme.withContrast),
             review("plein-836", .full, width: 836),
+            review("deplie", .full, height: 1_500, unfolded: Set(WeekReviewPage.Fold.allCases), note: "Objectifs avancés, habitudes et soirs dépliés."),
+            review("mois", .full, height: 1_100, month: true),
+            review("mois-etroit", .full, width: 700, height: 1_100, month: true),
+            review("mois-vide", .empty, month: true),
+            review("mois-echec", .failed, month: true),
             review("etroit", .full, width: 700, note: "Une colonne : la page défile."),
             review("vide", .empty, note: "Rien n’est noté ni mesuré : dit en mots, jamais zéro."),
             review("sans-mesure", .gaps, note: "Trois jours sans mesure, un jour pas classé."),
@@ -70,7 +85,7 @@ extension GalleryCatalog {
             CheckinCenter.gallery = nil; WeekReviewCenter.gallery = nil; QuickNotes.gallery = nil
         }
         let monday = today.monday
-        var time: [UUID: TimeInterval] = [:]
+        var days: [WeekGoalDay] = []
         if !blank {
             let lines = ["La page d’accueil est écrite", "Deux appels, puis le plan du lancement", "Les captures sont prêtes", "Relu tout le parcours"]
             for (index, line) in lines.enumerated() {
@@ -91,8 +106,14 @@ extension GalleryCatalog {
             }
             if long { for index in 1...4 { goals.add("Un objectif au nom vraiment très long pour voir comment la ligne se coupe, numéro \(index)") } }
             let acting = goals.rules.acting
-            for (index, goal) in acting.prefix(long ? 6 : 2).enumerated() {
-                time[goal.id] = 7_800 - Double(index) * 900
+            // Six weeks, two of their days without a measure.
+            days = (-35..<5).map { offset in
+                guard offset != -20, offset != -9 else { return WeekGoalDay(day: monday + offset, isMeasured: false) }
+                var seconds: [UUID: TimeInterval] = [:]
+                for (index, goal) in acting.enumerated() { seconds[goal.id] = max(0, Double(3_000 + (offset + 40) * 70 - index * 600)) }
+                return WeekGoalDay(day: monday + offset, seconds: seconds)
+            }
+            for goal in acting.prefix(long ? 6 : 2) {
                 goals.addAction("Relire", to: goal.id)
                 if let action = goals.rules.actions(goal.id).last { goals.toggleAction(action.id) }
             }
@@ -103,11 +124,19 @@ extension GalleryCatalog {
         case .reading: return WeekReviewReading(work: nil, state: .reading)
         case .suspended: return WeekReviewReading(work: nil, state: .suspended)
         case .failed: return WeekReviewReading(work: nil, state: .failed)
-        case .empty: return WeekReviewReading(work: WeekWork((0..<5).map { .init(day: monday + $0, seen: .nothing) }, before: [], today: today))
+        case .empty:
+            let none = WeekWork((0..<5).map { .init(day: monday + $0, seen: .nothing) }, before: [], today: today)
+            return WeekReviewReading(work: none, month: MonthWork([], before: [], today: today))
         case .gaps:
             let seen: [WeekWork.Seen] = [.nothing, .time(15_000), .nothing, .unsorted, .time(6_000)]
-            return WeekReviewReading(work: work(seen), time: time)
-        case .full, .long: return WeekReviewReading(work: work([.time(18_300), .time(15_000), .time(20_400), .time(12_600), .time(6_000)]), time: time)
+            return WeekReviewReading(work: work(seen), days: days)
+        case .full, .long:
+            let first = WeekReviewRules.first(of: today), before = WeekReviewRules.first(of: first - 1)
+            func month(_ start: HabitDay, _ end: HabitDay, _ seconds: TimeInterval) -> [WeekWork.Day] {
+                (0..<(end - start)).map { .init(day: start + $0, seen: $0 % 9 == 4 ? .nothing : .time(seconds)) }
+            }
+            return WeekReviewReading(work: work([.time(18_300), .time(15_000), .time(20_400), .time(12_600), .time(6_000)]), days: days,
+                                     month: MonthWork(month(first, today, 15_600), before: month(before, first, 14_400), today: today))
         }
     }
     private static func work(_ seen: [WeekWork.Seen]) -> WeekWork {

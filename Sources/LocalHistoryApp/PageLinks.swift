@@ -16,12 +16,11 @@ extension PracticesLinks {
         links.openBreathing = { select(.breathe) }
         return links
     }
-    /// With the window: the review of the week opens over it, and leads to a day of the Journal.
+    /// With the window: the reviews of the week and of the month open in Journal › Tendances.
     static func pages(_ model: DashboardViewModel) -> PracticesLinks {
         var links = pages { [weak model] (section: DashboardSection) in model?.selectSection(section) }
-        links.openWeekReview = { [weak model] in
-            if let model { MomentStage.shared.review(go: model.openPage) }
-        }
+        links.openWeekReview = { [weak model] in model?.selectSection(.overview); WeekReviewRoute.shared.show() }
+        links.openMonthReview = { [weak model] in model?.selectSection(.overview); WeekReviewRoute.shared.showMonth() }
         return links
     }
 }
