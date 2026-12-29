@@ -15,13 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # xcode-27 = the owner's Xcode; macos-26 starts sooner. A machine not obtained in 15 minutes does not stop the other.
+  # xcode-27 = the owner's Xcode. The compiler of macos-26 (Xcode 26.6) never ends on two files of the app.
   tests:
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [macos-26, xcode-27]
-    runs-on: ${{ matrix.image }}
+    runs-on: xcode-27
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -34,6 +30,7 @@ jobs:
       - name: Audit
         run: ./scripts/audit_privacy_boundaries.sh
       - name: Build
+        timeout-minutes: 30
         run: xcrun swift build --build-tests -Xswiftc -continue-building-after-errors
       - name: Tests
         shell: bash
@@ -50,7 +47,7 @@ jobs:
           exit "$STATUS"
 
   gallery:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

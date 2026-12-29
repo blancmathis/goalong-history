@@ -203,7 +203,11 @@ extension RedScreenRules {
         }
         /// The levels to check: the final one, and the way to it. The two smallest see a way that begins later.
         func levels(_ range: BlockProgramRange, from start: Double, to full: Double) -> [Double] {
-            current.ramp(of: range.id) == nil ? [full] : [full] + ([0.001, 0.01] + (1..<20).map { Double($0) / 20 }).map { start + (full - start) * $0 }
+            guard current.ramp(of: range.id) != nil else { return [full] }
+            var parts: [Double] = [0.001, 0.01]
+            for step in 1..<20 { parts.append(Double(step) / 20) }
+            let way: [Double] = parts.map { (part: Double) -> Double in start + (full - start) * part }
+            return [full] + way
         }
         func loses(_ before: (BlockProgramRange) -> Int?, _ after: (BlockProgramRange) -> Int?) -> Bool {
             let kept = coverage(new.ranges, from: after)
