@@ -118,6 +118,12 @@ import LocalHistoryQueryCLI
     var untilFactsWhenOff: ((BlockUntilThing) -> BlockUntilFact)?
     /// « C’est fait » (true) or its undo, on a day `yyyy-MM-dd`. False: not written.
     var markUntil: ((BlockUntilThing, String, Bool) -> Bool)?
+    /// D2, the measures (`UntilMeasures`): reads them again now (true while it reads), a rule was written, where the member
+    /// works, and « Reprendre » the recording.
+    var untilCheck: (() -> Bool)?
+    var untilRulesChanged: (() -> Void)?
+    var untilWorkPlaces: (() -> UntilMeasures.Places)?
+    var untilResume: (() -> Bool)?
     /// The trusted instant this controller started.
     private(set) var startedAt = Date.distantPast
     /// A block owned by the running focus session's phase (its timer moves it, « + 15 min » does not).
@@ -2023,16 +2029,19 @@ import LocalHistoryQueryCLI
             do { _ = try store.load() } catch { restoreStore(store) }
         }
         let locksBefore = (document.sessions, document.heldPrograms, document.freeze, document.lists)
-        let carryBefore = document.usageDayCarry, untilBefore = document.untilHeld
+        let carryBefore = document.usageDayCarry, untilBefore = document.untilHeld, marksBefore = document.untilMarks
         syncClock()
         let now = clock()
         lastRefresh = now
         followTimeZone(at: now)
         let triggersChanged = synchronizeAppTriggers(at: now)
+        // D2: a goal reached stays reached, even if the measure goes down or the app is killed.
+        let marks = untilMarks(at: now)
+        if document.untilMarks != marks { document.untilMarks = marks }
         // A lock moved by a clock jump or held by a zone change is written at once: a kill within the
         // minute must not lose it (C8-03).
         let locksChanged = locksBefore != (document.sessions, document.heldPrograms, document.freeze, document.lists)
-            || carryBefore != document.usageDayCarry || untilBefore != document.untilHeld
+            || carryBefore != document.usageDayCarry || untilBefore != document.untilHeld || marksBefore != document.untilMarks
         if !storeFailed, let store, (triggersChanged || locksChanged || now.throttleElapsed(since: lastSavedAt) >= 60), hasPersistedWork {
             do { try store.save(document, now: now); lastGood = document; lastSavedAt = now }
             catch BlockingStore.Failure.floorUnavailable { error = ProtectedFloor.unsavedText } // retried at the next save
@@ -2306,6 +2315,8 @@ import LocalHistoryQueryCLI
     private func moveUntil(by jump: Double, at oldWall: Date) {
         let holds = untilHolds(movedBy: jump, at: oldWall)
         document.untilHeld = holds
+        // A window that keeps its real length keeps what was done in it.
+        if jump > 0 { document.untilMarks = document.untilMarks?.map { var mark = $0; mark.until.addTimeInterval(jump); return mark } }
         for (id, hold) in holds ?? [:] { if let skip = document.programSkips?[id], skip > oldWall { document.programSkips?[id] = max(skip, hold.dayEnd) } }
         guard jump < 0 else { return }
         document.untilRules = document.untilRules?.map { entry in
@@ -3105,6 +3116,19 @@ import LocalHistoryQueryCLI
             UntilLinks.interfaceRefusal = { [weak value] in value?.untilInterfaceRefusal() }
             UntilLinks.rules = { [weak value] kind, id in value?.untilLinks(kind, id: id) ?? [] }
             UntilLinks.openRule = { UntilRuleRequest.shared.ask($0) }
+            UntilLinks.reclassifyRefusal = { [weak value] in value?.untilReclassifyRefusal() }
+            let measures = UntilMeasures.shared
+            measures.wants = { [weak value] in value?.untilWants() ?? .init() }
+            measures.onChange = { [weak value] in value?.objectWillChange.send(); value?.untilFactsChanged() }
+            value.untilCheck = { measures.checkNow() }
+            value.untilRulesChanged = { measures.sync() }
+            value.untilWorkPlaces = { measures.places }
+            value.untilResume = {
+                guard (try? GoalongGlobalPause.setPaused(false)) != nil else { return false }
+                measures.sync()
+                return true
+            }
+            measures.sync()
             if !RoutinesCenter.blockRules.isEmpty || !value.untilRules.isEmpty { value.refresh(enforceLast: false) }
             monitor?.setBlockingObservationEnabled(value.needsObservation)
         } else if !enabled, let controller {

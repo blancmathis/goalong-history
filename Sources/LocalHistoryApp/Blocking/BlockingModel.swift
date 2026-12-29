@@ -348,6 +348,8 @@ struct BlockingDocument: Codable, Equatable {
     var untilRules: [BlockUntilEntry]?
     var passUses: [UUID: BlockPassUse]?
     var untilHeld: [UUID: BlockUntilHold]?
+    /// T-deblocage D2: the measured things reached or declared in a period in progress. An older build keeps them unread.
+    var untilMarks: [BlockUntilMark]?
     /// Top-level keys this build does not know (a newer build wrote them), written back unchanged (T-057
     /// bugs-donnees-04): after a rollback to an older build, the next build still finds its pauses used and its migrations
     /// done. Nil when there is none.
@@ -356,7 +358,7 @@ struct BlockingDocument: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case version, lists, sessions, usage, freeze, clock, programSkips, heldPrograms, usageHistory, passwordLock
         case pauses, pauseMigration, usageDayCarry, passwordProfiles, passwordPasses, timerPauses
-        case untilRules, passUses, untilHeld
+        case untilRules, passUses, untilHeld, untilMarks
     }
     init(version: Int = currentVersion, lists: [BlockList] = [], sessions: [BlockSession] = [],
          usage: BlockDayUsage? = nil, freeze: BlockFreeze? = nil, clock: BlockingClockState? = nil,
@@ -397,6 +399,7 @@ struct BlockingDocument: Codable, Equatable {
         }
         passUses = (try? c.decodeIfPresent([UUID: BlockPassUse].self, forKey: .passUses)) ?? nil
         untilHeld = (try? c.decodeIfPresent([UUID: BlockUntilHold].self, forKey: .untilHeld)) ?? nil
+        untilMarks = (try? c.decodeIfPresent([BlockUntilMark].self, forKey: .untilMarks)) ?? nil
         let all = try decoder.container(keyedBy: BlockingJSONKey.self)
         var unknown: [String: BlockingJSONValue] = [:]
         for key in all.allKeys where CodingKeys(stringValue: key.stringValue) == nil {
@@ -426,6 +429,7 @@ struct BlockingDocument: Codable, Equatable {
         try c.encodeIfPresent(untilRules, forKey: key(.untilRules))
         try c.encodeIfPresent(passUses, forKey: key(.passUses))
         try c.encodeIfPresent(untilHeld, forKey: key(.untilHeld))
+        try c.encodeIfPresent(untilMarks, forKey: key(.untilMarks))
         // A known key always wins: an unknown value never replaces what this build writes.
         for (name, value) in unknownKeys ?? [:] where CodingKeys(stringValue: name) == nil {
             try c.encode(value, forKey: BlockingJSONKey(name))

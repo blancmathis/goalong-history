@@ -226,6 +226,8 @@ extension Notification.Name {
     func setRule(scope: GoalongWorkSource, target: String, label: String, verdict: GoalongWorkVerdict?, task: String? = nil, day: String) {
         guard scope == .application || scope == .site else { return }
         let normalized = scope == .site ? GoalongWorkRule.siteTarget(target) : target.lowercased()
+        let before = (scope == .site ? verdicts.rules.sites[normalized] : verdicts.rules.applications[normalized])?.verdict
+        if refusesReclassify(from: verdict == .work && before != .work ? .other : before, to: verdict) { return }
         document.rules.removeAll { $0.scope == scope && $0.target == normalized }
         if let verdict, let rule = GoalongWorkRule(scope: scope, target: normalized, label: label, verdict: verdict, task: task, day: day) {
             document.rules.append(rule)
@@ -312,6 +314,7 @@ extension Notification.Name {
     /// The user's own verdict for one context. `nil` removes the correction and lets the
     /// agent decide again.
     func correct(key: String, label: GoalongWorkContext.Label, verdict: GoalongWorkVerdict?, task: String?, day: String) {
+        if refusesReclassify(from: verdicts.resolution(key: key, label: label)?.assignment.verdict, to: verdict) { return }
         record(key: key, label: label, verdict: verdict, task: task, day: day)
         publish(); persist()
     }
@@ -319,8 +322,18 @@ extension Notification.Name {
     /// The same verdict for several contexts, written once.
     func correct(_ contexts: [(key: String, label: GoalongWorkContext.Label)], verdict: GoalongWorkVerdict, task: String?, day: String) {
         guard !contexts.isEmpty else { return }
+        for context in contexts where refusesReclassify(from: verdicts.resolution(key: context.key, label: context.label)?.assignment.verdict, to: verdict) { return }
         for context in contexts { record(key: context.key, label: context.label, verdict: verdict, task: task, day: day) }
         publish(); persist()
+    }
+
+    /// A rule « tant que » of Blocage that is not « Libre » waits for time at work (T-deblocage D2): time classed « hors
+    /// travail » does not become work, nor time to class again, to open it. Time never classed can still be answered: it
+    /// may be declared anyway. True: nothing is written, and `lastError` says why.
+    private func refusesReclassify(from old: GoalongWorkVerdict?, to new: GoalongWorkVerdict?) -> Bool {
+        guard old == .other, new != .other, let why = UntilLinks.reclassifyRefusal?() else { return false }
+        lastError = why
+        return true
     }
 
     private func record(key: String, label: GoalongWorkContext.Label, verdict: GoalongWorkVerdict?, task: String?, day: String) {
@@ -382,6 +395,7 @@ extension Notification.Name {
     /// under another name, and the commitment, which finds its task by name, would measure 0.
     /// Those kept are marked, so they are classified again once the commitment settles.
     func forgetAgentVerdicts() {
+        if refusesReclassify(from: .other, to: nil) { return }
         document.entries = Self.marked(keptAcrossReclassification(document.entries, committed: committedTasks()), keptFrom: document.revision)
         document.groups = [:]
         publish(); persist()

@@ -174,6 +174,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         var first = Trigger.schedule, composer = sessionDraft, rule = BlockRuleDraft()
         switch subject {
         case .new:
+            // The level chosen in Réglages. A session keeps its own.
+            if (trigger ?? first) != .session { rule.lock = BlockDefaultLock.current() }
             // The sheet of the new interface opens on 9:00–18:00 and the first list, like the mock-up. Nothing is written before « Enregistrer ».
             if GoalongNewInterface.current {
                 rule.endMinute = 18 * 60

@@ -7,18 +7,37 @@ import LocalHistoryCore
 
 /// What must be done before the lists open.
 struct BlockUntilThing: Hashable {
-    /// `other`: written by a newer build. Kept as it is, and read as a thing that cannot be found.
+    /// `other`: written by a newer build. Kept as it is, and read as a thing that cannot be found. A build before D2 reads
+    /// `work`, `focus` and `training` that way: its rule closes nothing, and its line says so.
     enum Kind: Hashable {
-        case habit, routine, other(String)
-        init(_ raw: String) { switch raw { case "habit": self = .habit; case "routine": self = .routine; default: self = .other(raw) } }
-        var raw: String { switch self { case .habit: return "habit"; case .routine: return "routine"; case .other(let raw): return raw } }
+        case habit, routine, work, focus, training, other(String)
+        init(_ raw: String) {
+            switch raw {
+            case "habit": self = .habit
+            case "routine": self = .routine
+            case "work": self = .work
+            case "focus": self = .focus
+            case "training": self = .training
+            default: self = .other(raw)
+            }
+        }
+        var raw: String {
+            switch self {
+            case .habit: return "habit"
+            case .routine: return "routine"
+            case .work: return "work"
+            case .focus: return "focus"
+            case .training: return "training"
+            case .other(let raw): return raw
+            }
+        }
     }
     enum Per: String, Codable, CaseIterable { case day, week, month }
 
     var kind: Kind
-    /// The habit's or the routine's id.
+    /// The habit's or the routine's id, or what is measured (`BlockUntilThing.workID`…).
     var id: String
-    /// Days on which it is done, in the period.
+    /// Days on which it is done, in the period. A measure: minutes, sessions or workouts.
     var amount = 1
     var per: Per = .day
     var unknown: [String: BlockingJSONValue]?
@@ -335,6 +354,9 @@ struct BlockUntilProgress: Equatable {
     /// A routine: its steps, and the one in progress.
     var steps = 0
     var place: BlockRoutineRule.Place?
+    /// A measure: what each day gave, `yyyy-MM-dd` (4 h to 4 h), and why it cannot be verified now.
+    var measures: [String: BlockUntilAmount] = [:]
+    var blind: BlockUntilBlind?
 }
 
 enum BlockUntilReading: Equatable {
@@ -359,24 +381,28 @@ extension BlockUntilThing {
 
 extension BlockUntilRule {
     /// Where the rule stands on a day. `waits`: a thing not read yet still closes (the first seconds after launch).
-    func reading(on day: String, calendar: Calendar, waits: Bool, facts: (BlockUntilThing) -> BlockUntilFact) -> BlockUntilReading {
+    /// A thing that cannot be found or read is passed over; when nothing is left, the rule closes nothing.
+    func reading(on day: String, calendar: Calendar, waits: Bool, marks: [BlockUntilMark]? = nil,
+                 facts: (BlockUntilThing) -> BlockUntilFact) -> BlockUntilReading {
         guard let civil = BlockUntilDay.civil(day, calendar: calendar) else { return .broken(.missing) }
-        let weekday = BlockingSchedule.isoWeekday(civil, calendar: calendar)
-        var due: [Bool] = [], isPending = false
+        var due: [Bool] = [], isPending = false, lost: BlockUntilReading.Broken?
         for thing in things {
-            switch facts(thing) {
-            case .missing: return .broken(.missing)
-            case .unreadable: return .broken(.unreadable)
+            switch thing.state(facts(thing), on: civil, calendar: calendar, mark: .find(marks, thing, rule: id, on: civil, calendar: calendar)) {
+            case .missing: lost = lost ?? .missing
+            case .unreadable: lost = lost ?? .unreadable
             case .off: return .broken(.off)
             case .pending: isPending = true
-            case .known(let progress):
-                if thing.per == .day, !progress.weekdays.contains(weekday) { continue }
-                due.append(thing.done(progress, on: civil, calendar: calendar) >= thing.amount)
+            case .notPlanned: continue
+            case .notYet, .blind: due.append(false)
+            case .done: due.append(true)
             }
         }
+        // What is known already may be enough, whatever the thing still to read.
+        if need == .any, due.contains(true) { return .done }
+        if need == .all, due.contains(false) { return .closed }
         if isPending { return waits ? .closed : .broken(.late) }
-        guard !due.isEmpty else { return .notPlanned }
-        return (need == .all ? due.allSatisfy { $0 } : due.contains(true)) ? .done : .closed
+        guard !due.isEmpty else { return lost.map { .broken($0) } ?? .notPlanned }
+        return need == .all ? .done : .closed
     }
 }
 

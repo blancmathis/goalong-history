@@ -141,6 +141,8 @@ import LocalHistoryCore
                     // Only a change of meaning drops verdicts; an open « travail » commitment then needs a warning (T-045 H5-03).
                     let next = try? JevWorkContext(summary: draft, applications: applications, content: content, procrastination: procrastination)
                     let changes = next.map { GoalongWorkDefinition($0).revision != GoalongWorkDefinition(store.context).revision } ?? false
+                    // T-deblocage D2: a new meaning classes past time again; a protected rule of Blocage may wait for that time.
+                    if changes, let why = UntilLinks.reclassifyRefusal?() { error = why; return }
                     changeWarning = changes ? FocusCommitmentRules.definitionChangeWarning(
                         GoalongWorkStore.openCommitments(controller: ConcentrationRuntime.shared.controller, store: .standard), at: GoalongToday.now) : nil
                     if changeWarning == nil { saveDraft() }
