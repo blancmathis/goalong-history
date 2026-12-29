@@ -1,4 +1,5 @@
 #if os(macOS)
+import LocalHistoryCore
 import SwiftUI
 
 /// The words and the choices of « Passages » (T-deblocage D1b): one row, for a rule « tant que… » and for a rule with

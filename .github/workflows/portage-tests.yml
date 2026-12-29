@@ -34,7 +34,7 @@ jobs:
       - name: Audit
         run: ./scripts/audit_privacy_boundaries.sh
       - name: Build
-        run: xcrun swift build --build-tests
+        run: xcrun swift build --build-tests -Xswiftc -continue-building-after-errors
       - name: Tests
         shell: bash
         env:

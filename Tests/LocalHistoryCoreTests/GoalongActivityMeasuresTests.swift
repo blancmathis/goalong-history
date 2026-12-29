@@ -164,7 +164,10 @@ final class GoalongActivityMeasuresTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         // More rows than one decoding batch, written out of time order like buffered input.
-        let rows = (0..<9_000).map { event(36_000 + Double(($0 * 7_919) % 9_000) * 3, app: $0 % 3 == 0 ? "A" : "B") }
+        let rows: [HistoryEvent] = (0..<9_000).map { (index: Int) -> HistoryEvent in
+            let seconds = 36_000 + Double((index * 7_919) % 9_000) * 3
+            return event(seconds, app: index % 3 == 0 ? "A" : "B")
+        }
         let lines = try rows.map { String(decoding: try encoder.encode($0), as: UTF8.self) }
         let file = folder.appendingPathComponent("2026-09-10.jsonl")
         try (lines.joined(separator: "\n") + "\n").write(to: file, atomically: true, encoding: .utf8)

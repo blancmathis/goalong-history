@@ -134,7 +134,7 @@ final class GoalongLocalAnalyticsFoldTests: XCTestCase {
 
     func testCheckpointKeepsTheContextTrackerForTitlelessInput() throws {
         try fixture { root, file in
-            var rows = (0...120).map { index in
+            var rows: [HistoryEvent] = (0...120).map { (index: Int) -> HistoryEvent in
                 HistoryEvent(id: "context-\(index)", sessionID: "fixture", timestamp: day.addingTimeInterval(Double(index * 30)),
                     kind: index == 0 ? .windowChanged : .typingBurst,
                     app: .init(name: "Editor", bundleIdentifier: "fixture.editor", processIdentifier: 1),

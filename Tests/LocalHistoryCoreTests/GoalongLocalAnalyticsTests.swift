@@ -71,9 +71,9 @@ final class GoalongLocalAnalyticsTests: XCTestCase {
         XCTAssertEqual(result.focusSeconds(minimumMinutes: 1), 60)
     }
     func testFortyFiveMinuteCallWithoutAnyInputIsFullyCounted() {
-        let rows = (0...180).map { index in
-            event(Double(index * 15), app: "Zoom", metadata: ["idle_seconds": String(3600 + index * 15),
-                ForegroundActivityEvidence.metadataKey: "call"])
+        let rows: [HistoryEvent] = (0...180).map { (index: Int) -> HistoryEvent in
+            let metadata: [String: String] = ["idle_seconds": String(3600 + index * 15), ForegroundActivityEvidence.metadataKey: "call"]
+            return event(Double(index * 15), app: "Zoom", metadata: metadata)
         }
         let result = build(rows)
         XCTAssertEqual(result.activeSeconds, 2700)
