@@ -19,10 +19,11 @@ extension GalleryCatalog {
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
                 JournalDayPage.gallery = hook; JournalTrendsPage.gallery = trends; JournalDayExtras.gallery = extras
-                ctx.cleanups.append { HabitsCenter.gallery = nil; GoalsCenter.gallery = nil; JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; JournalDayExtras.gallery = nil; GoalongNewInterface.currentOverride = nil }
+                ctx.cleanups.append { HabitsCenter.gallery = nil; GoalsCenter.gallery = nil; JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; JournalDayExtras.gallery = nil; JournalAwayCenter.gallery = nil; GoalongNewInterface.currentOverride = nil }
                 // Without goals of its own, the page says it could not read files that are not there (HOME is behind the link `/tmp`).
                 let habits = try GalleryHabits.center(.empty)
                 HabitsCenter.gallery = habits; GoalsCenter.gallery = try GalleryGoals.center(.empty, habits: habits)
+                JournalAwayCenter.gallery = try GalleryJournalFixtures.awayCenter()
                 try prepare?()
             }, configure: { model, _ in
                 if offset != 0 { model.selectDay(GalleryClock.at(0, 0, dayOffset: offset)) }
@@ -53,6 +54,13 @@ extension GalleryCatalog {
             journal("journal/objectif-aucun", widths: [], windows: [.window], day: -1, hook: .init(counts: 1, goals: true), note: "Rien n’est encore choisi.", prepare: goals(false)),
             journal("journal/objectif-choix-long", widths: [], windows: [.window, .minimum], day: -1, hook: .init(counts: 1, goals: true), prepare: goals(more: 14)),
             journal("journal/a-verifier", widths: [900, 1_240], hook: .init(checks: true), note: "Notes et Mail ne sont pas classés.", prepare: GalleryJournalFixtures.forgetNotes),
+            journal("journal/trous", widths: [900, 1_240], note: "Aujourd’hui, deux trous sans nom : le lien en tête les compte.", prepare: GalleryJournalFixtures.writeMorning),
+            journal("journal/trou-champ", widths: [900, 1_240], day: -1, hook: .init(names: true), note: "Un clic sur la ligne : le champ et l’objectif.", prepare: goals()),
+            journal("journal/trou-champ-sans-objectif", day: -1, hook: .init(names: true), note: "Aucun objectif : pas de menu.", prepare: full),
+            journal("journal/trou-nomme", widths: [900, 1_240], day: -1, note: "Un nom long sans objectif, un nom avec son objectif ; les totaux ne changent pas.",
+                    prepare: { try goals()(); GalleryJournalFixtures.nameGaps() }),
+            journal("journal/trou-modifie", widths: [900, 1_240], day: -1, hook: .init(names: true), note: "Un nom déjà donné : « Retirer » en plus.",
+                    prepare: { try goals()(); GalleryJournalFixtures.nameGaps() }),
             journal("journal/calendrier", widths: [], windows: [.window, .minimum], day: -1, hook: .init(calendar: true), prepare: full),
             journal("journal/recherche", widths: [900, 1_240], day: -1, hook: .init(query: "Discord"), prepare: full),
             journal("journal/recherche-rien", day: -1, hook: .init(query: "Spotify"), prepare: full),
@@ -138,9 +146,37 @@ extension GalleryCatalog {
 
     /// What the rows say of the gestures: always recent, minutes of reading, or nothing (a day from before the measure).
     enum Gestures { case recent, reading, none }
-    static func writeFullDay(_ gestures: Gestures = .recent) throws {
-        let day = GalleryClock.at(0, 0, dayOffset: -1)
-        var events: [HistoryEvent] = [], now = GalleryClock.at(8, 10, dayOffset: -1)
+    static func writeFullDay(_ gestures: Gestures = .recent) throws { try write(steps, gestures, dayOffset: -1) }
+    /// Today until 09:38, with two times away from the screen.
+    static func writeMorning() throws {
+        let task = "Écrans de prise en main"
+        try write([.window(chat, 5), .away(20), .window(figma("Accueil v3", task), 15), .away(18), .window(figma("Accueil v3", task), 30)], .recent, dayOffset: 0)
+    }
+
+    /// The names of the times away, in a folder of their own.
+    static func awayCenter() throws -> JournalAwayCenter {
+        let support = AppPaths.applicationSupportDirectory
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        // The store follows no symbolic link: the HOME under `/tmp` goes through `realpath`.
+        let real = realpath(support.path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) }
+        let directory = URL(fileURLWithPath: real ?? support.path, isDirectory: true).appendingPathComponent("gallery-away", isDirectory: true)
+        if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        return JournalAwayCenter(store: .init(directory: directory, name: "away"))
+    }
+    /// The two times away of the whole day: a long name alone, then a short one with its goal.
+    static func nameGaps() {
+        func gap(_ hour: Int, _ minute: Int) -> GoalongDayBlocks.Gap {
+            let start = GalleryClock.at(hour, minute, dayOffset: -1)
+            return .init(start: start, end: start.addingTimeInterval(47 * 60), kind: .away)
+        }
+        let center = JournalAwayCenter.current
+        center.name(gap(8, 18), "Rendez-vous chez le dentiste, puis courses de la semaine", goal: nil)
+        center.name(gap(12, 24), "Déjeuner", goal: GoalsCenter.current.book.goals.first { $0.side == .health && $0.status == .active }?.id)
+    }
+
+    private static func write(_ steps: [Step], _ gestures: Gestures, dayOffset: Int) throws {
+        let day = GalleryClock.at(0, 0, dayOffset: dayOffset)
+        var events: [HistoryEvent] = [], now = GalleryClock.at(8, 10, dayOffset: dayOffset)
         func event(_ kind: EventKind, _ window: Window? = nil, _ reason: SuppressionReason? = nil, idle: TimeInterval = 4) {
             events.append(HistoryEvent(id: "galerie-j-\(events.count)", sessionID: "galerie", timestamp: now, kind: kind,
                 app: window.map { AppSnapshot(name: $0.app, bundleIdentifier: $0.bundle, processIdentifier: 400) },

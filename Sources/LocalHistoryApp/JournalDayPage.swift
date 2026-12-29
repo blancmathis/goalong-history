@@ -14,6 +14,7 @@ struct JournalDayPage: View {
     @ObservedObject private var work = GoalongWorkStore.shared
     @ObservedObject private var goals: GoalsCenter
     @ObservedObject private var goalTime: GoalTimeCenter
+    @ObservedObject private var away: JournalAwayCenter
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @StateObject private var journal: JournalDayModel
     @State private var revision = 0
@@ -30,7 +31,10 @@ struct JournalDayPage: View {
     @State private var counting: JournalCount?
     /// Its menu shows the goals.
     @State private var choosingGoal = false
-    /// The row « N blocs à vérifier » went to.
+    /// The times away being named, by their start.
+    @State private var naming: [Date: JournalAwayDraft] = [:]
+    @State private var undo: PageUndo?
+    /// The row « N blocs à vérifier » or « N trous hors écran » went to.
     @State private var checking: Date?
     @FocusState private var countFocus: String?
     @FocusState private var searchFocused: Bool
@@ -39,7 +43,7 @@ struct JournalDayPage: View {
 
     #if DEBUG
     /// Test gallery only: what a click would have opened.
-    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String?, counts: Int?, goals = false, checks = false }
+    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String?, counts: Int?, goals = false, checks = false, names = false }
     static var gallery: Gallery?
     #endif
 
@@ -51,6 +55,7 @@ struct JournalDayPage: View {
         _journal = StateObject(wrappedValue: JournalDayModel(reader: model.analyticsReader))
         let goals = GoalsCenter.current
         _goals = ObservedObject(wrappedValue: goals); _goalTime = ObservedObject(wrappedValue: goals.time)
+        _away = ObservedObject(wrappedValue: JournalAwayCenter.current)
     }
 
     private var date: Date { navigationStore.selectedDay }
@@ -81,6 +86,7 @@ struct JournalDayPage: View {
         .overlayPreferenceValue(JournalDateAnchor.self) { anchor in calendar(anchor) }
         .overlayPreferenceValue(JournalCountAnchor.self) { anchor in countMenu(anchor) }
         .background(HomeTheme.canvas)
+        .overlay(alignment: .bottom) { PageUndoBar(undo: $undo) }
         .onAppearWhenShown { now = GoalongToday.now; openGallery() }
         .taskWhenShown(id: request) {
             let request = request
@@ -122,6 +128,7 @@ struct JournalDayPage: View {
         if gallery.calendar { calendarOpen = true }
         if let index = gallery.counts, let shown, let block = shown.blocks.blocks.dropFirst(index).first { count(block, nil); choosingGoal = gallery.goals }
         if gallery.checks, checking == nil { checkNext() }
+        if gallery.names, naming.isEmpty, let shown, let gap = JournalAway.gaps(shown.blocks.rows).first { openAway(gap) }
         if let text = gallery.query { searching = true; query = text }
         #endif
     }
@@ -135,7 +142,7 @@ struct JournalDayPage: View {
     }
     /// The new day comes from the side it is on, once; nothing moves with Reduce Motion.
     private func changeDay(from old: Date, to new: Date) {
-        expanded = []; calendarOpen = false; counting = nil; checking = nil
+        expanded = []; calendarOpen = false; counting = nil; checking = nil; naming = [:]; undo = nil
         guard !reduceMotion, old != new else { return }
         shift = new > old ? 10 : -10; veil = 0.7
         DispatchQueue.main.async { withAnimation(.timingCurve(0.22, 0.68, 0.32, 1, duration: 0.21)) { shift = 0; veil = 1 } }
@@ -253,6 +260,57 @@ struct JournalDayPage: View {
         }
     }
 
+    // MARK: Time away from the screen
+
+    /// Several rows can be open: what is typed in one is not lost by opening another.
+    private func openAway(_ gap: GoalongDayBlocks.Gap) {
+        guard !away.isReadOnly else { return }
+        if naming[gap.start] == nil {
+            let note = away.book.note(gap)
+            naming[gap.start] = JournalAwayDraft(text: note?.text ?? "", goal: note?.goal)
+        }
+        DispatchQueue.main.async { countFocus = JournalAway.fieldID(gap.start) }
+    }
+    private func closeAway(_ gap: GoalongDayBlocks.Gap) {
+        naming[gap.start] = nil
+        DispatchQueue.main.async { countFocus = JournalAway.rowID(gap.start) }
+    }
+    private func saveAway(_ gap: GoalongDayBlocks.Gap) {
+        guard let draft = naming[gap.start] else { return }
+        if away.name(gap, draft.text, goal: draft.goal) { closeAway(gap) } else { naming[gap.start]?.refused = true }
+    }
+    private func forgetAway(_ gap: GoalongDayBlocks.Gap) {
+        guard let note = away.forget(gap) else { naming[gap.start]?.refused = true; return }
+        closeAway(gap)
+        let center = away
+        undo = PageUndo(text: "Nom retiré : \(note.text)") { center.restore(note) }
+    }
+
+    /// The next gap of today without a name, in a loop: brought to the middle, its field open.
+    private func nameNext() {
+        guard let shown else { return }
+        let gaps = JournalAway.unnamed(shown.blocks.rows, away.book)
+        guard let next = JournalToCheck.next(after: checking, in: gaps.map(\.start)), let gap = gaps.first(where: { $0.start == next }) else { return }
+        if searching { closeSearch() }
+        if checking == next { checking = nil }
+        DispatchQueue.main.async {
+            checking = next
+            openAway(gap)
+        }
+    }
+    @ViewBuilder private var toName: some View {
+        if isToday, state == .day, !away.isReadOnly, let shown {
+            let gaps = JournalAway.unnamed(shown.blocks.rows, away.book).count
+            if gaps > 0 {
+                Button(action: nameNext) {
+                    HStack(spacing: 5) { Text(JournalAway.title(gaps)); HomeIcon(path: HomeIcons.arrow, size: 11, stroke: 2).rotationEffect(.degrees(90)) }
+                }
+                .buttonStyle(HomeLinkButtonStyle()).padding(.trailing, 8)
+                .help("Va au prochain trou et ouvre son champ. Rien n’oblige à les nommer.").accessibilityIdentifier("journal-to-name")
+            }
+        }
+    }
+
     // MARK: Search in the day
 
     private func openSearch() {
@@ -351,6 +409,7 @@ struct JournalDayPage: View {
                 .offset(x: shift)
         } trailing: {
             toCheck
+            toName
             if state != .firstTime {
                 JournalIconButton(path: HomeIcons.search, help: "Chercher dans cette journée (⌘F)", selected: searching) {
                     if searching { closeSearch() } else { openSearch() }
@@ -440,7 +499,9 @@ struct JournalDayPage: View {
 
     private func dayCard(_ day: JournalDay, _ layout: HomeLayout) -> some View {
         let ongoing = ongoing
-        let rows = query.isEmpty ? day.blocks.rows : day.blocks.rows.filter { JournalText.matches($0, query, titles: journal.titles) }
+        let rows = query.isEmpty ? day.blocks.rows : day.blocks.rows.filter {
+            JournalText.matches($0, query, titles: journal.titles) || JournalAway.matches($0, query, away.book)
+        }
         let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(alignment: .leading, spacing: 0) {
             ViewThatFits(in: .horizontal) {
@@ -449,19 +510,23 @@ struct JournalDayPage: View {
             }
             .padding(.bottom, 18)
             JournalBand(day: day.date, rows: rows, ongoing: filtering ? nil : ongoing,
-                        end: isToday ? max(now, day.blocks.lastActivity ?? now) : day.blocks.lastActivity ?? day.date, isToday: isToday)
+                        end: isToday ? max(now, day.blocks.lastActivity ?? now) : day.blocks.lastActivity ?? day.date, isToday: isToday,
+                        names: JournalAway.names(rows, away.book))
                 .padding(.bottom, 16).zIndex(1)
             if day.isIncomplete { line("Cette journée n’a pas pu être lue entièrement : il peut en manquer.") }
-            else if let error = work.lastError ?? goalTime.notice { line(error) }
+            else if let error = work.lastError ?? goalTime.notice ?? away.notice { line(error) }
             else if !day.hasDetail { line("Le détail des fenêtres de ce jour n’est plus gardé sur ce Mac.") }
             if filtering {
                 let found = rows.compactMap(\.block)
-                if found.isEmpty {
+                if rows.isEmpty {
                     HomeLine()
                     Text("Rien ce jour-là pour « \(query.trimmingCharacters(in: .whitespacesAndNewlines)) ».").homeText(13, HomeTheme.muted)
                         .frame(maxWidth: .infinity).padding(.vertical, 40).accessibilityIdentifier("journal-search-empty")
                 } else {
-                    line("\(GoalongUIFormat.count(found.count, "créneau", plural: "créneaux")) · \(DashboardFormatters.duration(seconds: found.reduce(0) { $0 + $1.seconds }))")
+                    // A time the person noted is never added to what was measured.
+                    if !found.isEmpty {
+                        line("\(GoalongUIFormat.count(found.count, "créneau", plural: "créneaux")) · \(DashboardFormatters.duration(seconds: found.reduce(0) { $0 + $1.seconds }))")
+                    }
                     table(rows, nil, layout)
                 }
             } else { table(rows, ongoing, layout) }
@@ -473,7 +538,12 @@ struct JournalDayPage: View {
     private func table(_ rows: [GoalongDayBlocks.Row], _ ongoing: JournalOngoing?, _ layout: HomeLayout) -> some View {
         JournalTable(rows: rows, titles: journal.titles, ongoing: ongoing, columns: JournalColumns(isNarrow: layout.isNarrow),
                      goals: JournalGoals(goals.book, time: goalTime.rules, verdicts: work.verdicts), expanded: $expanded,
-                     counting: counting?.id, pointed: checking, focus: $countFocus, onCount: count)
+                     counting: counting?.id, pointed: checking, away: awayRows, focus: $countFocus, onCount: count)
+    }
+    private var awayRows: JournalAwayRows? {
+        guard !away.isReadOnly else { return nil }
+        return JournalAwayRows(book: away.book, goals: goals.rules, drafts: $naming, onOpen: openAway, onSave: saveAway,
+                               onForget: forgetAway, onCancel: closeAway)
     }
     private func line(_ text: String) -> some View { Text(text).homeText(12, HomeTheme.muted).padding(.bottom, 14) }
 

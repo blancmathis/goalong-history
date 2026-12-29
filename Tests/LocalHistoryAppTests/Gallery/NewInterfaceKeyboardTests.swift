@@ -50,7 +50,7 @@ final class NewInterfaceKeyboardTripTests: XCTestCase {
     static let overlays: Set = ["calendar-add", "calendar-when", "calendar-block", "Course au parc", "calendar-find", "calendar-row", "Revue de code",
                                 "Atelier de lancement", "journal-date", "Compte pour"]
     /// A field that takes the place of its button: Escape gives it up, and the button comes back.
-    static let fields: Set = ["home-note", "goal-add-action", "goal-foot-child", "journal-search-open"]
+    static let fields: Set = ["home-note", "goal-add-action", "goal-foot-child", "journal-search-open", "journal-away-row"]
     /// The page itself changes (a line opens, another page, another room): Escape has nothing to close.
     static let unfolds: Set = ["routine-row-Matin", "checkin-answers-morning", "goals-why", "goal-row", "journal-row", "training-day-6", "calendar-plan",
                                "blocking-list-more", "menubar-more", "menubar-note", "Lumière", "Sons"]
@@ -73,6 +73,7 @@ final class NewInterfaceKeyboardTripTests: XCTestCase {
         ("calendrier/jour", [["calendar-add"], ["calendar-row"]]),
         ("calendrier/mois", [["Revue de code"], ["Atelier de lancement"]]),
         ("journal/jour", [["journal-date"], ["Compte pour"], ["journal-row"], ["journal-search-open"], ["journal-share"]]),
+        ("journal/trous", [["journal-away-row"]]),
         ("entrainement/a-faire", [["training-new"], ["training-edit"], ["training-day-6"]]),
         ("accueil/page-ecran", [["screen-new-rule"]]),
         ("accueil/respirer-fenetre", [["breathe-new-rule"]]),

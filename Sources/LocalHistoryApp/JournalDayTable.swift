@@ -29,6 +29,8 @@ struct JournalBand: View {
     let end: Date
     /// « 17:12 » in ink: the day is still going.
     let isToday: Bool
+    /// What the person said of a gap, by its start.
+    var names: [Date: String] = [:]
     @State private var pointed: CGFloat?
     private static let height: CGFloat = 22
 
@@ -147,7 +149,7 @@ struct JournalBand: View {
         guard let row = rows.first(where: { $0.start <= date && date < $0.end }) else { return nil }
         let name: String, from: Date, seconds: TimeInterval
         switch row {
-        case let .gap(gap): (name, from, seconds) = (JournalText.gap(gap.kind), gap.start, gap.seconds)
+        case let .gap(gap): (name, from, seconds) = (names[gap.start] ?? JournalText.gap(gap.kind), gap.start, gap.seconds)
         case let .block(block):
             guard let visit = block.visits.first(where: { $0.start <= date && date < $0.end }) else { return nil }
             (name, from, seconds) = (JournalText.name(application: visit.application, host: visit.host), visit.start, visit.seconds)
@@ -178,6 +180,8 @@ struct JournalTable: View {
     /// The pill whose menu is open, and the row the header points at.
     var counting: String?
     var pointed: Date?
+    /// Nil: the names of the times away cannot be written.
+    var away: JournalAwayRows?
     var focus: FocusState<String?>.Binding
     let onCount: (GoalongDayBlocks.Block, GoalongDayBlocks.Visit?) -> Void
 
@@ -200,8 +204,12 @@ struct JournalTable: View {
                         if expanded.contains(block.id) { expanded.remove(block.id) } else { expanded.insert(block.id) }
                     }
                 case let .gap(gap):
-                    JournalGapRow(hours: JournalText.range(gap.start, gap.end), text: JournalText.gap(gap.kind),
-                                  duration: DashboardFormatters.duration(seconds: gap.seconds), columns: columns)
+                    if gap.kind == .away, let away {
+                        JournalAwayRow(gap: gap, rows: away, columns: columns, focus: focus)
+                    } else {
+                        JournalGapRow(hours: JournalText.range(gap.start, gap.end), text: JournalText.gap(gap.kind),
+                                      duration: DashboardFormatters.duration(seconds: gap.seconds), columns: columns)
+                    }
                 }
             }
             if let ongoing {
