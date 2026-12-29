@@ -3316,3 +3316,7 @@ journal/ecriture-refusee   # T-portage L1 : deux lignes sous la journée, « Mic
 journal/en-pause   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
 journal/micro-camera   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
 journal/sans-geste   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+habitudes/semaine-proposee   # T-portage L3 : nouveaux rendus, « Proposer une semaine »
+habitudes/phrase-   # T-portage L3 : nouveau rendu, « tous les 12 jours » compris à la saisie
+habitudes/fiche-programme   # T-portage L3 : lien « Proposer une semaine »
+tours/   # T-portage L3 : « Concentration » sur l’étape du jour, listes prêtes, phrases

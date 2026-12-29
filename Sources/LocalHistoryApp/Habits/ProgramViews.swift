@@ -4,15 +4,24 @@ import SwiftUI
 /// The seven days of a programme in its sheet. A week pasted into one of them fills them all.
 struct ProgramWeekFields: View {
     @Binding var week: [String]
+    @Binding var proposal: ProgramProposal?
     let today: HabitDay
 
     var body: some View {
+        if proposal == nil { fields } else { ProgramProposalPanel(week: $week, proposal: $proposal) }
+    }
+    private var fields: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(0..<7, id: \.self) { index in
                 line(index)
                 HomeLine()
             }
-            BlocageHelp("Colle une semaine complète sur n’importe quel jour.").padding(.top, 10)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                BlocageHelp("Colle une semaine complète sur n’importe quel jour.")
+                Spacer(minLength: 0)
+                Button("Proposer une semaine") { proposal = ProgramProposal(week: week) }.buttonStyle(HomeLinkButtonStyle()).fixedSize()
+                    .accessibilityIdentifier("program-propose")
+            }.padding(.top, 10)
         }
         .accessibilityElement(children: .contain).accessibilityLabel("La semaine")
     }
