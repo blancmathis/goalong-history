@@ -53,6 +53,20 @@ import XCTest
         XCTAssertEqual(try XCTUnwrap(BlocageStop.of(after, blocking: value, now: now, calendar: paris)).holds.count, 1)
     }
 
+    /// T-portage N1: two things share a line only with the same banner and the same counter of passes.
+    func testPassesAndBannerTellTwoThingsApart() {
+        let counter = BlockPasses(id: UUID())
+        func lines(_ change: (inout BlockProgramRange) -> Void) -> Int {
+            var one = range(540, 720, .password), two = range(540, 720, .password)
+            one.passes = counter; one.warnMinutes = 30; two.passes = counter; two.warnMinutes = 30
+            change(&two)
+            return split(blocking([list("Réseaux", ["social.example"], [one]), list("Jeux", ["jeux.example"], [two])])).things.count
+        }
+        XCTAssertEqual(lines { _ in }, 1)
+        XCTAssertEqual(lines { $0.passes = nil }, 2)
+        XCTAssertEqual(lines { $0.warnMinutes = nil }, 2)
+    }
+
     func testSeveralRangesStopInOneWindowAndALockedOneHasNone() throws {
         let used = list("Jeux", ["jeux.example"], [range(0, 1_440, .password)], quota: 30)
         let hours = list("Jeux", ["jeux.example"], [range(540, 720, .password), range(480, 1_080, .typing)])

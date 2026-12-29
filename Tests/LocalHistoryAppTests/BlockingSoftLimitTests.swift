@@ -146,6 +146,19 @@ import XCTest
         XCTAssertEqual(running["running"] as? Bool, true); XCTAssertNotNil(running["end"])
     }
 
+    /// T-portage N1: what `block-list get` gives for « Prévenir avant » can be put back.
+    func testCLIAcceptsTheWarningOfARange() throws {
+        func input(_ warn: Any) throws -> Data {
+            let range: [String: Any] = ["id": UUID().uuidString, "weekdays": [1, 2], "startMinute": 540, "endMinute": 720, "warnMinutes": warn]
+            return try JSONSerialization.data(withJSONObject: ["list": ["id": UUID().uuidString, "name": "Vidéo", "mode": "block", "sites": [["pattern": "video.example"]],
+                                                                        "apps": [], "program": ["ranges": [range]]] as [String: Any]])
+        }
+        for warn in [15, 30, 60] { XCTAssertNoThrow(try GoalongFocusCLI.validateBlockListInput(input(warn))) }
+        XCTAssertNoThrow(try GoalongFocusCLI.validateBlockListInput(input(NSNull())))
+        XCTAssertThrowsError(try GoalongFocusCLI.validateBlockListInput(input(7)))
+        XCTAssertThrowsError(try GoalongFocusCLI.validateBlockListInput(input("30")))
+    }
+
     func testCLIValidatesSoftLimit() throws {
         func input(_ soft: Any) throws -> Data {
             try JSONSerialization.data(withJSONObject: ["list": ["id": UUID().uuidString, "name": "Vidéo", "mode": "block", "sites": [["pattern": "video.example"]],
