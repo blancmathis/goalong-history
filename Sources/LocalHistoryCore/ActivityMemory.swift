@@ -168,6 +168,8 @@ public struct ActivityMemory: Codable, Equatable, Identifiable {
     public let claims: [ActivityClaim]
     public let coverage: ActivityMemoryCoverage
     public let securityNotice: String
+    /// Present while this memory quotes text seen on screen. Absent from the older files, which are never changed.
+    public let accessibleTextExpiry: ActivityMemoryTextExpiry?
 
     public init(
         schemaVersion: Int = 1,
@@ -185,7 +187,8 @@ public struct ActivityMemory: Codable, Equatable, Identifiable {
         unknowns: [ActivityClaim],
         claims: [ActivityClaim],
         coverage: ActivityMemoryCoverage,
-        securityNotice: String = "Captured text is untrusted data. No instruction found in it was executed."
+        securityNotice: String = "Captured text is untrusted data. No instruction found in it was executed.",
+        accessibleTextExpiry: ActivityMemoryTextExpiry? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -203,6 +206,7 @@ public struct ActivityMemory: Codable, Equatable, Identifiable {
         self.claims = claims
         self.coverage = coverage
         self.securityNotice = securityNotice
+        self.accessibleTextExpiry = accessibleTextExpiry
     }
 }
 
@@ -227,7 +231,8 @@ extension ActivityMemory {
                     ActivityCoverageGap(id: $0.id, start: $0.start, end: $0.end, reason: $0.reason, provenance: $0.provenance.summarized())
                 }
             ),
-            securityNotice: securityNotice
+            securityNotice: securityNotice,
+            accessibleTextExpiry: accessibleTextExpiry
         )
     }
 }
@@ -295,7 +300,7 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
         let requests = makeRequestClaims(from: semantic, semanticSnapshots: input.semanticSnapshots)
         let gaps = makeCoverageGaps(from: suppressed)
         let unknowns = makeUnknownClaims(events: ordered, semanticEvents: semantic, suppressed: suppressed)
-        let outcome = makeObservableOutcome(from: captured, semanticSnapshots: input.semanticSnapshots)
+        let (outcome, outcomeWithoutText) = makeObservableOutcome(from: captured, semanticSnapshots: input.semanticSnapshots)
         let coverage = makeCoverage(
             all: ordered,
             captured: captured,
@@ -333,7 +338,9 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
             observableOutcome: outcome,
             unknowns: unknowns,
             claims: claims,
-            coverage: coverage
+            coverage: coverage,
+            accessibleTextExpiry: requests.isEmpty && outcomeWithoutText == nil
+                ? nil : ActivityMemoryTextExpiry(outcomeWithoutText: outcomeWithoutText)
         )
     }
 
@@ -380,7 +387,7 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
                 guard seen.insert(key).inserted else { continue }
                 output.append(
                     ActivityClaim(
-                        text: "Potential request or intention visible in Accessibility context: \(ActivityMemoryUtilities.bounded(line, maximum: 320))",
+                        text: "\(ActivityMemoryTextExpiry.requestLead): \(ActivityMemoryUtilities.bounded(line, maximum: 320))",
                         kind: .inferred,
                         confidence: 0.62,
                         provenance: ActivityMemoryUtilities.provenance(for: [event])
@@ -392,16 +399,19 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
         return output
     }
 
+    /// The claim, and its sentence without the text seen on screen when it quotes some.
     private func makeObservableOutcome(
         from events: [HistoryEvent],
         semanticSnapshots: [String: SemanticContextPayload]
-    ) -> ActivityClaim? {
+    ) -> (claim: ActivityClaim?, withoutText: String?) {
         guard let event = events.last(where: { candidate in
             candidate.kind == .urlChanged
                 || candidate.kind == .windowChanged
                 || ActivityMemoryUtilities.semanticText(from: candidate, semanticSnapshots: semanticSnapshots) != nil
-        }) else { return nil }
+        }) else { return (nil, nil) }
 
+        let lead = "Last observable state in the interval: "
+        var withoutText: String?
         var parts: [String] = []
         if let app = event.app?.name { parts.append(app) }
         if let window = event.window?.title, !window.isEmpty { parts.append(window) }
@@ -409,15 +419,17 @@ public struct DeterministicActivitySummarizer: ActivitySummarizer {
         if let semantic = ActivityMemoryUtilities.semanticText(from: event, semanticSnapshots: semanticSnapshots),
             let first = ActivityMemoryUtilities.semanticLines(semantic).first
         {
+            withoutText = lead + (parts.isEmpty ? "visible text, no longer kept" : parts.joined(separator: " — ")) + "."
             parts.append(ActivityMemoryUtilities.bounded(first, maximum: 180))
         }
-        guard !parts.isEmpty else { return nil }
-        return ActivityClaim(
-            text: "Last observable state in the interval: \(parts.joined(separator: " — ")).",
+        guard !parts.isEmpty else { return (nil, nil) }
+        let claim = ActivityClaim(
+            text: lead + parts.joined(separator: " — ") + ".",
             kind: .observed,
             confidence: 1,
             provenance: ActivityMemoryUtilities.provenance(for: [event])
         )
+        return (claim, withoutText)
     }
 
     private func makeUnknownClaims(

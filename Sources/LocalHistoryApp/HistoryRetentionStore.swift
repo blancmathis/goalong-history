@@ -324,6 +324,31 @@
                     )
                 }
             }
+            eraseExpiredScreenText(in: artifacts, today: today, now: now)
+        }
+
+        /// The summaries stay, but the text seen on screen that they quote goes with the original text.
+        /// Only summaries that carry the expiry record are concerned: the older ones stay byte for byte.
+        private func eraseExpiredScreenText(in artifacts: [HistoryStoredArtifact], today: Date, now: Date) {
+            guard let cutoff = policy.semanticSnapshots.cutoff(relativeTo: now) else { return }
+            let mirrorDirectories = storage.artifactDirectories
+                .filter { $0.dataClass == .memories && $0.allowedSuffixes.contains(ExpiredScreenTextEraser.mirrorSuffix) }
+                .map(\.directory)
+            for artifact in artifacts
+            where artifact.dataClass == .memories && artifact.end < cutoff && artifact.end < today {
+                let file = URL(fileURLWithPath: artifact.localPath)
+                guard isManagedRegularArtifact(file), ExpiredScreenTextEraser.isNewSummary(file) else { continue }
+                guard activationMatchesCurrentPolicy() else { return }
+                let directory = file.deletingLastPathComponent().standardizedFileURL
+                do {
+                    try ExpiredScreenTextEraser.erase(
+                        file, day: artifact.start,
+                        mirrorDirectory: mirrorDirectories.first { $0.standardizedFileURL != directory }
+                    )
+                } catch {
+                    diagnose("Retention cleanup could not remove the screen text of \(artifact.localPath): \(error)")
+                }
+            }
         }
 
         /// The journal keeps event and snapshot identifiers with their times: an entry

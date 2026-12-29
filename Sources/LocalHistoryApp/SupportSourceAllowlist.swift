@@ -159,6 +159,7 @@ enum SupportSourceAllowlist {
         "DurableSync.swift",
         "EventRecorder.swift",
         "EventTapMonitor.swift",
+        "ExpiredScreenTextEraser.swift",
         "ExtraPages.swift",
         "FocusDayCoach.swift",
         "FocusDayCoachRuntime.swift",
