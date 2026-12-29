@@ -2,7 +2,7 @@
 import Foundation
 import LocalHistoryCore
 
-/// The workouts, the week and what was done. Two files of its own folder: nothing of Blocking/, Focus/ or the history.
+/// The workouts, the week, what was done and the goals served. Three files of its own folder: nothing of Blocking/, Focus/ or the history.
 @MainActor final class TrainingStore: ObservableObject {
     static let shared = TrainingStore()
     static let damagedText = "Un fichier d’Entraînement était illisible. Il est gardé à côté, rien n’est effacé."
@@ -13,12 +13,15 @@ import LocalHistoryCore
 
     @Published private(set) var book = TrainingBook()
     @Published private(set) var runs: [TrainingRun] = []
+    @Published private(set) var goalBook = WorkoutGoalBook()
     @Published var notice: String?
     /// The last workout deleted, until it is put back or the notice is closed.
     @Published var deleted: Deleted?
     private let folder: () -> URL
     private var bookFile: KeptJSONFile<TrainingBook> { .init(url: folder().appendingPathComponent("workouts.json")) }
     private var runsFile: KeptJSONFile<TrainingRuns> { .init(url: folder().appendingPathComponent("runs.json")) }
+
+    private var goalsFile: KeptJSONFile<WorkoutGoalBook> { .init(url: folder().appendingPathComponent("workout-goals.json")) }
 
     init(folder: @escaping () -> URL = { AppPaths.applicationSupportDirectory.appendingPathComponent("Training", isDirectory: true) }) {
         self.folder = folder
@@ -36,6 +39,8 @@ import LocalHistoryCore
         let nextBook = value(bookFile.load(), empty: TrainingBook()), nextRuns = value(runsFile.load(), empty: TrainingRuns()).runs
         if nextBook != book { book = nextBook }
         if nextRuns != runs { runs = nextRuns }
+        let nextGoals = value(goalsFile.load(), empty: WorkoutGoalBook())
+        if nextGoals != goalBook { goalBook = nextGoals }
     }
 
     // MARK: Reading
@@ -47,6 +52,8 @@ import LocalHistoryCore
     /// 1 (Monday) to 7.
     func workout(weekday: Int) -> Workout? { book.week[String(weekday)].flatMap { workout($0.workoutID) } }
     func days(of id: UUID) -> Set<Int> { Set(book.week.filter { $0.value.workoutID == id }.compactMap { Int($0.key) }) }
+    /// Nil: nothing was chosen, the habit with the name of the workout answers.
+    func chosenGoals(_ id: UUID) -> [UUID]? { goalBook.goals[id.uuidString] }
     func isNameTaken(_ name: String, except id: UUID?) -> Bool {
         book.workouts.contains { $0.id != id && $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
     }
@@ -89,7 +96,24 @@ import LocalHistoryCore
         }
     }
 
-    /// The workout and its days leave; what was done stays in runs.json.
+    /// The same, with the goals it serves: all of it is kept, or nothing is.
+    func save(_ workout: Workout, days: Set<Int>, goals: [UUID]?, now: Date) -> Bool {
+        let before = chosenGoals(workout.id)
+        guard setGoals(goals, of: workout.id) else { return false }
+        if save(workout, days: days, now: now) { return true }
+        let said = notice
+        _ = setGoals(before, of: workout.id)
+        notice = said
+        return false
+    }
+    private func setGoals(_ goals: [UUID]?, of id: UUID) -> Bool {
+        var next = goalBook
+        next.goals[id.uuidString] = goals
+        guard next != goalBook else { return true }
+        do { try goalsFile.save(next); goalBook = next; return true } catch { notice = Self.saveFailedText; return false }
+    }
+
+    /// The workout and its days leave; what was done stays in runs.json, its goals in their file for « Annuler ».
     func delete(_ id: UUID) {
         guard let index = book.workouts.firstIndex(where: { $0.id == id }) else { return }
         let gone = Deleted(workout: book.workouts[index], index: index, week: book.week.filter { $0.value.workoutID == id })

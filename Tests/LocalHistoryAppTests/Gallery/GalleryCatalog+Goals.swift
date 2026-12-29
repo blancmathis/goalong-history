@@ -40,6 +40,15 @@ extension GalleryCatalog {
                 try extra?()
             })
         }
+        /// The list, with the seven days of each side.
+        func totals(_ id: String, width: CGFloat = 1_240, paused: Bool = false, note: String? = nil, extra: (@MainActor () throws -> Void)? = nil) -> GalleryEntry {
+            dashboard(id, section: .goals, sizes: [.full(width)], paused: paused, fixture: .classified, note: note,
+                      reached: { GoalTimeModel.inFlight == 0 }, prepare: { ctx in
+                try use(.full, ctx)
+                GalleryGoals.count(GoalsCenter.current, health: true)
+                try extra?()
+            })
+        }
         func home(_ id: String, _ state: GalleryGoals.State, sizes: [GallerySize], period: HomePeriod = .week) -> GalleryEntry {
             dashboard(id, section: .home, sizes: sizes, fixture: .classified, reached: { HomeModel.inFlight == 0 }, prepare: { ctx in
                 try use(state, ctx)
@@ -78,6 +87,9 @@ extension GalleryCatalog {
                 home("objectifs/accueil\(name)", .full, sizes: [.full(width)]),
             ]
         } + [
+            totals("objectifs/totaux", note: "Total de chaque côté en tête."), totals("objectifs/totaux-900", width: 900),
+            totals("objectifs/totaux-non-mesure", note: "Deux jours sans mesure : dit, jamais compté zéro.", extra: { try GalleryGoals.forgetDays([4, 3]) }),
+            totals("objectifs/totaux-suspendu", paused: true, note: "Tout est suspendu : pas de total."),
             page("objectifs/liste-contraste", .full, themes: GalleryTheme.withContrast),
             page("objectifs/nouveau", .full, sentence: "lire 12 livres d’ici décembre"),
             page("objectifs/fichier-abime", .damaged),
@@ -119,7 +131,7 @@ extension GalleryCatalog {
     }
 
     /// The tasks of the fixtures, given to goals « toujours », and one goal that had « Atlas » before it ended.
-    static func count(_ center: GoalsCenter) {
+    static func count(_ center: GoalsCenter, health: Bool = false) {
         func id(_ title: String) -> UUID? { center.book.goals.first { $0.title.hasPrefix(title) }?.id }
         let long = ["Écrans de prise en main", "Parcours d’inscription", "États vides", "Tests d’inscription", "RFC d’architecture"]
         center.time.change { book in
@@ -128,8 +140,20 @@ extension GalleryCatalog {
             book.follow(center.book.goals, now: now)
             for task in ["Atlas"] + long { book.set(.task, GoalTimeLink.target(task: task), goal: id("Lancer la plateforme"), shown: day, now: now) }
             book.set(.task, "lancement", goal: id("Écrire et publier"), shown: day, now: now)
+            if health { book.set(.task, GoalTimeLink.target(task: long[0]), goal: id("Retrouver la forme"), shown: day, now: now) }
         }
     }
+    /// The goals for the page of another lot, until the end of the scene. One has a name that does not fit.
+    nonisolated static let longTitle = "Terminer le semi-marathon de novembre en moins de 1 h 45 sans me blesser"
+    @discardableResult static func show(_ ctx: GalleryContext) throws -> GoalsCenter {
+        let habits = try GalleryHabits.center(.full), goals = try center(.full, habits: habits)
+        HabitsCenter.gallery = habits; GoalsCenter.gallery = goals
+        ctx.cleanups.append { HabitsCenter.gallery = nil; GoalsCenter.gallery = nil }
+        goals.add(longTitle, side: .health)
+        return goals
+    }
+    static func id(_ title: String, in center: GoalsCenter) -> UUID? { center.book.goals.first { $0.title.hasPrefix(title) }?.id }
+
     /// Days without any measure, that many days ago.
     static func forgetDays(_ offsets: [Int]) throws {
         for offset in offsets {

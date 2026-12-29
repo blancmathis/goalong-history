@@ -37,6 +37,7 @@ extension TrainingLinks {
         var links = TrainingLinks.shared
         links.openPast = { TrainingPast.shared.request = .all; select(.overview) }
         links.openResult = { TrainingPast.shared.request = .day($0); select(.overview) }
+        links.openGoal = { GoalsLinks.show($0, select) }
         return links
     }
 }

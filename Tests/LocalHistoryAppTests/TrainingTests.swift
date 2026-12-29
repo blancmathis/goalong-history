@@ -188,6 +188,32 @@ import XCTest
         live.start(run); time.seconds += 2; live.quit(); XCTAssertEqual(store.runs.count, 2, "nothing done, nothing kept")
     }
 
+    // MARK: The goals
+
+    func testTheGoalsOfAWorkoutHaveTheirOwnFile() throws {
+        let store = store(), workout = Workout(name: "Footing", steps: [step("Footing", 1, .seconds(600))]), goal = UUID()
+        XCTAssertTrue(store.save(workout, days: [3], goals: nil, now: wednesday))
+        XCTAssertNil(store.chosenGoals(workout.id)); XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("workout-goals.json").path))
+        XCTAssertTrue(store.save(workout, days: [3], goals: [goal], now: wednesday))
+        // What an older Goalong writes again does not carry the goals, and loses none.
+        XCTAssertFalse(try String(contentsOf: folder.appendingPathComponent("workouts.json"), encoding: .utf8).contains(goal.uuidString))
+        XCTAssertEqual(self.store().chosenGoals(workout.id), [goal])
+        store.delete(workout.id); store.undoDelete(); XCTAssertEqual(store.chosenGoals(workout.id), [goal])
+        XCTAssertTrue(store.save(workout, days: [3], goals: [], now: wednesday)); XCTAssertEqual(self.store().chosenGoals(workout.id), [], "no goal, said by the member")
+        XCTAssertTrue(store.save(workout, days: [3], goals: nil, now: wednesday)); XCTAssertNil(self.store().chosenGoals(workout.id))
+    }
+
+    func testTheHabitAnswersUntilAGoalIsChosen() {
+        let today = HabitDay(key: "2026-09-09")!, run = UUID(), energy = UUID(), old = UUID()
+        var book = GoalBook()
+        book.goals = [Goal(id: run, title: "Semi-marathon", side: .health, created: today), Goal(id: energy, title: "Énergie", created: today),
+                      Goal(id: old, title: "Fini", status: .finished, created: today)]
+        let rules = GoalRules(book: book, today: today)
+        XCTAssertEqual(WorkoutGoal.shown(chosen: nil, habit: [run, old, run, UUID()], rules: rules), [WorkoutGoal(id: run, name: "Semi-marathon", side: .health)])
+        XCTAssertEqual(WorkoutGoal.shown(chosen: [energy], habit: [run], rules: rules).map(\.side), [.time])
+        XCTAssertTrue(WorkoutGoal.shown(chosen: [], habit: [run], rules: rules).isEmpty)
+    }
+
     func testTheBeepsFollowTheSwitch() throws {
         let store = store(), time = Time(); var cues: [WorkoutPlayer.Cue] = []
         let live = live(store, time) { cues.append($0) }

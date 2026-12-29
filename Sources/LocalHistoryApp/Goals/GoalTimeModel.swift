@@ -118,6 +118,8 @@ struct GoalTimeRules: Equatable, Sendable {
             key = visit.contextKey; application = visit.application; bundleIdentifier = visit.bundleIdentifier
             host = visit.host; task = visit.task
         }
+        /// A slot of the calendar: only its name is known.
+        init(task: String) { key = nil; application = nil; bundleIdentifier = nil; host = nil; self.task = task }
         /// The most precise first. A page answers for its site, never for the browser.
         var targets: [(scope: GoalTimeLink.Scope, target: String)] {
             var found: [(scope: GoalTimeLink.Scope, target: String)] = []
@@ -288,6 +290,12 @@ extension GoalRules {
         }
         return found
     }
+    /// The goals of this side on the page, with everything under them.
+    func family(_ side: GoalSide) -> Set<UUID> {
+        tops.filter { $0.side == side }.reduce(into: Set<UUID>()) { $0.formUnion(family($1.id)) }
+    }
+    /// Today and the six days before, oldest first: « en 7 jours ».
+    var lastSevenDays: [HabitDay] { (0..<7).reversed().map { today - $0 } }
     /// The days its page adds up: this week so far; for a goal that ended, the week it ended in.
     func timeDays(_ goal: Goal) -> [HabitDay] {
         let last = goal.status == .active ? today : min(goal.closed ?? today, today)

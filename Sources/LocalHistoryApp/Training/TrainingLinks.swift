@@ -5,6 +5,8 @@ import Foundation
 @MainActor struct TrainingLinks {
     /// The habit with the name of the workout is ticked with it.
     static var shared = TrainingLinks(plannedWorkoutDone: { HabitsCenter.current.tick(name: $0, on: $1) })
+    /// « Objectifs », on this goal. Nil: the tags of the goals are not buttons.
+    var openGoal: ((UUID) -> Void)?
 
     /// Journal › Tendances › Entraînement.
     var openPast: (() -> Void)?

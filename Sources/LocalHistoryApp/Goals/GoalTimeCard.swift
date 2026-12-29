@@ -22,6 +22,12 @@ enum GoalTimeText {
         if !summary.partial.isEmpty { lines.append("Lu en partie \(names(summary.partial)) : il peut en manquer.") }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }
+    /// « 20 h 55 en 7 jours · 2 jours sans mesure », at the head of a side.
+    static func total(_ summary: GoalTimeSummary) -> String {
+        guard let time = summary.week else { return "Pas de mesure en 7 jours" }
+        let said = "\(DashboardFormatters.duration(seconds: time)) en 7 jours"
+        return summary.unmeasured.isEmpty ? said : "\(said) · \(FrenchCount.count(summary.unmeasured.count, "jour sans mesure", "jours sans mesure"))"
+    }
     static func name(_ source: GoalTimeSource) -> String { source.task ?? JournalText.name(application: source.application, host: source.host) }
 }
 

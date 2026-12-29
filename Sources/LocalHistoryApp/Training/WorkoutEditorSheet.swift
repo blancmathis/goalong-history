@@ -22,7 +22,7 @@ import SwiftUI
         }
     }
 
-    private enum Part { case days, words }
+    private enum Part { case days, goals, words }
 
     let workout: Workout?
     @ObservedObject var store: TrainingStore
@@ -31,24 +31,29 @@ import SwiftUI
     @State private var words: String
     @State private var steps: [Draft]
     @State private var days: Set<Int>
+    /// Nil: the goals of the habit with this name.
+    @State private var goals: [UUID]?
     @State private var openStep: UUID?
     @State private var openPart: Part?
     @State private var reading: String?
     @State private var bodyHeight: CGFloat = 0
     @FocusState private var nameFocused: Bool
-    private let firstSteps: [Draft], firstDays: Set<Int>
+    private let firstSteps: [Draft], firstDays: Set<Int>, firstGoals: [UUID]?
+    private let goalRules = GoalsCenter.current.rules
 
-    /// `words`, `openStep`, `showsDays`: the state the gallery starts in.
-    init(workout: Workout?, store: TrainingStore, name: String? = nil, words: String = "", openStep: Int? = nil, showsDays: Bool = false, showsWords: Bool = false,
+    /// `words`, `openStep`, `showsDays`, `showsGoals`: the state the gallery starts in.
+    init(workout: Workout?, store: TrainingStore, name: String? = nil, words: String = "", openStep: Int? = nil, showsDays: Bool = false, showsGoals: Bool = false, showsWords: Bool = false,
          onClose: @escaping () -> Void) {
         (self.workout, self.onClose) = (workout, onClose)
         _store = ObservedObject(wrappedValue: store)
         let drafts = (workout?.steps ?? WorkoutTextReader.read(words).steps).map(Draft.init), planned = workout.map { store.days(of: $0.id) } ?? []
-        (firstSteps, firstDays) = (drafts, planned)
+        let chosen = workout.flatMap { store.chosenGoals($0.id) }
+        (firstSteps, firstDays, firstGoals) = (drafts, planned, chosen)
+        _goals = State(initialValue: chosen)
         _name = State(initialValue: name ?? workout?.name ?? "")
         _words = State(initialValue: words); _steps = State(initialValue: drafts); _days = State(initialValue: planned)
         _openStep = State(initialValue: openStep.flatMap { drafts.indices.contains($0) ? drafts[$0].id : nil })
-        _openPart = State(initialValue: showsDays ? .days : showsWords ? .words : nil)
+        _openPart = State(initialValue: showsDays ? .days : showsGoals ? .goals : showsWords ? .words : nil)
     }
 
     private var isNew: Bool { workout == nil }
@@ -61,7 +66,7 @@ import SwiftUI
         return all.count == steps.count ? all : nil
     }
     private var canSave: Bool { !cleanName.isEmpty && !isTaken && result != nil }
-    private var isDirty: Bool { name != (workout?.name ?? "") || !words.isEmpty || steps != firstSteps || days != firstDays }
+    private var isDirty: Bool { name != (workout?.name ?? "") || !words.isEmpty || steps != firstSteps || days != firstDays || goals != firstGoals }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -125,6 +130,10 @@ import SwiftUI
                         Text(moved).homeText(12, HomeTheme.muted).padding(.horizontal, 14).padding(.bottom, 14).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+                if !goalChoices.isEmpty {
+                    HomeLine()
+                    goalRow
+                }
                 if !isNew {
                     HomeLine()
                     row("La réécrire", "Avec tes mots", strong: true, isOpen: openPart == .words, id: "workout-rewrite") { openPart = openPart == .words ? nil : .words }
@@ -134,6 +143,43 @@ import SwiftUI
             .modifier(TrainingFrame())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: Goals
+
+    private var goalChoices: [Goal] { goalRules.sorted(goalRules.book.goals.filter { $0.status == .active }) }
+    private var habitGoals: [UUID] { HabitsCenter.current.goals(ofHabit: cleanName) }
+
+    @ViewBuilder private var goalRow: some View {
+        let served = WorkoutGoal.shown(chosen: goals, habit: habitGoals, rules: goalRules)
+        row("Utile pour", served.isEmpty ? "Aucun objectif" : served.map(\.name).joined(separator: ", "), strong: true, isOpen: openPart == .goals, id: "workout-goals") {
+            openPart = openPart == .goals ? nil : .goals
+        }
+        if openPart == .goals {
+            VStack(alignment: .leading, spacing: 10) {
+                BlockingFlow(spacing: 6) {
+                    ForEach(goalChoices) { goal in
+                        let on = served.contains { $0.id == goal.id }
+                        Button { toggle(goal.id, on: on) } label: { Text(goal.title).lineLimit(1).frame(maxWidth: 300) }.buttonStyle(TrainingPillStyle(selected: on))
+                            .help(goal.title).accessibilityLabel(goal.title).accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+                if !habitGoals.isEmpty {
+                    if goals == nil {
+                        Text("Repris de l’habitude « \(cleanName) ».").homeText(12, HomeTheme.muted)
+                    } else {
+                        Button("Reprendre ceux de l’habitude") { goals = nil }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("workout-goals-habit")
+                    }
+                }
+            }
+            .padding(.horizontal, 14).padding(.bottom, 14).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+    /// The first click starts from what is shown, so the goals of the habit are not lost.
+    private func toggle(_ id: UUID, on: Bool) {
+        var next = goals ?? habitGoals
+        if on { next.removeAll { $0 == id } } else { next.append(id) }
+        goals = next
     }
 
     /// The day has another workout: it changes hands when this one is saved.
@@ -235,7 +281,7 @@ import SwiftUI
 
     private func save() {
         guard canSave, let result else { return }
-        if store.save(Workout(id: workout?.id ?? UUID(), name: cleanName, steps: result), days: days, now: GoalongToday.now) { onClose() }
+        if store.save(Workout(id: workout?.id ?? UUID(), name: cleanName, steps: result), days: days, goals: goals, now: GoalongToday.now) { onClose() }
     }
 }
 
