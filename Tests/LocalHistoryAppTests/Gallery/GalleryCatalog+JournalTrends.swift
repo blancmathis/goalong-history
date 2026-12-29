@@ -1,7 +1,9 @@
 #if os(macOS)
 import Foundation
+import SwiftUI
 @testable import LocalHistoryApp
 @testable import LocalHistoryCore
+import LocalHistoryQueryCLI
 
 /// T-portage C2b: Journal › Tendances, one entry per state of the page.
 extension GalleryCatalog {
@@ -24,7 +26,40 @@ extension GalleryCatalog {
             trends("journal/tendances-entrainement" + id, widths: widths, themes: themes, choice: .init(topic: .training, training: choice), weeksAgo: weeksAgo, note: note,
                    prepare: { try GalleryTrendsFixtures.writeTraining(runs: runs) })
         }
+        /// Twelve weeks of time, of Apple Santé and of answers in the evening.
+        func body(_ id: String, widths: [Int] = [1_240], themes: [GalleryTheme] = GalleryTheme.standard, fixture: GalleryFixtureHome.Kind = .classified,
+                  _ choice: JournalTrendsPage.Choice, weeksAgo: Int? = nil, note: String? = nil, days: Int = 83, answers: Bool = true, year: Bool = false) -> [GalleryEntry] {
+            trends("journal/tendances-" + id, widths: widths, themes: themes, fixture: fixture, choice: choice, weeksAgo: weeksAgo, note: note, prepare: {
+                if fixture == .classified { try GalleryTrendsFixtures.writeWeeks() }
+                if year { try GalleryTrendsFixtures.writeMonths() }
+                try GalleryTrendsFixtures.writeHealth(days: days)
+                if answers { try GalleryTrendsFixtures.writeEvenings() }
+            })
+        }
         return Array([
+            trends("journal/tendances-annee", widths: [900, 1_240, 1_720], choice: .init(range: .year), note: "Huit mois de mesure, dont un sans rien : « – », jamais 0.",
+                   prepare: { try GalleryTrendsFixtures.writeWeeks(); try GalleryTrendsFixtures.writeMonths() }),
+            trends("journal/tendances-annee-travail", widths: [900, 1_240], choice: work(.application, .work, .year),
+                   prepare: { try GalleryTrendsFixtures.writeWeeks(); try GalleryTrendsFixtures.writeMonths() }),
+            trends("journal/tendances-annee-mois-vide", choice: work(.task, .work, .year), weeksAgo: 5, note: "Le mois choisi n’a aucune mesure.",
+                   prepare: { try GalleryTrendsFixtures.writeWeeks(); try GalleryTrendsFixtures.writeMonths() }),
+            body("corps", widths: [900, 1_240, 1_720], .init(), note: "Travail, sommeil, pas et réponses du soir : six lignes."),
+            body("corps-annee", .init(range: .year), days: 230, year: true),
+            body("sommeil", widths: [900, 1_240, 1_720], .init(topic: .sleep), note: "La limite est dite : sommeil coupé à minuit."),
+            body("sommeil-contraste", themes: [.lightContrast, .darkContrast], .init(topic: .sleep)),
+            body("sommeil-semaine", widths: [900, 1_240], .init(topic: .sleep), weeksAgo: 3),
+            body("sommeil-semaine-vide", .init(topic: .sleep), weeksAgo: 5),
+            body("sommeil-pouls", .init(topic: .sleep, sleep: .pulse)),
+            body("sommeil-annee", .init(topic: .sleep, range: .year), days: 230, year: true),
+            body("sommeil-seul", fixture: .recordingOn, .init(topic: .sleep), note: "Première semaine du Mac : l’import a déjà ses courbes.", answers: false),
+            body("sante", widths: [900, 1_240, 1_720], .init(topic: .health)),
+            body("sante-pas", .init(topic: .health, health: .steps), answers: false),
+            trends("journal/tendances-sante-vide", choice: .init(topic: .health), note: "L’import a été effacé pendant que la page était ouverte."),
+            body("comparer", widths: [900, 1_240, 1_720], .init(topic: .work, compare: .sleep)),
+            body("comparer-ressenti", .init(topic: .sleep, compare: .energy)),
+            trends("journal/tendances-comparer-rien", choice: work(), note: "Sans autre source : seulement « Plus longue séance » et « Hors travail » à comparer."),
+            chooser("", nil), chooser("-corps", .body, note: "Six lignes affichées : les autres attendent qu’une place se libère."),
+            chooser("-peu", .work, [.work, .longest, .other, .energy]),
             trends("journal/tendances", widths: [900, 1_240, 1_720], note: "Douze semaines, dont une sans rien."),
             trends("journal/tendances-contraste", themes: [.lightContrast, .darkContrast], choice: work()),
             trends("journal/tendances-4-semaines", choice: .init(range: .four)),
@@ -49,6 +84,16 @@ extension GalleryCatalog {
             training("-vide", runs: false),
             trends("journal/tendances-avec-seances", prepare: { try GalleryTrendsFixtures.writeWeeks(); try GalleryTrendsFixtures.writeTraining() }),
         ].joined())
+    }
+
+    /// « Choisir les données », on its own.
+    private static func chooser(_ id: String, _ open: JournalTrendData.Group?, _ available: [JournalTrendData] = JournalTrendData.allCases, note: String? = nil) -> [GalleryEntry] {
+        [panel("journal/tendances-choisir" + id, width: JournalTrendsChooser.width, note: note) { ctx in
+            ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+            GoalongNewInterface.currentOverride = true
+            ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
+            return AnyView(JournalTrendsChooser(available: available, shown: .constant(JournalTrendsShown("")), open: open, onClose: {}))
+        }]
     }
 }
 
@@ -91,6 +136,62 @@ extension GalleryCatalog {
         let folder = AppPaths.applicationSupportDirectory.appendingPathComponent("Training", isDirectory: true)
         try KeptJSONFile<TrainingBook>(url: folder.appendingPathComponent("workouts.json")).save(book)
         try KeptJSONFile<TrainingRuns>(url: folder.appendingPathComponent("runs.json")).save(kept)
+    }
+    /// A few days in each of the months before the twelve weeks; one of them stays empty, and the first ones are before the journal.
+    static func writeMonths() throws {
+        let calendar = GalleryClock.calendar, minutes = [120, 150, 0, 170, 140]
+        guard let first = GoalongTrends.weekStarts(count: weeks.count, now: GalleryClock.now, calendar: calendar).first else { return }
+        let starts = GoalongTrends.monthStarts(count: 12, now: GalleryClock.now, calendar: calendar).filter { $0 < first }.suffix(minutes.count)
+        for (start, length) in zip(starts, minutes) where length > 0 {
+            for day in GoalongTrends.monthDays(from: start, now: GalleryClock.now, calendar: calendar).dropFirst(4).prefix(6) where day < first {
+                let offset = calendar.dateComponents([.day], from: day, to: GalleryClock.today).day ?? 0
+                let events = GalleryFixtureHome.workDay(day, offset: offset).filter { event in
+                    let minute = Int(event.timestamp.timeIntervalSince(day) / 60)
+                    return GalleryFixtureHome.blocks(day, offset: offset).contains { $0.0 <= minute && minute < min($0.1, $0.0 + length) }
+                }
+                if !events.isEmpty { try GalleryFixtureHome.write(events, day: day) }
+            }
+        }
+    }
+
+    /// Nights, steps and resting pulse, read by the import of the app and kept by its archive. The week five weeks ago is left out.
+    static func writeHealth(days: Int) throws {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX"); format.timeZone = GalleryClock.timeZone; format.dateFormat = "yyyy-MM-dd HH:mm:ss xx"
+        func record(_ type: String, _ value: String, _ unit: String, _ start: Date, _ end: Date) -> String {
+            "<Record type=\"\(type)\" sourceName=\"Apple Watch\" unit=\"\(unit)\" value=\"\(value)\" startDate=\"\(format.string(from: start))\" endDate=\"\(format.string(from: end))\"/>"
+        }
+        let starts = GoalongTrends.weekStarts(count: 7, now: GalleryClock.now, calendar: GalleryClock.calendar), left = starts[1]..<starts[2]
+        var body = ""
+        for ago in 0...days {
+            let day = GalleryClock.at(0, 0, dayOffset: -ago)
+            guard !left.contains(day) else { continue }
+            let wave = (ago * 7) % 11, slow = ago / 14
+            body += record("HKCategoryTypeIdentifierSleepAnalysis", "HKCategoryValueSleepAnalysisAsleepCore", "", GalleryClock.at(23, 5 + wave * 3, dayOffset: -ago - 1),
+                           GalleryClock.at(6, 45 + wave - slow, dayOffset: -ago))
+            body += record("HKQuantityTypeIdentifierRestingHeartRate", "\(52 + wave % 4 + slow / 2)", "count/min", GalleryClock.at(7, 0, dayOffset: -ago), GalleryClock.at(7, 1, dayOffset: -ago))
+            body += record("HKQuantityTypeIdentifierStepCount", "\(6_200 + wave * 410 - slow * 120)", "count", GalleryClock.at(8, 0, dayOffset: -ago), GalleryClock.at(8, 50, dayOffset: -ago))
+        }
+        let xml = Data("<?xml version=\"1.0\"?><HealthData locale=\"fr_FR\"><ExportDate value=\"\(format.string(from: GalleryClock.now))\"/>\(body)</HealthData>".utf8)
+        let options = GoalongHealthImportOptions(from: GalleryClock.at(0, 0, dayOffset: -days), through: GalleryClock.today, timezone: GalleryClock.timeZone)
+        try GoalongHealthArchive.save(GoalongHealthImport.read(data: xml, options: options), root: AppPaths.applicationSupportDirectory)
+    }
+
+    /// The answers of ten weeks of evenings, a few of them missing.
+    static func writeEvenings() throws {
+        let moved = ["Le plan est relu", "Deux pages écrites", "Le bilan est envoyé, avec les remarques de tout le monde sur la première partie", "Rien de fini"]
+        var book = CheckinBook()
+        for ago in 1...70 where ago % 6 != 0 {
+            let wave = (ago * 7) % 11
+            book.keep(.init(kind: .evening, day: HabitDay(GalleryClock.today, calendar: GalleryClock.calendar) - ago, minute: 1_320,
+                            answers: ["energy": .scale(2 + wave % 4), "day": .scale(3 + wave % 3), "moved": .text(moved[ago % moved.count])]))
+        }
+        // Its real folder: the store refuses the link that `/tmp` is.
+        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("gallery-trends-checkin-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let store = PageFileStore<CheckinBook>(directory: folder, name: "checkin")
+        try store.save(book)
+        CheckinCenter.gallery = CheckinCenter(store: store, clock: { GalleryClock.now }, plan: { _, _ in })
     }
     static func writeWeeks() throws {
         let starts = GoalongTrends.weekStarts(count: lengths.count, now: GalleryClock.now, calendar: GalleryClock.calendar)

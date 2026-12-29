@@ -10,12 +10,14 @@ struct JournalTrendsSection: View {
     @Binding var navigation: GoalongActivityNavigation
     let analytics: GoalongAnalyticsModel
     @StateObject private var trends: JournalTrendsModel
+    @StateObject private var health: JournalHealthModel
     @State private var choice = JournalTrendsPage.Choice()
     @State private var showsDetail = false
 
     init(model: DashboardViewModel, navigation: Binding<GoalongActivityNavigation>, analytics: GoalongAnalyticsModel) {
         self.model = model; _navigation = navigation; self.analytics = analytics
         _trends = StateObject(wrappedValue: JournalTrendsModel(reader: GoalongTrendsReader(analytics: model.analyticsReader)))
+        _health = StateObject(wrappedValue: JournalHealthModel(reader: JournalHealthReader(root: model.analyticsReader.root)))
         #if DEBUG
         if JournalTrendsPage.gallery?.detail == true { _showsDetail = State(initialValue: true) }
         #endif
@@ -26,7 +28,7 @@ struct JournalTrendsSection: View {
             GoalongAnalyticsPage(model: model, navigation: $navigation, analytics: analytics)
                 .safeAreaInset(edge: .top, spacing: 0) { SettingsBackBar(title: "Retour aux tendances") { showsDetail = false } }
         } else {
-            JournalTrendsPage(model: model, trends: trends, choice: $choice) {
+            JournalTrendsPage(model: model, trends: trends, health: health, choice: $choice) {
                 navigation.today(); navigation.selectPeriod(28)
                 showsDetail = true
             }
@@ -52,18 +54,25 @@ struct JournalTrendsPage: View {
         var range = JournalTrendsRange.twelve
         var metric = GoalongTrendMetric.work
         var grouping = GoalongTrends.Grouping.task
-        /// The Monday of the week chosen.
+        /// The first day of the period chosen: a Monday, or the first of a month.
         var week: Date?
         var training = TrainingHistoryChoice()
+        /// The measure read in « Sommeil » and in « Santé ». One that has no data gives way to the first that has.
+        var sleep = JournalTrendData.sleep
+        var health = JournalTrendData.energy
+        /// « Comparer avec »
+        var compare: JournalTrendData?
     }
     let model: DashboardViewModel
     @ObservedObject var trends: JournalTrendsModel
+    @ObservedObject var health: JournalHealthModel
     @Binding var choice: Choice
     let onDetail: () -> Void
     @ObservedObject private var runtimeStore: DashboardRuntimeState
     @ObservedObject private var navigationStore: DashboardNavigation
     @ObservedObject private var work = GoalongWorkStore.shared
     @ObservedObject private var training = TrainingStore.shared
+    @ObservedObject private var checkins = CheckinCenter.current
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @ObservedObject private var dayPlan = DayPlanPresentation.shared
     @ObservedObject private var concentrationRuntime = ConcentrationRuntime.shared
@@ -73,6 +82,8 @@ struct JournalTrendsPage: View {
     @State private var now = GoalongToday.now
     @State private var pauseText: String?
     @State private var clarifying = false
+    @State private var choosing = false
+    @AppStorage(JournalTrendsShown.key) private var shownText = ""
     @State private var definingWork = false
     @State private var lastReadSeconds: TimeInterval = 0
     @State private var lastAutomaticRefresh = Date.distantPast
@@ -84,14 +95,16 @@ struct JournalTrendsPage: View {
     static var gallery: Gallery?
     #endif
 
-    init(model: DashboardViewModel, trends: JournalTrendsModel, choice: Binding<Choice>, onDetail: @escaping () -> Void) {
+    init(model: DashboardViewModel, trends: JournalTrendsModel, health: JournalHealthModel, choice: Binding<Choice>, onDetail: @escaping () -> Void) {
         self.model = model; self.onDetail = onDetail; _choice = choice
         _trends = ObservedObject(wrappedValue: trends)
+        _health = ObservedObject(wrappedValue: health)
         _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
         _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
     }
 
-    private struct Request: Equatable { let revision: Int; let isVisible: Bool }
+    /// Another request cancels the read under way: leaving « Année » stops the reading of the year.
+    private struct Request: Equatable { let revision: Int; let isVisible: Bool; var isYear = false }
 
     var body: some View {
         GeometryReader { area in
@@ -99,7 +112,10 @@ struct JournalTrendsPage: View {
         }
         .background(HomeTheme.canvas)
         .onAppearWhenShown { now = GoalongToday.now; training.reload(); openGallery() }
-        .taskWhenShown(id: Request(revision: revision, isVisible: runtimeStore.dashboardIsVisible)) { await read() }
+        .taskWhenShown(id: Request(revision: revision, isVisible: runtimeStore.dashboardIsVisible, isYear: range == .year)) { await read() }
+        .taskWhenShown(id: Request(revision: revision, isVisible: runtimeStore.dashboardIsVisible)) {
+            if runtimeStore.dashboardIsVisible { await health.load(now: GoalongToday.now) }
+        }
         .taskWhenShown(id: "\(recordingIssue == .paused)|\(runtimeStore.runtime.manualPause)") { await readPause() }
         .onChange(of: work.verdicts) { _ in revision += 1 }
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
@@ -117,6 +133,9 @@ struct JournalTrendsPage: View {
                   Date().throttleElapsed(since: lastAutomaticRefresh) >= max(30, lastReadSeconds * 10) else { return }
             lastAutomaticRefresh = Date()
             revision += 1
+        }
+        .sheet(isPresented: $choosing) {
+            JournalTrendsChooser(available: material.available, shown: shownBinding) { choosing = false }.goalongControls()
         }
         .sheet(isPresented: $clarifying) { GoalongWorkClarifySheet(states: states).goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $definingWork) {
@@ -148,7 +167,7 @@ struct JournalTrendsPage: View {
         guard runtimeStore.dashboardIsVisible else { return }
         let force = forceNext, started = ProcessInfo.processInfo.systemUptime
         forceNext = false
-        await trends.load(now: GoalongToday.now, force: force, verdicts: work.verdicts)
+        await trends.load(now: GoalongToday.now, force: force, year: range == .year, verdicts: work.verdicts)
         guard !Task.isCancelled else { return }
         lastReadSeconds = ProcessInfo.processInfo.systemUptime - started
         GoalongSwitchTiming.end(DashboardSection.overview.rawValue, stage: "data", last: true)
@@ -166,7 +185,8 @@ struct JournalTrendsPage: View {
         #if DEBUG
         guard let gallery = Self.gallery else { return }
         var value = gallery.choice
-        value.week = gallery.weeksAgo.flatMap { trends.start(value.range.rawValue - 1 - $0, of: value.range.rawValue) }
+        let starts = trends.starts(value.range)
+        value.week = gallery.weeksAgo.flatMap { starts.indices.contains(starts.count - 1 - $0) ? starts[starts.count - 1 - $0] : nil }
         if choice != value { choice = value }
         #endif
     }
@@ -209,26 +229,52 @@ struct JournalTrendsPage: View {
     }
 
     /// « Entraînement » is a topic as soon as there is a workout or a run: a page never used has no tab.
+    /// « Sommeil » and « Santé » wait for an Apple Santé import. The topic open keeps its tab.
     private var topics: [JournalTrendsTopic] {
-        JournalTrendsTopic.allCases.filter { $0 != .training || choice.topic == .training || !training.isBlank || !training.runs.isEmpty }
+        JournalTrendsTopic.allCases.filter { topic in
+            if topic == choice.topic { return true }
+            switch topic {
+            case .summary, .work: return true
+            case .training: return !training.isBlank || !training.runs.isEmpty
+            case .sleep: return health.days.contains { $0.sleep != nil || $0.pulse != nil }
+            case .health: return health.isImported && !options(.health).isEmpty
+            }
+        }
+    }
+    /// « Entraînement » counts by week: it has no year yet.
+    private var range: JournalTrendsRange { choice.topic == .training && choice.range == .year ? .twelve : choice.range }
+    private var ranges: [JournalTrendsRange] { choice.topic == .training ? [.four, .twelve] : JournalTrendsRange.allCases }
+
+    /// The measures of « Sommeil » or « Santé » that have data.
+    private func options(_ topic: JournalTrendsTopic) -> [JournalTrendData] {
+        let all: [JournalTrendData] = topic == .sleep ? [.sleep, .pulse] : [.energy, .evening, .steps, .workouts], known = material.available
+        return all.filter(known.contains)
+    }
+    private var shownBinding: Binding<JournalTrendsShown> {
+        Binding(get: { JournalTrendsShown(shownText) }, set: { shownText = $0.text })
+    }
+    private var material: JournalTrendsMaterial {
+        let range = range, starts = trends.starts(range)
+        let blank = GoalongTrends(weeks: Array(repeating: nil, count: range.columns))
+        return JournalTrendsMaterial(trends: isLoadingForGallery ? blank : trends.trends(range), starts: starts, period: range.period, now: now,
+                                     health: health.days, evenings: JournalEvening.all(checkins.book), history: overview(range), runs: training.runs)
     }
 
     // MARK: Page
 
     private func content(_ layout: HomeLayout) -> some View {
-        let count = choice.range.rawValue
-        let shown = isLoadingForGallery ? GoalongTrends(weeks: Array(repeating: nil, count: count)) : trends.trends(count)
-        let starts = (0..<count).map { trends.start($0, of: count) }
-        let chosen = choice.week.flatMap { week in starts.firstIndex { $0 == week } }
+        let material = material
+        let chosen = choice.week.flatMap { week in material.starts.firstIndex { $0 == week } }
         return VStack(alignment: .leading, spacing: 20) {
             JournalHeader(tab: .trends, isNarrow: false, onSelect: { model.selectSection($0.section) }) { EmptyView() } trailing: { EmptyView() }
-            if choice.topic != .training { notice }
-            // What was done in « Entraînement » does not depend on the recording of this Mac.
-            if state == .figures || topics.contains(.training) { choices }
+            if choice.topic == .summary || choice.topic == .work { notice }
+            // Workouts, imports and answers do not depend on the recording of this Mac.
+            if state == .figures || topics.count > 2 { choices }
             if choice.topic == .training {
-                TrainingHistoryView(store: training, range: choice.range, now: now, isNarrow: layout.isNarrow, choice: $choice.training, week: $choice.week,
+                TrainingHistoryView(store: training, range: range, now: now, isNarrow: layout.isNarrow, choice: $choice.training, week: $choice.week,
                                     onTraining: { model.selectSection(.training) }, onDay: { model.selectDay($0); model.selectSection(.history) })
-            } else { figures(layout, shown, starts, chosen) }
+            } else if choice.topic == .sleep || choice.topic == .health { bodyFigures(layout, material, chosen) }
+            else { figures(layout, material, chosen) }
         }
         .frame(maxWidth: JournalMetrics.pageWidth)
         .padding(.horizontal, layout.margin).padding(.top, layout.isNarrow ? 24 : 32).padding(.bottom, layout.isNarrow ? 36 : 56)
@@ -236,7 +282,50 @@ struct JournalTrendsPage: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("journal-trends")
     }
 
-    @ViewBuilder private func figures(_ layout: HomeLayout, _ shown: GoalongTrends, _ starts: [Date?], _ chosen: Int?) -> some View {
+    /// « Sommeil » and « Santé »: what Apple Santé gave, and the answers of the evening.
+    @ViewBuilder private func bodyFigures(_ layout: HomeLayout, _ material: JournalTrendsMaterial, _ chosen: Int?) -> some View {
+        let options = options(choice.topic), wanted = choice.topic == .sleep ? choice.sleep : choice.health
+        if let selected = options.contains(wanted) ? wanted : options.first {
+            subject(options, selected, layout, material, chosen) { if choice.topic == .sleep { choice.sleep = $0 } else { choice.health = $0 } }
+            JournalTrendsBodyCard(topic: choice.topic, rows: material.rows(choice.topic, column: chosen), range: choice.range,
+                                  chosen: chosen.flatMap { material.starts[$0] }, isNarrow: layout.isNarrow, onShowAll: { choice.week = nil },
+                                  onDay: { model.selectDay($0); model.selectSection(.history) })
+        } else {
+            JournalMessage(title: "Rien pour l’instant", text: "Importe tes données d’Apple Santé depuis Sources : elles arrivent ici.") {
+                if let sources = JournalTrendsLinks.sources {
+                    Button("Ouvrir Sources") { sources(model) }.buttonStyle(HomeSecondaryButtonStyle(tall: true))
+                }
+            }
+        }
+        footer(material)
+    }
+
+    /// The card of one measure, and the one compared with it.
+    private func subject(_ options: [JournalTrendData], _ selected: JournalTrendData, _ layout: HomeLayout, _ material: JournalTrendsMaterial, _ chosen: Int?,
+                         onData: @escaping (JournalTrendData) -> Void) -> some View {
+        let series = material.series(selected)
+        let others = series.canCompare ? material.available.filter { $0 != selected && material.isPresent($0) } : []
+        let compared = choice.compare.flatMap { others.contains($0) ? material.series($0) : nil }
+        return JournalTrendsMetricCard(options: options, series: series, others: others, compared: compared, starts: material.starts, period: material.period,
+                                       isNarrow: layout.isNarrow, chosen: chosen, onData: onData, onCompare: { choice.compare = $0 },
+                                       onPick: { choice.week = chosen == $0 ? nil : material.starts[$0] })
+    }
+
+    /// A line of the overview, or one of its columns.
+    private func open(_ data: JournalTrendData, _ start: Date?) {
+        choice.week = start
+        switch data {
+        case .work, .longest, .other: choice.topic = .work; choice.metric = data.metric ?? .work
+        case .training:
+            choice.topic = .training; choice.training = TrainingHistoryChoice()
+            if choice.range == .year { choice.week = nil }
+        case .sleep, .pulse: choice.topic = .sleep; choice.sleep = data
+        case .steps, .workouts, .energy, .evening: choice.topic = .health; choice.health = data
+        }
+    }
+
+    @ViewBuilder private func figures(_ layout: HomeLayout, _ material: JournalTrendsMaterial, _ chosen: Int?) -> some View {
+        let shown = material.trends
         Group {
             switch state {
             case .suspended:
@@ -259,30 +348,28 @@ struct JournalTrendsPage: View {
             case .figures:
                 if needsClassifying(shown) { classifyNotice(shown) }
                 switch choice.topic {
-                case .training: EmptyView()
+                case .training, .sleep, .health: EmptyView()
                 case .summary:
-                    JournalTrendsSummaryCard(trends: shown, starts: starts, isNarrow: layout.isNarrow, training: overview) { metric, index in
-                        choice.topic = .work; choice.metric = metric; choice.week = index.flatMap { starts[$0] }
-                    } onTraining: { index in
-                        choice.topic = .training; choice.training = TrainingHistoryChoice(); choice.week = index.flatMap { starts[$0] }
-                    }
+                    let available = material.available
+                    JournalTrendsSummaryCard(series: JournalTrendsShown(shownText).data(available).map { material.series($0) }, boxes: material.history,
+                                             starts: material.starts, period: material.period, isNarrow: layout.isNarrow,
+                                             onChoose: available.count > 3 ? { choosing = true } : nil,
+                                             onOpen: { data, index in open(data, index.flatMap { material.starts[$0] }) })
                 case .work:
-                    JournalTrendsMetricCard(trends: shown, starts: starts, isNarrow: layout.isNarrow, metric: choice.metric, chosen: chosen,
-                                            onMetric: { choice.metric = $0 },
-                                            onPick: { choice.week = chosen == $0 ? nil : starts[$0] })
+                    subject([.work, .longest, .other], JournalTrendData(choice.metric), layout, material, chosen) { choice.metric = $0.metric ?? .work }
                     JournalTrendsListCard(trends: shown, range: choice.range, week: chosen.flatMap { shown.weeks[$0] }, isNarrow: layout.isNarrow,
                                           now: now, grouping: $choice.grouping, onShowAll: { choice.week = nil },
                                           onDay: { model.selectDay($0); model.selectSection(.history) }, onClarify: clarify)
                 }
             }
-            if state != .suspended, state != .noAccess { footer(shown) }
+            if state != .suspended, state != .noAccess { footer(material) }
         }
     }
 
     /// The line « Entraînement » of the overview: only when a workout was followed or missed in these weeks.
-    private var overview: TrainingHistory? {
-        guard topics.contains(.training) else { return nil }
-        let history = TrainingHistoryView.history(training, weeks: choice.range.rawValue, now: now)
+    private func overview(_ range: JournalTrendsRange) -> TrainingHistory? {
+        guard range != .year, !training.isBlank || !training.runs.isEmpty else { return nil }
+        let history = TrainingHistoryView.history(training, weeks: range.columns, now: now)
         return history.known.contains { $0.total > 0 } ? history : nil
     }
 
@@ -291,7 +378,7 @@ struct JournalTrendsPage: View {
             JournalSegments(label: "Sujet", values: topics, selected: choice.topic, title: \.title) { choice.topic = $0 }
                 .accessibilityIdentifier("trends-topic")
             Spacer(minLength: 0)
-            JournalSegments(label: "Durée", values: JournalTrendsRange.allCases, selected: choice.range, title: \.title) {
+            JournalSegments(label: "Durée", values: ranges, selected: range, title: \.title) {
                 choice.range = $0; choice.week = nil; choice.training.run = nil
             }
             .accessibilityIdentifier("trends-range")
@@ -329,19 +416,42 @@ struct JournalTrendsPage: View {
     }
     private func clarify() {
         // The chosen week, or the last days the classification can still ask about.
-        let end = choice.week.flatMap { Calendar.current.date(byAdding: .day, value: 6, to: $0) }.map { min($0, GoalongToday.now) } ?? GoalongToday.now
-        states.load(day: end, period: 7)
+        let isMonth = choice.range == .year && choice.week != nil
+        let end = choice.week.flatMap { Calendar.current.date(byAdding: .day, value: isMonth ? 27 : 6, to: $0) }.map { min($0, GoalongToday.now) } ?? GoalongToday.now
+        states.load(day: end, period: isMonth ? 28 : 7)
         clarifying = true
     }
 
-    private func footer(_ trends: GoalongTrends) -> some View {
-        HStack(spacing: 12) {
+    /// Sleep is on screen: its limit is said.
+    private func showsSleep(_ material: JournalTrendsMaterial) -> Bool {
+        guard health.days.contains(where: { $0.sleep != nil }) else { return false }
+        if choice.topic == .sleep || choice.topic == .health { return true }
+        if choice.topic == .work { return choice.compare == .sleep }
+        return JournalTrendsShown(shownText).data(material.available).contains(.sleep)
+    }
+
+    private func footer(_ material: JournalTrendsMaterial) -> some View {
+        let trends = material.trends
+        return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
+                if choice.range == .year, self.trends.busy, !trends.isRead {
+                    HStack(spacing: 8) {
+                        Text("Lecture de l’année : \(self.trends.monthsRead) mois sur \(JournalTrendsModel.span).")
+                        Button("Arrêter") { choice.range = .twelve; choice.week = nil }.buttonStyle(HomeLinkButtonStyle())
+                            .help("Revenir aux 12 dernières semaines").accessibilityIdentifier("trends-year-stop")
+                    }
+                }
                 if failed || self.trends.suspended, state == .figures {
                     Text("Ces chiffres sont ceux de la dernière lecture.")
                 }
                 if trends.partialDays > 0, state == .figures { Text(JournalTrendsText.partial(trends.partialDays)) }
-                Text("Calculé sur ce Mac. Une semaine va du lundi au dimanche.")
+                if showsSleep(material) {
+                    Text("Le sommeil est compté jour par jour, coupé à minuit : l’import d’Apple Santé ne garde pas l’heure du réveil.")
+                }
+                if health.unreadable > 0, choice.topic == .sleep || choice.topic == .health {
+                    Text("\(GoalongUIFormat.count(health.unreadable, "jour")) d’Apple Santé \(FrenchCount.word(health.unreadable, "n’a pas pu être lu", "n’ont pas pu être lus")).")
+                }
+                Text(material.period == .week ? "Calculé sur ce Mac. Une semaine va du lundi au dimanche." : "Calculé sur ce Mac.")
             }
             .homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

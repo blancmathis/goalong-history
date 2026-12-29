@@ -3332,3 +3332,4 @@ bilan-semaine/   # T-portage W1 : nouveaux écrans, bilan de la semaine et progr
 journal/   # T-portage W1 : ligne « Bilan de la semaine » sous le jour
 journal/   # T-portage : la galerie du Journal a ses propres objectifs vides ; plus de fausse alerte de lecture
 objectifs/fiche   # T-portage : la dernière date de l’axe reste dans le graphique
+journal/tendances   # T-portage T2 : « Année », Sommeil et Santé, « Choisir les données », « Comparer avec » ; nouvelles scènes

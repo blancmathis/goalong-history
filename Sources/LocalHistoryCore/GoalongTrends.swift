@@ -87,9 +87,9 @@ public enum GoalongTrendValue: Equatable, Sendable {
     public var seconds: TimeInterval? { if case .seconds(let value) = self { return value }; return nil }
 }
 
-/// Monday to Sunday.
+/// One column of the page: a week from Monday to Sunday, or a calendar month when the page shows a year.
 public struct GoalongTrendWeek: Identifiable, Equatable, Sendable {
-    /// Monday.
+    /// Monday, or the first of the month.
     public let start: Date
     /// The days up to today, oldest first.
     public let days: [GoalongTrendDay]
@@ -124,7 +124,7 @@ public struct GoalongTrendWeek: Identifiable, Equatable, Sendable {
         }
     }
     /// A finished whole week, the only kind a habit is made of.
-    var isWhole: Bool { !isCurrent && journalStart == nil }
+    public var isWhole: Bool { !isCurrent && journalStart == nil }
 }
 
 /// Some weeks in a row, the last one being the current one.
@@ -231,6 +231,16 @@ public struct GoalongTrends: Equatable, Sendable {
         return (0..<count).reversed().compactMap { index in
             calendar.date(byAdding: .day, value: -sinceMonday - 7 * index, to: today).map(calendar.startOfDay)
         }
+    }
+    /// The first days of the last `count` months, oldest first, the current month included.
+    public static func monthStarts(count: Int, now: Date, calendar: Calendar) -> [Date] {
+        guard let current = calendar.dateInterval(of: .month, for: now)?.start else { return [] }
+        return (0..<count).reversed().compactMap { calendar.date(byAdding: .month, value: -$0, to: current).map(calendar.startOfDay) }
+    }
+    /// The days of a month, without the days to come.
+    public static func monthDays(from start: Date, now: Date, calendar: Calendar) -> [Date] {
+        let count = calendar.range(of: .day, in: .month, for: start)?.count ?? 0
+        return (0..<count).compactMap { calendar.date(byAdding: .day, value: $0, to: start).map(calendar.startOfDay) }.filter { $0 <= now }
     }
     /// The seven days of a week, without the days to come.
     public static func days(from start: Date, now: Date, calendar: Calendar) -> [Date] {

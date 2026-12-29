@@ -15,11 +15,11 @@ extension GalleryCatalog {
             // A whole page has one image per id: its width is in the id, except 1 240.
             let full = widths.map { (id: $0 == 1_240 ? id : "\(id)-\($0)", sizes: [GallerySize.full(CGFloat($0))]) }
             return (full + (windows.isEmpty ? [] : [(id: id, sizes: windows)])).map { one in dashboard(one.id, section: section, sizes: one.sizes, themes: themes, environment: environment, paused: paused, manuallyPaused: manuallyPaused,
-                      fixture: fixture, period: period, note: note, reached: { JournalDayModel.inFlight == 0 && JournalTrendsModel.inFlight == 0 && JournalDayExtrasModel.inFlight == 0 }, prepare: { ctx in
+                      fixture: fixture, period: period, note: note, reached: { JournalDayModel.inFlight == 0 && JournalTrendsModel.inFlight == 0 && JournalHealthModel.inFlight == 0 && JournalDayExtrasModel.inFlight == 0 }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
                 JournalDayPage.gallery = hook; JournalTrendsPage.gallery = trends; JournalDayExtras.gallery = extras
-                ctx.cleanups.append { HabitsCenter.gallery = nil; GoalsCenter.gallery = nil; JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; JournalDayExtras.gallery = nil; GoalongNewInterface.currentOverride = nil }
+                ctx.cleanups.append { HabitsCenter.gallery = nil; GoalsCenter.gallery = nil; CheckinCenter.gallery = nil; JournalDayPage.gallery = nil; JournalTrendsPage.gallery = nil; JournalDayExtras.gallery = nil; GoalongNewInterface.currentOverride = nil }
                 // Without goals of its own, the page says it could not read files that are not there (HOME is behind the link `/tmp`).
                 let habits = try GalleryHabits.center(.empty)
                 HabitsCenter.gallery = habits; GoalsCenter.gallery = try GalleryGoals.center(.empty, habits: habits)
