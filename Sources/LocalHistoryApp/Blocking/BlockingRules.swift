@@ -437,9 +437,31 @@ enum BlockingSchedule {
     /// occurrence (blocking) or its last (the red screen keeps the old Braise schedules, T-048 B2).
     static func windows(of program: BlockProgram, at now: Date, calendar: Calendar = .current,
                         endPolicy: Calendar.RepeatedTimePolicy = .first) -> [Window] {
+        guard !program.ranges.isEmpty else { return [] }
+        let today = calendar.startOfDay(for: now)
+        let key = Key(ranges: program.ranges.map { .init(id: $0.id, weekdays: $0.weekdays, start: $0.startMinute, end: $0.endMinute) },
+                      today: today, calendar: calendar.identifier, zone: calendar.timeZone.identifier, endPolicy: endPolicy)
+        return known.value(for: key) { compute(program, today: today, calendar: calendar, endPolicy: endPolicy) }
+    }
+
+    /// Everything the windows depend on. The hour is not in it: the same day gives the same ten days of windows.
+    private struct Key: Hashable {
+        struct Range: Hashable { var id: UUID; var weekdays: Set<Int>; var start: Int; var end: Int }
+        var ranges: [Range]
+        var today: Date
+        var calendar: Calendar.Identifier
+        var zone: String
+        var endPolicy: Calendar.RepeatedTimePolicy
+    }
+    /// T-portage V1: about 50 calendar searches per range, asked by each refresh of the engine, each second by the timer
+    /// capsule and by each line of the page « Blocage ». Computed once per program and per day. `computed`: tests.
+    private static let known = BoundedMemo<Key, [Window]>(limit: 512)
+    static var computed: Int { known.computed }
+
+    private static func compute(_ program: BlockProgram, today: Date, calendar: Calendar, endPolicy: Calendar.RepeatedTimePolicy) -> [Window] {
         var result: [Window] = []
         for offset in -1...8 {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)) else { continue }
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
             for range in program.ranges where range.weekdays.contains(isoWeekday(day, calendar: calendar)) {
                 guard let start = minute(range.startMinute, on: day, calendar: calendar),
                       let endDay = calendar.date(byAdding: .day, value: range.crossesMidnight ? 1 : 0, to: day),
