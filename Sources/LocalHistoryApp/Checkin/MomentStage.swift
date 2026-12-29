@@ -4,9 +4,9 @@ import Combine
 import LocalHistoryCore
 import SwiftUI
 
-/// What takes the whole window for a moment: questions, a routine, or the review of a week.
+/// What takes the whole window for a moment: questions or a routine.
 @MainActor final class MomentStage: ObservableObject {
-    enum Moment: Equatable { case questions(CheckinKind), set(UUID), routine(UUID), week(HabitDay) }
+    enum Moment: Equatable { case questions(CheckinKind), set(UUID), routine(UUID) }
     static let shared = MomentStage()
 
     @Published private(set) var moment: Moment?
@@ -19,10 +19,6 @@ import SwiftUI
     func ask(_ id: UUID, go: @escaping (DashboardSection, Date?) -> Void) {
         guard QuestionSetCenter.current.set(id) != nil else { return }
         self.go = go; moment = .set(id)
-    }
-    /// The review of the week of this day; nil, the one to look back on now.
-    func review(_ day: HabitDay? = nil, go: @escaping (DashboardSection, Date?) -> Void) {
-        self.go = go; moment = .week((day ?? WeekReviewRules.week(WeekReviewCenter.current.today)).monday)
     }
     func play(_ id: UUID, again: Bool = false, go: @escaping (DashboardSection, Date?) -> Void) {
         RoutinePlayer.current.start(id, again: again)
@@ -63,8 +59,6 @@ struct MomentView: View {
                 }
             case .routine?:
                 RoutinePlayerView(player: .current, onClose: stage.close).background(HomeTheme.canvas)
-            case .week(let week)?:
-                WeekReviewPage(week: week, onClose: stage.close, onOpen: leave).id(week)
             case nil: EmptyView()
             }
         }

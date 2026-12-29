@@ -141,8 +141,10 @@ struct WeekGoal: Equatable, Identifiable {
     let facts: [String]
 
     static func all(_ book: GoalBook, rounds: [Round], time: [UUID: TimeInterval], week: HabitDay) -> [WeekGoal] {
-        let days = week...(week + 6)
-        return book.goals.filter { $0.status != .dropped }.compactMap { goal in
+        all(book, rounds: rounds, time: time, days: week...(week + 6))
+    }
+    static func all(_ book: GoalBook, rounds: [Round], time: [UUID: TimeInterval], days: ClosedRange<HabitDay>) -> [WeekGoal] {
+        book.goals.filter { $0.status != .dropped }.compactMap { goal in
             var facts: [String] = []
             if goal.status == .finished, let closed = goal.closed, days.contains(closed) { facts.append("terminé") }
             if let value = progress(goal, book.values(goal.id), days) { facts.append(value) }
@@ -207,8 +209,9 @@ struct WeekEvening: Equatable, Identifiable {
     let score: Int?
     var id: Int { day.number }
 
-    static func all(_ records: [CheckinRecord], week: HabitDay) -> [WeekEvening] {
-        records.filter { $0.kind == .evening && (week...(week + 6)).contains($0.day) }.sorted { $0.day < $1.day }.compactMap { record in
+    static func all(_ records: [CheckinRecord], week: HabitDay) -> [WeekEvening] { all(records, days: week...(week + 6)) }
+    static func all(_ records: [CheckinRecord], days: ClosedRange<HabitDay>) -> [WeekEvening] {
+        records.filter { $0.kind == .evening && days.contains($0.day) }.sorted { $0.day < $1.day }.compactMap { record in
             var text: String?, score: Int?
             if case .text(let value)? = record.answers["moved"] { text = value }
             if case .scale(let value)? = record.answers["day"] { score = value }
@@ -220,12 +223,22 @@ struct WeekEvening: Equatable, Identifiable {
 enum WeekReviewRules {
     /// From Friday on, the week that ends; before, the one that ended.
     static func week(_ today: HabitDay) -> HabitDay { today.weekday >= 5 ? today.monday : today.monday - 7 }
+    /// In its last five days, the month that ends; before, the one that ended.
+    static func month(_ today: HabitDay) -> HabitDay {
+        let first = first(of: today)
+        return next(first) - today <= 5 ? first : self.first(of: first - 1)
+    }
+    /// The first day of the month of this day.
+    static func first(of day: HabitDay) -> HabitDay { HabitDay(key: String(day.key.prefix(8)) + "01") ?? day }
+    /// The first day of the month after this first day.
+    static func next(_ first: HabitDay) -> HabitDay { self.first(of: first + 31) }
 }
 
 /// The words of the review.
 enum WeekReviewText {
     static let title = "Bilan de la semaine"
-    static let question = "Qu’est-ce que tu retiens de cette semaine ?"
+    static let monthTitle = "Bilan du mois"
+    static let note = "Note pour la semaine prochaine"
     static let next = "Quel objectif d’abord la semaine prochaine ?"
 
     /// « Du 21 au 27 décembre », « Du 28 décembre au 3 janvier ».
@@ -234,19 +247,16 @@ enum WeekReviewText {
         func number(_ day: HabitDay) -> String { let value = day.text("d"); return value == "1" ? "1er" : value }
         return "Du \(number(week))\(sameMonth ? "" : " " + week.text("MMMM")) au \(number(end)) \(end.text("MMMM"))"
     }
+    /// Beside the title: « 14 – 20 juil. », « 28 déc. – 3 janv. ».
+    static func shortDates(_ week: HabitDay) -> String {
+        let end = week + 6, sameMonth = week.text("MMMM") == end.text("MMMM")
+        return "\(sameMonth ? week.text("d") : week.text("d MMM")) – \(end.text("d MMM"))"
+    }
+    /// « juillet », « décembre 2025 » from another year.
+    static func month(_ first: HabitDay, today: HabitDay) -> String { first.text(first.text("yyyy") == today.text("yyyy") ? "MMMM" : "MMMM yyyy") }
     static func names(_ days: [HabitDay]) -> String {
         let names = days.map { $0.text("EEEE") }
         return names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " et " + names[names.count - 1]
-    }
-    static func total(_ work: WeekWork) -> String {
-        if let seconds = work.seconds { return DashboardFormatters.duration(seconds: seconds) }
-        return work.unsorted.isEmpty ? "Pas mesuré" : "Pas encore classé"
-    }
-    /// « 1 h 05 de plus que la semaine d’avant, sur 4 jours comparables ».
-    static func change(_ change: WeekWork.Change) -> String {
-        let words = abs(change.seconds) < 60 ? "Autant que la semaine d’avant"
-            : "\(DashboardFormatters.duration(seconds: abs(change.seconds))) de \(change.seconds > 0 ? "plus" : "moins") que la semaine d’avant"
-        return change.days == 7 ? words : words + ", sur \(FrenchCount.count(change.days, "jour comparable", "jours comparables"))"
     }
     /// What the total leaves out. Nil: every day is in it.
     static func gaps(_ work: WeekWork) -> String? {
@@ -263,7 +273,7 @@ enum WeekReviewText {
         let words = "\(row.done) sur \(row.asked)" + (row.isCount ? "" : FrenchCount.word(row.asked, " jour", " jours"))
         return [words, unseen].compactMap { $0 }.joined(separator: " · ")
     }
-    static func more(_ count: Int) -> String { count == 1 ? "Et 1 autre" : "Et \(count) autres" }
-    static func later(_ count: Int) -> String { FrenchCount.count(count, "note gardée pour plus tard", "notes gardées pour plus tard") }
+    /// A time measured, even of nothing.
+    static func duration(_ seconds: TimeInterval) -> String { seconds < 60 ? "0 min" : DashboardFormatters.duration(seconds: seconds) }
 }
 #endif

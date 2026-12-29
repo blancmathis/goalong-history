@@ -33,24 +33,25 @@ import XCTest
         XCTAssertEqual(work.unsorted, [monday + 2])
         XCTAssertEqual(work.change, .init(seconds: 3_600, days: 2), "only the days known in both weeks")
         XCTAssertEqual(WeekReviewText.gaps(work), "Sans mesure : mardi · Pas classé : mercredi")
-        XCTAssertTrue(WeekReviewText.change(work.change!).hasSuffix("de plus que la semaine d’avant, sur 2 jours comparables"))
+        XCTAssertEqual(WeekSentence(work: work, change: nil, isCurrent: true).text, "Tu as travaillé \(WeekReviewText.duration(3_600)) de plus que la semaine d’avant, sur 2 jours comparables.")
     }
     func testAWeekWithoutAnyMeasureHasNoFigure() {
         let none = WeekWork(week(monday, Array(repeating: .nothing, count: 5)), before: [], today: friday)
         XCTAssertNil(none.seconds); XCTAssertNil(none.change)
-        XCTAssertEqual(WeekReviewText.total(none), "Pas mesuré")
+        XCTAssertEqual(WeekSentence(work: none, change: nil, isCurrent: true).text, "Goalong n’a rien mesuré cette semaine.")
         XCTAssertEqual(WeekReviewText.gaps(none), "Sans mesure : 4 jours")
-        XCTAssertEqual(WeekReviewText.total(WeekWork(week(monday, [.unsorted]), before: [], today: monday)), "Pas encore classé")
+        let unsorted = WeekWork(week(monday, [.unsorted]), before: [], today: monday)
+        XCTAssertEqual(WeekSentence(work: unsorted, change: nil, isCurrent: false).text, "Ton temps n’est pas encore classé cette semaine-là.")
     }
     func testTodayAndADayReadInPartAreNotCompared() {
         var days = week(monday, [.time(3_600), .time(3_600), .time(3_600), .time(3_600), .time(60)])
         days[0].isPartial = true
         let work = WeekWork(days, before: week(monday - 7, Array(repeating: .time(3_600), count: 7)), today: friday)
         XCTAssertEqual(work.change, .init(seconds: 0, days: 3)); XCTAssertEqual(work.partial, [monday])
-        XCTAssertEqual(WeekReviewText.change(work.change!), "Autant que la semaine d’avant, sur 3 jours comparables")
+        XCTAssertEqual(WeekSentence(work: work, change: nil, isCurrent: true).strong, WeekReviewText.duration(14_460), "nothing changed: the total is the figure")
         let whole = WeekWork(week(monday, Array(repeating: .time(7_200), count: 7)), before: week(monday - 7, Array(repeating: .time(3_600), count: 7)), today: monday + 9)
         XCTAssertEqual(whole.change, .init(seconds: 25_200, days: 7)); XCTAssertNil(WeekReviewText.gaps(whole))
-        XCTAssertTrue(WeekReviewText.change(whole.change!).hasSuffix("que la semaine d’avant"))
+        XCTAssertTrue(WeekSentence(work: whole, change: nil, isCurrent: false).text.hasSuffix("de plus que la semaine d’avant."))
     }
 
     // MARK: Goals, habits, evenings
@@ -126,13 +127,78 @@ import XCTest
         XCTAssertEqual(WeekReviewText.dates(monday), "Du 19 au 25 octobre")
         XCTAssertEqual(WeekReviewText.dates(HabitDay(key: "2026-10-26")!), "Du 26 octobre au 1er novembre")
     }
-    func testTheReviewOpensOverTheWindowAndLeadsToADay() {
-        let stage = MomentStage()
-        var opened: [String] = []
-        stage.review(friday) { section, day in opened.append(section.rawValue + (day.map { HabitDay($0).key } ?? "")) }
-        XCTAssertEqual(stage.moment, .week(monday))
-        stage.go(.history, monday.start()); XCTAssertEqual(opened, [DashboardSection.history.rawValue + "2026-10-19"])
-        stage.close(); XCTAssertNil(stage.moment)
+    func testTheReviewOpensInTheJournalOnTheWeekOfThatDay() {
+        let route = WeekReviewRoute()
+        XCTAssertNil(route.place)
+        route.show(friday); XCTAssertEqual(route.place, .week(monday))
+        route.close(); XCTAssertNil(route.place)
+        WeekReviewCenter.gallery = center(); defer { WeekReviewCenter.gallery = nil }
+        route.showMonth(); XCTAssertEqual(route.place, .month(HabitDay(key: "2026-09-01")!), "the 23rd: October is not over")
+    }
+
+    // MARK: Six weeks, the sentence, the month
+
+    private func goalDays(_ start: HabitDay, _ count: Int, _ seconds: [UUID: TimeInterval]) -> [WeekGoalDay] { (0..<count).map { .init(day: start + $0, seconds: seconds) } }
+
+    func testTheBarsNeverShowAnUnknownWeekAsZero() {
+        let site = Goal(id: UUID(), title: "Site", created: monday - 90), rules = GoalRules(book: GoalBook(goals: [site]), today: friday)
+        var days = goalDays(monday - 14, 7, [site.id: 600]) + goalDays(monday - 7, 7, [:]) + goalDays(monday, 5, [site.id: 1_200])
+        days[0].isMeasured = false; days[0].seconds = [:]
+        let bars = WeekGoalBars.pick(rules, days: days, week: monday, first: nil)
+        XCTAssertEqual(bars.count, 1)
+        XCTAssertEqual(bars[0].bars.map(\.week), (0..<6).map { monday - 35 + 7 * $0 })
+        XCTAssertEqual(bars[0].bars.map(\.value), [nil, nil, nil, 3_600, 0, 6_000], "measured without this goal is zero, not measured is not")
+        XCTAssertEqual(bars[0].missing, 1); XCTAssertNil(bars[0].target); XCTAssertEqual(bars[0].top, 6_000)
+        XCTAssertEqual(WeekReviewText.value(nil, .time), "–")
+        XCTAssertTrue(WeekReviewText.bar(bars[0].bars[0], .time).hasSuffix("pas mesuré"))
+        XCTAssertTrue(WeekGoalBars.pick(rules, days: goalDays(monday, 5, [:]), week: monday, first: nil).isEmpty)
+    }
+    func testTwoGoalsAtMostOneOfEachSideAndTheChosenOneFirst() {
+        func goal(_ title: String, _ side: GoalSide = .time) -> Goal { Goal(id: UUID(), title: title, side: side, created: monday - 90) }
+        let site = goal("Site"), book = goal("Livre"), run = goal("Course", .health)
+        var values = goal("Épargne"); values.measure = .init(name: "", unit: "€", target: 900)
+        var goals = GoalBook(goals: [site, book, run, values])
+        goals.set(values.id, 300, on: monday - 7); goals.set(values.id, 450, on: monday + 1)
+        let rules = GoalRules(book: goals, today: friday), days = goalDays(monday, 4, [site.id: 7_200, book.id: 3_600, run.id: 900])
+        XCTAssertEqual(WeekGoalBars.pick(rules, days: days, week: monday, first: nil).map(\.title), ["Site", "Course"])
+        XCTAssertEqual(WeekGoalBars.pick(rules, days: days, week: monday, first: book.id).map(\.title), ["Livre", "Course"])
+        let typed = WeekGoalBars.pick(rules, days: [], week: monday, first: nil)
+        XCTAssertEqual(typed.map(\.title), ["Épargne"])
+        XCTAssertEqual(typed[0].bars.map(\.value), [nil, nil, nil, nil, 300, 450]); XCTAssertEqual(typed[0].top, 900)
+        XCTAssertEqual(WeekReviewText.target(typed[0]), "Cible : \(GoalText.quantity(900, "€"))")
+        XCTAssertEqual(typed[0].missing, 0, "a value is typed, not measured")
+    }
+    func testTheSentenceComparesOnlyTheDaysKnownInBothWeeks() throws {
+        let site = Goal(id: UUID(), title: "Site", created: monday - 90), book = GoalBook(goals: [site])
+        var days = goalDays(monday - 7, 7, [site.id: 1_800]) + goalDays(monday, 5, [site.id: 3_600])
+        days[1].isMeasured = false
+        let change = try XCTUnwrap(WeekGoalChange.greatest(book, days: days, week: monday, today: friday))
+        XCTAssertEqual(change, .init(title: "Site", seconds: 5_400, days: 3), "neither Tuesday nor today")
+        let work = WeekWork(week(monday, [.time(3_600)]), before: [], today: friday)
+        XCTAssertEqual(WeekSentence(work: work, change: change, isCurrent: true).text,
+                       "Tu as passé \(WeekReviewText.duration(5_400)) de plus sur « Site » que la semaine d’avant, sur 3 jours comparables.")
+        XCTAssertNil(WeekGoalChange.greatest(book, days: goalDays(monday, 5, [site.id: 3_600]), week: monday, today: friday), "nothing to compare to")
+    }
+    func testAMonthAveragesOnlyTheDaysKnown() {
+        XCTAssertEqual(WeekReviewRules.first(of: friday).key, "2026-10-01"); XCTAssertEqual(WeekReviewRules.next(HabitDay(key: "2026-12-01")!).key, "2027-01-01")
+        XCTAssertEqual(WeekReviewRules.next(HabitDay(key: "2026-02-01")!).key, "2026-03-01")
+        XCTAssertEqual(WeekReviewRules.month(HabitDay(key: "2026-10-27")!).key, "2026-10-01"); XCTAssertEqual(WeekReviewRules.month(HabitDay(key: "2026-10-26")!).key, "2026-09-01")
+        let first = HabitDay(key: "2026-10-01")!
+        let work = MonthWork(week(first, [.time(3_600), .nothing] + Array(repeating: .time(7_200), count: 5)), before: week(first - 30, Array(repeating: .time(5_400), count: 5)), today: friday)
+        XCTAssertEqual(work.seconds, 39_600); XCTAssertEqual(work.days, 6); XCTAssertEqual(work.missing, 1); XCTAssertEqual(work.average, 6_600)
+        XCTAssertEqual(WeekReviewText.change(work, before: "septembre"), "↑ \(WeekReviewText.duration(1_200)) depuis septembre")
+        let few = MonthWork(week(first, [.time(3_600)]), before: [], today: friday)
+        XCTAssertNil(few.average); XCTAssertNil(WeekReviewText.change(few, before: "septembre"))
+    }
+    func testANoteIsSortedInPlaceAndCanComeBack() throws {
+        let notes = QuickNotes(folder: directory, clock: { self.friday.start().addingTimeInterval(20 * 3_600) })
+        notes.add("Lire l’article")
+        let id = try XCTUnwrap(notes.waiting.first?.id)
+        notes.put(id, .later); XCTAssertEqual(notes.later.map(\.id), [id])
+        XCTAssertTrue(notes.put(id, .dropped)); XCTAssertTrue(notes.later.isEmpty)
+        XCTAssertTrue(notes.putBack(id, plan: nil, to: .later)); XCTAssertEqual(notes.later.map(\.id), [id])
+        XCTAssertTrue(notes.sendToTomorrow(id, plan: nil)); XCTAssertEqual(notes.note(id)?.day, (friday + 1).key)
+        XCTAssertTrue(notes.putBack(id, plan: nil, to: .later)); XCTAssertEqual(notes.later.map(\.id), [id])
     }
 
     // MARK: Rounds in the Journal
