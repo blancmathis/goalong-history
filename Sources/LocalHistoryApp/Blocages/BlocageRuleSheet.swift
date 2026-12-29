@@ -528,7 +528,7 @@ extension BlockRuleEditor {
                 Button("Annuler", action: close).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("block-rule-cancel")
                 Button("Enregistrer la règle") { save() }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
-                    .disabled(sheetProblem != nil).opacity(sheetProblem == nil ? 1 : 0.4).accessibilityIdentifier("block-rule-save")
+                    .disabled(sheetProblem != nil).accessibilityIdentifier("block-rule-save")
             }
         }
     }

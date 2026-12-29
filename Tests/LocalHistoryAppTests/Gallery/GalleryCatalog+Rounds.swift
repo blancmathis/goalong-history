@@ -10,6 +10,7 @@ extension GalleryCatalog {
         func use(_ state: GalleryRounds.State, _ habits: GalleryHabits.State, _ ctx: GalleryContext) throws {
             HabitsCenter.gallery = try GalleryHabits.center(habits)
             RoundsCenter.gallery = try GalleryRounds.center(state)
+            try GalleryRoutines.useNone(ctx)
             ctx.defaults.set(true, forKey: GoalongNewInterface.key)
             GoalongNewInterface.currentOverride = true
             ctx.cleanups.append { HabitsCenter.gallery = nil; RoundsCenter.gallery = nil; GoalongNewInterface.currentOverride = nil }

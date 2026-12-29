@@ -282,7 +282,7 @@ import SwiftUI
                 if !typed.isEmpty { add(); if refusal != nil { return } }
                 if store() { onClose(made) }
             }
-            .buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).disabled(nameIsEmpty).opacity(nameIsEmpty ? 0.4 : 1)
+            .buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).disabled(nameIsEmpty)
             .accessibilityIdentifier("blocking-list-save")
         }
         .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 18)

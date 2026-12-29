@@ -65,7 +65,7 @@ struct BlocageUntilRow: Identifiable, Equatable {
     }
 
     static func unreadable(_ count: Int) -> String { count == 1 ? "Une règle illisible" : "\(count) règles illisibles" }
-    static let unreadableNote = "Gardé tel quel dans le fichier, sans rien bloquer."
+    static let unreadableNote = "Le fichier n’a pas été touché."
     /// The rules that use one of these lists, for the card of a list.
     @MainActor static func uses(_ lists: Set<UUID>, _ blocking: BlockingController) -> Int {
         blocking.untilRules.filter { !lists.isDisjoint(with: $0.listIDs) }.count

@@ -336,7 +336,7 @@ extension EnvironmentValues {
                     Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
                         .accessibilityIdentifier("block-rule-cancel")
                     Button("Enregistrer la règle", action: save).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
-                        .disabled(problem != nil).opacity(problem == nil ? 1 : 0.4).accessibilityIdentifier("block-rule-save")
+                        .disabled(problem != nil).accessibilityIdentifier("block-rule-save")
                 }
             }
         }

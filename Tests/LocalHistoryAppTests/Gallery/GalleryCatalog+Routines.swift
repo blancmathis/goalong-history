@@ -195,6 +195,14 @@ extension GalleryCatalog {
     private static let today = HabitDay(GalleryClock.now, calendar: GalleryClock.calendar)
 
     /// `block`: what the morning blocks, set long before.
+    /// No routine, no answer, no question set yet: without them the page says it could not read files that are not there
+    /// (the gallery HOME is behind the link `/tmp`, and the stores follow no link).
+    static func useNone(_ ctx: GalleryContext) throws {
+        RoutinesCenter.gallery = try routines(.empty, now: GalleryClock.now)
+        CheckinCenter.gallery = try checkin(.empty, now: GalleryClock.now)
+        QuestionSetCenter.gallery = try sets([], now: GalleryClock.now)
+        ctx.cleanups.append { RoutinesCenter.gallery = nil; CheckinCenter.gallery = nil; QuestionSetCenter.gallery = nil }
+    }
     static func routines(_ state: State, now: Date, block: RoutineBlock? = nil) throws -> RoutinesCenter {
         let store = PageFileStore<RoutineBook>(directory: try folder("gallery-routines"), name: "routines")
         if state == .full {

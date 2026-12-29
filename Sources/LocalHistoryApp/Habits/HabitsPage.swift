@@ -141,7 +141,7 @@ struct HabitsPage: View {
     /// « Sortir une app tous les 12 jours » is a thing done again and again, not a habit of the week.
     private var round: RoundPhrase.Found? { rounds.isReadOnly ? nil : RoundPhrase.read(sentence) }
     private var field: some View {
-        PageSentenceField(lead: round.map { "\(RoundText.every($0.every)), je" } ?? "Chaque semaine, je", placeholder: "écris une habitude avec tes mots…", button: round == nil ? "Ajouter une habitude" : "Ajouter",
+        PageSentenceField(lead: round == nil ? "Chaque semaine, je" : "Je veux", placeholder: "écris une habitude avec tes mots…", button: round == nil ? "Ajouter une habitude" : "Ajouter",
                           text: $sentence, limit: Habit.nameLimit, id: "habits-add", takesFocus: !isBlank) {
             if let round {
                 if !rounds.make(round) { roundSheet = .new(name: sentence, goalID: nil) }
