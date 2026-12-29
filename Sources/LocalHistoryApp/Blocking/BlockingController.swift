@@ -3127,7 +3127,9 @@ import LocalHistoryQueryCLI
             value.untilWorkPlaces = { measures.places }
             value.untilPrepare = { measures.prepare($0) }
             value.untilResume = {
-                guard (try? GoalongGlobalPause.setPaused(false)) != nil else { return false }
+                // A damaged pause file reads as a pause: it is set aside, as « Réparer et reprendre » does.
+                let resumed = try? GoalongGlobalPause.load().invalid ? GoalongGlobalPause.repairAndResume() : GoalongGlobalPause.setPaused(false)
+                guard resumed != nil else { return false }
                 measures.sync()
                 return true
             }

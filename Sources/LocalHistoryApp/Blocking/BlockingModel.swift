@@ -399,7 +399,9 @@ struct BlockingDocument: Codable, Equatable {
         }
         passUses = (try? c.decodeIfPresent([UUID: BlockPassUse].self, forKey: .passUses)) ?? nil
         untilHeld = (try? c.decodeIfPresent([UUID: BlockUntilHold].self, forKey: .untilHeld)) ?? nil
-        untilMarks = (try? c.decodeIfPresent([BlockUntilMark].self, forKey: .untilMarks)) ?? nil
+        // Mark by mark: an unreadable one is dropped (its rule closes again), the others stay.
+        untilMarks = (try? c.decodeIfPresent([BlockingLenient<BlockUntilMark>].self, forKey: .untilMarks))
+            .flatMap { $0 }.map { $0.compactMap(\.value) }
         let all = try decoder.container(keyedBy: BlockingJSONKey.self)
         var unknown: [String: BlockingJSONValue] = [:]
         for key in all.allKeys where CodingKeys(stringValue: key.stringValue) == nil {

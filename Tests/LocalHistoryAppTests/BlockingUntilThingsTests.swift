@@ -106,6 +106,18 @@ import XCTest
         let free = rule([hour], lock: .typing), value = controller(free)
         XCTAssertNil(value.declareUntil(free.id, thing: hour)); XCTAssertFalse(closes(value), "« Strict » keeps « C’est fait »")
     }
+    /// An hour of pause, then the recording goes on: the hole it leaves opens no protected rule.
+    func testTheHoleOfAPauseOpensNoProtectedRule() throws {
+        facts = [.work: measured(0, unseen: 60)]
+        let mine = rule([hour], limit: 20 * 60, lock: .locked), value = controller(mine)
+        XCTAssertTrue(closes(value))
+        let step = try XCTUnwrap(value.untilOffer(listID: games.id)?.steps.first)
+        XCTAssertFalse(step.canDeclare); XCTAssertEqual(step.reason?.hasPrefix(BlockUntilBlind.unseen.text), true)
+        XCTAssertNotNil(value.declareUntil(mine.id)); XCTAssertNotNil(value.declareUntil(mine.id, thing: hour))
+        XCTAssertTrue(closes(value)); XCTAssertNil(value.snapshot.untilMarks)
+        let free = rule([hour]), other = controller(free)
+        XCTAssertNil(other.declareUntil(free.id, thing: hour)); XCTAssertFalse(closes(other), "« Libre » keeps « C’est fait »")
+    }
     func testAVerifiableMeasureIsNeverDeclared() {
         facts = [.work: measured(59)]
         let mine = rule([hour]), value = controller(mine)
@@ -302,6 +314,15 @@ import XCTest
         XCTAssertFalse(closes(value))
         let read = try JSONDecoder().decode(BlockingDocument.self, from: JSONEncoder().encode(value.snapshot))
         XCTAssertEqual(read, value.snapshot); XCTAssertEqual(read.untilMarks?.count, 1); XCTAssertTrue(BlockingRules.validate(read))
+    }
+    func testOneUnreadableMarkKeepsTheOthers() throws {
+        facts = [.work: measured(60)]
+        let value = controller(rule([hour, training], .any))
+        XCTAssertFalse(closes(value))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(value.snapshot)) as? [String: Any])
+        json["untilMarks"] = try [["kind": "work"] as Any] + XCTUnwrap(json["untilMarks"] as? [Any])
+        let read = try JSONDecoder().decode(BlockingDocument.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(read.untilMarks, value.snapshot.untilMarks); XCTAssertEqual(read.untilMarks?.count, 1)
     }
     /// What a build before D2 sees: kinds it does not know. The rule closes nothing, says so, and is kept.
     func testAnUnknownKindClosesNothingAndIsKept() throws {
