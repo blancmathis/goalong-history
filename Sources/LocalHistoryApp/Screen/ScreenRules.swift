@@ -32,6 +32,15 @@ struct ScreenRuleEdit: Equatable {
     var keyboard: KeyboardBacklightLimit?
     /// The keyboard already has its rule: it takes no second one.
     var keyboardTaken = false
+    /// What each side of « D’un coup » / « Petit à petit » held when the person left it.
+    struct Levels: Equatable {
+        var red: Bool
+        var intensity: Double
+        var brightness: Double?
+        var ramp: ScreenRamp?
+    }
+    var atOnce: Levels?
+    var gradual: Levels?
 
     /// A new rule: red at 80 %, every day, 21:30 to 07:00, « Libre ». Nothing is written before « Enregistrer la règle ».
     static var newRule: BlockRulePreset {
@@ -63,7 +72,12 @@ enum ScreenWords {
 
     static func what(_ rule: BlockRule, lists: [BlockList]) -> String {
         var parts: [String] = []
-        if let red = rule.red {
+        if let red = rule.red, red.ramp != nil {
+            // « Petit à petit, rouge à 80 % et lumière à 40 % ».
+            let levels = [red.intensity > 0 || red.brightness == nil ? "rouge à \(ScreenRuleAction.red.percent(red.intensity))" : nil,
+                          red.brightness.map { "lumière à \(ScreenRuleAction.brightness.percent($0))" }]
+            parts.append("petit à petit, " + levels.compactMap { $0 }.joined(separator: " et "))
+        } else if let red = rule.red {
             if red.intensity > 0 || red.brightness == nil { parts.append("passer l’écran en rouge à \(ScreenRuleAction.red.percent(red.intensity))") }
             if let level = red.brightness { parts.append("limiter la luminosité à \(ScreenRuleAction.brightness.percent(level))") }
         }

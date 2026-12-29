@@ -103,6 +103,10 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     private var previewTimer: Timer?
     /// The screens' hardware levels before the first brightness preview, also in `preview-brightness.json` for a crash.
     private var previewBrightnessBefore: [UInt32: Double]?
+    /// The evenings whose colours and light come back (« Petit à petit »): when each began, and how long it takes.
+    private var returns: [UUID: (began: Date, seconds: TimeInterval)] = [:]
+    /// The level the return last gave each screen, -1 = the person moved it, so it is left alone.
+    private var returned: [UInt32: Double] = [:]
 
     init(store: BraiseStore, gamma: BraiseGammaDriving, runsTimers: Bool = true,
          clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent,
@@ -277,7 +281,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     /// refuses it as before.
     @discardableResult func shortcutPressed() -> RedScreenGuardResult {
         guard limitsBrightness() else { return emergencyOff() }
-        refreshWindows(clock())
+        refreshWindows(clock()); dropReturningRed()
         // Nothing to pause: the colors are only put back.
         guard preferences.mode == .on || !windows.isEmpty else { gamma.restore(); evaluate(); return .applied }
         let result = guardWeakening(.pause)
@@ -406,7 +410,13 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         }
     }
 
+    /// A command about the red ends the red that was still going away after a gradual rule.
+    private func dropReturningRed() {
+        for id in returns.keys { ranges.evenings?[id]?.red = 0 }
+    }
+
     private func apply(_ action: RedScreenWeakening) {
+        dropReturningRed()
         switch action {
         case .manualOff: update { $0.mode = .off; $0.pauseUntil = nil }
         case .pause: update { $0.pauseUntil = clock().addingTimeInterval(15 * 60) }
@@ -628,6 +638,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         var intensity: Double
         var enabled = true
         var brightness: Double?? = .none
+        /// « Petit à petit »: `.none` keeps the range's ramp, `.some(nil)` applies the levels at once.
+        var ramp: ScreenRamp?? = .none
     }
 
     /// Several ranges at once (a rule of the page « Blocages »): every range is checked, then the whole change
@@ -650,6 +662,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         var next = ranges
         for id in removed {
             next.program.ranges.removeAll { $0.id == id }; next.intensities[id] = nil; next.disabled.remove(id); next.brightness?[id] = nil
+            next.ramps?[id] = nil
             // A hold of no range is a one-time window: a deleted range never leaves one behind.
             next.holds[id] = nil; next.skips[id] = nil
         }
@@ -677,6 +690,10 @@ struct RedScreenRefusal: LocalizedError, Equatable {
                 var levels = next.brightness ?? [:]; levels[range.id] = level.map(BrightnessLockRules.clamp)
                 next.brightness = levels.isEmpty ? nil : levels
             }
+            if case .some(let ramp) = write.ramp { var ramps = next.ramps ?? [:]; ramps[range.id] = ramp; next.ramps = ramps }
+            // In the range's own hours, as `sanitize` stores it: an unchanged rule compares equal.
+            if let ramp = next.ramps?[range.id] { next.ramps?[range.id] = ramp.fitted(range.durationMinutes) }
+            if next.ramps?.isEmpty == true { next.ramps = nil }
             if write.enabled { next.disabled.remove(range.id) } else { next.disabled.insert(range.id) }
         }
         return next
@@ -751,7 +768,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     func deleteRange(_ id: UUID, asking: Bool = true) throws {
         var next = ranges
         next.program.ranges.removeAll { $0.id == id }; next.intensities[id] = nil; next.disabled.remove(id); next.brightness?[id] = nil
-        next.holds[id] = nil; next.skips[id] = nil
+        next.ramps?[id] = nil; next.holds[id] = nil; next.skips[id] = nil
         try commitRanges(next, asking: asking)
     }
     func setRangeEnabled(_ id: UUID, _ enabled: Bool, asking: Bool = true) throws {
@@ -799,7 +816,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         let keys = current.program.ranges.filter { range in
             RedScreenRules.rangeLock(range, passwords) == .password
                 && (next.program.ranges.first { $0.id == range.id } != range || next.intensity(of: range.id) != current.intensity(of: range.id)
-                    || next.brightness(of: range.id) != current.brightness(of: range.id)
+                    || next.brightness(of: range.id) != current.brightness(of: range.id) || next.ramp(of: range.id) != current.ramp(of: range.id)
                     || next.disabled.contains(range.id) != current.disabled.contains(range.id))
         }.map(\.passwordProfileID)
         return keys.isEmpty ? [nil] : Set(keys)
@@ -878,7 +895,9 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         for window in windows where window.isProtected {
             let held = value.holds[window.rangeID]
             var merged = held ?? RedScreenProgram.Hold(end: window.end, lock: window.lock, intensity: window.intensity, brightness: window.brightness,
-                                                       passwordProfileID: window.passwordProfileID, limit: limitsBrightness() ? true : nil)
+                                                       passwordProfileID: window.passwordProfileID,
+                                                       limit: limitsBrightness() || window.ramp != nil ? true : nil)
+            let ahead = held.map { $0.ramp?.run(end: $0.end) } ?? window.ramp
             // A held « Mot de passe » keeps its password; a window that hardens to it brings its own.
             if window.lock == .password, merged.lock != .password { merged.passwordProfileID = window.passwordProfileID }
             merged.lock = [window.lock, merged.lock].max { $0.strength < $1.strength }!
@@ -889,9 +908,87 @@ struct RedScreenRefusal: LocalizedError, Equatable {
                 merged.end = max(merged.end, window.end)
                 merged.boot = boot; merged.deadline = up + merged.end.timeIntervalSince(now)
             }
+            // Rewritten only when it moves: the file is not written at each step.
+            let ramp = ScreenRamp.Run.strictest(ahead, window.ramp)
+            if held == nil || ramp == nil || merged.end != held?.end || ramp.flatMap({ next in ahead.map { $0.isBehind(next, by: 1.5) } }) == true {
+                merged.ramp = ramp.map { ScreenRamp.Lead($0, end: merged.end) }
+            }
             if held != merged { value.holds[window.rangeID] = merged }
         }
-        return (value, windows)
+        bringEvenings(&value, windows, now)
+        let screen = windows.contains { $0.ramp != nil && value.evenings?[$0.rangeID]?.light == nil } ? screenLevel() : nil
+        return (value, RedScreenRules.instant(windows, value, at: now, screen: screen))
+    }
+
+    /// The evening of each gradual window (`windows` carry the final levels). It keeps the light the window began from,
+    /// and stays after the window's own end for the return. A window stopped before its end leaves none.
+    private func bringEvenings(_ value: inout RedScreenProgram, _ windows: [RedScreenWindow], _ now: Date) {
+        guard value.evenings != nil || windows.contains(where: { $0.ramp != nil }) else { return }
+        var evenings = value.evenings ?? [:]
+        let running = Dictionary(windows.map { ($0.rangeID, $0) }, uniquingKeysWith: { a, _ in a })
+        for (id, evening) in evenings where running[id]?.ramp == nil {
+            if running[id] != nil || evening.until > now.addingTimeInterval(Self.endSlack) || now >= evening.until.addingTimeInterval(Self.longestReturn) { evenings[id] = nil }
+        }
+        for window in windows {
+            guard let run = window.ramp else { continue }
+            var evening = evenings[window.rangeID] ?? ScreenRamp.Evening(until: window.end, red: window.intensity, brightness: window.brightness)
+            // An evening of another day: this one begins from the screen as it is.
+            if evening.until <= window.start { evening.light = nil }
+            if abs(evening.until.timeIntervalSince(window.end)) > 1 { evening.until = window.end }
+            evening.red = window.intensity; evening.brightness = window.brightness
+            if evening.light == nil, window.brightness != nil, now >= run.lightStart { evening.light = screenLevel() }
+            evenings[window.rangeID] = evening
+        }
+        value.evenings = evenings.isEmpty ? nil : evenings
+    }
+    /// After this time the light is the person's: a Mac opened the next evening is not brightened.
+    private static let longestReturn: TimeInterval = 12 * 3_600
+    /// A window's end and its evening's may differ by a second (the hold follows the continuous clock).
+    private static let endSlack: TimeInterval = 2
+
+    /// The brightest screen Goalong can drive, before any preview: a ramp begins there, so no screen jumps.
+    private func screenLevel() -> Double? {
+        if let before = previewBrightnessBefore?.values.max() { return before }
+        return brightnessDisplays.filter(\.controllable).compactMap { brightnessDriver.brightness(of: $0.id) }.max()
+    }
+
+    /// The red still on screen after the gradual rules that ended, and what is left to come back (1…0). Read again at each step.
+    private func returningRed(_ now: Date) -> (level: Double, left: Double)? {
+        returns.compactMap { id, step -> (Double, Double)? in
+            guard step.seconds == ScreenRamp.returnSeconds, let evening = ranges.evenings?[id], evening.red > 0 else { return nil }
+            let left = 1 - min(1, max(0, now.timeIntervalSince(step.began) / step.seconds))
+            return left > 0 ? (evening.red * left, left) : nil
+        }.max { $0.0 < $1.0 }
+    }
+
+    /// Begins the return of the gradual windows that ended. Seen late (the Mac was asleep): the light takes a few
+    /// seconds, and the colours are already the day's.
+    private func beginReturns(_ now: Date) {
+        for (id, evening) in ranges.evenings ?? [:] where returns[id] == nil && !windows.contains(where: { $0.rangeID == id }) && evening.until <= now.addingTimeInterval(Self.endSlack) {
+            if returns.isEmpty { returned = [:] }
+            returns[id] = now.timeIntervalSince(evening.until) < ScreenRamp.returnSeconds ? (evening.until, ScreenRamp.returnSeconds) : (now, 6)
+        }
+        for id in returns.keys where ranges.evenings?[id] == nil || windows.contains(where: { $0.rangeID == id }) { returns[id] = nil }
+    }
+
+    /// The light goes back up to where the evening began, under what is still held. A screen the person moved stays.
+    private func bringLightBack(_ now: Date, cap: Double?) {
+        var ended = false
+        for (id, step) in returns {
+            guard let evening = ranges.evenings?[id] else { continue }
+            let part = min(1, max(0, now.timeIntervalSince(step.began) / step.seconds))
+            if let base = evening.light, let held = evening.brightness, base > held {
+                let level = min(cap ?? 1, held + (base - held) * part)
+                for display in brightnessDisplays where display.controllable {
+                    guard let current = brightnessDriver.brightness(of: display.id) else { continue }
+                    let last = returned[display.id] ?? held
+                    if abs(current - last) > 0.02 { returned[display.id] = -1; continue }
+                    if level > current + BrightnessLockRules.tolerance, brightnessDriver.setBrightness(level, of: display.id) { returned[display.id] = level }
+                }
+            }
+            if part >= 1 { returns[id] = nil; ranges.evenings?[id] = nil; ended = true }
+        }
+        if ended { if ranges.evenings?.isEmpty == true { ranges.evenings = nil }; saveRangesNow() }
     }
 
     /// Applies `brought(now)`: ranges.json is written when a hold, skip or raise changed.
@@ -941,8 +1038,11 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     }
     /// Whether the held brightness is a ceiling. A protected one that began before the new interface stays exact.
     func brightnessIsLimit(_ value: RedScreenProgram, shown: [RedScreenWindow]) -> Bool {
-        limitsBrightness() && brightnessProtection == nil
-            && !shown.contains { $0.isProtected && $0.brightness != nil && value.holds[$0.rangeID]?.limit != true }
+        let holding = shown.filter { $0.brightness != nil }
+        // A gradual light never brightens the screen, whatever the interface.
+        if value.brightnessLock == nil, !holding.isEmpty, holding.allSatisfy({ $0.ramp != nil }) { return true }
+        return limitsBrightness() && brightnessProtection == nil
+            && !holding.contains { $0.isProtected && value.holds[$0.rangeID]?.limit != true }
     }
     func verdict(_ value: RedScreenProgram, windows: [RedScreenWindow], at now: Date) -> Verdict {
         let paused = preferences.pauseUntil.map { $0 > now } ?? false
@@ -962,7 +1062,8 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         let now = clock(), at = date ?? now
         let current = brought(now)
         let windows = date == nil ? current.windows
-            : RedScreenRules.activeWindows(current.value, at: at, calendar: calendar, passwords: passwords)
+            : RedScreenRules.instant(RedScreenRules.activeWindows(current.value, at: at, calendar: calendar, passwords: passwords),
+                                     current.value, at: at, screen: screenLevel())
         let verdict = verdict(current.value, windows: windows, at: at)
         let format = ISO8601DateFormatter()
         let strongest = RedScreenRules.strongest(verdict.shown)
@@ -987,12 +1088,26 @@ struct RedScreenRefusal: LocalizedError, Equatable {
         if let end = preferences.pauseUntil, end <= now { preferences.pauseUntil = nil; saveSoon() }
         if let end = previewUntil, end <= now { dropPreview() }
         refreshWindows(now)
-        let verdict = verdict(ranges, windows: windows, at: now)
+        beginReturns(now)
+        var verdict = verdict(ranges, windows: windows, at: now)
         let manual = verdict.manual
+        /// The red the gradual rules give now, going up or coming back, and its share of their final red.
+        var gradual = verdict.shown.filter { $0.ramp != nil }.map { ($0.intensity, ($0.fullIntensity ?? 0) > 0 ? $0.intensity / $0.fullIntensity! : 0) }
+            .max { $0.0 < $1.0 }
+        if !verdict.paused, let back = returningRed(now) {
+            verdict.rangeIntensity = max(verdict.rangeIntensity ?? 0, back.level); verdict.intensity = max(verdict.intensity, back.level)
+            if back.level > gradual?.0 ?? 0 { gradual = back }
+        }
+        /// The gradual red alone decides what is on screen: no manual red, no stronger rule, no slider.
+        let leads = !manual && preview == nil && (gradual.map { $0.0 >= verdict.intensity - 0.0001 } ?? false)
         if protectedWindow == nil, sliderNotice != nil { sliderNotice = nil }
         if brightnessProtection == nil, brightnessNotice != nil { brightnessNotice = nil }
         let target = verdict.brightness
+        let light = verdict.shown.filter { $0.ramp != nil }.compactMap(\.brightness).min()
+        // Goalong or the Mac opened in the middle: the light goes to the level of the hour in a few seconds.
+        let gentle = light != nil && light == target && (brightnessTarget ?? 1) - (target ?? 1) > 0.03
         if brightnessTarget != target { brightnessTarget = target }
+        let rise = verdict.intensity - appliedIntensity
         active = verdict.active
         appliedIntensity = verdict.intensity
         let screen = previewed(target: target)
@@ -1001,28 +1116,49 @@ struct RedScreenRefusal: LocalizedError, Equatable {
             // The preview may have darkened a screen that the ceiling leaves alone.
             for (id, level) in before { _ = brightnessDriver.setBrightness(min(level, target), of: id) }
         }
-        enforcer.update(target: screen.brightness, displays: brightnessDisplays.filter(\.controllable).map(\.id), ceiling: ceiling)
+        enforcer.update(target: screen.brightness, displays: brightnessDisplays.filter(\.controllable).map(\.id), ceiling: ceiling,
+                        gentle: gentle && ceiling)
         if screen.brightness == nil, preview?.brightness == nil, let before = previewBrightnessBefore {
             // Nothing holds the screens after the preview: they go back to where they were.
             for (id, level) in before { _ = brightnessDriver.setBrightness(level, of: id) }
         }
         if preview?.brightness == nil, previewBrightnessBefore != nil { previewBrightnessBefore = nil; store.savePreviewBrightness(nil) }
+        if preview == nil, !returns.isEmpty { bringLightBack(now, cap: target) }
         // A rule that holds the brightness alone (red at 0) tints nothing: the filter's own dimming must not run for it
         // (T-050 lot A2). The manual red and any real red keep the filter.
         let tints = screen.active && (manual || screen.intensity > 0)
-        gamma.set(active: tints, intensity: tints ? screen.intensity : preferences.intensity, brightness: preferences.brightness,
-                  animated: preview == nil && runsTimers && !GoalongMotionPreference.reduced())
+        // The filter's own dimming comes with the red of a gradual rule, not at its first step.
+        let share = leads ? min(1, gradual?.1 ?? 1) : 1
+        let comfort = share < 1 ? 1 - (1 - preferences.brightness) * share : preferences.brightness
+        let animated = preview == nil && runsTimers && !GoalongMotionPreference.reduced()
+        gamma.set(active: tints, intensity: tints ? screen.intensity : preferences.intensity, brightness: tints ? comfort : preferences.brightness,
+                  over: !animated ? 0 : !leads || rise < -0.03 ? 0.38 : rise > 0.03 ? 4 : nil)
         boundaryTimer?.invalidate(); boundaryTimer = nil
         var events: [Date] = []
         if let end = preferences.pauseUntil { events.append(end) }
         if let next = RedScreenRules.nextBoundary(ranges, after: now, calendar: calendar) { events.append(next) }
         if let end = brightnessProtection?.end { events.append(end) }
+        if let step = nextStep(after: now, shown: verdict.shown) { events.append(step) }
         if runsTimers, let nearest = events.min() {
             let timer = Timer(fire: nearest, interval: 0, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.evaluate() } }
             timer.tolerance = 0.1; RunLoop.main.add(timer, forMode: .common); boundaryTimer = timer
         }
         nextEvent = eventText(now: now, paused: verdict.paused, manual: manual)
         stateChanged?()
+    }
+
+    /// The gradual rules live on the 30 s of `maintenanceTimer`: a step more in between only while they move fast, one a
+    /// second during the return, none when nothing moves.
+    private func nextStep(after now: Date, shown: [RedScreenWindow]) -> Date? {
+        if !returns.isEmpty { return now.addingTimeInterval(1) }
+        let soon = now.addingTimeInterval(30)
+        let fast = shown.contains { window in
+            guard let run = window.ramp else { return false }
+            if let full = window.fullIntensity, run.red(full: full, at: soon) - window.intensity > 0.01 { return true }
+            guard let full = window.fullBrightness, let light = window.brightness, let base = ranges.evenings?[window.rangeID]?.light else { return false }
+            return light - (run.light(base: base, full: full, at: soon) ?? light) > 0.01
+        }
+        return fast ? now.addingTimeInterval(20) : nil
     }
 
     private func eventText(now: Date, paused: Bool, manual: Bool) -> String {

@@ -23,6 +23,8 @@ struct RedScreenProgram: Codable, Equatable {
         var passwordProfileID: UUID? = nil
         /// The brightness is a ceiling (new interface). Absent = the exact level, as in older files.
         var limit: Bool? = nil
+        /// « Petit à petit »: `intensity` and `brightness` are then the final levels. Absent = held at once.
+        var ramp: ScreenRamp.Lead? = nil
     }
     /// The slider moved above the ranges in progress: their red is this strong until `until` (end of those ranges).
     struct Raise: Codable, Equatable {
@@ -50,6 +52,10 @@ struct RedScreenProgram: Codable, Equatable {
     var brightness: [UUID: Double]?
     /// The manual brightness lock, nil = off (T-048 D2).
     var brightnessLock: BrightnessLockState?
+    /// « Petit à petit » of each range (T-portage T1). Absent = the levels apply at once, as in older files.
+    var ramps: [UUID: ScreenRamp]?
+    /// The gradual windows in progress, or whose colours are coming back.
+    var evenings: [UUID: ScreenRamp.Evening]?
 
     static let maximumRanges = 32
 
@@ -72,6 +78,11 @@ struct RedScreenProgram: Codable, Equatable {
         brightness = levels.isEmpty ? nil : levels
         holds = holds.mapValues { var hold = $0; hold.brightness = hold.brightness.map(BrightnessLockRules.clamp); return hold }
         if let level = brightnessLock?.level { brightnessLock?.level = BrightnessLockRules.clamp(level) }
+        let durations = Dictionary(program.ranges.map { ($0.id, $0.durationMinutes) }, uniquingKeysWith: { a, _ in a })
+        let gradual = (ramps ?? [:]).filter { known.contains($0.key) }
+        ramps = gradual.isEmpty ? nil : Dictionary(uniqueKeysWithValues: gradual.map { ($0.key, $0.value.fitted(durations[$0.key] ?? 0)) })
+        let kept = (evenings ?? [:]).filter { known.contains($0.key) && $0.value.red.isFinite && $0.value.light?.isFinite != false && $0.value.brightness?.isFinite != false }
+        evenings = kept.isEmpty ? nil : kept
     }
 
     /// One Braise rule → one range with the same meaning. Braise counts weekdays from Sunday = 1 and
@@ -138,6 +149,11 @@ struct RedScreenWindow: Equatable {
     var brightness: Double? = nil
     /// T-060 L2b: the password that stops a « Mot de passe » window, nil = the global one.
     var passwordProfileID: UUID? = nil
+    /// « Petit à petit »: `intensity` and `brightness` are the levels of the instant (`RedScreenRules.instant`), nil light =
+    /// not begun; the final ones are in `fullIntensity` and `fullBrightness`.
+    var ramp: ScreenRamp.Run? = nil
+    var fullIntensity: Double? = nil
+    var fullBrightness: Double? = nil
     var isProtected: Bool { lock != .free }
 }
 
@@ -192,19 +208,26 @@ enum RedScreenRules {
             let lock = range.map { rangeLock($0, available) } ?? .free
             let candidate = RedScreenWindow(rangeID: window.rangeID, start: window.start, end: window.end, lock: lock,
                                             intensity: value.intensity(of: window.rangeID), brightness: value.brightness(of: window.rangeID),
-                                            passwordProfileID: lock == .password ? range?.passwordProfileID : nil)
+                                            passwordProfileID: lock == .password ? range?.passwordProfileID : nil,
+                                            ramp: range.flatMap { range in
+                                                value.ramp(of: range.id)?.run(of: range, start: window.start, end: window.end, calendar: calendar)
+                                            })
             if let existing = result[window.rangeID], existing.end >= candidate.end { continue }
             result[window.rangeID] = candidate
         }
         for (id, hold) in value.holds where hold.end > now || stillHeld(id, hold) {
             guard value.follows || ranges[id] == nil else { continue }
             if let skip = value.skips[id], skip > now { continue }
-            if let existing = result[id], existing.end >= hold.end, existing.lock.strength >= hold.lock.strength { continue }
+            // A held window follows the furthest of its own ramp and the schedule's: a clock set back gives nothing back.
+            let run = hold.ramp?.run(end: hold.end), ramp = result[id].map { ScreenRamp.Run.strictest($0.ramp, run) } ?? run
+            if let existing = result[id], existing.end >= hold.end, existing.lock.strength >= hold.lock.strength {
+                result[id]?.ramp = ramp; continue
+            }
             let lock = effectiveLock(hold.lock, hasPassword: available(hold.passwordProfileID))
             result[id] = RedScreenWindow(rangeID: id, start: result[id]?.start ?? now, end: max(hold.end, result[id]?.end ?? hold.end),
                                          lock: lock, intensity: max(hold.intensity, result[id]?.intensity ?? 0),
                                          brightness: [hold.brightness, result[id]?.brightness].compactMap { $0 }.min(),
-                                         passwordProfileID: lock == .password ? hold.passwordProfileID : nil)
+                                         passwordProfileID: lock == .password ? hold.passwordProfileID : nil, ramp: ramp)
         }
         return result.values.sorted { ($0.end, $0.rangeID.uuidString) < ($1.end, $1.rangeID.uuidString) }
     }
@@ -240,20 +263,7 @@ enum RedScreenRules {
         if let reason = BlockingController.programWeakening(old, new, rangeLock: { rangeLock($0, available) }) {
             return reason
         }
-        let levels = Set(old.ranges.map { current.intensity(of: $0.id) }).sorted()
-        for level in levels where level > 0 {
-            let before = BlockingController.programCoverage(BlockProgram(ranges: old.ranges.filter { current.intensity(of: $0.id) >= level }))
-            let after = BlockingController.programCoverage(BlockProgram(ranges: new.ranges.filter { next.intensity(of: $0.id) >= level }))
-            if !before.isSubset(of: after) { return "l’intensité d’une plage peut seulement monter." }
-        }
-        // Brightness (T-048 D2): darker is stricter. Every minute held at or below a level keeps that cover.
-        for level in Set(old.ranges.compactMap { current.brightness(of: $0.id) }).sorted() {
-            let before = BlockingController.programCoverage(BlockProgram(ranges: old.ranges.filter { (current.brightness(of: $0.id) ?? 2) <= level }))
-            let after = BlockingController.programCoverage(BlockProgram(ranges: new.ranges.filter {
-                (next.brightness(of: $0.id) ?? 2) <= level + BrightnessLockRules.tolerance }))
-            if !before.isSubset(of: after) { return "la luminosité d’une plage peut seulement baisser." }
-        }
-        return nil
+        return levelWeakening(current, old, to: next, new)
     }
 
     /// P3 (T-059): the stop a change needs, running or not. Each protected level (« Difficile » and stronger) keeps its

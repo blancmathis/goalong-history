@@ -10,7 +10,7 @@ import SwiftUI
 extension GalleryCatalog {
     /// A red screen engine on fake displays, with the ranges given.
     @MainActor static func screenBraise(_ ctx: GalleryContext, at now: Date, displays: Bool = true,
-                                        ranges: [(BlockProgramRange, Double, Double?)] = []) throws -> BraiseController {
+                                        ranges: [(BlockProgramRange, Double, Double?)] = [], ramp: ScreenRamp? = nil) throws -> BraiseController {
         let root = AppPaths.applicationSupportDirectory.appendingPathComponent("gallery-screen-" + UUID().uuidString, isDirectory: true)
         let store = BraiseStore(directory: root, legacySettings: root.appendingPathComponent("missing"))
         let screens = FakeBrightness(screens: [BrightnessDisplay(id: 1, builtIn: displays, controllable: displays)])
@@ -18,7 +18,9 @@ extension GalleryCatalog {
                                               hasPassword: { true }, verifyPassword: { _ in .wrong(remaining: 3) })
         for range in controller.ranges.program.ranges { try controller.deleteRange(range.id) }
         controller.update { $0.intensity = 0.8 }
-        for (range, intensity, brightness) in ranges { try controller.saveRange(range, intensity: intensity, brightness: .some(brightness)) }
+        for (range, intensity, brightness) in ranges {
+            try controller.saveRanges([.init(range: range, intensity: intensity, brightness: .some(brightness), ramp: .some(ramp))])
+        }
         // No key is registered without timers: the page shows its usual sentence.
         controller.shortcutAvailable = true
         ctx.keep(controller); ctx.cleanups.append { controller.shutdown() }
@@ -89,6 +91,9 @@ extension GalleryCatalog {
             ctx.defaults.set(1_380, forKey: KeyboardBacklightLimit.startMinuteKey)
             return ScreenPageContent(braise: try screenBraise(ctx, at: now, ranges: [(every(), 0.8, nil), (every(1_200, 1_320, .typing), 0, 0.4)]), now: now)
         }
+        entries += page("petit-a-petit", widths: [800, 900, 1_240]) { ctx in
+            ScreenPageContent(braise: try screenBraise(ctx, at: now, ranges: [(every(840, 1_320, .password), 0.8, 0.4)], ramp: ScreenRamp()), now: now)
+        }
         entries += page("sans-reglage", widths: [900, 1_240]) { ctx in
             ScreenPageContent(braise: try screenBraise(ctx, at: now, displays: false), failure: nil, now: now, keyboardAvailable: false)
         }
@@ -102,6 +107,20 @@ extension GalleryCatalog {
                 let braise = try screenBraise(ctx, at: now, ranges: [(every(), 0.8, 0.4)])
                 guard let rule = BlockRules.current(blocking: nil, braise: braise, now: now).first else { throw CocoaError(.coderValueNotFound) }
                 return editor(.rule(rule), braise, .init(action: .red))
+            },
+            sheet("petit-a-petit") { ctx in
+                var preset = ScreenRuleEdit.newRule; preset.draft.brightness = 0.4; preset.draft.ramp = ScreenRamp()
+                return editor(.preset(preset), try screenBraise(ctx, at: now), .init(action: .red))
+            },
+            sheet("petit-a-petit-reglee") { ctx in
+                let ramp = ScreenRamp(light: .init(start: 0, end: 60), red: .init(start: 30, end: 150), pace: .soft)
+                let braise = try screenBraise(ctx, at: now, ranges: [(every(1_290, 420, .password), 1, 0.2)], ramp: ramp)
+                guard let rule = BlockRules.current(blocking: nil, braise: braise, now: now).first else { throw CocoaError(.coderValueNotFound) }
+                return editor(.rule(rule), braise, .init(action: .red))
+            },
+            sheet("petit-a-petit-rouge-seul") { ctx in
+                var preset = ScreenRuleEdit.newRule; preset.draft.ramp = ScreenRamp(pace: .fast)
+                return editor(.preset(preset), try screenBraise(ctx, at: now), .init(action: .red))
             },
             sheet("clavier") { _ in
                 let limit = KeyboardBacklightLimit(enabled: true, scheduled: true, startMinute: 1_380, endMinute: 420)

@@ -149,6 +149,10 @@ final class BrightnessEnforcer: @unchecked Sendable {
     private var target: Double?
     /// The target is a ceiling: only a brighter screen is put back.
     private var ceiling = false
+    /// Passes left where a brighter screen comes down step by step instead of at once (a gradual rule met in its middle).
+    private var gentlePasses = 0
+    /// About 4 s of passes, 20 % a second: any screen has arrived before the end.
+    static let gentleCount = 50, gentleStep = 0.02
     private var displays: [UInt32] = []
     private var timer: DispatchSourceTimer?
     private var correctionCount = 0
@@ -160,11 +164,12 @@ final class BrightnessEnforcer: @unchecked Sendable {
     var isRunning: Bool { state.withLock { timer != nil } }
 
     /// A new target (nil stops). The displays are the controllable ones, read on the main thread by the controller.
-    func update(target value: Double?, displays ids: [UInt32], ceiling limit: Bool = false) {
+    func update(target value: Double?, displays ids: [UInt32], ceiling limit: Bool = false, gentle: Bool = false) {
         let wanted = value.map(BrightnessLockRules.clamp)
         let start: Bool
         state.lock()
         let changed = target != wanted || displays != ids || ceiling != limit
+        if gentle { gentlePasses = Self.gentleCount } else if wanted == nil || !limit { gentlePasses = 0 }
         target = wanted; ceiling = limit; displays = wanted == nil ? [] : ids
         if wanted == nil || ids.isEmpty { timer?.cancel(); timer = nil; start = false } else { start = runsTimer && timer == nil }
         state.unlock()
@@ -179,11 +184,14 @@ final class BrightnessEnforcer: @unchecked Sendable {
 
     /// One pass: every controllable screen away from the target is put back. Called by the timer, or by tests.
     func tick() {
-        let (wanted, ids, limit) = state.withLock { (target, displays, ceiling) }
+        let (wanted, ids, limit, gentle) = state.withLock {
+            defer { if gentlePasses > 0 { gentlePasses -= 1 } }
+            return (target, displays, ceiling, gentlePasses > 0)
+        }
         guard let wanted else { return }
         for id in ids {
             guard let current = driver.brightness(of: id), (limit ? current - wanted : abs(current - wanted)) > BrightnessLockRules.tolerance else { continue }
-            if driver.setBrightness(wanted, of: id) { state.withLock { correctionCount += 1 } }
+            if driver.setBrightness(gentle ? max(wanted, current - Self.gentleStep) : wanted, of: id) { state.withLock { correctionCount += 1 } }
         }
     }
 

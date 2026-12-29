@@ -223,7 +223,7 @@ private extension BlockRule {
                      kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : list.effectiveAction == .cover ? .cover : .block, state: .idle)
         }
         let red = draft.hasRedPart ? RedPart(rangeID: UUID(), intensity: draft.red ? draft.intensity : 0,
-                                             brightness: draft.brightness, enabled: true, state: .idle) : nil
+                                             brightness: draft.brightness, enabled: true, state: .idle, ramp: draft.ramp) : nil
         let jev = draft.surveillance.map { JevPart(rangeID: UUID(), settings: $0, state: .idle) }
         self.init(id: "draft", key: key, lists: parts, red: red, lock: draft.lock, state: .idle, jev: jev)
     }

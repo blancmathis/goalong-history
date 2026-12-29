@@ -12,6 +12,8 @@ struct BlockRuleDraft: Equatable {
     var intensity = 0.6
     /// Nil = the brightness stays free.
     var brightness: Double?
+    /// « Petit à petit »: `intensity` and `brightness` are the levels at the end. Nil = at once.
+    var ramp: ScreenRamp?
     var lock: BlockLock = .free
     /// T-060 L2b: the password of a « Mot de passe » rule, nil = the global one. Ignored for another lock.
     var passwordProfileID: UUID?
@@ -36,6 +38,7 @@ struct BlockRuleDraft: Equatable {
             red = part.intensity > 0 || part.brightness == nil
             if red { intensity = part.intensity }
             brightness = part.brightness
+            ramp = part.ramp
             paused = !part.enabled
         }
         surveillance = rule.jev?.settings
@@ -162,11 +165,13 @@ enum BlockRulePlan {
                 ?? draft.newRange
             let intensity = draft.red ? draft.intensity : 0
             let enabled = draft.listIDs.isEmpty ? !draft.paused : true
-            let same = existing == range && program.intensity(of: range.id) == intensity
+            // A whole day has no evening to go down.
+            let ramp = draft.key.isAlways ? nil : draft.ramp?.fitted(range.durationMinutes)
+            let same = existing == range && program.ramp(of: range.id) == ramp && program.intensity(of: range.id) == intensity
                 && program.brightness(of: range.id) == draft.brightness && program.disabled.contains(range.id) != enabled
             if !same {
                 result.red = [BraiseController.RangeWrite(range: range, intensity: intensity, enabled: enabled,
-                                                          brightness: .some(draft.brightness))]
+                                                          brightness: .some(draft.brightness), ramp: .some(ramp))]
             }
         } else if let existing {
             result.deleting = [existing.id]

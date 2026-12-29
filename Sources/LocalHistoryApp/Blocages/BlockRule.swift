@@ -63,6 +63,8 @@ struct BlockRule: Identifiable, Equatable {
         var brightness: Double?
         var enabled: Bool
         var state: State
+        /// « Petit à petit »: the levels above are the final ones.
+        var ramp: ScreenRamp? = nil
     }
 
     /// The « Surveillance » block of the rule (T-050 B1): Jev's reminders during its hours.
@@ -147,7 +149,8 @@ enum BlockRules {
                                              brightness: program.brightness(of: range.id),
                                              enabled: !program.disabled.contains(range.id),
                                              state: redState(range, program: program, windows: input.redWindows,
-                                                             now: input.now, calendar: input.calendar))
+                                                             now: input.now, calendar: input.calendar),
+                                             ramp: program.ramp(of: range.id))
                 // A red range joins the lists' rule only when it is on and the one red range with these hours.
                 if part.enabled, sameKey[key] == 1, parts[key] != nil, RedScreenProgram.isUsable(range) {
                     joined[key] = part

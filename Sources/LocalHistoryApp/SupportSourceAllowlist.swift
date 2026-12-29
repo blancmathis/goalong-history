@@ -437,6 +437,8 @@ enum SupportSourceAllowlist {
         "SafeguardsPage.swift",
         "ScreenPage.swift",
         "ScreenPreview.swift",
+        "ScreenRamp.swift",
+        "ScreenRampView.swift",
         "ScreenRuleSheet.swift",
         "ScreenRules.swift",
         "ScreenTimePage.swift",
