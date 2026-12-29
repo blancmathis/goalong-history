@@ -252,7 +252,7 @@ enum WeekReviewText {
     static func gaps(_ work: WeekWork) -> String? {
         func said(_ days: [HabitDay], _ what: String) -> String? {
             if days.isEmpty { return nil }
-            return days.count <= 3 ? "\(what) : \(names(days))" : "\(what) : \(days.count) jours"
+            return days.count <= 3 ? "\(what) : \(names(days))" : "\(what) : \(FrenchCount.count(days.count, "jour", "jours"))"
         }
         let parts = [said(work.missing, "Sans mesure"), said(work.unsorted, "Pas classé"), said(work.partial, "Lu en partie")].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
