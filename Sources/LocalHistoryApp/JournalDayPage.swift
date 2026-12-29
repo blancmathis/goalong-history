@@ -12,6 +12,8 @@ struct JournalDayPage: View {
     @ObservedObject private var navigationStore: DashboardNavigation
     @ObservedObject private var snapshotStore: DashboardSnapshotStore
     @ObservedObject private var work = GoalongWorkStore.shared
+    @ObservedObject private var goals: GoalsCenter
+    @ObservedObject private var goalTime: GoalTimeCenter
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @StateObject private var journal: JournalDayModel
     @State private var revision = 0
@@ -26,6 +28,8 @@ struct JournalDayPage: View {
     @State private var lastReadSeconds: TimeInterval = 0
     @State private var lastAutomaticRefresh = Date.distantPast
     @State private var counting: JournalCount?
+    /// Its menu shows the goals.
+    @State private var choosingGoal = false
     /// The row « N blocs à vérifier » went to.
     @State private var checking: Date?
     @FocusState private var countFocus: String?
@@ -35,7 +39,7 @@ struct JournalDayPage: View {
 
     #if DEBUG
     /// Test gallery only: what a click would have opened.
-    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String?, counts: Int?, checks = false }
+    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String?, counts: Int?, goals = false, checks = false }
     static var gallery: Gallery?
     #endif
 
@@ -45,6 +49,8 @@ struct JournalDayPage: View {
         _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
         _snapshotStore = ObservedObject(wrappedValue: model.snapshotStore)
         _journal = StateObject(wrappedValue: JournalDayModel(reader: model.analyticsReader))
+        let goals = GoalsCenter.current
+        _goals = ObservedObject(wrappedValue: goals); _goalTime = ObservedObject(wrappedValue: goals.time)
     }
 
     private var date: Date { navigationStore.selectedDay }
@@ -114,7 +120,7 @@ struct JournalDayPage: View {
         guard let gallery = Self.gallery else { return }
         if gallery.opensLongest, let longest = shown?.blocks.blocks.max(by: { $0.visits.count < $1.visits.count }) { expanded = [longest.id] }
         if gallery.calendar { calendarOpen = true }
-        if let index = gallery.counts, let shown, let block = shown.blocks.blocks.dropFirst(index).first { count(block, nil) }
+        if let index = gallery.counts, let shown, let block = shown.blocks.blocks.dropFirst(index).first { count(block, nil); choosingGoal = gallery.goals }
         if gallery.checks, checking == nil { checkNext() }
         if let text = gallery.query { searching = true; query = text }
         #endif
@@ -157,7 +163,7 @@ struct JournalDayPage: View {
 
     private func count(_ block: GoalongDayBlocks.Block, _ visit: GoalongDayBlocks.Visit?) {
         guard let shown else { return }
-        calendarOpen = false
+        calendarOpen = false; choosingGoal = false
         counting = visit.map { JournalCount($0, day: shown) } ?? JournalCount(block, day: shown, verdicts: work.verdicts)
     }
     private func closeCount() {
@@ -166,24 +172,21 @@ struct JournalDayPage: View {
         countFocus = id
     }
 
+    private func showsGoal(_ count: JournalCount) -> Bool { count.kind == .work && !goalTime.isReadOnly && !goals.rules.tops.isEmpty }
+    private func goalName(_ count: JournalCount) -> String? { goalTime.rules.goal(of: count.visits).flatMap { goals.book.goal($0)?.title } }
+
     @ViewBuilder private func countMenu(_ anchor: Anchor<CGRect>?) -> some View {
         if let counting, let anchor {
             GeometryReader { area in
                 let pill = area[anchor], below = pill.maxY + 4
-                let fits = below + JournalCountMenu.height(counting, tasks: work.knownTasks) <= area.size.height - 8
+                let onGoals = choosingGoal && showsGoal(counting)
+                let height = onGoals ? JournalGoalMenu.height(counting, rules: goals.rules)
+                    : JournalCountMenu.height(counting, tasks: work.knownTasks, showsGoal: showsGoal(counting))
+                let fits = below + height <= area.size.height - 8
                 let above = pill.minY > area.size.height - pill.maxY
                 ZStack(alignment: .topLeading) {
                     Color.clear.contentShape(Rectangle()).onTapGesture { closeCount() }.accessibilityHidden(true)
-                    JournalCountMenu(count: counting, tasks: work.knownTasks, isToday: isToday, hasRule: counting.hasRule(work.verdicts.rules),
-                        onChoose: { choice, always in
-                            counting.apply(choice, always: always, day: date, titles: journal.titles)
-                            closeCount()
-                        },
-                        onAlways: { on in
-                            if !on { counting.stopAlways(day: date, titles: journal.titles) }
-                            else if let choice = counting.choice { counting.apply(choice, always: true, day: date, titles: journal.titles) }
-                        },
-                        onClose: closeCount)
+                    Group { if onGoals { goalMenu(counting) } else { workMenu(counting) } }
                         .id(counting.id)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: fits || !above ? .topLeading : .bottomLeading)
                         .padding(.top, fits || !above ? max(8, below) : 0)
@@ -192,6 +195,37 @@ struct JournalDayPage: View {
                 }
             }
         }
+    }
+
+    private func workMenu(_ counting: JournalCount) -> some View {
+        JournalCountMenu(count: counting, tasks: work.knownTasks, isToday: isToday, hasRule: counting.hasRule(work.verdicts.rules),
+            showsGoal: showsGoal(counting), goal: goalName(counting),
+            onChoose: { choice, always in
+                counting.apply(choice, always: always, day: date, titles: journal.titles)
+                closeCount()
+            },
+            onAlways: { on in
+                if !on { counting.stopAlways(day: date, titles: journal.titles) }
+                else if let choice = counting.choice { counting.apply(choice, always: true, day: date, titles: journal.titles) }
+            },
+            onGoal: { choosingGoal = true },
+            onClose: closeCount)
+    }
+    private func goalMenu(_ counting: JournalCount) -> some View {
+        JournalGoalMenu(count: counting, rules: goals.rules, time: goalTime.rules,
+            onChoose: { goal, always in
+                counting.apply(goal: goal, always: always, day: date, center: goalTime)
+                closeCount()
+            },
+            onAlways: { habit, on in
+                if !on { counting.stopGoal(habit, day: date, center: goalTime) }
+                // An ended goal takes no new habit.
+                else if let goal = goalTime.rules.goal(of: counting.visits), goals.book.goal(goal)?.status == .active {
+                    counting.apply(goal: goal, always: [habit], day: date, center: goalTime)
+                }
+            },
+            onBack: { choosingGoal = false },
+            onClose: closeCount)
     }
 
     /// The next row of today nobody classified, in a loop: brought to the middle, its pill ready for the keyboard.
@@ -416,7 +450,7 @@ struct JournalDayPage: View {
                         end: isToday ? max(now, day.blocks.lastActivity ?? now) : day.blocks.lastActivity ?? day.date, isToday: isToday)
                 .padding(.bottom, 16).zIndex(1)
             if day.isIncomplete { line("Cette journée n’a pas pu être lue entièrement : il peut en manquer.") }
-            else if let error = work.lastError { line(error) }
+            else if let error = work.lastError ?? goalTime.notice { line(error) }
             else if !day.hasDetail { line("Le détail des fenêtres de ce jour n’est plus gardé sur ce Mac.") }
             if filtering {
                 let found = rows.compactMap(\.block)
@@ -435,7 +469,8 @@ struct JournalDayPage: View {
     }
 
     private func table(_ rows: [GoalongDayBlocks.Row], _ ongoing: JournalOngoing?, _ layout: HomeLayout) -> some View {
-        JournalTable(rows: rows, titles: journal.titles, ongoing: ongoing, columns: JournalColumns(isNarrow: layout.isNarrow), expanded: $expanded,
+        JournalTable(rows: rows, titles: journal.titles, ongoing: ongoing, columns: JournalColumns(isNarrow: layout.isNarrow),
+                     goals: JournalGoals(goals.book, time: goalTime.rules, verdicts: work.verdicts), expanded: $expanded,
                      counting: counting?.id, pointed: checking, focus: $countFocus, onCount: count)
     }
     private func line(_ text: String) -> some View { Text(text).homeText(12, HomeTheme.muted).padding(.bottom, 14) }

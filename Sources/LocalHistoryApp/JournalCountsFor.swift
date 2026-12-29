@@ -22,6 +22,9 @@ struct JournalCount: Equatable, Identifiable {
     let task: String?
     let windows: [Window]
     let place: Place?
+    /// What these windows were, and the windows of the same task this day: a goal is chosen for them.
+    let visits: [GoalongDayBlocks.Visit]
+    let taskWindows: [Window]
 
     static func id(_ block: GoalongDayBlocks.Block) -> String { "row-\(block.start.timeIntervalSinceReferenceDate)" }
     static func id(_ visit: GoalongDayBlocks.Visit) -> String { "window-\(visit.start.timeIntervalSinceReferenceDate)" }
@@ -29,10 +32,13 @@ struct JournalCount: Equatable, Identifiable {
 
     /// A row: the windows that count for the same thing as the row. A detour keeps its own answer.
     init?(_ block: GoalongDayBlocks.Block, day: JournalDay, verdicts: GoalongWorkVerdicts) {
+        self.init(id: Self.id(block), kind: block.kind, task: block.task, visits: Self.own(block, verdicts), day: day)
+    }
+    static func own(_ block: GoalongDayBlocks.Block, _ verdicts: GoalongWorkVerdicts) -> [GoalongDayBlocks.Visit] {
         let same = block.visits.filter { $0.kind == block.kind && (block.isMixed || $0.task == block.task) }
         // A few seconds elsewhere can be lent to the task around them: that window never said it was this.
         let own = same.filter { Self.isOwn($0, verdicts) }
-        self.init(id: Self.id(block), kind: block.kind, task: block.task, visits: own.isEmpty ? same : own, day: day)
+        return own.isEmpty ? same : own
     }
     init?(_ visit: GoalongDayBlocks.Visit, day: JournalDay) {
         self.init(id: Self.id(visit), kind: visit.kind, task: visit.task, visits: [visit], day: day)
@@ -41,7 +47,9 @@ struct JournalCount: Equatable, Identifiable {
     private init?(id: String, kind: GoalongLocalAnalytics.Kind, task: String?, visits: [GoalongDayBlocks.Visit], day: JournalDay) {
         let windows = Self.windows(visits)
         guard !windows.isEmpty else { return nil }
-        self.id = id; self.kind = kind; self.task = task; self.windows = windows
+        self.id = id; self.kind = kind; self.task = task; self.windows = windows; self.visits = visits
+        let same = task.map(GoalTimeLink.target(task:))
+        taskWindows = same == nil ? [] : Self.windows(day.blocks.blocks.flatMap(\.visits).filter { $0.task.map(GoalTimeLink.target(task:)) == same })
         place = Set(visits.map(\.place)).count == 1 ? visits.first.flatMap { Self.place(of: $0, day: day) } : nil
     }
 
@@ -144,6 +152,8 @@ struct JournalCountPill: View {
     let id: String
     let kind: GoalongLocalAnalytics.Kind
     let task: String?
+    /// The goal this time counts for.
+    var goal: String?
     let isOpen: Bool
     var focus: FocusState<String?>.Binding
     let onOpen: () -> Void
@@ -156,7 +166,7 @@ struct JournalCountPill: View {
         Button(action: onOpen) {
             HStack(spacing: 7) {
                 if pending { Text("?").homeText(12, .semibold, HomeTheme.soft) }
-                JournalKindLabel(kind: kind)
+                JournalKindLabel(kind: kind, goal: goal)
                 HomeIcon(path: HomeIcons.chevron, size: 10, stroke: 2).rotationEffect(.degrees(90)).foregroundStyle(HomeTheme.soft)
                     .opacity(marked || pending ? 1 : 0)
             }
@@ -170,8 +180,8 @@ struct JournalCountPill: View {
         }
         .buttonStyle(.plain).focused(focus, equals: id).onHover { hovered = $0 }
         .anchorPreference(key: JournalCountAnchor.self, value: .bounds) { isOpen ? $0 : nil }
-        .help("Choisir ce que ce temps compte pour")
-        .accessibilityLabel("Compte pour").accessibilityValue([JournalText.kind(kind), task].compactMap { $0 }.joined(separator: ", "))
+        .help(goal.map { "Objectif : \($0)" } ?? "Choisir ce que ce temps compte pour")
+        .accessibilityLabel("Compte pour").accessibilityValue([JournalText.kind(kind), task, goal.map { "objectif \($0)" }].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("journal-count")
     }
 }
@@ -187,8 +197,12 @@ struct JournalCountMenu: View {
     let isToday: Bool
     /// The application or the site already has its rule.
     let hasRule: Bool
+    /// Work, and there are goals: its goal comes first, and leads to them.
+    let showsGoal: Bool
+    let goal: String?
     let onChoose: (JournalCount.Choice, _ always: Bool) -> Void
     let onAlways: (Bool) -> Void
+    let onGoal: () -> Void
     let onClose: () -> Void
     @State private var always: Bool
     @State private var pointed: Int?
@@ -196,10 +210,11 @@ struct JournalCountMenu: View {
     @State private var name = ""
     @FocusState private var nameFocused: Bool
 
-    init(count: JournalCount, tasks: [String], isToday: Bool, hasRule: Bool, onChoose: @escaping (JournalCount.Choice, Bool) -> Void,
-         onAlways: @escaping (Bool) -> Void, onClose: @escaping () -> Void) {
-        self.count = count; self.isToday = isToday; self.hasRule = hasRule
-        self.onChoose = onChoose; self.onAlways = onAlways; self.onClose = onClose
+    init(count: JournalCount, tasks: [String], isToday: Bool, hasRule: Bool, showsGoal: Bool, goal: String?,
+         onChoose: @escaping (JournalCount.Choice, Bool) -> Void, onAlways: @escaping (Bool) -> Void, onGoal: @escaping () -> Void,
+         onClose: @escaping () -> Void) {
+        self.count = count; self.isToday = isToday; self.hasRule = hasRule; self.showsGoal = showsGoal; self.goal = goal
+        self.onChoose = onChoose; self.onAlways = onAlways; self.onGoal = onGoal; self.onClose = onClose
         self.tasks = Self.shown(tasks, current: count.task)
         _always = State(initialValue: hasRule)
     }
@@ -212,16 +227,23 @@ struct JournalCountMenu: View {
     }
 
     /// Enough to know on which side of the pill it opens.
-    static func height(_ count: JournalCount, tasks: [String]) -> CGFloat {
-        CGFloat(shown(tasks, current: count.task).count + 3) * 28 + 24 + 22 + 12 + 24 + (count.place != nil ? 30 : 0)
+    static func height(_ count: JournalCount, tasks: [String], showsGoal: Bool) -> CGFloat {
+        let rows = CGFloat(shown(tasks, current: count.task).count + 3) * 28, always: CGFloat = count.place != nil ? 30 : 0, goal: CGFloat = showsGoal ? 41 : 0
+        return rows + 82 + always + goal
     }
 
     private var showsAlways: Bool { (count.place?.visits ?? 0) > 1 || hasRule }
     /// Tasks, « Sans tâche », « Autre tâche… », « Hors travail », then « Toujours ».
     private var choices: Int { tasks.count + 3 + (showsAlways ? 1 : 0) }
+    /// The row of the goal, above them all.
+    private static let goalIndex = -1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if showsGoal {
+                JournalGoalRow(name: goal, isPointed: pointed == Self.goalIndex, onPoint: { pointed = Self.goalIndex }, action: onGoal)
+                HomeLine().padding(.vertical, 5)
+            }
             Text("Travail").homeText(11, .medium, HomeTheme.muted).padding(.horizontal, 10).frame(height: 24)
                 .accessibilityAddTraits(.isHeader)
             ForEach(Array(tasks.enumerated()), id: \.element) { index, task in
@@ -238,11 +260,7 @@ struct JournalCountMenu: View {
             Text(count.windows.count > 1 ? "Change toutes les visites de ces \(count.windows.count) fenêtres." : "Change toutes les visites de cette fenêtre.")
                 .homeText(11, HomeTheme.muted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 5)
         }
-        .padding(6).frame(width: Self.width, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(HomeTheme.card)
-            .shadow(color: .black.opacity(0.14), radius: 16, y: 8))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(HomeTheme.border, lineWidth: 1))
-        .background(keys)
+        .modifier(JournalMenuCard()).background(keys)
         .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal).accessibilityLabel("Compte pour")
         .accessibilityIdentifier("journal-count-menu")
     }
@@ -250,20 +268,7 @@ struct JournalCountMenu: View {
     private func startNaming() { naming = true; DispatchQueue.main.async { nameFocused = true } }
 
     private func row(_ index: Int, _ title: String, _ color: Color?, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                if let color { Circle().fill(color).frame(width: 8, height: 8) }
-                else { HomeIcon(path: HomeIcons.plus, size: 10, stroke: 2).frame(width: 8, height: 8).foregroundStyle(HomeTheme.muted) }
-                Text(title).homeText(13, on ? .medium : .regular, HomeTheme.ink).lineLimit(1).truncationMode(.tail).help(title)
-                Spacer(minLength: 4)
-                if on { HomeIcon(path: HomeIcons.check, size: 13, stroke: 2).foregroundStyle(HomeTheme.ink) }
-            }
-            .padding(.horizontal, 10).frame(height: 28)
-            .background { if pointed == index { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.chip) } }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).onHover { if $0 { pointed = index } }
-        .accessibilityAddTraits(on ? .isSelected : [])
+        JournalMenuRow(title: title, color: color, isOn: on, isPointed: pointed == index, onPoint: { pointed = index }, action: action)
     }
 
     private var field: some View {
@@ -282,33 +287,23 @@ struct JournalCountMenu: View {
     }
 
     private func alwaysRow(_ place: JournalCount.Place) -> some View {
-        Button(action: toggleAlways) {
-            HStack(spacing: 9) {
-                RoundedRectangle(cornerRadius: 3.5, style: .continuous).fill(always ? HomeTheme.ink : .clear)
-                    .overlay(RoundedRectangle(cornerRadius: 3.5, style: .continuous).strokeBorder(always ? HomeTheme.ink : HomeTheme.lineMark, lineWidth: 1))
-                    .overlay { if always { HomeIcon(path: HomeIcons.check, size: 10, stroke: 2.6).foregroundStyle(HomeTheme.onInk) } }
-                    .frame(width: 14, height: 14)
-                Text("Toujours pour \(place.name)").homeText(12, HomeTheme.ink).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                Text("\(place.visits) \(isToday ? "aujourd’hui" : "ce jour-là")").homeText(12, HomeTheme.muted).lineLimit(1).fixedSize()
-            }
-            .padding(.horizontal, 10).frame(height: 30)
-            .background { if pointed == tasks.count + 3 { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.chip) } }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).onHover { if $0 { pointed = tasks.count + 3 } }
-        .help("Vaut aussi pour les autres jours")
-        .accessibilityLabel("Toujours pour \(place.name)").accessibilityValue(always ? "activé" : "désactivé")
-        .accessibilityIdentifier("journal-count-always")
+        JournalMenuCheck(title: "Toujours pour \(place.name)", note: "\(place.visits) \(isToday ? "aujourd’hui" : "ce jour-là")", isOn: always,
+                         isPointed: pointed == tasks.count + 3, onPoint: { pointed = tasks.count + 3 }, action: toggleAlways)
+            .accessibilityIdentifier("journal-count-always")
     }
     /// Already classified: the rule is written at once. Not yet: it goes with the choice.
     private func toggleAlways() { always.toggle(); onAlways(always) }
 
     // MARK: Keyboard
 
-    private func move(_ step: Int) { pointed = pointed.map { ($0 + step + choices) % choices } ?? (step > 0 ? 0 : choices - 1) }
+    private func move(_ step: Int) {
+        let rows = (showsGoal ? [Self.goalIndex] : []) + Array(0..<choices)
+        guard let pointed, let place = rows.firstIndex(of: pointed) else { self.pointed = step > 0 ? rows.first : rows.last; return }
+        self.pointed = rows[(place + step + rows.count) % rows.count]
+    }
     private func press() {
         switch pointed {
+        case Self.goalIndex: onGoal()
         case let index? where index < tasks.count: onChoose(.work(task: tasks[index]), always)
         case tasks.count: onChoose(.work(task: nil), always)
         case tasks.count + 1: startNaming()
