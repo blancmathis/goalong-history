@@ -12,6 +12,9 @@ struct GoalsPage: View {
     @ObservedObject private var center: GoalsCenter
     @ObservedObject private var habits: HabitsCenter
     @ObservedObject private var less: LessCenter
+    @ObservedObject private var time: GoalTimeCenter
+    @ObservedObject private var work = GoalongWorkStore.shared
+    @StateObject private var totals: GoalTimeModel
     @StateObject private var limits = GoalsLimits()
     @State private var adding = false
     @State private var why = false
@@ -23,6 +26,8 @@ struct GoalsPage: View {
     @State private var addingUnder: UUID?
     /// Each refresh of the page: the time of the open goal is read again.
     @State private var tick = 0
+    /// Another answer, or the recording goes on: the totals are read again.
+    @State private var revision = 0
     private let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
     #if DEBUG
     static var gallerySentence: String?
@@ -36,6 +41,8 @@ struct GoalsPage: View {
         _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
         let center = GoalsCenter.current
         _center = ObservedObject(wrappedValue: center)
+        _time = ObservedObject(wrappedValue: center.time)
+        _totals = StateObject(wrappedValue: GoalTimeModel(reader: model.analyticsReader))
         _habits = ObservedObject(wrappedValue: HabitsCenter.current)
         _less = ObservedObject(wrappedValue: LessCenter.current)
         #if DEBUG
@@ -80,7 +87,31 @@ struct GoalsPage: View {
         }
         .onChange(of: center.opened) { if $0 != addingUnder { addingUnder = nil } }
         .onDisappear { sheet = nil }
+        .onChange(of: work.verdicts) { _ in revision += 1 }
+        .onChange(of: time.rules) { _ in revision += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: .goalongGlobalPauseDidChange)) { _ in revision += 1 }
+        .taskWhenShown(id: totalsRequest) { await loadTotals() }
         .accessibilityIdentifier("goals-page")
+    }
+
+    private struct TotalsRequest: Equatable { let sides: [GoalSide: Set<UUID>], days: [HabitDay], tick: Int, revision: Int }
+    /// Nothing is read while the page of a goal is open.
+    private var totalsRequest: TotalsRequest {
+        TotalsRequest(sides: opened == nil ? linkedSides : [:], days: center.rules.lastSevenDays, tick: tick, revision: revision)
+    }
+    private func loadTotals() async {
+        let request = totalsRequest
+        guard !request.sides.isEmpty else { return }
+        await totals.load(request.days, sides: request.sides, today: center.rules.today, verdicts: work.verdicts, rules: time.rules)
+    }
+    /// The sides with a goal that has time given to it. The others have no total: nothing is known of them.
+    private var linkedSides: [GoalSide: Set<UUID>] {
+        var found: [GoalSide: Set<UUID>] = [:]
+        for side in GoalSide.allCases {
+            let family = center.rules.family(side)
+            if !family.isDisjoint(with: time.rules.goals) { found[side] = family }
+        }
+        return found
     }
 
     private func refresh() { tick += 1; center.refresh(); limits.refresh(); less.refresh(); RoundsCenter.current.refresh() }
@@ -103,8 +134,11 @@ struct GoalsPage: View {
                     .padding(.horizontal, 24).padding(.vertical, 22).homeCard().accessibilityIdentifier("goals-empty")
             }
             let sides = GoalSide.allCases.filter { side in tops.contains { $0.side == side } }
+            let linked = linkedSides
             ForEach(sides, id: \.self) { side in
-                if sides.count > 1 { head(side.title, side.tone) }
+                if sides.count > 1 || linked[side] != nil {
+                    head(side.title, side.tone, total: linked[side] == nil || totals.suspended ? nil : totals.sides[side])
+                }
                 ForEach(tops.filter { $0.side == side }) { goal in card(goal, rules, narrow: narrow) }
             }
         }
@@ -141,10 +175,15 @@ struct GoalsPage: View {
         }.frame(height: 34)
     }
 
-    private func head(_ title: String, _ tone: Color) -> some View {
+    private func head(_ title: String, _ tone: Color, total: GoalTimeSummary? = nil) -> some View {
         HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2, style: .continuous).fill(tone).frame(width: 8, height: 8).accessibilityHidden(true)
             Text(title).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if let total {
+                Text(GoalTimeText.total(total)).homeText(12, .medium, HomeTheme.muted).monospacedDigit().lineLimit(1)
+                    .help((total.week == nil ? nil : GoalTimeText.missing(total, isCurrent: true)) ?? "").accessibilityIdentifier("goals-total")
+            }
         }.frame(height: 17).padding(.top, 8).padding(.bottom, -4)
     }
 

@@ -67,18 +67,25 @@ actor GoalTimeReader {
     init(analytics: GoalongAnalyticsReader) { self.analytics = analytics }
 
     func days(_ dates: [HabitDay], verdicts: GoalongWorkVerdicts, rules: GoalTimeRules) async throws -> [GoalTimeDay] {
-        var days: [GoalTimeDay] = []
+        try await read(dates, verdicts: verdicts) { GoalTimeDay($0, date: $1, rules: rules) }
+    }
+    /// Each day reduced at once to what the caller needs of it.
+    func read<Value: Sendable>(_ dates: [HabitDay], verdicts: GoalongWorkVerdicts,
+                               _ reduce: @Sendable (GoalongLocalAnalytics.Day, HabitDay) -> Value) async throws -> [Value] {
+        var values: [Value] = []
         for date in dates {
             try Task.checkCancellation()
-            days.append(GoalTimeDay(try await analytics.focusDay(date.start(), verdicts: verdicts), date: date, rules: rules))
+            values.append(reduce(try await analytics.focusDay(date.start(), verdicts: verdicts), date))
         }
-        return days
+        return values
     }
 }
 
-/// What the card « Temps » of one goal shows. What is on screen stays there while it is read again.
+/// What the card « Temps » of one goal shows, or the totals of the two sides in the list. What is on screen stays there while it is read again.
 @MainActor final class GoalTimeModel: ObservableObject {
     @Published private(set) var summary: GoalTimeSummary?
+    /// The last seven days of each side that has an answer.
+    @Published private(set) var sides: [GoalSide: GoalTimeSummary] = [:]
     /// All of the recording is suspended: nothing is read.
     @Published private(set) var suspended = false
     @Published private(set) var failed = false
@@ -91,6 +98,19 @@ actor GoalTimeReader {
     init(reader: GoalongAnalyticsReader) { self.reader = GoalTimeReader(analytics: reader) }
 
     func load(_ days: [HabitDay], goals: Set<UUID>, today: HabitDay, verdicts: GoalongWorkVerdicts, rules: GoalTimeRules) async {
+        await read(days, verdicts: verdicts, rules: rules) { read in
+            let next = GoalTimeSummary(read, goals: goals, today: today)
+            if self.summary != next { self.summary = next }
+        }
+    }
+    func load(_ days: [HabitDay], sides: [GoalSide: Set<UUID>], today: HabitDay, verdicts: GoalongWorkVerdicts, rules: GoalTimeRules) async {
+        await read(days, verdicts: verdicts, rules: rules) { read in
+            let next = sides.mapValues { GoalTimeSummary(read, goals: $0, today: today) }
+            if self.sides != next { self.sides = next }
+        }
+    }
+
+    private func read(_ days: [HabitDay], verdicts: GoalongWorkVerdicts, rules: GoalTimeRules, show: ([GoalTimeDay]) -> Void) async {
         operation += 1
         let id = operation
         Self.inFlight += 1
@@ -98,8 +118,7 @@ actor GoalTimeReader {
         do {
             let read = try await reader.days(days, verdicts: verdicts, rules: rules)
             guard id == operation, !Task.isCancelled else { return }
-            let next = GoalTimeSummary(read, goals: goals, today: today)
-            if summary != next { summary = next }
+            show(read)
             if suspended { suspended = false }
             if failed { failed = false }
         } catch is CancellationError {

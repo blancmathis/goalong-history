@@ -55,6 +55,28 @@ import XCTest
         return try XCTUnwrap(JournalCount(try XCTUnwrap(day.blocks.blocks.flatMap(\.visits).first { $0.contextKey == key }), day: day))
     }
 
+    // MARK: The totals of the list
+
+    func testTheTotalOfASideSaysTheDaysWithoutMeasure() throws {
+        let center = center(), goal = try add(center, "Lancer la v2"), small = try add(center, "Écrire la page", under: goal)
+        let health = try XCTUnwrap(center.add("Semi-marathon", side: .health))
+        center.time.change { $0.set(.task, "atlas", goal: small, shown: friday.start(), now: now); $0.set(.task, "lancement", goal: health, shown: friday.start(), now: now) }
+        let rules = center.rules
+        XCTAssertEqual(rules.family(.time), [goal, small]); XCTAssertEqual(rules.family(.health), [health])
+        XCTAssertEqual(rules.lastSevenDays, (0..<7).map { friday - 6 + $0 })
+
+        let days = rules.lastSevenDays.map { day in
+            GoalTimeDay(day == friday - 2 || day == friday - 1 ? analytics([], on: day, state: .noSource) : analytics(seen, on: day), date: day, rules: center.time.rules)
+        }
+        let time = GoalTimeSummary(days, goals: rules.family(.time), today: friday), sport = GoalTimeSummary(days, goals: rules.family(.health), today: friday)
+        XCTAssertEqual(time.week, 5 * 60 * 60); XCTAssertEqual(sport.week, 5 * 15 * 60)
+        XCTAssertEqual(GoalTimeText.total(time), "\(DashboardFormatters.duration(seconds: 5 * 3_600)) en 7 jours · 2 jours sans mesure")
+        XCTAssertEqual(GoalTimeText.total(GoalTimeSummary(Array(days.prefix(4)), goals: rules.family(.time), today: friday)),
+                       "\(DashboardFormatters.duration(seconds: 4 * 3_600)) en 7 jours")
+        let none = GoalTimeSummary([GoalTimeDay(analytics([], on: friday - 1, state: .noSource), date: friday - 1, rules: center.time.rules)], goals: [goal], today: friday)
+        XCTAssertNil(none.week); XCTAssertEqual(GoalTimeText.total(none), "Pas de mesure en 7 jours", "never a zero")
+    }
+
     // MARK: The answers
 
     func testTheMostPreciseAnswerWins() {

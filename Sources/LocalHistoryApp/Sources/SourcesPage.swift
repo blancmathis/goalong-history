@@ -31,12 +31,17 @@ struct SourcesPage: View {
     @ObservedObject private var navigationStore: DashboardNavigation
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @ObservedObject private var phones = PhoneLinkRuntime.shared
+    @ObservedObject private var goals: GoalsCenter
+    @ObservedObject private var time: GoalTimeCenter
+    @ObservedObject private var work = GoalongWorkStore.shared
     @StateObject private var sources = SourcesModel()
     @StateObject private var pause: SettingsPause
     @StateObject private var system = GoalongSystemSourcesModel()
     @StateObject private var developer = GoalongDeveloperModel()
     @State private var sheet: SourcesSheet?
     @State private var revision = 0
+    /// The week was read again, or an answer changed: what serves a goal is counted again.
+    @State private var usesRevision = 0
     @State private var resuming = false
     @AppStorage("goalong.sources.gitIdeaDismissed") private var ideaDismissed = false
     @Environment(\.sourceAccessCheck) private var checkAccess
@@ -51,12 +56,21 @@ struct SourcesPage: View {
         _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
         _settingsStore = ObservedObject(wrappedValue: model.settingsStore)
         _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
+        let goals = GoalsCenter.current
+        _goals = ObservedObject(wrappedValue: goals)
+        _time = ObservedObject(wrappedValue: goals.time)
         _pause = StateObject(wrappedValue: SettingsPause(model: model))
         _sheet = State(initialValue: Self.start)
     }
 
     private struct Request: Equatable { let revision: Int; let visible: Bool }
+    private struct UsesRequest: Equatable { let revision: Int; let visible: Bool; let goals: [Goal] }
     private var facts: SourceFacts { sources.facts }
+    /// Nil links: no tag and no bar. A source at a stop says only that.
+    private var served: [SourceKind: SourceServed] {
+        guard links.openGoal != nil else { return [:] }
+        return sources.uses.filter { facts.state($0.key) == .connected }.compactMapValues { SourceServed($0, rules: goals.rules) }
+    }
 
     var body: some View {
         GeometryReader { area in
@@ -72,9 +86,13 @@ struct SourcesPage: View {
         .taskWhenShown(id: Request(revision: revision, visible: runtimeStore.dashboardIsVisible)) {
             guard runtimeStore.dashboardIsVisible else { return }
             await sources.load()
+            usesRevision += 1
             if !ideaDismissed { await sources.lookForProjects(developer) }
             if !Task.isCancelled { GoalongSwitchTiming.end(DashboardSection.sources.rawValue, stage: "data", last: true) }
         }
+        .taskWhenShown(id: UsesRequest(revision: usesRevision, visible: runtimeStore.dashboardIsVisible, goals: goals.book.goals)) { await loadUses() }
+        .onChange(of: work.verdicts) { _ in usesRevision += 1 }
+        .onChange(of: time.rules) { _ in usesRevision += 1 }
         .onChange(of: consents.document) { _ in reread() }
         .onChange(of: phones.revision) { _ in sources.refreshChoices(devices: phones.devices.count) }
         .onReceive(navigationStore.sectionRequests) { section in if section != .sources { sheet = nil } }
@@ -94,6 +112,12 @@ struct SourcesPage: View {
         } message: { Text(pause.error ?? "") }
     }
 
+    /// Never before the first week is read.
+    private func loadUses() async {
+        guard usesRevision > 0, runtimeStore.dashboardIsVisible, links.openGoal != nil else { return }
+        goals.refresh()
+        await sources.loadUses(GoalTimeReader(analytics: model.analyticsReader), goals: goals.rules, time: time.rules, verdicts: work.verdicts)
+    }
     /// The choices and the permissions again, then the week.
     private func reread() {
         pause.reload()
@@ -124,7 +148,8 @@ struct SourcesPage: View {
                     }
                 }
             }
-            block("Connecté") { connected(layout) }
+            let shown = self.served
+            block("Connecté", legend: facts.linked.compactMap { shown[$0] }) { connected(layout, shown) }
             if !facts.ready.isEmpty { block("Prêtes à connecter") { tiles(layout) }.id("ready") }
             SourcesSoon()
         }
@@ -163,19 +188,20 @@ struct SourcesPage: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("sources-idea")
     }
 
-    private func block<Content: View>(_ title: String, note: String? = nil, @ViewBuilder content: () -> Content) -> some View {
+    private func block<Content: View>(_ title: String, note: String? = nil, legend: [SourceServed] = [], @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 Text(title).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if let note { Text(note).homeText(12, HomeTheme.muted) }
+                if !legend.isEmpty { SourceLegend(served: legend) }
             }
             content()
         }
         .padding(.top, 8)
     }
 
-    @ViewBuilder private func connected(_ layout: HomeLayout) -> some View {
+    @ViewBuilder private func connected(_ layout: HomeLayout, _ served: [SourceKind: SourceServed]) -> some View {
         let linked = facts.linked
         if linked.isEmpty {
             Text("Rien pour l’instant. Choisis une source plus bas : tu verras ce qu’elle lit avant d’accepter.").homeText(13, HomeTheme.muted)
@@ -185,7 +211,8 @@ struct SourcesPage: View {
                 ForEach(linked) { kind in
                     if kind != linked.first { HomeLine() }
                     SourceRow(kind: kind, state: facts.state(kind), missing: kind == .calendar ? facts.remindersNotice?.cause : nil, week: sources.week.text(kind, lastHealthDay: sources.lastHealthDate),
-                              tools: sources.week.tools.map(\.provider), isNarrow: layout.isNarrow) { sheet = .source(kind) }
+                              tools: sources.week.tools.map(\.provider), isNarrow: layout.isNarrow, served: served[kind], hasTags: !layout.isNarrow && !served.isEmpty,
+                              openGoal: links.openGoal) { sheet = .source(kind) }
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: HomeTheme.cardRadius, style: .continuous)).homeCard(shadow: true)
@@ -443,8 +470,15 @@ private struct SourceRow: View {
     let week: String?
     let tools: [AgentProvider]
     let isNarrow: Bool
+    /// The goal it serves and the part of its time, when both are known.
+    var served: SourceServed?
+    /// A source of the list has a tag: every row keeps its column. Never in a narrow window, where the bar and VoiceOver say it.
+    var hasTags = false
+    var openGoal: ((UUID) -> Void)?
     let action: () -> Void
 
+    private static let tagWidth: CGFloat = 190
+    private var weekWidth: CGFloat { isNarrow ? 180 : 210 }
     private var stop: SourceStop? { if case .stopped(let stop) = state { return stop }; return nil }
 
     var body: some View {
@@ -458,17 +492,30 @@ private struct SourceRow: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Group {
-                    if stop != nil { Text("À l’arrêt").homeText(13, .medium, HomeTheme.error) } else { Text(week ?? "").homeText(13, .medium, HomeTheme.ink).monospacedDigit() }
+                if hasTags { Color.clear.frame(width: Self.tagWidth, height: 1) }
+                VStack(alignment: .leading, spacing: 6) {
+                    Group {
+                        if stop != nil { Text("À l’arrêt").homeText(13, .medium, HomeTheme.error) } else { Text(week ?? "").homeText(13, .medium, HomeTheme.ink).monospacedDigit() }
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.9)
+                    if let served { SourceBar(served: served).help("\(served.spoken). \(SourceServed.measure(kind)).") }
                 }
-                .lineLimit(1).minimumScaleFactor(0.9).frame(width: isNarrow ? 180 : 210, alignment: .leading)
+                .frame(width: weekWidth, alignment: .leading)
                 HomeIcon(path: HomeIcons.chevron, size: 16, stroke: 1.6).foregroundStyle(HomeTheme.faint)
             }
             .padding(.horizontal, 24).frame(height: 78)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 0))
-        .accessibilityLabel([kind.name, stop.map { "À l’arrêt. \($0.cause)" } ?? week, missing].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([kind.name, stop.map { "À l’arrêt. \($0.cause)" } ?? week, missing, served?.spoken].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("source-row-\(kind.rawValue)")
+        // Over the row, not in it: a button inside a button gets no click.
+        .overlay(alignment: .trailing) {
+            if hasTags, let served, let openGoal {
+                GoalTag(name: served.name, more: served.more, maximumWidth: nil) { openGoal(served.goal) }
+                    .frame(width: Self.tagWidth, alignment: .leading).padding(.trailing, 24 + 16 + 20 + weekWidth + 20)
+                    .accessibilityIdentifier("source-goal-\(kind.rawValue)")
+            }
+        }
     }
 }
 
