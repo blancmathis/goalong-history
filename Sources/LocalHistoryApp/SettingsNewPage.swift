@@ -10,6 +10,8 @@ import SwiftUI
     @Published private(set) var state = GoalongGlobalPause.load()
     /// The recording alone is paused (menu bar).
     @Published var recordingPaused = false
+    /// The end of the pause of the recording alone; the full stop has its own.
+    @Published var recordingPauseEnd: Date?
     @Published var error: String?
     @Published var confirmingRepair = false
     private let model: DashboardViewModel
@@ -18,7 +20,9 @@ import SwiftUI
 
     /// Nil = nothing is paused.
     var title: String? {
-        state.invalid ? "Réglage de pause abîmé" : state.blocksActivity ? "Suspendu" : recordingPaused ? "Enregistrement en pause" : nil
+        let now = GoalongToday.now
+        return state.invalid ? "Réglage de pause abîmé" : state.blocksActivity ? RecordingPauseWindow.title("Suspendu", end: state.endsAt, now: now)
+            : recordingPaused ? RecordingPauseWindow.title("Enregistrement en pause", end: recordingPauseEnd, now: now) : nil
     }
     var detail: String {
         if state.invalid { return "Rien n’est enregistré, par sécurité. Goalong peut réparer le réglage." }
@@ -28,7 +32,9 @@ import SwiftUI
     func reload() { state = .load() }
     func mayPause() -> Bool { JevStopGate.confirm(action: "Tout suspendre") }
     /// After the sheet that says what stops.
-    @discardableResult func pause(recordingWasPaused: Bool) -> Bool { change(true, recordingWasPaused) }
+    @discardableResult func pause(_ length: RecordingPauseLength, recordingWasPaused: Bool) -> Bool {
+        change(true, recordingWasPaused, end: length.end(from: GoalongToday.now))
+    }
     func resume(recordingWasPaused: Bool) {
         if state.invalid { confirmingRepair = true }
         else if state.blocksActivity { change(false, recordingWasPaused) }
@@ -37,9 +43,9 @@ import SwiftUI
     func repair() {
         do { state = try GoalongGlobalPause.repairAndResume() } catch { self.error = GoalongUserFacingError.message(error) }
     }
-    @discardableResult private func change(_ paused: Bool, _ recordingWasPaused: Bool) -> Bool {
+    @discardableResult private func change(_ paused: Bool, _ recordingWasPaused: Bool, end: Date? = nil) -> Bool {
         do {
-            state = try GoalongGlobalPause.setPaused(paused, recordingWasPaused: recordingWasPaused)
+            state = try GoalongGlobalPause.setPaused(paused, recordingWasPaused: recordingWasPaused, endsAt: end)
             return true
         } catch { self.error = GoalongUserFacingError.message(error); return false }
     }
@@ -68,6 +74,10 @@ import SwiftUI
     struct Start { var opened: Set<SettingsFold> = []; var search = "" }
     static var start = Start()
 
+    private func followPause() {
+        pause.recordingPaused = access == .paused
+        pause.recordingPauseEnd = runtimeStore.runtime.manualPause.end
+    }
     private func resume() { pause.resume(recordingWasPaused: runtimeStore.runtime.state == .paused) }
 
     init(model: DashboardViewModel) {
@@ -114,8 +124,9 @@ import SwiftUI
         .background(Button("") { searching = true }.keyboardShortcut("f", modifiers: .command)
             .opacity(0).accessibilityHidden(true).allowsHitTesting(false))
         .accessibilityIdentifier("settings-page")
-        .onAppearWhenShown { pause.reload(); pause.recordingPaused = access == .paused; follow() }
-        .onChange(of: access) { pause.recordingPaused = $0 == .paused }
+        .onAppearWhenShown { pause.reload(); followPause(); follow() }
+        .onChange(of: access) { _ in followPause() }
+        .onChange(of: runtimeStore.runtime.manualPause) { _ in followPause() }
         .onChange(of: navigationStore.settingsPane) { _ in DispatchQueue.main.async { follow() } }
         .onReceive(navigationStore.sectionRequests) { section in
             // A sheet belongs to this page: it goes with it.

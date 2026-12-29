@@ -100,7 +100,7 @@ struct JournalTrendsPage: View {
         .background(HomeTheme.canvas)
         .onAppearWhenShown { now = GoalongToday.now; training.reload(); openGallery() }
         .taskWhenShown(id: Request(revision: revision, isVisible: runtimeStore.dashboardIsVisible)) { await read() }
-        .taskWhenShown(id: recordingIssue == .paused) { await readPause() }
+        .taskWhenShown(id: "\(recordingIssue == .paused)|\(runtimeStore.runtime.manualPause)") { await readPause() }
         .onChange(of: work.verdicts) { _ in revision += 1 }
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
             if navigationStore.selectedSection == .overview || navigationStore.selectedSection == .analytics { refresh(force: true) }
@@ -157,8 +157,9 @@ struct JournalTrendsPage: View {
     private func readPause() async {
         guard recordingIssue == .paused else { pauseText = nil; return }
         let directory = AppPaths.eventsDirectory
-        let since = await Task.detached(priority: .userInitiated) { HomePause.since(in: directory) }.value
-        if !Task.isCancelled { pauseText = HomePause.sentence(since: since, now: GoalongToday.now) }
+        let window = runtimeStore.runtime.manualPause, since: Date?
+        if let start = window.start { since = start } else { since = await Task.detached(priority: .userInitiated) { HomePause.since(in: directory) }.value }
+        if !Task.isCancelled { pauseText = HomePause.sentence(since: since, until: window.end, now: GoalongToday.now) }
     }
 
     private func openGallery() {

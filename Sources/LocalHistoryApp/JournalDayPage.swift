@@ -331,7 +331,7 @@ struct JournalDayPage: View {
         if state != .suspended, state != .firstTime {
             if let failure = runtimeStore.runtime.storageFailure, isToday { storage(failure) }
             else if recordingIssue == .paused, isToday {
-                HomePauseRow(text: ongoing.map { "Rien n’est mesuré depuis \(GoalongUIFormat.time($0.start))." } ?? "Rien ne s’ajoute à ton journal.",
+                HomePauseRow(text: ongoing.map { HomePause.sentence(since: $0.start, until: runtimeStore.runtime.manualPause.end, now: now) } ?? "Rien ne s’ajoute à ton journal.",
                              onResume: model.resumeRecording)
             } else if needsAccess, isToday {
                 JournalNotice(title: "L’enregistrement est coupé", text: "Rien ne s’ajoute à ton journal tant que Goalong ne voit pas ce Mac.",

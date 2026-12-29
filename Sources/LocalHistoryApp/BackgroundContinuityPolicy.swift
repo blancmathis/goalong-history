@@ -5,6 +5,8 @@ import AppleScreenTime
 struct BackgroundContinuityPreferences {
     static let keepRunningKey = "goalong.keepRunningInBackground.v1"
     static let manualPauseKey = "goalong.recordingManuallyPaused.v1"
+    /// Both absent = a pause without an end (every pause made before they existed): it never ends by itself.
+    static let manualPauseStartKey = "goalong.recordingPauseStart.v1", manualPauseEndKey = "goalong.recordingPauseEnd.v1"
     /// Set when Blocage registered the login item itself, or kept it against an opt-out during a lock.
     static let blockingForcedLoginKey = "blockingForcedLoginItem"
     let defaults: UserDefaults
@@ -18,7 +20,22 @@ struct BackgroundContinuityPreferences {
 
     var manuallyPaused: Bool {
         get { defaults.bool(forKey: Self.manualPauseKey) }
-        nonmutating set { defaults.set(newValue, forKey: Self.manualPauseKey) }
+        nonmutating set {
+            defaults.set(newValue, forKey: Self.manualPauseKey)
+            if !newValue { manualPause = RecordingPauseWindow() }
+        }
+    }
+
+    var manualPause: RecordingPauseWindow {
+        get { RecordingPauseWindow(start: date(Self.manualPauseStartKey), end: date(Self.manualPauseEndKey)) }
+        nonmutating set {
+            for (key, value) in [(Self.manualPauseStartKey, newValue.start), (Self.manualPauseEndKey, newValue.end)] {
+                if let value { defaults.set(value.timeIntervalSince1970, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+        }
+    }
+    private func date(_ key: String) -> Date? {
+        (defaults.object(forKey: key) as? Double).map(Date.init(timeIntervalSince1970:))
     }
 
     var blockingForcedLogin: Bool {

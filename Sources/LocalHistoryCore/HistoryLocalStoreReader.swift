@@ -1567,6 +1567,9 @@ public struct HistoryLocalStoreReader {
             issues: &issues
         )
         let memories = loadMemoryFiles(start: start, end: end, issues: &issues)
+        // A text seen again the same day is stored once, at its first capture: an event of the interval may refer to a
+        // text captured before it.
+        let referencedTexts = Set(events.compactMap { $0.semanticContext?.snapshotID })
         let semanticRows =
             loadJSONLines(
                 SemanticContextPayload.self,
@@ -1576,11 +1579,14 @@ public struct HistoryLocalStoreReader {
                     intersecting: start,
                     end: end
                 ),
-                start: start,
+                start: nil,
                 end: end,
                 timestamp: { $0.capturedAt },
                 issues: &issues
-            )
+            ).filter { payload in
+                guard let start, payload.capturedAt < start else { return true }
+                return referencedTexts.contains(payload.id)
+            }
             + loadJSONFiles(
                 SemanticContextPayload.self,
                 from: files(
@@ -1591,7 +1597,7 @@ public struct HistoryLocalStoreReader {
                 ),
                 issues: &issues
             ).filter { payload in
-                if let start, payload.capturedAt < start { return false }
+                if let start, payload.capturedAt < start, !referencedTexts.contains(payload.id) { return false }
                 if let end, payload.capturedAt > end { return false }
                 return true
             }
@@ -2372,9 +2378,8 @@ public struct HistoryLocalStoreReader {
                                 }
                                 do {
                                     let payload = try rowDecoder.decode(SemanticContextPayload.self, from: rawLine)
-                                    guard payload.capturedAt >= start, payload.capturedAt < endExclusive else {
-                                        return
-                                    }
+                                    // Not before `start`: a text stored once a day can be older than its event.
+                                    guard payload.capturedAt < endExclusive else { return }
                                     guard referencedSemanticIDs.contains(payload.id) else { return }
                                     if let existing = semanticSnapshots[payload.id] {
                                         guard existing != payload else { return }
@@ -2512,7 +2517,7 @@ public struct HistoryLocalStoreReader {
                     peakStreamBufferBytes = max(peakStreamBufferBytes, raw.count)
                     let payload = try rowDecoder.decode(SemanticContextPayload.self, from: raw)
                     semanticRowsVisited += 1
-                    guard payload.capturedAt >= start, payload.capturedAt < endExclusive else { continue }
+                    guard payload.capturedAt < endExclusive else { continue }
                     guard referencedSemanticIDs.contains(payload.id) else { continue }
                     if let existing = semanticSnapshots[payload.id] {
                         guard existing != payload else { continue }

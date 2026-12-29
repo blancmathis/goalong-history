@@ -75,7 +75,7 @@ struct HomePage: View {
                 await home.analytics.preloadOtherPeriods(day: request.day, count: request.count, verdicts: work.verdicts)
             }
         }
-        .taskWhenShown(id: "\(day)|\(isPausedByHand)") { await home.readPause(isPausedByHand) }
+        .taskWhenShown(id: "\(day)|\(isPausedByHand)|\(runtimeStore.runtime.manualPause)") { await home.readPause(isPausedByHand, window: runtimeStore.runtime.manualPause) }
         .taskWhenShown(id: "\(day)|\(home.today?.sessionRuns == true)|\(runtimeStore.dashboardIsVisible)|\(checkin.book.records.count)") { await home.readTomorrow() }
         .taskWhenShown(id: "\(day)|\(period.rawValue)|\(home.summary?.toClassify != nil)|\(work.revision)") {
             if home.summary?.toClassify != nil { workStates.load(day: day.start(), period: period.rawValue) }

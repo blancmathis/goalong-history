@@ -163,6 +163,7 @@ package struct ComputerHistorySourceSearchAccumulator {
     private let preparedQuery: SearchText.PreparedQuery
     private let start: Date
     private let endExclusive: Date
+    private let firstTextDate: Date
     private let maximumHits: Int
     private var semanticCandidates: [SemanticCandidate] = []
     private var rankedHits: [ComputerHistorySearchHit] = []
@@ -182,11 +183,13 @@ package struct ComputerHistorySourceSearchAccumulator {
         preparedQuery = SearchText.PreparedQuery(query)
         self.start = start
         self.endExclusive = max(start, endExclusive)
+        firstTextDate = Calendar.current.startOfDay(for: start)
         self.maximumHits = min(max(1, maximumHits), 100)
     }
 
     package mutating func consume(_ payload: SemanticContextPayload) {
-        guard payload.capturedAt >= start, payload.capturedAt < endExclusive else {
+        // A text seen again the same day is stored once, at its first capture, which can be before the interval.
+        guard payload.capturedAt >= firstTextDate, payload.capturedAt < endExclusive else {
             return
         }
         semanticSnapshotCount += 1

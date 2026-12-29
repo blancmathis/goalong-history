@@ -763,6 +763,8 @@ import AppleScreenTime
             refreshRuntime()
         }
 
+        func recordingPauseDidChange() { refreshRuntime() }
+
         func requestPermissions() {
             onRequestPermissions()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
@@ -1196,7 +1198,8 @@ import AppleScreenTime
                     : nil,
                 captureHealth: health,
                 storageInterruptedSince: health.state == .storageUnavailable ? healthSnapshot.storageInterruptedSince : nil,
-                storageLoss: health.state == .storageUnavailable ? healthSnapshot.storageLoss : nil
+                storageLoss: health.state == .storageUnavailable ? healthSnapshot.storageLoss : nil,
+                manualPause: state.manualPause
             )
             runtimeStore.setRuntime(next)
         }

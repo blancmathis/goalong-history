@@ -91,7 +91,7 @@ struct GoalongGlobalPauseBanner: View {
                 HStack(spacing: 14) {
                     Image(systemName: "pause.circle.fill").foregroundStyle(LHTheme.secondaryText)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Tout l’enregistrement suspendu").font(.system(size: 13, weight: .semibold))
+                        Text(pause.invalid ? "Tout l’enregistrement suspendu" : RecordingPauseWindow.title("Tout l’enregistrement suspendu", end: pause.endsAt, now: GoalongToday.now)).font(.system(size: 13, weight: .semibold))
                         Text(pause.invalid ? GoalongGlobalPauseText.damagedNotice : tu("Tout l’enregistrement est arrêté : rien n’est enregistré et Jev ne repère rien. Reprenez l’enregistrement pour enregistrer à nouveau."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
