@@ -442,10 +442,7 @@ struct BlockingRangeDraft: Identifiable {
         let failure: String?
         if let existing = draft.existing, var next = list,
            let index = next.program.ranges.firstIndex(where: { $0.id == existing }) {
-            var edited = range(id: existing)
-            edited.pause = next.program.ranges[index].pause; edited.warnMinutes = next.program.ranges[index].warnMinutes
-            edited.passes = next.program.ranges[index].passes
-            next.program.ranges[index] = edited
+            next.program.ranges[index] = Self.changed(next.program.ranges[index], to: range(id: existing))
             failure = controller.save(next)
         } else {
             // Each list gets its own range id; all lists are checked before the first write.
@@ -459,6 +456,13 @@ struct BlockingRangeDraft: Identifiable {
             })
         }
         if failure == nil { onClose() }
+    }
+
+    /// The range with its new days, hours and stop. What this popover does not show stays: pauses, banner, passes.
+    static func changed(_ old: BlockProgramRange, to new: BlockProgramRange) -> BlockProgramRange {
+        var value = new
+        value.id = old.id; value.pause = old.pause; value.warnMinutes = old.warnMinutes; value.passes = old.passes
+        return value
     }
 
     private func remove() {

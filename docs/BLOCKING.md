@@ -273,14 +273,24 @@ blocks nothing; the others stay read. `BlockingUntil.swift` is the pure calculat
   or `heldPrograms` (validation refuses it). A window that is not « Libre » keeps its day and its end across a zone change (`untilHeld`).
 - Not done: closed, whatever is left of the quota, the grace or the earned minutes; the quota is not spent. Every reader goes through
   `BlockingRules.quotaAllows(…blocks:)`. Done: this rule opens until the end of the period; the others stay.
-- Not found, unreadable, « Nouvelle interface » off: closes nothing. Not read yet at launch: closed ten seconds at most.
+- Not found or unreadable: closes nothing. Not read yet at launch: closed ten seconds at most.
+- « Nouvelle interface » cannot be switched off while a rule that is not « Libre » closes its lists: its three switches ask
+  `GoalongNewInterface.offRefusal` first, and say which rule and until when at the latest. A preference changed by another way opens
+  nothing: such a rule goes on, in its next windows too, and what is done is still read (`untilFactsWhenOff`). « Libre »: off closes nothing.
+- Outside its window too, a protected rule keeps the module « Blocage » on (`moduleOffRuleStop`: its stop is asked, « Verrouillé »
+  refuses) and keeps the named password it uses: neither deleted nor changed.
+- The Mac clock set forward or back does not move a window: time is the trusted one (`BlockingClock`). After a restart with the clock
+  set back, a window in progress under « Verrouillé » or « Mot de passe » keeps the time it had left; it can last longer, up to the
+  limit hour read on the clock. A clock set forward across a restart is not seen (the known limit of the trusted clock).
 - Created or changed during its window: acts at the next one (`since`).
 - Passes (`BlockPasses`, also on the ranges of a rule with fixed hours, same id = one counter in `passUses`): one write lowers the
-  counter and sets `programSkips` until 4:00, or the end of the range. The period keeps its absolute end: no zone and no date gives one
+  counter and sets `programSkips` until 4:00, or the end of the range. Passes that add up (`keep` above `count`) count from the write
+  of the setting, not from the first use (`startPassCounters`). The period keeps its absolute end: no zone and no date gives one
   back. Refused, with nothing taken, when none is left, under « Verrouillé », or when another block would keep the app closed.
 - While it closes, a rule and its passes are read-only at every level. Otherwise anything easier asks the stop of the rule, at any time.
   Protected rules and counters are in the protected copy (`ProtectedFloor`). `block-list put` and `apply` never erase a rule nor its
-  passes: a range given without `passes` keeps its own. `blocking evaluate`: `quota.allows` is false while such a rule closes the list.
+  passes: a range given without `passes` keeps its own, and so does a range changed in the week editor
+  (`BlockingRangePopover.changed`). `blocking evaluate`: `quota.allows` is false while such a rule closes the list.
 - What is done comes from `Habits/` through `UntilLinks`, wired in `BlockingRuntime.apply`; any tick, run, new name or deletion makes the
   engine read again at once. A habit counts by its ticked civil days; « C'est fait » ticks the day of the window (at 1:00, the day before)
   and notes it in `HabitBook.declared`. Only a simple habit can be waited for. A routine counts when it reached its last step with one done

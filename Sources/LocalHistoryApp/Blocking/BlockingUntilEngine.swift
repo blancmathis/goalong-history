@@ -67,12 +67,16 @@ extension BlockingController {
     var unreadableUntilRules: Int { (snapshot.untilRules ?? []).filter { $0.rule == nil }.count }
     func untilRule(_ id: UUID) -> BlockUntilRule? { untilRules.first { $0.id == id } }
 
-    private func fact(_ thing: BlockUntilThing) -> BlockUntilFact {
+    /// `rule`: the rule that waits for it. Under any level but « Libre », switching « Nouvelle interface » off frees nothing:
+    /// what is done is still read. Without a rule (a new setting), « off » stays off.
+    private func fact(_ thing: BlockUntilThing, of rule: BlockUntilRule? = nil) -> BlockUntilFact {
         if case .other = thing.kind { return .missing }
-        return untilFacts?(thing) ?? .pending
+        let value = untilFacts?(thing) ?? .pending
+        guard value == .off, let rule, effectiveLock(rule.lock, key: rule.passwordProfileID) != .free else { return value }
+        return untilFactsWhenOff?(thing) ?? value
     }
     private func reading(_ rule: BlockUntilRule, on day: String, at date: Date) -> BlockUntilReading {
-        rule.reading(on: day, calendar: civilCalendar, waits: date < startedAt.addingTimeInterval(Self.untilLaunchWait), facts: { self.fact($0) })
+        rule.reading(on: day, calendar: civilCalendar, waits: date < startedAt.addingTimeInterval(Self.untilLaunchWait), facts: { self.fact($0, of: rule) })
     }
     private func isSkipped(_ rule: BlockUntilRule, at date: Date) -> Bool { snapshot.programSkips?[rule.id].map { $0 > date } == true }
     /// Without the deleted lists, which block nothing.
@@ -239,6 +243,20 @@ extension BlockingController {
         return "« \(listNames(block.listIDs)) » attend que ce soit fait. Modifiable quand la règle ne bloque pas."
     }
 
+    /// Why « Nouvelle interface » cannot be switched off now: the habits and the routines live there, and a rule that is not
+    /// « Libre » closes its lists until one of them is done. Nil: it can. Read again at the click.
+    func untilInterfaceRefusal() -> String? {
+        refresh(enforceLast: false)
+        let held = activeBlocks.filter { block in
+            guard block.lock != .free, block.end > now, case .until = block.origin else { return false }
+            return true
+        }
+        guard let last = held.max(by: { $0.end < $1.end }), let rule = untilRule(last.id) else { return nil }
+        let end = BlockingFormat.deadline(wallFrame(last.end), now: wallFrame(now)), limit = end.contains(" à ") ? end : "à \(end)"
+        return "Une règle bloque « \(listNames(last.listIDs)) » \(untilCondition(rule)). "
+            + "Tu pourras éteindre la nouvelle interface quand la règle ne bloquera plus, au plus tard \(limit)."
+    }
+
     /// The rules that wait for a habit or a routine, for its sheet (« Ouvre Jeux → »).
     func untilLinks(_ kind: BlockUntilThing.Kind, id: String) -> [UntilLinks.Rule] {
         untilRules.filter { rule in rule.things.contains { $0.kind == kind && $0.id == id } }.compactMap { rule in
@@ -251,15 +269,15 @@ extension BlockingController {
 
     /// « C’est fait », or its undo: marks the day of the window (at 1 h, the day before). Nil: written.
     @discardableResult func declareUntil(_ ruleID: UUID, done: Bool = true) -> String? {
-        guard let rule = untilRule(ruleID), let thing = rule.things.first(where: { canDeclare($0) }) else { return "Goalong voit cette chose tout seul." }
+        guard let rule = untilRule(ruleID), let thing = rule.things.first(where: { canDeclare($0, of: rule) }) else { return "Goalong voit cette chose tout seul." }
         // Before the hour of the rule too: the day in progress.
         let day = untilWindow(rule, at: now)?.day ?? BlockUntilDay.key(BlockUntilDay.civil(at: now, calendar: civilCalendar), calendar: civilCalendar)
         guard markUntil?(thing, day, done) == true else { return "Ce n’est pas enregistré. Réessaie." }
         untilFactsChanged()
         return nil
     }
-    private func canDeclare(_ thing: BlockUntilThing) -> Bool {
-        guard thing.kind == .habit, case .known(let progress) = fact(thing) else { return false }
+    private func canDeclare(_ thing: BlockUntilThing, of rule: BlockUntilRule) -> Bool {
+        guard thing.kind == .habit, case .known(let progress) = fact(thing, of: rule) else { return false }
         return progress.source == .declared
     }
 
@@ -372,14 +390,14 @@ extension BlockingController {
         let over = activeBlocks.filter { closes($0, list: list, usage: usage) }
         guard over.allSatisfy({ if case .until = $0.origin { return true }; return false }), let block = over.max(by: { $0.end < $1.end }),
               let rule = untilRule(block.id), let window = untilWindow(rule, at: now) else { return nil }
-        guard let thing = rule.things.first(where: { !isDone($0, on: window.day) }), case .known(let progress) = fact(thing) else { return nil }
+        guard let thing = rule.things.first(where: { !isDone($0, of: rule, on: window.day) }), case .known(let progress) = fact(thing, of: rule) else { return nil }
         let step = progress.place.flatMap { $0.day == window.day ? $0.step : nil }
         return BlockUntilOffer(ruleID: rule.id, line: untilFirstLine(progress.title, kind: thing.kind), progress: progressText(thing, progress, day: window.day),
-                               canDeclare: canDeclare(thing), isMarked: progress.doneDays.contains(window.day), routineID: thing.kind == .routine ? UUID(uuidString: thing.id) : nil, hasBegun: step != nil,
+                               canDeclare: canDeclare(thing, of: rule), isMarked: progress.doneDays.contains(window.day), routineID: thing.kind == .routine ? UUID(uuidString: thing.id) : nil, hasBegun: step != nil,
                                limit: rule.limitMinute == nil ? nil : wallFrame(block.end), pass: passOffer(blockID: rule.id, target: target))
     }
-    private func isDone(_ thing: BlockUntilThing, on day: String) -> Bool {
-        guard case .known(let progress) = fact(thing), let civil = BlockUntilDay.civil(day, calendar: civilCalendar) else { return false }
+    private func isDone(_ thing: BlockUntilThing, of rule: BlockUntilRule, on day: String) -> Bool {
+        guard case .known(let progress) = fact(thing, of: rule), let civil = BlockUntilDay.civil(day, calendar: civilCalendar) else { return false }
         return thing.done(progress, on: civil, calendar: civilCalendar) >= thing.amount
     }
     private func untilFirstLine(_ title: String, kind: BlockUntilThing.Kind) -> String {
@@ -412,24 +430,33 @@ extension BlockingController {
                 }
             }
             var progress: String?
-            if let thing = rule.things.first, case .known(let value) = fact(thing) { progress = progressText(thing, value, day: day) }
-            return UntilState(rule: rule, titles: rule.things.map(untilTitle), moment: moment, progress: progress, passesLeft: rule.livePasses.map { passUse($0).left })
+            if let thing = rule.things.first, case .known(let value) = fact(thing, of: rule) { progress = progressText(thing, value, day: day) }
+            return UntilState(rule: rule, titles: rule.things.map { untilTitle($0, of: rule) }, moment: moment, progress: progress, passesLeft: rule.livePasses.map { passUse($0).left })
         }
     }
 
-    private func untilTitle(_ thing: BlockUntilThing) -> String { if case .known(let progress) = fact(thing) { return progress.title }; return "Introuvable" }
-    func untilTitle(_ id: UUID) -> String { untilRule(id)?.things.first.map(untilTitle) ?? "Règle" }
+    private func untilTitle(_ thing: BlockUntilThing, of rule: BlockUntilRule) -> String {
+        if case .known(let progress) = fact(thing, of: rule) { return progress.title }
+        return "Introuvable"
+    }
+    func untilTitle(_ id: UUID) -> String {
+        guard let rule = untilRule(id), let thing = rule.things.first else { return "Règle" }
+        return untilTitle(thing, of: rule)
+    }
     private func listNames(_ ids: [UUID]) -> String {
         let names = ids.compactMap { list($0)?.name }
         return names.count < 2 ? names.first ?? "Liste" : names.dropLast().joined(separator: ", ") + " et " + names[names.count - 1]
     }
 
+    /// « tant que « Courir » n’est pas fait ».
+    private func untilCondition(_ rule: BlockUntilRule) -> String {
+        let what = rule.things.map { "« \(untilTitle($0, of: rule)) »" }.joined(separator: rule.need == .all ? " et " : " ou ")
+        return "tant que \(what) \(rule.things.first?.kind == .routine ? "n’est pas finie" : "n’est pas fait")"
+    }
     /// « Bloquer Jeux tant que « Courir » n’est pas fait · 1 passage ».
     func untilSentence(_ rule: BlockUntilRule) -> String {
-        let what = rule.things.map { "« \(untilTitle($0)) »" }.joined(separator: rule.need == .all ? " et " : " ou ")
-        let undone = rule.things.first?.kind == .routine ? "n’est pas finie" : "n’est pas fait"
         let left = rule.livePasses.map { " · " + FrenchCount.count(passUse($0).left, "passage", "passages") } ?? ""
-        return "Bloquer \(listNames(rule.listIDs)) tant que \(what) \(undone)\(left)"
+        return "Bloquer \(listNames(rule.listIDs)) \(untilCondition(rule))\(left)"
     }
 
     /// When a draft would first act, once saved (wall time). Nil: not in the next eight days.

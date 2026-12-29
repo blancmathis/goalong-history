@@ -25,6 +25,7 @@ import XCTest
     }
     override func tearDown() {
         UntilLinks.onChange = nil; UntilLinks.holdRefusal = nil; UntilLinks.rules = nil; UntilLinks.openRule = nil
+        UntilLinks.interfaceRefusal = nil
         RoutinesCenter.onBlockChange = nil
         GoalongNewInterface.currentOverride = nil; HabitsCenter.gallery = nil; RoutinesCenter.gallery = nil
         _ = chflags(store.directory.path, 0)
@@ -74,9 +75,11 @@ import XCTest
         value.routineRules = { RoutinesCenter.blockRules }
         RoutinesCenter.onBlockChange = { [weak value] in value?.routinesChanged() }
         value.untilFacts = { UntilLinks.fact($0) }
+        value.untilFactsWhenOff = { UntilLinks.known($0) }
         value.markUntil = { UntilLinks.mark($0, on: $1, done: $2) }
         UntilLinks.onChange = { [weak value] in value?.untilFactsChanged() }
         UntilLinks.holdRefusal = { [weak value] in value?.untilHoldRefusal($0, id: $1) }
+        UntilLinks.interfaceRefusal = { [weak value] in value?.untilInterfaceRefusal() }
         UntilLinks.rules = { [weak value] kind, id in value?.untilLinks(kind, id: id) ?? [] }
         value.refresh()
         addTeardownBlock { @MainActor in value.shutdown() }
@@ -186,7 +189,88 @@ import XCTest
         routines.finish(self.run(grown, done: 3, seen: 3), of: grown.id); XCTAssertTrue(routines.remove(grown.steps[0].id, from: grown.id))
     }
 
+    // MARK: « Nouvelle interface »
+
+    func testTheInterfaceStaysOnWhileALockedRuleCloses() {
+        let run = habit()
+        var mine = rule(.habit, run.id, lock: .locked); mine.limitMinute = 18 * 60
+        let value = controller([mine])
+        XCTAssertTrue(closes(value))
+        XCTAssertEqual(GoalongNewInterface.offRefusal, "Une règle bloque « Réseaux » tant que « Courir » n’est pas fait. "
+            + "Tu pourras éteindre la nouvelle interface quand la règle ne bloquera plus, au plus tard à 18:00.")
+        habits.toggle(run.id); XCTAssertNil(GoalongNewInterface.offRefusal)
+        habits.toggle(run.id); XCTAssertNotNil(GoalongNewInterface.offRefusal)
+        // Read at the click, not at the last tick.
+        now = at(18); XCTAssertNil(GoalongNewInterface.offRefusal)
+        now = at(4, day: 1); XCTAssertNotNil(GoalongNewInterface.offRefusal)
+    }
+    func testOnlyAFreeRuleLetsTheInterfaceGoOff() {
+        let run = habit(), morning = routine()
+        let free = controller([rule(.habit, run.id)])
+        XCTAssertTrue(closes(free)); XCTAssertNil(GoalongNewInterface.offRefusal)
+        let typing = controller([rule(.habit, run.id), rule(.routine, morning.id, lock: .typing, list: games)])
+        XCTAssertTrue(closes(typing, games))
+        XCTAssertEqual(GoalongNewInterface.offRefusal, "Une règle bloque « Jeux » tant que « Routine du matin » n’est pas finie. "
+            + "Tu pourras éteindre la nouvelle interface quand la règle ne bloquera plus, au plus tard demain à 04:00.")
+        // A password that cannot be asked holds as « Verrouillé ».
+        let unreadable = controller([rule(.habit, run.id, lock: .password)])
+        XCTAssertEqual(unreadable.activeBlocks.map(\.lock), [.locked]); XCTAssertNotNil(GoalongNewInterface.offRefusal)
+    }
+    /// The preference written by another way (`defaults write`): nothing opens, at once or after a relaunch.
+    func testAForcedPreferenceOpensNoProtectedRule() {
+        let run = habit()
+        var mine = rule(.habit, run.id, lock: .locked); mine.limitMinute = 18 * 60
+        let rules = [mine, rule(.habit, run.id, list: games)], first = controller(rules)
+        XCTAssertTrue(closes(first)); XCTAssertTrue(closes(first, games))
+        GoalongNewInterface.currentOverride = false
+        first.refresh()
+        XCTAssertTrue(closes(first)); XCTAssertFalse(closes(first, games), "« Libre »: off closes nothing")
+        XCTAssertEqual(first.untilStates.map(\.moment), [.running(end: at(18)), .broken(.off)])
+        XCTAssertNotNil(GoalongNewInterface.offRefusal)
+
+        now += 60
+        let second = controller(rules)
+        XCTAssertTrue(closes(second)); XCTAssertFalse(closes(second, games))
+        habits.toggle(run.id); XCTAssertFalse(closes(second), "done is still read")
+        now = at(4, day: 1); second.refresh(); XCTAssertTrue(closes(second), "the next window too")
+        now = at(18, day: 1); second.refresh(); XCTAssertFalse(closes(second))
+        // No new rule is written while it is off.
+        XCTAssertNotNil(second.saveUntilRule(rule(.habit, run.id, lock: .typing)))
+    }
+    /// Whoever writes the preference asks first.
+    func testEverySwitchOfTheInterfaceAsksFirst() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/LocalHistoryApp")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+        var switches: Set<String> = []
+        for case let file as URL in files where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            guard text.contains("GoalongNewInterface.follow(") else { continue }
+            switches.insert(file.lastPathComponent)
+            XCTAssertTrue(text.contains("GoalongNewInterface.offRefusal"), file.lastPathComponent)
+        }
+        XCTAssertTrue(switches.isSuperset(of: ["SettingsNewRows.swift", "GoalongNewInterface.swift", "HomeSidebar.swift"]))
+    }
+
     // MARK: The file
+
+    /// Passes that add up count from the write, not from the first use: on the disk at once, and read after a relaunch.
+    func testKeptPassesCountFromTheWrite() throws {
+        var mine = rule(.habit, habit().id), list = games
+        mine.passes = BlockPasses(id: mine.id, count: 1, keep: 2)
+        let pool = BlockPasses(id: UUID(), count: 1, keep: 2)
+        list.program.ranges = [BlockProgramRange(weekdays: [2], startMinute: 540, endMinute: 720, lock: .free, passes: pool)]
+        try store.save(BlockingDocument(lists: [social, games]), now: now)
+        let first = controller([], document: try store.load(), store: store)
+        XCTAssertNil(first.saveUntilRule(mine)); XCTAssertNil(first.save(list))
+        first.shutdown()
+        let written = try store.load()
+        for id in [mine.id, pool.id] { XCTAssertEqual(written.passUses?[id]?.left, 1); XCTAssertEqual(written.passUses?[id]?.periodEnd, at(4, day: 3)) }
+
+        now = at(12, day: 7)
+        let second = controller([], document: written, store: store)
+        XCTAssertEqual(second.untilStates.first?.passesLeft, 2); XCTAssertEqual(second.passUse(pool).left, 2)
+    }
 
     func testAFailedWriteTakesNoPassAndARelaunchKeepsTheCounter() throws {
         let run = habit()
