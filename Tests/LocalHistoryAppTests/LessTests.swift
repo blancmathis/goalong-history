@@ -224,7 +224,7 @@ import XCTest
             guard case .limits(let id, let limits) = LessBlocage.way(video, minutes: asked, lists: [other, list]) else { return XCTFail("the list is there") }
             XCTAssertEqual(id, list.id); XCTAssertEqual(limits.quota, expected)
         }
-        XCTAssertTrue(LessBlocage.hasMaximum(video, lists: [list])); XCTAssertFalse(LessBlocage.hasMaximum(video, lists: [other])); XCTAssertFalse(LessBlocage.hasMaximum(editor, lists: [list]))
+        XCTAssertEqual(LessBlocage.maximum(video, lists: [other, list]), 20); XCTAssertNil(LessBlocage.maximum(video, lists: [other])); XCTAssertNil(LessBlocage.maximum(editor, lists: [list]))
         list.action = .slowDown
         XCTAssertEqual(LessBlocage.way(video, minutes: 30, lists: [list]), .page)
     }

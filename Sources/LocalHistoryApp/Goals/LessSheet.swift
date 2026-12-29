@@ -36,8 +36,8 @@ struct LessDraft: Identifiable {
         limits.quota = min(limits.quota ?? minutes, minutes)
         return limits
     }
-    /// Blocage has a time a day for exactly this app or this site.
-    static func hasMaximum(_ thing: LessThing, lists: [BlockList]) -> Bool { same(thing, lists).contains { $0.quotaMinutesPerDay != nil } }
+    /// The time a day that Blocage has for exactly this app or this site.
+    static func maximum(_ thing: LessThing, lists: [BlockList]) -> Int? { same(thing, lists).compactMap(\.quotaMinutesPerDay).min() }
 }
 
 /// « Moins de… »: the app or the site, the time a day, and what happens then.
@@ -59,6 +59,8 @@ struct LessSheet: View {
     @State private var apps: [BlockAppRule] = []
     @State private var problem: String?
     @State private var stage = Stage.form
+    /// The time a day in Blocage before its window opened.
+    @State private var before: Int?
     static let width: CGFloat = 480
     static let lengths = [15, 30, 60, 120]
 
@@ -241,6 +243,7 @@ struct LessSheet: View {
             return
         }
         guard let blocking else { return }
+        before = LessBlocage.maximum(thing, lists: blocking.lists)
         switch LessBlocage.way(thing, minutes: minutes, lists: blocking.lists) {
         case .list(let value): stage = .list(value)
         case .limits(let id, let value): stage = .limits(id, value)
@@ -248,9 +251,9 @@ struct LessSheet: View {
         }
     }
 
-    /// The window of Blocage is closed. With a time a day there, the message has nothing left to say.
+    /// The window of Blocage is closed. With a new time a day there, the message has nothing left to say. Cancelled: it stays.
     private func settle(_ blocking: BlockingController) {
-        if let thing, LessBlocage.hasMaximum(thing, lists: blocking.lists), let known = less.book.limit(of: thing),
+        if let thing, let minutes = LessBlocage.maximum(thing, lists: blocking.lists), minutes != before, let known = less.book.limit(of: thing),
            let undo = less.remove(known.id, text: "« \(thing.name) » est réglé dans Blocage. Le message s’arrête.") { onUndo(undo) }
         onClose()
     }
