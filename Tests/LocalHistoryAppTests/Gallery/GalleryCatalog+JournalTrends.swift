@@ -186,8 +186,10 @@ extension GalleryCatalog {
             book.keep(.init(kind: .evening, day: HabitDay(GalleryClock.today, calendar: GalleryClock.calendar) - ago, minute: 1_320,
                             answers: ["energy": .scale(2 + wave % 4), "day": .scale(3 + wave % 3), "moved": .text(moved[ago % moved.count])]))
         }
-        // Its real folder: the store refuses the link that `/tmp` is.
-        let folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("gallery-trends-checkin-\(UUID().uuidString)", isDirectory: true)
+        // Its real folder: the store refuses the link that `/tmp` is, and `resolvingSymlinksInPath` gives `/tmp` back.
+        let base = FileManager.default.temporaryDirectory.path
+        let real = realpath(base, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) }
+        let folder = URL(fileURLWithPath: real ?? base, isDirectory: true).appendingPathComponent("gallery-trends-checkin-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let store = PageFileStore<CheckinBook>(directory: folder, name: "checkin")
         try store.save(book)

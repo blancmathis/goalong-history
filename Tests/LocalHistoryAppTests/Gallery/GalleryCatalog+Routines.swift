@@ -57,7 +57,7 @@ extension GalleryCatalog {
             func show() -> AnyView {
                 var routine = RoutinesCenter.current.routines.first { $0.name == template.name }!
                 let player = RoutinePlayer.current
-                routine.steps[index].help = help
+                if routine.steps.indices.contains(index) { routine.steps[index].help = help }
                 let today = RoutinesCenter.current.rules.today
                 let results = routine.steps.prefix(index).map { RoutineRun.Step(id: $0.id, name: $0.name, by: $0.kind == .own ? .you : .goalong) }
                 let ending = ends ? RoutinePlayer.Ending(routine: routine, run: .init(day: today, minute: 1_320, seconds: 960, steps: results, total: routine.steps.count), isTomorrowReady: true) : nil

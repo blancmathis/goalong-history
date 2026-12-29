@@ -67,7 +67,7 @@ struct HomePage: View {
             HomeFocusSheet(reason: reason, slots: HomeFocusSheet.slots(home.today), ready: home.ready,
                            onSlot: { focusing = nil; home.perform(.focus($0)) }, onReady: { focusing = nil; home.launch($0) },
                            onNew: { focusing = nil; model.selectSection(.concentration) }, onClose: { focusing = nil })
-                .goalongControls().task { await home.readReady() }
+                .goalongControls().taskWhenShown { await home.readReady() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
         .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh() }
