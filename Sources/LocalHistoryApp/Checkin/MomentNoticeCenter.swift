@@ -185,7 +185,7 @@ enum MomentNoticeAnswer { case start, later, gone }
             case .set(let id)?:
                 let sets = QuestionSetCenter.current
                 if let set = sets.set(id) { self?.began(.set(id), day: sets.day(set), session: sets.about(set)) }
-            case .routine?, .week?, nil: self?.look()
+            case .routine?, nil: self?.look()
             }
         }.store(in: &links)
         let timer = Timer(timeInterval: 20, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.look() } }
