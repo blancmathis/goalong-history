@@ -152,16 +152,42 @@ enum BlockingRules {
     }
 
     static func matches(_ rule: BlockSiteRule, url: String) -> Bool {
-        guard let normalized = normalize(url), let pattern = normalize(rule.pattern) else { return false }
-        let candidate = normalized.split(separator: "/", maxSplits: 1).map(String.init)
-        let expected = pattern.split(separator: "/", maxSplits: 1).map(String.init)
-        // Only domain rules include subdomains. Loopback authorities contain a port and match
-        // exactly, so allowing one local service never allows a different host or port.
-        let exactAuthority = candidate[0].contains(":") || expected[0].contains(":")
-        guard candidate[0] == expected[0] || (!exactAuthority && candidate[0].hasSuffix("." + expected[0])) else { return false }
-        guard expected.count == 2 else { return true }
-        guard candidate.count == 2 else { return false }
-        return candidate[1] == expected[1] || candidate[1].hasPrefix(expected[1] + "/")
+        guard let address = SiteAddress(url) else { return false }
+        return matches(rule, address: address)
+    }
+    static func matches(_ rule: BlockSiteRule, address: SiteAddress) -> Bool {
+        SiteAddress.of(pattern: rule.pattern)?.covers(address) ?? false
+    }
+
+    /// A normalized address cut into authority and path: what `matches` compares.
+    struct SiteAddress {
+        let authority: String
+        let path: String?
+        /// Loopback authorities contain a port.
+        let exact: Bool
+
+        init?(_ raw: String) {
+            guard let normalized = BlockingRules.normalize(raw) else { return nil }
+            let parts = normalized.split(separator: "/", maxSplits: 1).map(String.init)
+            authority = parts[0]
+            path = parts.count == 2 ? parts[1] : nil
+            exact = parts[0].contains(":")
+        }
+
+        /// The patterns of the rules, parsed once each (T-portage V1): the engine and the pages read them all the time.
+        /// Only patterns: a visited address is never kept here.
+        static let patterns = BoundedMemo<String, SiteAddress?>(limit: 4_096)
+        static func of(pattern: String) -> SiteAddress? { patterns.value(for: pattern) { SiteAddress(pattern) } }
+
+        /// Whether a rule for this address holds for `other`.
+        func covers(_ other: SiteAddress) -> Bool {
+            // Only domain rules include subdomains. Loopback authorities contain a port and match
+            // exactly, so allowing one local service never allows a different host or port.
+            guard other.authority == authority || (!exact && !other.exact && other.authority.hasSuffix("." + authority)) else { return false }
+            guard let path else { return true }
+            guard let candidate = other.path else { return false }
+            return candidate == path || candidate.hasPrefix(path + "/")
+        }
     }
 
     static func normalizeKeyword(_ input: String) -> String? {
@@ -322,8 +348,9 @@ enum BlockingRules {
             if target.isInternalPage { return .init(blocked: false, reason: .internalPage) }
             let rawURL = target.url
             let url = rawURL.flatMap(normalize)
-            if list.mode == .block, let url,
-               let rule = list.exceptions?.first(where: { matches($0, url: url) }) {
+            let address = url.flatMap(SiteAddress.init) // read once for all the rules of the list
+            if list.mode == .block, let address,
+               let rule = list.exceptions?.first(where: { matches($0, address: address) }) {
                 return .init(blocked: false, reason: .exception(rule.pattern))
             }
             for keyword in list.keywords ?? [] {
@@ -334,7 +361,7 @@ enum BlockingRules {
             }
             guard rawURL != nil else { return .init(blocked: false, reason: .unreadableURL) }
             // Unsupported addresses match no rule: allowOnly still blocks them.
-            if let url, let rule = list.sites.first(where: { matches($0, url: url) }) {
+            if let address, let rule = list.sites.first(where: { matches($0, address: address) }) {
                 return .init(blocked: list.mode == .block, reason: .siteRule(rule.pattern))
             }
             return .init(blocked: list.mode == .allowOnly, reason: list.mode == .allowOnly ? .unlistedSite : .noMatch)

@@ -77,6 +77,7 @@ enum SupportSourceAllowlist {
         "BlockingTimerHUD.swift",
         "BlockingWeek.swift",
         "BoundedDiagnosticsLog.swift",
+        "BoundedMemo.swift",
         "BraiseController.swift",
         "BraiseGammaController.swift",
         "BraisePage.swift",

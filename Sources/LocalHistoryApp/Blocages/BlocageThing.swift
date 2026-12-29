@@ -39,23 +39,82 @@ enum BlocageThings {
         var exceptions: Set<String>
 
         init?(_ list: BlockList) {
-            mode = list.mode
-            sites = Self.reduced(list.sites)
-            apps = Set(list.apps.map { "\($0.bundleIdentifier)|\($0.windowTitle?.key ?? "")" })
-            keywords = Set((list.keywords ?? []).map(BlockingRules.foldKeyword))
-            exceptions = Set((list.exceptions ?? []).map(\.pattern))
+            let content = Content(mode: list.mode, sites: list.sites, apps: list.apps, keywords: list.keywords ?? [], exceptions: list.exceptions ?? [])
+            guard let known = Self.known.value(for: content, { Self(content) }) else { return nil }
+            self = known
+        }
+
+        /// What the target is made of: the same content gives the same target.
+        private struct Content: Hashable {
+            var mode: BlockList.Mode
+            var sites: [BlockSiteRule]
+            var apps: [BlockAppRule]
+            var keywords: [String]
+            var exceptions: [BlockSiteRule]
+        }
+        /// T-portage V1: computed when a list changes, not for each card and each second. `computed`: tests.
+        private static let known = BoundedMemo<Content, Target?>(limit: 256)
+        static var computed: Int { known.computed }
+
+        private init?(_ content: Content) {
+            mode = content.mode
+            sites = Self.reduced(content.sites)
+            apps = Set(content.apps.map { "\($0.bundleIdentifier)|\($0.windowTitle?.key ?? "")" })
+            keywords = Set(content.keywords.map(BlockingRules.foldKeyword))
+            exceptions = Set(content.exceptions.map(\.pattern))
             if sites.isEmpty, apps.isEmpty, keywords.isEmpty { return nil }
         }
 
         /// A site another line already covers changes nothing: « m.youtube.com » next to « youtube.com ».
         static func reduced(_ sites: [BlockSiteRule]) -> Set<String> {
+            typealias Line = (pattern: String, address: BlockingRules.SiteAddress)
             let all = Set(sites.map(\.pattern))
-            return all.filter { one in !all.contains { $0 != one && BlockingRules.matches(BlockSiteRule(pattern: $0), url: one) } }
+            let lines = all.compactMap { pattern -> Line? in BlockingRules.SiteAddress.of(pattern: pattern).map { (pattern, $0) } }
+            let byAuthority = Dictionary(grouping: lines, by: \.address.authority)
+            let covered = lines.filter { line in
+                // Only the same authority or a parent domain can cover it: no need to compare it with every other site.
+                var authority = Substring(line.address.authority)
+                while true {
+                    if byAuthority[String(authority)]?.contains(where: { $0.pattern != line.pattern && $0.address.covers(line.address) }) == true { return true }
+                    guard !line.address.exact, let dot = authority.firstIndex(of: ".") else { return false }
+                    authority = authority[authority.index(after: dot)...]
+                }
+            }
+            return all.subtracting(covered.map(\.pattern))
         }
     }
 
     /// The things of the lists' rules, then what the rules hold besides the lists (red screen, surveillance). Pure.
+    /// T-portage V1: every card and every update of the page asks for it; it is computed once per change of the rules or
+    /// of the lists.
     static func split(_ rules: [BlockRule], lists: [BlockList]) -> (things: [BlocageThing], rest: [BlockRule]) {
+        last.value(rules, lists) { compute(rules, lists: lists) }
+    }
+
+    /// The last splits: the page, and a sheet that reads the rules without the red screen.
+    private final class LastSplits: @unchecked Sendable {
+        typealias Split = (things: [BlocageThing], rest: [BlockRule])
+        private let lock = NSLock()
+        private var kept: [(rules: [BlockRule], lists: [BlockList], split: Split)] = []
+        private var misses = 0
+        var computed: Int { lock.withLock { misses } }
+
+        func value(_ rules: [BlockRule], _ lists: [BlockList], _ compute: () -> Split) -> Split {
+            if let known = lock.withLock({ kept.first { $0.rules == rules && $0.lists == lists }?.split }) { return known }
+            let made = compute()
+            lock.withLock {
+                kept.insert((rules, lists, made), at: 0)
+                if kept.count > 3 { kept.removeLast() }
+                misses += 1
+            }
+            return made
+        }
+    }
+    private static let last = LastSplits()
+    /// Real computations of `split` (tests).
+    static var splitsComputed: Int { last.computed }
+
+    private static func compute(_ rules: [BlockRule], lists: [BlockList]) -> (things: [BlocageThing], rest: [BlockRule]) {
         let used = Set(rules.flatMap { $0.lists.map(\.id) })
         var groups: [[BlockList]] = []
         for list in lists where used.contains(list.id) {
