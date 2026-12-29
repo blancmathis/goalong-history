@@ -1,4 +1,5 @@
 #if os(macOS)
+import LocalHistoryCore
 import SwiftUI
 
 /// A thing a rule « tant que… » can wait for: a habit done by a click, a routine, or what the Mac measures.
