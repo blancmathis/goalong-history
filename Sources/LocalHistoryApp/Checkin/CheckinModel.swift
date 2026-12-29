@@ -14,13 +14,15 @@ enum CheckinKind: String, Codable, CaseIterable, Identifiable, Hashable {
     var questions: [CheckinQuestion] {
         switch self {
         case .morning: return [
-            .init(id: "rest", name: "Repos", title: "Tu as bien récupéré ?", form: .scale("À plat", "En pleine forme"), side: .health),
+            .init(id: "rest", name: "Repos", title: "Tu as bien récupéré ?", form: .scale("À plat", "En pleine forme"), side: .health,
+                  why: "Des heures de sommeil ne disent pas tout. Seul ton avis dit si tu as bien récupéré."),
             .init(id: "energy", name: "Énergie", title: "Quel est ton niveau d’énergie ?", form: .scale("Bas", "Élevé"), side: .health),
-            .init(id: "one", name: "La seule chose", title: "Quelle est la seule chose que tu veux finir aujourd’hui ?", form: .text),
+            .init(id: "one", name: "La seule chose", title: "Quelle est la seule chose que tu veux finir aujourd’hui ?", form: .text,
+                  why: "Si ta journée change, tu sais déjà quoi garder."),
         ]
         case .evening: return [
             .init(id: "energy", name: "Énergie", title: "Il te reste combien d’énergie ?", form: .scale("Bas", "Élevé"), side: .health),
-            .init(id: "day", name: "Ta journée", title: "Comment s’est passée ta journée ?", form: .scale("Dure", "Super"),
+            .init(id: "day", name: "Ta journée", title: "Comment s’est passée ta journée ?", form: .scale("Dure", "Super"), side: .health,
                   why: "Les chiffres disent ce que tu as fait. Mais seul ton avis dit si la journée était bonne."),
             .init(id: "moved", name: "Ce qui a avancé", title: "Qu’est-ce qui a avancé aujourd’hui ?", form: .text),
             .init(id: CheckinQuestion.first, name: "Demain d’abord", title: "Par quoi vas-tu commencer demain ?", form: .text,

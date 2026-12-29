@@ -307,6 +307,7 @@ struct CalendarDayHead: View {
 /// A block of the week: click for its detail; one of yours moves by quarters of an hour, from day to day.
 struct CalendarBlockButton: View {
     @ObservedObject var calendar: CalendarModel
+    @Environment(\.calendarSides) private var sides
     let block: CalendarBlock
     let height: CGFloat
     let column: CGFloat
@@ -323,7 +324,7 @@ struct CalendarBlockButton: View {
         .focused(focus, equals: block.id)
         .opacity(calendar.drag?.block.id == block.id ? 0.35 : 1)
         .help("\(block.title)\n\(CalendarText.hours(block.start, block.end))")
-        .accessibilityLabel(CalendarText.spoken(block, now: calendar.now)).accessibilityIdentifier("calendar-block")
+        .accessibilityLabel(CalendarText.spoken(block, now: calendar.now) + sides.spoken(block)).accessibilityIdentifier("calendar-block")
         .calendarAnchor(isOpen)
         if calendar.canMove(block) || calendar.drag?.block.id == block.id { label.highPriorityGesture(drag) } else { label }
     }
@@ -347,7 +348,10 @@ struct CalendarBlockLabel: View {
 
     var body: some View {
         let quiet = block.isTypical || over || block.isDone, shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
-        let name = Text((block.isDone ? "✓ " : "") + block.title).homeText(12, block.isTypical ? .regular : .medium, quiet ? HomeTheme.soft : HomeTheme.ink)
+        let name = HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if !block.isTypical { CalendarDot(block: block, size: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
+            Text((block.isDone ? "✓ " : "") + block.title).homeText(12, block.isTypical ? .regular : .medium, quiet ? HomeTheme.soft : HomeTheme.ink)
+        }
         Group {
             if height < CalendarLayout.shortHeight {
                 name.lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -371,6 +375,7 @@ struct CalendarBlockLabel: View {
 
 struct CalendarDayList: View {
     @ObservedObject var calendar: CalendarModel
+    @Environment(\.calendarSides) private var sides
     let day: CalendarDay
     let focus: FocusState<String?>.Binding
 
@@ -399,7 +404,7 @@ struct CalendarDayList: View {
                     .accessibilityAddTraits(.isHeader)
                 ForEach(day.anytime) { item in
                     HomeLine()
-                    line(when: "Toute la journée", title: item.title, quiet: false, note: "Vient de ton calendrier")
+                    line(nil, when: "Toute la journée", title: item.title, quiet: false, note: "Vient de ton calendrier")
                         .help(item.calendarName ?? "").accessibilityElement(children: .combine)
                 }
             }
@@ -425,11 +430,11 @@ struct CalendarDayList: View {
     private func row(_ block: CalendarBlock) -> some View {
         let isOpen = calendar.panel == .detail(block.id) || (calendar.panel == .editor && calendar.draft?.editing?.id == block.id)
         return Button { calendar.open(block) } label: {
-            line(when: CalendarText.hours(block.start, block.end), title: (block.isDone ? "✓ " : "") + block.title,
+            line(block, when: CalendarText.hours(block.start, block.end), title: (block.isDone ? "✓ " : "") + block.title,
                  quiet: block.isTypical || block.isDone || block.isOver(calendar.now), note: note(block)).calendarAnchor(isOpen)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).focused(focus, equals: block.id)
-        .accessibilityLabel(CalendarText.spoken(block, now: calendar.now)).accessibilityIdentifier("calendar-row")
+        .accessibilityLabel(CalendarText.spoken(block, now: calendar.now) + sides.spoken(block)).accessibilityIdentifier("calendar-row")
     }
     private func note(_ block: CalendarBlock) -> String? {
         switch block.kind {
@@ -438,10 +443,10 @@ struct CalendarDayList: View {
         case .own: return block.isRunning ? "En cours" : block.project
         }
     }
-    private func line(when: String, title: String, quiet: Bool, note: String?) -> some View {
+    private func line(_ block: CalendarBlock?, when: String, title: String, quiet: Bool, note: String?) -> some View {
         HStack(spacing: 0) {
             Text(when).homeText(12, HomeTheme.soft).monospacedDigit().lineLimit(1).frame(width: 140, alignment: .leading)
-            Circle().fill(HomeTheme.rest).frame(width: 7, height: 7).padding(.trailing, 10).accessibilityHidden(true)
+            Group { if let block { CalendarDot(block: block) } else { Circle().fill(HomeTheme.rest).frame(width: 7, height: 7).accessibilityHidden(true) } }.padding(.trailing, 10)
             Text(title).homeText(14, quiet ? HomeTheme.soft : HomeTheme.ink).lineLimit(2)
             Spacer(minLength: 16)
             if let note { Text(note).homeText(12, HomeTheme.soft).lineLimit(1) }
@@ -454,6 +459,7 @@ struct CalendarDayList: View {
 
 struct CalendarMonth: View {
     @ObservedObject var calendar: CalendarModel
+    @Environment(\.calendarSides) private var sides
     let days: [CalendarDay]
     let month: Date
     let focus: FocusState<String?>.Binding
@@ -504,14 +510,14 @@ struct CalendarMonth: View {
         let isOpen = calendar.panel == .detail(block.id) || (calendar.panel == .editor && calendar.draft?.editing?.id == block.id)
         return Button { calendar.open(block) } label: {
             HStack(spacing: 6) {
-                if block.day >= calendar.now.key, !block.isTypical { Circle().fill(HomeTheme.rest).frame(width: 7, height: 7) }
+                if block.day >= calendar.now.key, !block.isTypical { CalendarDot(block: block) }
                 Text((block.isDone ? "✓ " : "") + block.title).homeText(11.5, quiet ? HomeTheme.muted : HomeTheme.ink).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 5).frame(height: 20).contentShape(Rectangle()).calendarAnchor(isOpen)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 4)).focused(focus, equals: block.id)
-        .help("\(block.title)\n\(CalendarText.hours(block.start, block.end))").accessibilityLabel(CalendarText.spoken(block, now: calendar.now))
+        .help("\(block.title)\n\(CalendarText.hours(block.start, block.end))").accessibilityLabel(CalendarText.spoken(block, now: calendar.now) + sides.spoken(block))
     }
 }
 

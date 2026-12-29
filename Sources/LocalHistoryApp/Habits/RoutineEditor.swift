@@ -201,6 +201,13 @@ private struct RoutineStepEditor: View {
                 BlocageField(label: "Nom", placeholder: "Une étape", text: $draft.name).accessibilityIdentifier("routine-step-name")
                     .onChange(of: draft.name) { if $0.count > Routine.stepNameLimit { draft.name = String($0.prefix(Routine.stepNameLimit)) } }
             }
+            if first.kind == .own {
+                RoutineLabelled(title: "Phrase d’aide") {
+                    BlocageField(label: "Phrase d’aide", placeholder: "Facultatif", text: Binding { draft.help ?? "" } set: { text in
+                        draft.help = text.isEmpty ? nil : String(text.prefix(Routine.helpLimit))
+                    }).accessibilityIdentifier("routine-step-help")
+                }
+            }
             if first.seconds > 0 {
                 RoutineLabelled(title: "Durée") {
                     BlockingFlow(spacing: 8) {
@@ -230,6 +237,8 @@ private struct RoutineStepEditor: View {
             Button("Enregistrer") {
                 var value = draft
                 value.name = value.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let help = value.help?.trimmingCharacters(in: .whitespacesAndNewlines)
+                value.help = help?.isEmpty == false ? help : nil
                 refused = value.name.isEmpty || !center.save(value, in: routineID)
                 if !refused { onClose() }
             }

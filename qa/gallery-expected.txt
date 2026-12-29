@@ -3340,3 +3340,14 @@ sources/objectifs   # T-portage A2 : objectif servi, barre verte ou bleue et lé
 objectifs/totaux   # T-portage A2 : total de chaque côté en 7 jours, jours sans mesure dits ; nouvelles scènes
 entrainement/objectifs   # T-portage A2 : objectifs liés sous la séance ; nouvelles scènes
 entrainement/feuille-objectifs   # T-portage A2 : « Utile pour » dans la fiche de séance ; nouvelle scène
+accueil/   # T-portage A1 : « Faire autre chose », « Se concentrer », « Revenir à la séance », part Santé en bleu ; nouvelles feuilles
+seance-notes/accueil-   # T-portage A1 : mêmes boutons sur la carte « Aujourd’hui »
+seance-notes/panneau-   # T-portage A1 : « Fait » à la place de « Terminer », rond Entraînement
+menubar-nouveau/   # T-portage A1 : rond Entraînement au repos, « Fait » pendant une séance, « Arrêter sans finir » dans le menu
+calendrier/   # T-portage A1 : points verts, bleus et gris ; « Échéances » sous le jour
+routines/questions-   # T-portage A1 : « Pourquoi je demande » le matin, la journée en bleu
+routines/calendrier   # T-portage A1 : points de couleur du Calendrier
+routines/barre-   # T-portage A1 : rond Entraînement
+routines/accueil   # T-portage A1 : boutons de la carte « Aujourd’hui »
+routines/joue-aide   # T-portage A1 : phrase d’aide sous l’étape
+routines/fiche-etape   # T-portage A1 : champ « Phrase d’aide »

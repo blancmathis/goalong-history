@@ -20,15 +20,17 @@ struct Routine: Codable, Equatable, Identifiable {
         var seconds: Int
         var kind = Kind.own
         var check = Check.tap
+        /// « Pose ton téléphone dans l’entrée. »: one sentence under the step while it plays. Nil: nothing is shown.
+        var help: String?
 
         var questions: CheckinKind? { kind == .morning ? .morning : kind == .evening ? .evening : nil }
         var isValid: Bool {
             !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= Routine.stepNameLimit && (0...7_200).contains(seconds)
-                && (kind != .own || seconds > 0)
+                && (kind != .own || seconds > 0) && (help?.count ?? 0) <= Routine.helpLimit
         }
     }
 
-    static let nameLimit = 24, stepNameLimit = 60, stepLimit = 30
+    static let nameLimit = 24, stepNameLimit = 60, stepLimit = 30, helpLimit = 120
     var id = UUID()
     var name: String
     /// The hour it is expected at, in minutes; the order of the day for « J’ouvre mon Mac ».

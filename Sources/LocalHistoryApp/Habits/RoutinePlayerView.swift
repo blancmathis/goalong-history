@@ -105,8 +105,8 @@ struct RoutinePlayerView: View {
                 .frame(width: side - 8, height: side - 8).padding(4)
                 .accessibilityElement(children: .ignore).accessibilityLabel("Il reste \(RoutineText.length(player.left))")
                 .padding(.bottom, 26)
-                title(step.name)
-            } else { title("\(step.name) : c’est fait ?") }
+                title(step.name, step.help)
+            } else { title("\(step.name) : c’est fait ?", step.help) }
             if let next = player.next { Text("Ensuite : \(next.name)").homeText(13, HomeTheme.muted).padding(.top, 16) }
         }
     }

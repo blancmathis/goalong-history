@@ -19,6 +19,10 @@ struct HomeTodayCard: View {
     var onPause: () -> Void = {}
     var onResume: () -> Void = {}
     var onExtend: () -> Void = {}
+    /// « Revenir à la séance »: the page where it runs.
+    var onReturn: () -> Void = {}
+    /// « Se concentrer » without a slot, « Faire autre chose » on the one of now.
+    var onFocus: (HomeFocusSheet.Reason) -> Void = { _ in }
     /// « + Note pour ce soir ». Nil: the card has no place for it.
     var notes: QuickNotes?
     /// The habits of today, when they have no card of their own.
@@ -48,7 +52,15 @@ struct HomeTodayCard: View {
             if adds || notes != nil {
                 HomeLine()
                 HStack(spacing: 18) {
-                    if adds { addButton }
+                    if adds {
+                        addButton
+                        if today?.now == nil {
+                            Button { onFocus(.start) } label: {
+                                HStack(spacing: 6) { HomeIcon(path: HomeIcons.play, size: 11, stroke: 2.2); Text("Se concentrer") }
+                            }
+                            .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("home-focus")
+                        }
+                    }
                     if let notes { HomeNoteBar(notes: notes) }
                 }
                 .padding(.vertical, 4).frame(minHeight: 43)
@@ -76,10 +88,17 @@ struct HomeTodayCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 if empty {
                     Text("Rien de prévu aujourd’hui").homeText(13, HomeTheme.soft)
-                    Button(action: onPlan) {
-                        HStack(spacing: 7) { HomeIcon(path: HomeIcons.plus, size: 12, stroke: 2.2); Text("Ajouter un créneau") }
+                    HStack(spacing: 8) {
+                        Button(action: onPlan) {
+                            HStack(spacing: 7) { HomeIcon(path: HomeIcons.plus, size: 12, stroke: 2.2); Text("Ajouter un créneau") }
+                        }
+                        .accessibilityIdentifier("home-add-slot")
+                        Button { onFocus(.start) } label: {
+                            HStack(spacing: 7) { HomeIcon(path: HomeIcons.play, size: 12, stroke: 2); Text("Se concentrer") }
+                        }
+                        .accessibilityIdentifier("home-focus")
                     }
-                    .buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("home-add-slot")
+                    .buttonStyle(HomeSecondaryButtonStyle(tall: true))
                 }
                 if !blocks.isEmpty || refusal != nil { notices }
             }
@@ -112,7 +131,14 @@ struct HomeTodayCard: View {
                 if let note = now.note {
                     Text("« \(note) »").homeText(13, HomeTheme.soft).lineLimit(3).fixedSize(horizontal: false, vertical: true).padding(.top, 5)
                 }
-                if now.action == .stop { sessionButtons(locked: now.lock != nil) } else { mainButton(now.action).padding(.top, 16) }
+                if now.action == .stop { sessionButtons(locked: now.lock != nil) } else {
+                    HStack(spacing: 8) {
+                        mainButton(now.action)
+                        Button("Faire autre chose") { onFocus(.instead) }.buttonStyle(HomeSecondaryButtonStyle(tall: true))
+                            .accessibilityIdentifier("home-now-else")
+                    }
+                    .padding(.top, 16)
+                }
                 notices.padding(.top, 6)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -123,28 +149,29 @@ struct HomeTodayCard: View {
     /// Locked: no stop to click for nothing, the engine would refuse it.
     @ViewBuilder private func sessionButtons(locked: Bool) -> some View {
         let value = controls ?? FocusSessionControls()
-        if !locked || value.pause != nil || value.resting != nil || value.canExtend {
-            HStack(spacing: 8) {
-                if value.resting != nil {
-                    Button(action: onResume) {
-                        HStack(spacing: 7) { HomeIcon(path: HomeIcons.play, size: 13, stroke: 2); Text("Continuer") }
-                    }
-                    .buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("home-session-resume")
-                    if !locked { Button("Arrêter") { onAction(.stop) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("home-now-action") }
-                } else {
-                    if !locked { mainButton(.stop) }
-                    if value.pause != nil {
-                        Button(value.pauseTitle, action: onPause).buttonStyle(HomeSecondaryButtonStyle(tall: true)).help(value.pauseHelp)
-                            .accessibilityHint(value.pauseHelp).accessibilityIdentifier("home-session-pause")
-                    }
-                    if value.canExtend {
-                        Button("+ 15 min", action: onExtend).buttonStyle(HomeSecondaryButtonStyle(tall: true)).help("La séance finit 15 minutes plus tard")
-                            .accessibilityLabel("Prolonger de 15 minutes").accessibilityIdentifier("home-session-extend")
-                    }
+        let stop = Button("Arrêter") { onAction(.stop) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("home-now-action")
+        // `BlockingFlow`: on a narrow page the last button goes under the others, none is cut.
+        BlockingFlow(spacing: 8) {
+            if value.resting != nil {
+                Button(action: onResume) {
+                    HStack(spacing: 7) { HomeIcon(path: HomeIcons.play, size: 13, stroke: 2); Text("Continuer") }
                 }
+                .buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("home-session-resume")
+                if !locked { stop }
+            } else {
+                Button("Revenir à la séance", action: onReturn).buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("home-session-return")
+                if value.pause != nil {
+                    Button(value.pauseTitle, action: onPause).buttonStyle(HomeSecondaryButtonStyle(tall: true)).help(value.pauseHelp)
+                        .accessibilityHint(value.pauseHelp).accessibilityIdentifier("home-session-pause")
+                }
+                if value.canExtend {
+                    Button("+ 15 min", action: onExtend).buttonStyle(HomeSecondaryButtonStyle(tall: true)).help("La séance finit 15 minutes plus tard")
+                        .accessibilityLabel("Prolonger de 15 minutes").accessibilityIdentifier("home-session-extend")
+                }
+                if !locked { stop }
             }
-            .padding(.top, 16)
         }
+        .padding(.top, 16)
         if case .lists(_, let until)? = value.resting {
             Text("En pause jusqu’à \(GoalongUIFormat.time(until)). \(value.restingText ?? "")").homeText(12, HomeTheme.soft).monospacedDigit().padding(.top, 8)
                 .accessibilityIdentifier("home-session-resting")

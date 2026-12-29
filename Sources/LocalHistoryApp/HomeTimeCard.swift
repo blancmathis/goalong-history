@@ -75,6 +75,7 @@ struct HomeTimeCard: View {
                 if parts.work >= 60 { item(HomeTheme.lime, "Travail", parts.work) }
                 if parts.other >= 60 { item(HomeTheme.rest, "Hors travail", parts.other) }
                 if parts.unclassified >= 60 { item(HomeTheme.unclassified, "À classer", parts.unclassified) }
+                if parts.health >= 60 { item(HomeTheme.health, "Santé", parts.health) }
             }
             Spacer(minLength: 0)
             if let text = summary?.incompleteText { Text(text).homeText(12, HomeTheme.muted).lineLimit(1) }
@@ -178,13 +179,14 @@ struct HomeChart: View {
         .accessibilityHint(inert ? "" : "Ouvre cette journée dans le Journal")
     }
 
-    /// Bottom to top: work, other, still to classify. A day with a hole keeps its real time inside a dashed tube.
+    /// Bottom to top: work, other, still to classify, then the workouts. A day with a hole keeps its real time inside a dashed tube.
     private func tube(_ bar: HomeSummary.Bar?, top: TimeInterval) -> some View {
         let parts = bar?.parts ?? .init()
         func length(_ seconds: TimeInterval) -> CGFloat { grown ? height * CGFloat(min(1, max(0, seconds / top))) : 0 }
         return ZStack(alignment: .bottom) {
             HomeTheme.track.opacity(bar?.measure == HomeSummary.Measure.none ? 0 : 1)
             VStack(spacing: 0) {
+                HomeTheme.health.frame(height: length(parts.health))
                 HomeTheme.unclassified.frame(height: length(parts.unclassified))
                 HomeTheme.rest.frame(height: length(parts.other))
                 HomeTheme.lime.frame(height: length(parts.work))
@@ -209,10 +211,11 @@ struct HomeChart: View {
     }
 
     static func spoken(_ bar: HomeSummary.Bar) -> String {
-        guard bar.measure != .none else { return "\(bar.fullLabel) : non mesuré" }
         let duration = GoalongAnalyticsFormatting.duration
+        let health = bar.parts.health >= 60 ? ". Santé : \(duration(bar.parts.health))" : ""
+        guard bar.measure != .none else { return "\(bar.fullLabel) : non mesuré" + health }
         return "\(bar.fullLabel) : \(duration(bar.parts.total)), dont \(duration(bar.parts.work)) de travail"
-            + (bar.measure == .incomplete ? ". Mesure incomplète" : "")
+            + health + (bar.measure == .incomplete ? ". Mesure incomplète" : "")
     }
 }
 
@@ -229,6 +232,7 @@ private struct HomeBarTip: View {
             if bar.parts.work >= 60 { row(HomeTheme.lime, "Travail", bar.parts.work) }
             if bar.parts.other >= 60 { row(HomeTheme.rest, "Hors travail", bar.parts.other) }
             if bar.parts.unclassified >= 60 { row(HomeTheme.unclassified, "À classer", bar.parts.unclassified) }
+            if bar.parts.health >= 60 { row(HomeTheme.health, "Santé", bar.parts.health) }
             if bar.measure == .incomplete { Text("Mesure incomplète").homeText(11, HomeTheme.muted) }
         }
         .padding(.horizontal, 12).padding(.vertical, 10)

@@ -53,9 +53,11 @@ extension GalleryCatalog {
         }
         /// `index`: the step shown.
         func play(_ id: String, _ template: Routine.Template, _ index: Int, left: Int? = nil, width: CGFloat = 1_240, height: CGFloat = 900, compact: Bool = false,
-                  themes: [GalleryTheme] = GalleryTheme.standard, lines: [String] = [], flash: RoutineRun.By? = nil, ends: Bool = false) -> GalleryEntry {
+                  themes: [GalleryTheme] = GalleryTheme.standard, lines: [String] = [], flash: RoutineRun.By? = nil, ends: Bool = false, help: String? = nil) -> GalleryEntry {
             func show() -> AnyView {
-                let routine = RoutinesCenter.current.routines.first { $0.name == template.name }!, player = RoutinePlayer.current
+                var routine = RoutinesCenter.current.routines.first { $0.name == template.name }!
+                let player = RoutinePlayer.current
+                routine.steps[index].help = help
                 let today = RoutinesCenter.current.rules.today
                 let results = routine.steps.prefix(index).map { RoutineRun.Step(id: $0.id, name: $0.name, by: $0.kind == .own ? .you : .goalong) }
                 let ending = ends ? RoutinePlayer.Ending(routine: routine, run: .init(day: today, minute: 1_320, seconds: 960, steps: results, total: routine.steps.count), isTomorrowReady: true) : nil
@@ -146,6 +148,7 @@ extension GalleryCatalog {
             questions("questions-soir", .evening) { $0.give(.scale(3)); $0.next() },
             questions("questions-texte", .evening) { $0.skip(); $0.skip(); $0.skip(); $0.give(.text("Relire le contrat")) },
             play("joue-matin", .morning, 0, left: 48, themes: GalleryTheme.withContrast), play("joue-matin-900", .morning, 0, left: 48, width: 900, height: 700),
+            play("joue-aide", .morning, 0, left: 48, help: "Ouvre grand, puis reste une minute près de la fenêtre."),
             play("joue-coche", .morning, 1, flash: .you),
             play("joue-notes", .evening, 0, left: 262, lines: ["Appeler Léa", "Payer la facture du train"]),
             play("joue-demain", .evening, 1), play("joue-questions", .evening, 2), play("joue-respirer", .evening, 4, left: 160),
