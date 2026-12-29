@@ -565,6 +565,28 @@ import LocalHistoryCore
         refreshFocus(); refreshBlocking()
     }
 
+    /// « Fait »: the session is over and what it was for is done, with its slot. Said by the click: nothing more to ask.
+    func finishFocus() {
+        guard modules.isEnabled(.concentration), let controller = concentration(), let session = controller.currentSession else { return }
+        guard confirmSurveillanceStop() else { return }
+        // Claimed before the stop, like `stopFocus`: no floating question between the stop and its answer.
+        controller.inlineReviewSessionID = session.id
+        do {
+            try controller.stopSession(outcome: .done, surveillanceConfirmed: true)
+            if let item = session.planItemId {
+                if let slot = controller.plan.agenda?.slots.first(where: { $0.itemID == item && !$0.state.isFinished }) {
+                    try controller.finishAgendaSlot(slot.id)
+                } else if controller.openPlanItemID(item) != nil {
+                    try controller.setItemStatus(item, day: controller.plan.day, status: .done)
+                }
+            }
+        } catch { controller.error = String(describing: error); onOpenSection(.concentration) }
+        if controller.panel?.kind == .sessionReview { controller.dismissPanel() }
+        controller.inlineReviewSessionID = nil
+        refreshFocus(); refreshBlocking()
+    }
+    func openTraining() { onOpenSection(.training) }
+
     // MARK: The session's pause and « + 15 min » (T-portage D2), the question of Otto
 
     private func refreshSessionControls(_ controller: ConcentrationController?) {

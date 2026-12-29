@@ -3,6 +3,7 @@ import SwiftUI
 
 /// The small window beside a block: its detail, or the editor.
 struct CalendarPopover: View {
+    @Environment(\.calendarSides) private var sides
     static let width: CGFloat = 320
     @ObservedObject var calendar: CalendarModel
     let links: CalendarLinks
@@ -30,7 +31,7 @@ struct CalendarPopover: View {
         return VStack(alignment: .leading, spacing: 0) {
             head((block.isDone ? "✓ " : "") + block.title,
                  "\(CalendarText.when(block.date, block.start, block.end)) (\(BlockingFormat.duration(minutes: block.end - block.start)))")
-            if let project = block.project { dot(project) }
+            if let project = block.project { dot(project, sides.tone(block)) }
             if let note = block.slot?.instructions, !note.isEmpty { why(note) }
             switch block.kind {
             case .agenda:
@@ -113,8 +114,8 @@ struct CalendarPopover: View {
         }
         .fixedSize(horizontal: false, vertical: true)
     }
-    private func dot(_ text: String) -> some View {
-        HStack(spacing: 7) { Circle().fill(HomeTheme.rest).frame(width: 7, height: 7); Text(text).homeText(13, HomeTheme.body) }.padding(.top, 9)
+    private func dot(_ text: String, _ tone: Color = HomeTheme.rest) -> some View {
+        HStack(spacing: 7) { Circle().fill(tone).frame(width: 7, height: 7); Text(text).homeText(13, HomeTheme.body) }.padding(.top, 9)
     }
     private func why(_ text: String) -> some View {
         Text(text).homeText(13, HomeTheme.soft).lineSpacing(3).fixedSize(horizontal: false, vertical: true).padding(.top, 9)

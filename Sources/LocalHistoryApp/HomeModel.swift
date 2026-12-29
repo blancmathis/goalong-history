@@ -22,6 +22,8 @@ import SwiftUI
     /// Pause, « Continuer » and « + 15 min » of the running session, and the answer to the last click on them.
     @Published private(set) var controls: FocusSessionControls?
     @Published private(set) var sessionAnswer: FocusSessionAnswer?
+    /// « Lancer en un clic »; nil until the sheet asked for them.
+    @Published private(set) var ready: [HomeReadySession]?
     /// « Rien n’est enregistré depuis … »; nil when the recording is not paused, or while the journal is read.
     @Published private(set) var pauseText: String?
     /// Summaries being built (the gallery waits for them).
@@ -33,6 +35,8 @@ import SwiftUI
         var concentration: ConcentrationController?
         var blocking: BlockingController?
         var store: FocusStore?
+        var prepared: PreparedSessionStore?
+        var workouts: [HomeSummary.Workout]?
     }
     static var gallery: Gallery?
     #endif
@@ -47,9 +51,18 @@ import SwiftUI
     private var session: UUID?
     private var build = 0
     private var tomorrowRead = 0
+    /// The workouts done with the timer of Entraînement: the blue part of the chart.
+    private var workouts: [HomeSummary.Workout] = []
+    private var prepared = PreparedSessionStore.shared
 
     init(reader: GoalongAnalyticsReader) {
         analytics = GoalongAnalyticsModel(reader: reader)
+        #if DEBUG
+        if let prepared = Self.gallery?.prepared { self.prepared = prepared }
+        #endif
+        // Read by the menu when the page is on; nothing is read here.
+        TrainingStore.shared.$runs.map { $0.filter { $0.activeSeconds >= 60 }.map { HomeSummary.Workout(start: $0.startedAt, seconds: TimeInterval($0.activeSeconds)) } }
+            .removeDuplicates().sink { [weak self] in self?.follow(workouts: $0) }.store(in: &subscriptions)
         analytics.$payload.sink { [weak self] in self?.rebuild($0) }.store(in: &subscriptions)
         analytics.$paused.removeDuplicates().sink { [weak self] in self?.paused = $0 }.store(in: &subscriptions)
         analytics.$error.removeDuplicates().sink { [weak self] in self?.readError = $0 }.store(in: &subscriptions)
@@ -65,6 +78,16 @@ import SwiftUI
 
     // MARK: Measures
 
+    private func follow(workouts value: [HomeSummary.Workout]) {
+        var value = value
+        #if DEBUG
+        if let fixed = Self.gallery?.workouts { value = fixed }
+        #endif
+        guard workouts != value else { return }
+        workouts = value
+        if analytics.payload != nil { rebuild(analytics.payload) }
+    }
+
     private func rebuild(_ payload: GoalongAnalyticsPayload?) {
         build += 1
         let id = build, now = GoalongToday.now
@@ -74,9 +97,10 @@ import SwiftUI
             return
         }
         Self.inFlight += 1
+        let workouts = workouts
         Task { [weak self] in
             let value = await Task.detached(priority: .userInitiated) { 
-                HomeSummary.make(payload.current, previous: payload.comparisonPending ? nil : payload.previous, now: now)
+                HomeSummary.make(payload.current, previous: payload.comparisonPending ? nil : payload.previous, workouts: workouts, now: now)
             }.value
             Self.inFlight -= 1
             guard let self, id == self.build, self.summary != value else { return }
@@ -163,6 +187,26 @@ import SwiftUI
         if id == tomorrowRead { set(\.tomorrow, value) }
     }
 
+    /// The last sessions are files, one per day: read off the main thread, only when the sheet opens.
+    func readReady() async {
+        guard concentration != nil else { set(\.ready, []); return }
+        let now = GoalongToday.now
+        let keys = (0..<HomeReadySession.days).compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: now) }.map { FocusCalendar.dayKey($0) }
+        var store = FocusStore.standard
+        #if DEBUG
+        if let galleryStore = Self.gallery?.store { store = galleryStore }
+        #endif
+        let directory = store.directory
+        Self.inFlight += 1
+        let recent = await Task.detached(priority: .userInitiated) {
+            let store = FocusStore(directory: directory)
+            return keys.flatMap { (try? store.sessions($0)) ?? [] }
+        }.value
+        Self.inFlight -= 1
+        let lists = Dictionary((blocking?.lists ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        set(\.ready, HomeReadySession.make(prepared: prepared.document.sessions, recent: recent, lists: lists, now: now))
+    }
+
     func readPause(_ paused: Bool, window: RecordingPauseWindow = RecordingPauseWindow()) async {
         guard paused else { set(\.pauseText, nil); return }
         let directory = AppPaths.eventsDirectory
@@ -186,6 +230,16 @@ import SwiftUI
             guard JevStopGate.confirm(action: "Arrêter la séance", step: JevStopGate.focusStep()) else { return }
             attempt { try controller.stopSession(surveillanceConfirmed: true) }
         }
+    }
+    /// « Lancer en un clic »: `startSession`, never locked. What stops it is said on the card.
+    func launch(_ value: HomeReadySession) {
+        guard let controller = concentration else { return }
+        if PreparedSessionLauncher.launch(value.session, blocking: blocking, braise: nil, focus: controller, store: prepared) == .started {
+            refused = nil
+        } else {
+            refused = controller.error.map(FocusUIError.message(raw:)) ?? "La séance n’a pas pu commencer. Rien n’a changé."
+        }
+        tick()
     }
     func finish(_ slot: UUID) { perform(.finish(slot)) }
     func replan() {

@@ -10,7 +10,7 @@ import SwiftUI
 extension GalleryCatalog {
     static var calendarEntries: [GalleryEntry] {
         func page(_ id: String, _ state: GalleryCalendarFixtures.State = .full, span: CalendarSpan = .week, sizes: [GallerySize] = [.full(1_240)],
-                  themes: [GalleryTheme] = GalleryTheme.standard, agenda: GoalongSystemSourceStatus = .ready, typical: Bool = false, note: String? = nil,
+                  themes: [GalleryTheme] = GalleryTheme.standard, agenda: GoalongSystemSourceStatus = .ready, typical: Bool = false, goals: Bool = false, note: String? = nil,
                   opens: ((CalendarModel) -> Void)? = nil, shows: ((CalendarModel) -> Bool)? = nil) -> GalleryEntry {
             var model: CalendarModel?
             return dashboard(id, section: .calendar, sizes: sizes, themes: themes, fixture: .classified, note: note,
@@ -23,10 +23,11 @@ extension GalleryCatalog {
                 GoalongCalendarBackends.install(backend)
                 GoalongCapabilityConsentStore.shared.set(.calendar, enabled: true, surface: .settings)
                 model = nil
+                GoalsCenter.gallery = try GalleryCalendarFixtures.goals(goals)
                 let focus = try GalleryCalendarFixtures.make(state)
                 CalendarModel.gallery = .init(concentration: focus?.controller, store: focus?.store, span: span, showsTypical: typical, opens: { model = $0; opens?($0) })
                 ctx.cleanups.append {
-                    CalendarModel.gallery = nil; GoalongCalendarBackends.install(nil); GoalongNewInterface.currentOverride = nil
+                    CalendarModel.gallery = nil; GoalsCenter.gallery = nil; GoalongCalendarBackends.install(nil); GoalongNewInterface.currentOverride = nil
                 }
             })
         }
@@ -38,6 +39,9 @@ extension GalleryCatalog {
             page(id, note: note, opens: { model in Task { await model.addAtFirstFree(); change(model) } }, shows: { $0.draft != nil && shows($0) })
         }
         return [
+            page("calendrier/objectifs-jour", span: .day, goals: true, note: "Points verts, bleus et gris ; « Échéances » sous le jour."),
+            page("calendrier/objectifs-jour-900", span: .day, sizes: [.full(900)], goals: true),
+            page("calendrier/objectifs-semaine", goals: true), page("calendrier/objectifs-mois", span: .month, goals: true),
             page("calendrier/semaine", sizes: [.window, .minimum, .large]),
             page("calendrier/semaine-entiere", themes: GalleryTheme.withContrast),
             page("calendrier/semaine-900", sizes: [.full(900)]),
@@ -100,6 +104,28 @@ extension GalleryCatalog {
                 event("appel", "Appel fournisseur", 4, (11, 30), (12, 15)), event("libre", "Permanence", 5, (14, 0), (16, 0), free: true),
                 event("fete", "Anniversaire de Léo", 2, (0, 0), (0, 0), allDay: true), event("dentiste", "Dentiste", 6, (17, 0), (17, 45)),
                 event("bilan", "Bilan du mois", 7, (15, 0), (16, 0)), event("salon", "Salon du design", -3, (9, 0), (18, 0))]
+    }
+
+    /// Goals named like blocks of the plan, with dates; or none.
+    static func goals(_ some: Bool) throws -> GoalsCenter {
+        let support = AppPaths.applicationSupportDirectory
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        // The store follows no symbolic link: the HOME under `/tmp` goes through `realpath`.
+        let real = realpath(support.path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) }
+        let directory = URL(fileURLWithPath: real ?? support.path, isDirectory: true).appendingPathComponent("gallery-calendar-goals", isDirectory: true)
+        if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        let store = PageFileStore<GoalBook>(directory: directory, name: "goals")
+        if some {
+            let today = HabitDay(GalleryClock.now)
+            func goal(_ title: String, _ side: GoalSide, due: Int) -> Goal { Goal(id: UUID(), title: title, side: side, due: today + due, created: today - 60) }
+            let atlas = goal("Atlas", .time, due: 12), run = goal("Courir un semi-marathon", .health, due: 75)
+            var book = GoalBook()
+            book.goals = [atlas, run, goal("Écrire et publier le guide complet de prise en main pour les nouvelles équipes", .time, due: 30),
+                          goal("Parler espagnol avec la famille", .time, due: 340)]
+            book.actions = [GoalAction(id: UUID(), goalID: run.id, title: "Course au parc"), GoalAction(id: UUID(), goalID: atlas.id, title: "Préparer la démo")]
+            try store.save(book)
+        }
+        return GoalsCenter(store: store, clock: { GalleryClock.now })
     }
 
     static func make(_ state: State) throws -> (controller: ConcentrationController, store: FocusStore)? {

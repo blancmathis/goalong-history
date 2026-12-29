@@ -20,6 +20,7 @@ struct HomePage: View {
     @ObservedObject private var checkin = CheckinCenter.current
     @ObservedObject private var questionSets = QuestionSetCenter.current
     @State private var scoreIsOpen = false
+    @State private var focusing: HomeFocusSheet.Reason?
     @StateObject private var home: HomeModel
     @StateObject private var workStates = GoalongWorkStateModel()
     @State private var period: HomePeriod
@@ -62,6 +63,12 @@ struct HomePage: View {
         .sheet(isPresented: $classifying) { GoalongWorkClarifySheet(states: workStates).goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
         .sheet(isPresented: $notes.sheetIsOpen) { QuickNotesSheet(notes: notes, plan: home.plan) { notes.sheetIsOpen = false }.goalongControls() }
+        .sheet(item: $focusing) { reason in
+            HomeFocusSheet(reason: reason, slots: HomeFocusSheet.slots(home.today), ready: home.ready,
+                           onSlot: { focusing = nil; home.perform(.focus($0)) }, onReady: { focusing = nil; home.launch($0) },
+                           onNew: { focusing = nil; model.selectSection(.concentration) }, onClose: { focusing = nil })
+                .goalongControls().task { await home.readReady() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
         .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh() }
         .taskWhenShown(id: request) {
@@ -102,7 +109,7 @@ struct HomePage: View {
             revision += 1
         }
         .onChange(of: notes.document) { _ in home.tick() }
-        .onDisappear { classifying = false; scoreIsOpen = false; notes.sheetIsOpen = false }
+        .onDisappear { classifying = false; scoreIsOpen = false; focusing = nil; notes.sheetIsOpen = false }
     }
 
     private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh(); revision += 1 }
@@ -133,7 +140,8 @@ struct HomePage: View {
                               onTomorrow: { model.openWorkFold(.plan) },
                               onBlocks: { model.selectSection(.blocking) },
                               controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
-                              onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession, notes: notes,
+                              onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
+                              onReturn: { model.selectSection(.concentration) }, onFocus: { focusing = $0 }, notes: notes,
                               pills: habitPills(layout), moment: moment)
             } else {
                 if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }

@@ -50,8 +50,12 @@ struct HomeSummary: Equatable, Sendable {
         var work: TimeInterval = 0
         var other: TimeInterval = 0
         var unclassified: TimeInterval = 0
+        /// Workouts. Beside the time of the Mac: never in the work, never in the total.
+        var health: TimeInterval = 0
         var total: TimeInterval { work + other + unclassified }
     }
+    /// A workout done with its timer, and the time it really took.
+    struct Workout: Equatable, Sendable { let start: Date; let seconds: TimeInterval }
     enum Measure: Equatable, Sendable { case complete, incomplete, none, future }
     /// One tube: a day, or an hour of today.
     struct Bar: Identifiable, Equatable, Sendable {
@@ -133,16 +137,17 @@ struct HomeSummary: Equatable, Sendable {
     }
 
     /// `previous` is nil while the comparison is still being read.
-    static func make(_ current: GoalongLocalAnalytics.Period, previous: GoalongLocalAnalytics.Period?, now: Date,
+    static func make(_ current: GoalongLocalAnalytics.Period, previous: GoalongLocalAnalytics.Period?, workouts: [Workout] = [], now: Date,
                      calendar: Calendar = .current) -> HomeSummary {
         let days = current.days
         let period: HomePeriod = days.count <= 1 ? .today : (days.count <= 7 ? .week : .month)
-        let parts = days.reduce(into: Parts()) { $0.add($1) }
+        var parts = days.reduce(into: Parts()) { $0.add($1) }
+        parts.health = days.reduce(0) { $0 + health(workouts, on: $1.date, calendar) }
         let hourly = period == .today
-        let bars = hourly ? hourBars(days.first, now: now, calendar: calendar)
-            : days.map { dayBar($0, period: period, now: now, calendar: calendar) }
+        let bars = hourly ? hourBars(days.first, workouts: workouts, now: now, calendar: calendar)
+            : days.map { dayBar($0, workouts: workouts, period: period, now: now, calendar: calendar) }
         let scale = hourly ? (top: 3_600.0, topLabel: "1 h", halfLabel: "30 min")
-            : dayScale(maximum: bars.map(\.parts.total).max() ?? 0)
+            : dayScale(maximum: bars.map { $0.parts.total + $0.parts.health }.max() ?? 0)
         let items = GoalongActivityProjection.usage(current, grouping: .sites)
             .filter { $0.seconds >= 60 }
             .sorted { $0.seconds == $1.seconds ? $0.id < $1.id : $0.seconds > $1.seconds }
@@ -175,10 +180,15 @@ struct HomeSummary: Equatable, Sendable {
         return before > 0 ? current.activeSeconds - before : nil
     }
 
-    private static func dayBar(_ day: GoalongLocalAnalytics.Day, period: HomePeriod, now: Date, calendar: Calendar) -> Bar {
+    private static func health(_ workouts: [Workout], on day: Date, _ calendar: Calendar) -> TimeInterval {
+        workouts.filter { calendar.isDate($0.start, inSameDayAs: day) }.reduce(0) { $0 + $1.seconds }
+    }
+
+    private static func dayBar(_ day: GoalongLocalAnalytics.Day, workouts: [Workout], period: HomePeriod, now: Date, calendar: Calendar) -> Bar {
         let today = calendar.isDate(day.date, inSameDayAs: now)
         var parts = Parts()
         parts.add(day)
+        parts.health = health(workouts, on: day.date, calendar)
         let measure: Measure
         switch day.state {
         case .ready: measure = isMeasured(day) ? .complete : .none
@@ -192,7 +202,7 @@ struct HomeSummary: Equatable, Sendable {
     }
 
     /// From 6 h to 23 h, earlier when the day began earlier.
-    private static func hourBars(_ day: GoalongLocalAnalytics.Day?, now: Date, calendar: Calendar) -> [Bar] {
+    private static func hourBars(_ day: GoalongLocalAnalytics.Day?, workouts: [Workout], now: Date, calendar: Calendar) -> [Bar] {
         // Totals without their hours: no tube can be right.
         guard let day, day.hasDetailedSource || day.activeSeconds <= 0 else { return [] }
         let measured = isMeasured(day) || day.state == .incomplete
@@ -202,7 +212,13 @@ struct HomeSummary: Equatable, Sendable {
         return (first...lastHour).compactMap { hour in
             guard let start = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day.date) else { return nil }
             let found = hours.first { calendar.component(.hour, from: $0.start) == hour }
-            let parts = Parts(work: found?.workSeconds ?? 0, other: found?.otherSeconds ?? 0, unclassified: found?.unclassifiedSeconds ?? 0)
+            // A workout fills the hours it went through, from its start.
+            let health = workouts.reduce(TimeInterval(0)) { sum, workout in
+                let from = max(workout.start, start), to = min(workout.start + workout.seconds, start + 3_600)
+                return sum + max(0, to.timeIntervalSince(from))
+            }
+            let parts = Parts(work: found?.workSeconds ?? 0, other: found?.otherSeconds ?? 0, unclassified: found?.unclassifiedSeconds ?? 0,
+                              health: health)
             return Bar(id: start, label: hour == current ? "Maintenant" : hour % 3 == 0 ? GoalongUIFormat.time(minuteOfDay: hour * 60) : "",
                        fullLabel: "\(GoalongUIFormat.time(minuteOfDay: hour * 60)) – \(GoalongUIFormat.time(minuteOfDay: (hour + 1) * 60))",
                        parts: parts, measure: hour > current ? .future : measured ? .complete : .none, isCurrent: hour == current)

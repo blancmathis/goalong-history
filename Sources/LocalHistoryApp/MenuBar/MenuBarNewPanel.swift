@@ -271,6 +271,8 @@ private struct MenuBarMainRoom: View {
         if model.focusRun != nil {
             values.append(.init(id: "today", title: "Aujourd’hui") { model.show(.today) })
             if model.hasLight { values.append(.init(id: "light", title: "Lumière") { model.show(.light) }) }
+            // « Fait » ticks the action; this one only stops, and asks how it went.
+            if model.focusRun?.lockedLine == nil { values.append(.init(id: "stop", title: "Arrêter sans finir") { model.menuOpen = false; model.stopFocus() }) }
         }
         if hasPrepared, model.focusRun != nil || model.dayAction?.isRoutine == true || !model.concentrationEnabled || model.face.act == .recap {
             values.append(.init(id: "prepared", title: "Séances préparées") { model.show(.session) })
@@ -481,7 +483,8 @@ private struct MenuBarRunning: View {
         }
     }
     private var stop: some View {
-        Button("Terminer", action: model.stopFocus).buttonStyle(MenuBarBigButtonStyle(soft: true)).accessibilityIdentifier("menubar-stop")
+        Button("Fait", action: model.finishFocus).buttonStyle(MenuBarBigButtonStyle(soft: true)).help("Termine la séance et coche son action")
+            .accessibilityHint("Termine la séance et coche son action").accessibilityIdentifier("menubar-done")
     }
     private var more: some View {
         Button("+ 15 min", action: model.extendFocus).help("La séance finit 15 minutes plus tard").accessibilityLabel("Prolonger de 15 minutes")
@@ -620,7 +623,7 @@ struct MenuBarSoundError: View {
     }
 }
 
-/// Lumière and Aujourd’hui: a round button and its name.
+/// Lumière, the next routine, Entraînement and Aujourd’hui: a round button and its name.
 private struct MenuBarDials: View {
     @ObservedObject var model: MenuBarPanelModel
     @ObservedObject private var routines = RoutinesCenter.current
@@ -631,6 +634,7 @@ private struct MenuBarDials: View {
             if let next = routines.rules.next {
                 dial(next.routine.name, MenuBarRoutine.icon(next.routine), lit: next.isLive, value: next.isLive ? "En cours" : "", id: "menubar-routine") { model.show(.routine) }
             }
+            if RoutinesCenter.hasTraining { dial("Entraînement", HomeIcons.training, lit: false, value: "", id: "menubar-training") { model.openTraining() } }
             dial("Aujourd’hui", MenuBarIcons.today, lit: false, id: "menubar-today") { model.show(.today) }
         }
         .padding(.top, 28)
