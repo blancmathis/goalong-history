@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppleScreenTime
 import SwiftUI
 
 /// « Arrêt des nouvelles règles »: the stop level a new rule starts with, chosen once in Réglages (T-deblocage D2). It is

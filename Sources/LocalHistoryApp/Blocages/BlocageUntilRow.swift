@@ -38,7 +38,7 @@ struct BlocageUntilRow: Identifiable, Equatable {
     static func state(_ value: BlockingController.UntilState, now: Date) -> String {
         switch value.moment {
         case .running(let end): return value.rule.limitMinute == nil ? "En cours" : "jusqu’à \(BlocageWords.end(end))"
-        case .done: return value.rule.things.first?.per == .week ? "Fait cette semaine" : "Fait aujourd’hui"
+        case .done: return value.rule.things.allSatisfy { $0.per == .week } ? "Fait cette semaine" : "Fait aujourd’hui"
         case .notPlanned: return "Pas prévu aujourd’hui"
         // A pass, or « Arrêter »: the engine keeps both the same way.
         case .skipped(let end): return "Levé \(BlockingFormat.until(end, now: now))"
@@ -52,13 +52,14 @@ struct BlocageUntilRow: Identifiable, Equatable {
         let rule = value.rule
         if case .broken(let why) = value.moment {
             switch why {
+            case .missing where rule.things.count > 1: return "Les choses à faire n’existent plus."
             case .missing: return rule.things.first?.kind == .routine ? "Cette routine n’existe plus." : "La chose à faire n’existe plus."
             case .unreadable: return "Tes habitudes sont illisibles."
             case .off: return "« Nouvelle interface » est éteinte."
             case .late: return "Tes habitudes ne sont pas encore lues."
             }
         }
-        var parts = [value.progress].compactMap { $0 }
+        var parts = [value.progress, value.blind.map { $0.hasSuffix(".") ? String($0.dropLast()) : $0 }].compactMap { $0 }
         if rule.weekdays.count < 7 { parts.append(BlocageWords.weekdays(rule.weekdays)) }
         if rule.startMinute != BlockUntilDay.turn { parts.append("dès \(BlocageWords.hour(rule.startMinute))") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

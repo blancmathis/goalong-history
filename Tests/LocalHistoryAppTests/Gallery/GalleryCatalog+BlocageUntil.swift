@@ -20,14 +20,15 @@ extension GalleryCatalog {
             return rule
         }
         func form(_ id: String, _ value: BlockUntilRule, choices: [BlocageUntilChoice]? = nil, fold: BlocageUntilForm.Fold? = nil,
-                  saved: Bool = false, refusal: String? = nil) -> GalleryEntry {
+                  saved: Bool = false, refusal: String? = nil, clash: Bool = false) -> GalleryEntry {
             panel("tant-que/" + id, width: BlockRuleEditor.sheetWidth, clock: .injected) { ctx in
                 new(ctx)
                 let now = F.sunday
                 var document = BlockingDocument(lists: [F.socialList, F.videoList, F.focusList])
                 if saved { document.untilRules = [.rule(value)] }
                 let blocking = BlockingController(document: document, clock: { now }, continuous: { now.timeIntervalSince1970 }, runningApps: F.noApps)
-                blocking.untilFacts = { _ in .known(BlockUntilProgress(title: "Courir")) }
+                blocking.untilFacts = { .known(BlockUntilProgress(title: $0.id == "run" ? "Courir" : "Routine du matin", source: $0.kind.isMeasured ? .measured : .declared)) }
+                blocking.untilWorkPlaces = { .init(apps: [], hosts: clash ? Set(F.socialList.sites.map(\.host)) : []) }
                 blocking.refresh()
                 return AnyView(BlocageUntilForm(blocking: blocking, rule: value, now: now, cap: 4_000, choices: choices ?? offered, fold: fold, refusal: refusal,
                                                 onMoment: saved ? nil : { _, _ in }, onClose: {})
@@ -38,7 +39,17 @@ extension GalleryCatalog {
         var limited = rule(); limited.limitMinute = 1_080
         var locked = rule(); locked.lock = .locked
         var fortnight = rule(); fortnight.passes = BlockPasses(id: fortnight.id, count: 1, per: .days(14), keep: 2)
+        var three = rule(); three.things += [.work(60), .training(3, per: .week)]
+        var either = rule(); either.things += [.sessions(2)]; either.need = .any
+        var work = rule(); work.things = [.work(90)]
         return [
+            form("creation-tout", three), form("creation-une-au-choix", either), form("creation-mesure", work, clash: true),
+            form("creation-pourquoi", work, fold: .reason),
+            panel("tant-que/reglages-arret-par-defaut", width: 720, clock: .injected) { ctx in
+                new(ctx)
+                return AnyView(VStack(spacing: 0) { BlockDefaultLockRow(hasPassword: true, first: true); BlockDefaultLockRow(hasPassword: false) }
+                    .padding(24).background(HomeTheme.card).foregroundStyle(HomeTheme.body))
+            },
             form("creation-jour", limited),
             form("creation-semaine", rule(.week, 3)),
             form("creation-vide", BlocageUntilForm.fresh(lists: []), choices: []),

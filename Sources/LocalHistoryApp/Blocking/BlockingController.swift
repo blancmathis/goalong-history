@@ -123,6 +123,8 @@ import LocalHistoryQueryCLI
     var untilCheck: (() -> Bool)?
     var untilRulesChanged: (() -> Void)?
     var untilWorkPlaces: (() -> UntilMeasures.Places)?
+    /// The things of a rule being written: their figures are read once.
+    var untilPrepare: (([BlockUntilThing]) -> Void)?
     var untilResume: (() -> Bool)?
     /// The trusted instant this controller started.
     private(set) var startedAt = Date.distantPast
@@ -3123,6 +3125,7 @@ import LocalHistoryQueryCLI
             value.untilCheck = { measures.checkNow() }
             value.untilRulesChanged = { measures.sync() }
             value.untilWorkPlaces = { measures.places }
+            value.untilPrepare = { measures.prepare($0) }
             value.untilResume = {
                 guard (try? GoalongGlobalPause.setPaused(false)) != nil else { return false }
                 measures.sync()

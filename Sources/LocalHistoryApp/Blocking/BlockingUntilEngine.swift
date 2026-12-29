@@ -321,8 +321,9 @@ extension BlockingController {
         switch fact(thing) {
         case .known: return nil
         case .off: return "« Nouvelle interface » est éteinte."
-        case .unreadable: return "Tes habitudes sont illisibles."
-        case .pending: return "Tes habitudes ne sont pas encore lues."
+        // A measure is read while the rule already waits: nothing to refuse.
+        case .unreadable: return thing.kind.isMeasured ? nil : "Tes habitudes sont illisibles."
+        case .pending: return thing.kind.isMeasured ? nil : "Tes habitudes ne sont pas encore lues."
         case .missing: return thing.kind == .routine ? "Cette routine n’existe plus." : thing.kind == .habit ? "Cette habitude n’existe plus." : "Choisis une chose de la liste."
         }
     }
