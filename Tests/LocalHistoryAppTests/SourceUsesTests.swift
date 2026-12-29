@@ -52,7 +52,7 @@ import XCTest
             segment(50...80, .work, "com.apple.dt.Xcode", task: "Atlas"),
         ], eventCount: 4, classifierVersions: [])
         let identifiers = SourceUse.identifiers([.codex, .gemini])
-        XCTAssertEqual(identifiers, ["com.openai.codex"], "a tool without its own app is not guessed")
+        XCTAssertEqual(identifiers, ["com.openai.codex", "com.t3tools.t3code"], "a tool without its own app is not guessed")
         let use = SourceUse.applications(identifiers, day, time: time(["Atlas": work]))
         XCTAssertEqual(use.total, 40 * 60); XCTAssertEqual(use.goals, [work: 30 * 60])
     }

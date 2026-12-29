@@ -43,14 +43,16 @@ struct SourceUse: Equatable, Sendable {
         }
         return use
     }
-    /// The application of each tool. The others live in a terminal or an editor: their time cannot be told apart.
+    /// T3 Code runs Claude Code and Codex in its own windows, and does nothing else.
+    private static let t3 = "com.t3tools.t3code"
+    /// The applications of each tool. The others live in a terminal or an editor: their time cannot be told apart.
     static func identifiers(_ tools: [AgentProvider]) -> Set<String> {
-        Set(tools.compactMap { tool -> String? in
+        Set(tools.flatMap { tool -> [String] in
             switch tool {
-            case .claudeCode: return "com.anthropic.claudefordesktop"
-            case .codex: return "com.openai.codex"
-            case .cursor: return "com.todesktop.230313mzl4w4u92"
-            default: return nil
+            case .claudeCode: return ["com.anthropic.claudefordesktop", Self.t3]
+            case .codex: return ["com.openai.codex", Self.t3]
+            case .cursor: return ["com.todesktop.230313mzl4w4u92"]
+            default: return []
             }
         })
     }
