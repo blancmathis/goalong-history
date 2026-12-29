@@ -105,6 +105,8 @@ private struct RoutineSteps: View {
     @ObservedObject var center: RoutinesCenter
     let onPlay: (UUID, Bool) -> Void
     let onSheet: (RoutineSheet) -> Void
+    /// « La retirer » was refused, just now.
+    @State private var dropRefused = false
 
     var body: some View {
         let rules = center.rules, run = rules.book.run(routine.id, rules.day(routine)), place = rules.place(routine)
@@ -192,8 +194,9 @@ private struct RoutineSteps: View {
                     Button("Passer à 1 minute") { var step = skipped.step; step.seconds = 60; center.save(step, in: routine.id) }.buttonStyle(HomeSecondaryButtonStyle())
                         .accessibilityIdentifier("routine-shorten")
                 }
-                Button("La retirer") { center.remove(skipped.step.id, from: routine.id) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("routine-drop")
+                Button("La retirer") { dropRefused = !center.remove(skipped.step.id, from: routine.id) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("routine-drop")
             }.padding(.top, 14)
+            if dropRefused, let why = center.refusal { BlocageHelp(why, error: true).padding(.top, 8).accessibilityIdentifier("routine-drop-refused") }
         }
     }
 }

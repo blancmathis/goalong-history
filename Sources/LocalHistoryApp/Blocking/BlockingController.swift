@@ -112,6 +112,12 @@ import LocalHistoryQueryCLI
     var focusSessionUsesList: (UUID) -> Bool = { _ in false }
     /// The routines that block lists until they are done (T-portage E2): read at each decision, never stored here.
     var routineRules: () -> [BlockRoutineRule] = { [] }
+    /// T-deblocage D1b: what is known of the thing a rule « tant que » waits for. Nil until it is wired: not read yet.
+    var untilFacts: ((BlockUntilThing) -> BlockUntilFact)?
+    /// « C’est fait » (true) or its undo, on a day `yyyy-MM-dd`. False: not written.
+    var markUntil: ((BlockUntilThing, String, Bool) -> Bool)?
+    /// The trusted instant this controller started.
+    private(set) var startedAt = Date.distantPast
     /// A block owned by the running focus session's phase (its timer moves it, « + 15 min » does not).
     var isFocusBlock: (UUID) -> Bool = { _ in false }
     /// T-portage E1: the work phase that runs now, for a pause that stops its timer. Nil: no session, or its rest.
@@ -140,7 +146,7 @@ import LocalHistoryQueryCLI
             (activeBlocks.contains { $0.listIDs.contains(list.id) }
              || document.sessions.contains { $0.listIDs.contains(list.id) && $0.start > clock() && $0.start.timeIntervalSince(clock()) <= 60 }
              || BlockingSchedule.nextStart(of: list.program, after: clock(), calendar: calendar).map({ $0.timeIntervalSince(clock()) <= 60 }) == true
-             || routineStarts(after: clock()).contains { $0.listIDs.contains(list.id) && $0.date.timeIntervalSince(clock()) <= 60 })
+             || computedStarts(after: clock()).contains { $0.listIDs.contains(list.id) && $0.date.timeIntervalSince(clock()) <= 60 })
              && (list.mode == .allowOnly || !list.apps.isEmpty || !list.sites.isEmpty || !(list.keywords ?? []).isEmpty)
         }
     }
@@ -199,6 +205,7 @@ import LocalHistoryQueryCLI
         lastGood = self.document
         lastClock = BlockingClock.upgraded(self.document.clock, wall: wallClock(), continuous: continuous(), boot: boot()) // wall: the format upgrade sample
         self.document.clock = lastClock
+        startedAt = self.clock()
         backend?.appStillBlocked = { [weak self] target in
             guard let self else { return false }
             self.refresh(enforceLast: false)
@@ -207,7 +214,7 @@ import LocalHistoryQueryCLI
                 list.effectiveAction == .block &&
                 self.activeBlocks.contains { $0.listIDs.contains(list.id) }
                     && self.pauseEnd(of: list.id, at: now) == nil
-                    && (list.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now))
+                    && (list.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now, blocks: self.activeBlocks))
                     && BlockingRules.wouldBlock(target, list: list)
             }
         }
@@ -217,6 +224,7 @@ import LocalHistoryQueryCLI
             guard let self else { return .refused(reason: "Goalong ne peut pas vérifier le code maintenant.") }
             return await self.releaseWithPasswordPrepared(typed, listID: listID, what)
         }
+        backend?.screenAct = { [weak self] act, asked, target in self?.answer(act, asked: asked, target: target) }
         backend?.siteActionDeadline = { [weak self] target in self.flatMap { c in c.siteActionDeadline(target).map(c.wallFrame) } }
         backend?.onBlockPresented = { [weak self] target, id in self?.recordBlockedPresentation(target, listID: id) }
         if runsTimers {
@@ -275,13 +283,16 @@ import LocalHistoryQueryCLI
         let now = clock()
         let locks = lists.flatMap { $0.program.ranges.map { effectiveLock($0) } }
             + document.sessions.filter { $0.end > now }.map { effectiveLock($0) }
-        return locks.filter { $0 != .free }.max { $0.strength < $1.strength }
+        // D1b: a rule « tant que », at any time, as a protected range.
+        let until: [BlockLock] = untilRules.map { effectiveLock($0.lock, key: $0.passwordProfileID) }
+        return (locks + until).filter { $0 != .free }.max { $0.strength < $1.strength }
     }
     /// T-060 L2: the passwords the module switch's stop names (nil = the global password).
     var moduleOffRuleKeys: Set<UUID?> {
         let now = clock()
+        let until: [UUID?] = untilRules.filter { effectiveLock($0.lock, key: $0.passwordProfileID) == .password }.map(\.passwordProfileID)
         return Set(lists.flatMap { $0.program.ranges.filter { effectiveLock($0) == .password }.map(\.passwordProfileID) }
-            + document.sessions.filter { $0.end > now && effectiveLock($0) == .password }.map(\.passwordProfileID))
+            + document.sessions.filter { $0.end > now && effectiveLock($0) == .password }.map(\.passwordProfileID)).union(until)
     }
     /// The module switch passes the protected rules' stop (`stopGrant`); « Verrouillé » refuses. Nil = it may go off.
     var moduleOffRuleRefusal: String? {
@@ -394,7 +405,7 @@ import LocalHistoryQueryCLI
     }
     /// A « Mot de passe » rule without a valid credential holds as « Verrouillé ». `key`: its password profile
     /// (T-060 L2; nil = the global password). An unknown or unreadable profile is the same as a missing password.
-    private func effectiveLock(_ lock: BlockLock, key: UUID? = nil) -> BlockLock {
+    func effectiveLock(_ lock: BlockLock, key: UUID? = nil) -> BlockLock {
         lock == .password && !passwordAvailable(key) ? .locked : lock
     }
     private func effectiveLock(_ range: BlockProgramRange) -> BlockLock { effectiveLock(range.effectiveLock, key: range.passwordProfileID) }
@@ -414,6 +425,9 @@ import LocalHistoryQueryCLI
     func passwordProfileName(_ id: UUID) -> String? { document.passwordProfiles?.first { $0.id == id }?.name }
     /// The passwords of the « Mot de passe » ranges of a list (nil = the global password).
     private func passwordKeys(_ list: BlockList?) -> Set<UUID?> {
+        rangePasswordKeys(list).union(list.map { untilLocks($0.id).filter { $0.lock == .password }.map(\.key) } ?? [])
+    }
+    private func rangePasswordKeys(_ list: BlockList?) -> Set<UUID?> {
         Set((list?.program.ranges ?? []).filter { effectiveLock($0) == .password }.map(\.passwordProfileID))
     }
     /// A changed range set may not name a password that is not defined (T-060 L2). Nil = fine.
@@ -462,9 +476,10 @@ import LocalHistoryQueryCLI
         }
         if let refusal = passwordReferenceRefusal(next, existing: existing) { return .refused(refusal) }
         guard let current = existing else { return .allowed }
+        if changesRunningPasses(current, next) { return .refused(Self.untilReadOnly) }
         // P3 (T-059): a protected rule not running is weakened only through its stop (`RuleStopGrant`).
         guard isStricterOnly(current.id) else {
-            if let need = Self.protectedWeakening(current, next, rangeLock: { self.effectiveLock($0) }),
+            if let need = ownWeakeningStop(next),
                !stopGrant.covers(need, keys: passwordKeys(current)),
                !(need == .password && assuming.map { keys in
                    let own = passwordKeys(current)
@@ -560,6 +575,8 @@ import LocalHistoryQueryCLI
                   PauseEngine.weakening(old.pause, range.pause) != nil else { continue }
             raise(rangeLock(old))
         }
+        // D1b: more passes ask the stop of the rule, at any time.
+        for change in BlockPassEngine.weaker(current.program.ranges, next.program.ranges) { raise(change.old.map(rangeLock) ?? strongest) }
         return need == .free ? nil : need
     }
 
@@ -582,7 +599,10 @@ import LocalHistoryQueryCLI
     }
     func ownWeakeningStop(_ next: BlockList) -> BlockLock? {
         guard let current = list(next.id), !isStricterOnly(current.id) else { return nil }
-        return Self.protectedWeakening(current, next, rangeLock: { self.effectiveLock($0) })
+        let own = Self.protectedWeakening(current, next, rangeLock: { self.effectiveLock($0) })
+        // D1b: a protected rule « tant que » keeps the content of its lists, as a protected range does.
+        guard let until = untilLock(current.id), until.strength > (own?.strength ?? 0), Self.contentWeakening(current, next, prefix: "") != nil else { return own }
+        return until
     }
     /// The passwords that stop names (T-060 L2): every password of the list's « Mot de passe » ranges.
     func weakeningKeys(_ next: BlockList) -> Set<UUID?> {
@@ -593,12 +613,13 @@ import LocalHistoryQueryCLI
 
     /// The stop deleting a list needs: the strongest of its ranges (P3). Nil = free.
     func deletionStop(_ id: UUID) -> BlockLock? {
-        let strongest = list(id)?.program.ranges.map { effectiveLock($0) }.max { $0.strength < $1.strength } ?? .free
+        let ranges = list(id)?.program.ranges.map { effectiveLock($0) } ?? []
+        let strongest = (ranges + [untilLock(id)].compactMap { $0 }).max { $0.strength < $1.strength } ?? .free
         return strongest == .free ? nil : strongest
     }
 
     /// Asks the member through `askStop` when `need` is not granted yet. True = this call granted it (revoke after).
-    private func askIfNeeded(_ need: BlockLock?, keys: Set<UUID?> = [nil]) -> Bool {
+    func askIfNeeded(_ need: BlockLock?, keys: Set<UUID?> = [nil]) -> Bool {
         let keys = keys.isEmpty ? [nil] : keys
         guard let need, need != .locked, !stopGrant.covers(need, keys: keys) else { return false }
         if need == .password, keys != [nil] {
@@ -632,6 +653,7 @@ import LocalHistoryQueryCLI
             guard let old = current.ranges.first(where: { $0.id == range.id }) else { continue }
             if old.pause != range.pause, let refusal = PauseEngine.weakening(old.pause, range.pause) { return refusal }
         }
+        if !BlockPassEngine.weaker(current.ranges, next.ranges).isEmpty { return "les passages peuvent seulement baisser." }
         return nil
     }
 
@@ -772,8 +794,11 @@ import LocalHistoryQueryCLI
     /// `passed`: the stops the member passed in the app (`deleteRule`), in place of a password alone.
     func checkPlan(puts: [BlockList], deletes: [UUID], keys: Set<UUID?>?, passed: RuleStopGrant? = nil) throws -> [BlockList] {
         guard !storeFailed else { throw PlanRefusal.storage }
+        let puts = passed == nil ? keepingPasses(puts) : puts
         // The password stands for a list's stop only when « Mot de passe » is its one protection (T-c1 R).
-        func passwordAlone(_ list: BlockList) -> Bool { !list.program.ranges.contains { $0.effectiveLock == .typing } }
+        func passwordAlone(_ list: BlockList) -> Bool {
+            !list.program.ranges.contains { $0.effectiveLock == .typing } && !untilLocks(list.id).contains { $0.lock == .typing }
+        }
         for value in puts where ownWeakeningStop(value) != nil {
             guard ownWeakeningStop(value) == .password, list(value.id).map(passwordAlone) == true else {
                 throw PlanRefusal.list(value.id, reason: RuleStopGrant.keptText)
@@ -804,6 +829,7 @@ import LocalHistoryQueryCLI
     /// failure the document is the one from before. No dialog is ever opened from here.
     func applyPlan(puts: [BlockList], deletes: [UUID], keys: Set<UUID?>?, password: String?, passed: RuleStopGrant? = nil) throws {
         guard admitEdit() else { throw PlanRefusal.storage }
+        let puts = passed == nil ? keepingPasses(puts) : puts
         let prepared = try checkPlan(puts: puts, deletes: deletes, keys: keys, passed: passed)
         let before = document, allowances = frictionAllowances
         var answer = BlockingPasswordResult.ok
@@ -1218,6 +1244,9 @@ import LocalHistoryQueryCLI
         } else if let block, case .routine = block.origin {
             document.programSkips = document.programSkips ?? [:]
             document.programSkips?[id] = routineStopEnd(block)
+        } else if let block, case .until = block.origin {
+            document.programSkips = document.programSkips ?? [:]
+            document.programSkips?[id] = untilDayEnd(block)
         } else {
             document.sessions.removeAll { $0.id == id }
         }
@@ -1235,6 +1264,7 @@ import LocalHistoryQueryCLI
     private func hasPasswordBlocks(key: UUID?) -> Bool {
         (document.sessions + (document.heldPrograms ?? [])).contains { $0.lock == .password && $0.passwordProfileID == key && $0.end > clock() }
             || document.lists.contains { $0.program.ranges.contains { $0.effectiveLock == .password && $0.passwordProfileID == key } }
+            || untilRules.contains { $0.lock == .password && $0.passwordProfileID == key }
             || (key.map { Self.redScreenProfileUses($0, clock()).passwordUses > 0 } ?? false)
     }
 
@@ -1323,6 +1353,7 @@ import LocalHistoryQueryCLI
         guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
         guard document.passwordProfiles?.contains(where: { $0.id == id }) == true else { return refusePassword("Ce mot de passe n’existe plus.") }
         let named = document.lists.contains { $0.program.ranges.contains { $0.passwordProfileID == id } }
+            || untilRules.contains { $0.passwordProfileID == id }
             || (document.sessions + (document.heldPrograms ?? [])).contains { $0.passwordProfileID == id && $0.end > clock() }
             || Self.redScreenProfileUses(id, clock()).named
         guard !named else { return refusePassword(tu("Une règle utilise encore ce mot de passe : changez-la d’abord.")) }
@@ -1768,6 +1799,7 @@ import LocalHistoryQueryCLI
         case .trigger: return "une app déclencheuse"
         case .focus: return "la séance de concentration\(until)"
         case .routine(let id): return "ta routine « \(routineTitle(id)) »\(until)"
+        case .until(let id): return "« \(untilTitle(id)) » à faire d’abord\(until)"
         case .manual: return isFocusBlock(block.id) ? "la séance de concentration\(until)" : "une séance\(until)"
         }
     }
@@ -1989,7 +2021,7 @@ import LocalHistoryQueryCLI
             do { _ = try store.load() } catch { restoreStore(store) }
         }
         let locksBefore = (document.sessions, document.heldPrograms, document.freeze, document.lists)
-        let carryBefore = document.usageDayCarry
+        let carryBefore = document.usageDayCarry, untilBefore = document.untilHeld
         syncClock()
         let now = clock()
         lastRefresh = now
@@ -1998,7 +2030,7 @@ import LocalHistoryQueryCLI
         // A lock moved by a clock jump or held by a zone change is written at once: a kill within the
         // minute must not lose it (C8-03).
         let locksChanged = locksBefore != (document.sessions, document.heldPrograms, document.freeze, document.lists)
-            || carryBefore != document.usageDayCarry
+            || carryBefore != document.usageDayCarry || untilBefore != document.untilHeld
         if !storeFailed, let store, (triggersChanged || locksChanged || now.throttleElapsed(since: lastSavedAt) >= 60), hasPersistedWork {
             do { try store.save(document, now: now); lastGood = document; lastSavedAt = now }
             catch BlockingStore.Failure.floorUnavailable { error = ProtectedFloor.unsavedText } // retried at the next save
@@ -2007,6 +2039,7 @@ import LocalHistoryQueryCLI
         document.sessions.removeAll { $0.end <= now }
         document.heldPrograms = document.heldPrograms?.filter { $0.end > now }
         document.programSkips = document.programSkips?.filter { $0.value > now }
+        if let held = document.untilHeld?.filter({ $0.value.end > now }) { document.untilHeld = held.isEmpty ? nil : held }
         if let freeze = document.freeze, freeze.end <= now { document.freeze = nil }
         // Publish only real changes: the page must not redraw on every sample.
         if lists != document.lists { lists = document.lists }
@@ -2151,10 +2184,13 @@ import LocalHistoryQueryCLI
         } catch { failStore() }
     }
     func cancelSiteActions() { backend?.invalidateSiteActions() }
-    private func admitEdit() -> Bool { refresh(); return !storeFailed }
+    func admitEdit() -> Bool { refresh(); return !storeFailed }
+    /// One change, one write. False: nothing was written, and the document is the last written one.
+    func writeDocument(_ change: (inout BlockingDocument) -> Void) -> Bool { change(&document); return commit() }
     /// False: nothing was written, and the document is the last written one.
     @discardableResult private func commit(reenforce: Bool = true) -> Bool {
         backend?.invalidateSiteActions()
+        document.startPassCounters(now: clock(), calendar: calendar)
         var written = true
         if let store {
             let now = clock()
@@ -2177,6 +2213,7 @@ import LocalHistoryQueryCLI
         boundaries += activeBlocks.flatMap { $0.breakEnds.values }
         boundaries += (document.pauses ?? [:]).values.compactMap { $0.waitStartedAt }
         if let end = freeze?.end { boundaries.append(end) }
+        if let end = untilWaitEnd { boundaries.append(end) }
         if let start = nextProgramStart?.date { boundaries += [start, start.addingTimeInterval(-60)] }
         let exactBoundaries = boundaries
         let pollDeadline = now.addingTimeInterval(15)
@@ -2235,6 +2272,7 @@ import LocalHistoryQueryCLI
         // The skip of a stopped held window covers it to its moved end; it never shrinks (the window must not come back).
         for value in document.heldPrograms ?? [] { if let skip = document.programSkips?[value.id], skip > oldWall { document.programSkips?[value.id] = max(skip, value.end) } }
         holdProgramWindows(at: oldWall, jump: jump)
+        moveUntil(by: jump, at: oldWall)
         for index in document.lists.indices where document.lists[index].program.isLocked(at: oldWall) {
             document.lists[index].program.lockedUntil = document.lists[index].program.lockedUntil?.addingTimeInterval(jump)
         }
@@ -2259,6 +2297,19 @@ import LocalHistoryQueryCLI
             if let end = pool.end, jump < 0 || end > oldWall { moved.end = end.addingTimeInterval(jump); moved.start = pool.start?.addingTimeInterval(jump) }
             if let wait = pool.waitStartedAt { moved.waitStartedAt = wait.addingTimeInterval(jump) }
             document.pauses?[id] = moved
+        }
+    }
+    /// T-deblocage D1b: the same for the rules « tant que ». A window in progress keeps its real length, a stop covers the
+    /// moved day, and a change made before a step back does not lie ahead (it would free the next window too).
+    private func moveUntil(by jump: Double, at oldWall: Date) {
+        let holds = untilHolds(movedBy: jump, at: oldWall)
+        document.untilHeld = holds
+        for (id, hold) in holds ?? [:] { if let skip = document.programSkips?[id], skip > oldWall { document.programSkips?[id] = max(skip, hold.dayEnd) } }
+        guard jump < 0 else { return }
+        document.untilRules = document.untilRules?.map { entry in
+            guard case .rule(var rule) = entry else { return entry }
+            rule.since = rule.since?.addingTimeInterval(jump); rule.kept?.end.addTimeInterval(jump)
+            return .rule(rule)
         }
     }
     /// Turns each protected program window in progress at `wall` into a held session, so a later
@@ -2286,6 +2337,7 @@ import LocalHistoryQueryCLI
         let next = Self.frozen(calendarProvider())
         guard next.timeZone.identifier != calendar.timeZone.identifier else { return }
         holdProgramWindows(at: now, jump: 0, zoneChange: true)
+        document.untilHeld = untilHolds(at: now)
         let bounds = usageDayBounds(at: now)
         usageDayCarry = (usageDay(at: now), bounds.start, bounds.end)
         calendar = next
@@ -2325,7 +2377,9 @@ import LocalHistoryQueryCLI
             let seconds = min(15, max(0, target.at.timeIntervalSince(from)))
             var usage = todayUsage()
             for list in lists where list.quotaMinutesPerDay != nil && BlockingRules.wouldBlock(previous, list: list) {
+                // Closed by a rule « tant que »: its quota is not spent.
                 guard activeBlocks.contains(where: { $0.listIDs.contains(list.id) && $0.start <= previous.at }),
+                      !BlockingRules.untilCloses(list.id, in: activeBlocks, at: target.at),
                       pauseEnd(of: list.id, at: previous.at) == nil else { continue }
                 usage.quotaSecondsUsed[list.id] = min(BlockingRules.effectiveQuotaSeconds(list, usage: usage)!, (usage.quotaSecondsUsed[list.id] ?? 0) + seconds)
             }
@@ -2352,6 +2406,7 @@ import LocalHistoryQueryCLI
                   let quota = BlockingRules.effectiveQuotaSeconds(list, usage: usage) else { continue }
             let left = quota - BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage)
             guard left > 0, left <= Double(warn * 60), BlockingRules.wouldBlock(target, list: list),
+                  !BlockingRules.untilCloses(list.id, in: activeBlocks, at: target.at),
                   activeBlocks.contains(where: { $0.listIDs.contains(list.id) && $0.start <= target.at }),
                   pauseEnd(of: list.id, at: target.at) == nil else { continue }
             usage.softWarned = (usage.softWarned ?? []) + [list.id]
@@ -2390,12 +2445,14 @@ import LocalHistoryQueryCLI
     /// T-060 L3: the minutes of the grace list `listID` offers now (quota used, grace not taken today). Nil = none.
     func graceOffer(listID: UUID) -> Int? {
         guard let list = list(listID), freeze == nil, rulingBlock(for: listID) != nil,
+              !BlockingRules.untilCloses(listID, in: activeBlocks, at: clock()),
               BlockingRules.graceAvailable(list, usage: todayUsage()) else { return nil }
         return list.softLimit?.graceMinutes
     }
     /// The end of list `listID`'s grace while it runs, in the wall frame for display. Nil = no grace running.
     func graceRunningEnd(listID: UUID) -> Date? {
         guard let list = list(listID), BlockingRules.graceRunning(list, usage: todayUsage(), at: clock()),
+              !BlockingRules.untilCloses(listID, in: activeBlocks, at: clock()),
               let end = BlockingRules.graceEnd(list, usage: todayUsage()) else { return nil }
         return wallFrame(end)
     }
@@ -2464,7 +2521,7 @@ import LocalHistoryQueryCLI
             guard special != nil || BlockingRules.wouldBlock(target, list: list) else { continue }
             // Unreadable addresses cannot establish eligible quota use: fail closed. A running grace (T-060 L3) counts
             // as quota left, for its sites only when it has some.
-            let quotaLeft = BlockingRules.quotaAllows(target, list: list, usage: usage, at: target.at)
+            let quotaLeft = BlockingRules.quotaAllows(target, list: list, usage: usage, at: target.at, blocks: blocks)
             if special == nil, list.effectiveAction == .slowDown, quotaLeft, !storeFailed {
                 if target.isForeground || target.isActivation { decision.slowCandidates.append((list, block)) }
                 continue
@@ -2483,9 +2540,12 @@ import LocalHistoryQueryCLI
     }
 
     /// T-063: what the block screen offers for `list` (code field, open buttons).
-    private func screenOffer(_ list: BlockList) -> BlockScreenOffer {
-        BlockScreenOffer(listID: list.id, codeRelease: offersCodeRelease(listID: list.id), openActions: list.openActions ?? [],
-                         routine: routineOffer(listID: list.id))
+    private func screenOffer(_ list: BlockList, block: BlockingActiveBlock, target: BlockingObservation) -> BlockScreenOffer {
+        var offer = BlockScreenOffer(listID: list.id, codeRelease: offersCodeRelease(listID: list.id), openActions: list.openActions ?? [],
+                                     routine: routineOffer(listID: list.id))
+        offer.until = untilOffer(listID: list.id, target: target)
+        if case .program = block.origin { offer.pass = passOffer(blockID: block.id, target: target) }
+        return offer
     }
 
     private func enforce(_ target: BlockingObservation) {
@@ -2515,7 +2575,7 @@ import LocalHistoryQueryCLI
                 let app = list.apps.first { $0.bundleIdentifier == target.bundleIdentifier }
                     ?? BlockAppRule(bundleIdentifier: target.bundleIdentifier, name: target.bundleIdentifier)
                 var presentationBlock = block; presentationBlock.feedback = feedback(for: list.id)
-                presentationBlock.screen = screenOffer(list)
+                presentationBlock.screen = screenOffer(list, block: block, target: target)
                 presentationBlock.start = wallFrame(block.start); presentationBlock.end = wallFrame(block.end)
                 if list.effectiveAction == .cover {
                     backend.coverApp(target, app: app, block: presentationBlock, listName: list.name, returnTo: lastAllowedApp)
@@ -2528,13 +2588,15 @@ import LocalHistoryQueryCLI
                 } else { backend.blockApp(target, app: app, block: presentationBlock, listName: list.name, returnTo: lastAllowedApp) }
             } else {
                 if target.isForeground { backend.clearCover() }
-                let reason = special ?? list.quotaMinutesPerDay.map { BlockingVeilPresentation.Reason.quotaUsed(target.url ?? "", minutes: $0) } ?? .site(target.url ?? "")
+                // Closed by a rule « tant que »: its quota is not what holds it.
+                let quotaMinutes = BlockingRules.untilCloses(list.id, in: activeBlocks, at: target.at) ? nil : list.quotaMinutesPerDay
+                let reason = special ?? quotaMinutes.map { BlockingVeilPresentation.Reason.quotaUsed(target.url ?? "", minutes: $0) } ?? .site(target.url ?? "")
                 var presentation = BlockingVeilPresentation(reason: reason, listName: list.name, start: wallFrame(block.start), end: wallFrame(block.end),
                     lock: block.lock, breakMinutes: pauseMinutes(listID: list.id), breaksLeft: block.breaksLeft[list.id] ?? 0,
                     feedback: feedback(for: list.id), extraBreak: offersExtraBreak(listID: list.id),
                     pauseBudget: pauseBudget(listID: list.id), heldBy: pauseHolder(listID: list.id))
                 presentation.keepsTab = list.effectiveAction == .cover
-                presentation.screen = screenOffer(list)
+                presentation.screen = screenOffer(list, block: block, target: target)
                 if special == nil, list.quotaMinutesPerDay != nil {
                     presentation.graceMinutes = graceOffer(listID: list.id)
                     presentation.graceSitesOnly = graceRunningEnd(listID: list.id) != nil
@@ -2568,7 +2630,7 @@ import LocalHistoryQueryCLI
         for list in lists.sorted(by: { $0.effectiveAction.strength > $1.effectiveAction.strength }) {
             guard rulingBlock(for: list.id) != nil, pauseEnd(of: list.id, at: clock()) == nil,
                   BlockingRules.wouldBlock(target, list: list) else { continue }
-            let quotaLeft = BlockingRules.quotaAllows(target, list: list, usage: usage, at: clock())
+            let quotaLeft = BlockingRules.quotaAllows(target, list: list, usage: usage, at: clock(), blocks: activeBlocks)
             if quotaLeft, list.quotaMinutesPerDay != nil || list.effectiveAction == .slowDown { continue }
             // T-061: a block list covers its app too (it never quits it).
             return list.effectiveAction != .slowDown
@@ -2605,7 +2667,7 @@ import LocalHistoryQueryCLI
             if list.effectiveAction == .cover { continue }
             let required = special || (BlockingRules.wouldBlock(target, list: list)
                 && (list.effectiveAction == .slowDown
-                    || (list.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now))))
+                    || (list.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now, blocks: activeBlocks))))
             if required { deadline = max(deadline ?? end, end) }
         }
         return deadline
@@ -2674,7 +2736,7 @@ import LocalHistoryQueryCLI
         guard freeze == nil, activeBlocks.contains(where: { $0.listIDs.contains(list.id) }),
             !lists.contains(where: { candidate in candidate.effectiveAction != .slowDown && activeBlocks.contains { $0.listIDs.contains(candidate.id) }
                 && pauseEnd(of: candidate.id, at: clock()) == nil
-                && (candidate.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: candidate, usage: todayUsage(), at: clock()))
+                && (candidate.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: candidate, usage: todayUsage(), at: clock(), blocks: activeBlocks))
                 && BlockingRules.wouldBlock(target, list: candidate) }) else { clearFriction(); return }
         var usage = todayUsage(); usage.continued = usage.continued ?? [:]; usage.continued?[list.id, default: 0] += 1
         document.usage = usage; commit(reenforce: false)
@@ -2691,6 +2753,7 @@ import LocalHistoryQueryCLI
     private func publishQuota(_ usage: BlockDayUsage) {
         var blocks = activeBlocks
         for index in blocks.indices {
+            if case .until = blocks[index].origin { continue }
             for id in blocks[index].listIDs {
                 guard let list = list(id), let quota = BlockingRules.effectiveQuotaSeconds(list, usage: usage) else { continue }
                 blocks[index].quotaSecondsLeft[id] = max(0, quota - BlockingRules.quotaSecondsUsedTotal(id, usage: usage))
@@ -2745,7 +2808,7 @@ import LocalHistoryQueryCLI
             }
             return block
         }
-        return applyPasswordPasses(sessionBlocks + programBlocks(at: now, usage: usage) + routineBlocks(at: now, usage: usage), now: now)
+        return applyPasswordPasses(sessionBlocks + programBlocks(at: now, usage: usage) + routineBlocks(at: now, usage: usage) + untilBlocks(at: now), now: now)
     }
 
     /// T-060 L5: the frozen civil calendar of the controller, and the usage of the day holding `date` (empty for another day).
@@ -2860,7 +2923,7 @@ import LocalHistoryQueryCLI
             BlockingSchedule.nextStart(of: list.program, after: now, calendar: calendar).map { (list.id, $0) }
         }
         let sessions = document.sessions.filter { $0.start > now }.compactMap { session in session.listIDs.first.map { ($0, session.start) } }
-        let routines = routineStarts(after: now).compactMap { start in start.listIDs.first.map { ($0, start.date) } }
+        let routines = computedStarts(after: now).compactMap { start in start.listIDs.first.map { ($0, start.date) } }
         return (program + sessions + routines).min { $0.1 < $1.1 }
     }
 
@@ -3032,7 +3095,13 @@ import LocalHistoryQueryCLI
             value.onFocusTimerPause = { ConcentrationRuntime.shared.controller?.refresh() }
             value.routineRules = { RoutinesCenter.blockRules }
             RoutinesCenter.onBlockChange = { [weak value] in value?.routinesChanged() }
-            if !RoutinesCenter.blockRules.isEmpty { value.refresh(enforceLast: false) }
+            value.untilFacts = { UntilLinks.fact($0) }
+            value.markUntil = { UntilLinks.mark($0, on: $1, done: $2) }
+            UntilLinks.onChange = { [weak value] in value?.untilFactsChanged() }
+            UntilLinks.holdRefusal = { [weak value] in value?.untilHoldRefusal($0, id: $1) }
+            UntilLinks.rules = { [weak value] kind, id in value?.untilLinks(kind, id: id) ?? [] }
+            UntilLinks.openRule = { UntilRuleRequest.shared.ask($0) }
+            if !RoutinesCenter.blockRules.isEmpty || !value.untilRules.isEmpty { value.refresh(enforceLast: false) }
             monitor?.setBlockingObservationEnabled(value.needsObservation)
         } else if !enabled, let controller {
             controller.refresh(enforceLast: false)

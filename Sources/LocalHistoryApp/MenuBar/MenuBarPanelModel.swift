@@ -716,7 +716,7 @@ import LocalHistoryCore
         for block in controller.activeBlocks where block.end > now {
             switch block.origin {
             case .program, .focus: continue
-            case .manual, .commitment, .trigger, .routine: break
+            case .manual, .commitment, .trigger, .routine, .until: break
             }
             let what = BlockRule.joined(block.listIDs.compactMap { names[$0] })
             var item = LiveItem(id: block.id.uuidString, title: what.isEmpty ? "Blocage" : "Bloque \(what)",
@@ -725,12 +725,18 @@ import LocalHistoryCore
             if case .routine(let id) = block.origin {
                 item.detail = Self.routineDetail(controller.routineTitle(id), end: controller.wallFrame(block.end))
             }
+            if case .until(let id) = block.origin {
+                let limited = controller.untilRule(id)?.limitMinute != nil
+                item.detail = Self.untilDetail(controller.untilTitle(id), limit: limited ? controller.wallFrame(block.end) : nil)
+            }
             item.pauses = block.listIDs.lazy.compactMap { controller.pauseBudget(listID: $0) }.first
             Self.offerPause(&item, blocks: [block], controller: controller)
             live.append(item)
         }
     }
 
+    /// Without a limit hour nothing opens by itself: no hour is said.
+    static func untilDetail(_ title: String, limit: Date?) -> String { limit.map { routineDetail(title, end: $0) } ?? "\(title) d’abord" }
     static func routineDetail(_ title: String, end: Date) -> String { "\(title) d’abord · au plus tard à \(BlockingFormat.endTime(end))" }
 
     /// What a running Jev watch does, in the member's words: « Rappel après 2 min hors travail, écran rouge après 5 min ».

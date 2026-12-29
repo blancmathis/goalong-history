@@ -5,7 +5,7 @@ import SwiftUI
 /// « Nouvelle règle » and « Modifier la règle » of the new interface (T-portage C1): one sentence to fill, then what is
 /// optional in rows that open. It is another drawing of `BlockRuleEditor`: same draft, same writes, same refusals.
 extension BlockRuleEditor {
-    enum Fold: Hashable { case reason, pauses, stop, surveillance, screen, warning }
+    enum Fold: Hashable { case reason, pauses, passes, stop, surveillance, screen, warning }
 
     static let sheetWidth: CGFloat = 520
     static let alwaysLockedHelp = "Elle n’a pas de fin : impossible de la verrouiller."
@@ -26,7 +26,13 @@ extension BlockRuleEditor {
     }
 
     @ViewBuilder func blocageBody(now: Date) -> some View {
-        if creatingList, let blocking {
+        if let until, let blocking {
+            BlocageUntilForm(blocking: blocking, rule: until, now: now, cap: cap, onMoment: { next, chosen in
+                self.until = nil
+                draft.listIDs = chosen; edits = BlocageListEdits()
+                setMoment(next)
+            }, onClose: close)
+        } else if creatingList, let blocking {
             BlocageListForm(controller: blocking, listID: nil, now: now, maxHeight: maxHeight, title: "Nouvelle liste",
                             onMore: nil) { made in
                 creatingList = false
@@ -225,8 +231,17 @@ extension BlockRuleEditor {
         BlocageMenu(title: trigger == .always ? "tout le temps" : "à heures fixes", label: "Moment") {
             Button("à heures fixes") { setMoment(.schedule) }
             Button("tout le temps") { setMoment(.always) }
+            if canWait {
+                Button(BlocageUntilForm.kindTitle) { until = BlocageUntilForm.fresh(lists: chosenLists.filter { $0.mode == .block }.map(\.id)) }
+            }
         }
         .accessibilityIdentifier("block-rule-when")
+    }
+
+    /// « tant que je n’ai pas fait… » is another kind of rule: chosen for a new one only.
+    private var canWait: Bool {
+        guard case .new = subject else { return false }
+        return screen == nil && blocking != nil
     }
 
     private func setMoment(_ next: Trigger) {
@@ -246,19 +261,7 @@ extension BlockRuleEditor {
                 if screen?.action == .keyboard {
                     // The keyboard's range has no days: it is every day.
                     Text("tous les jours").homeText(13, HomeTheme.muted)
-                } else { HStack(spacing: 0) {
-                    ForEach(1...7, id: \.self) { day in
-                        let on = draft.weekdays.contains(day)
-                        Button { if on { draft.weekdays.remove(day) } else { draft.weekdays.insert(day) } } label: {
-                            Text(["L", "M", "M", "J", "V", "S", "D"][day - 1]).homeText(12, .medium, on ? HomeTheme.onInk : HomeTheme.muted)
-                                .frame(width: 28, height: 27)
-                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? HomeTheme.ink : .clear))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).accessibilityLabel(BlockingFormat.weekdayShort[day - 1])
-                        .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("block-rule-day-\(day)")
-                    }
-                } }
+                } else { BlocageDayChips(days: $draft.weekdays) }
                 HStack(spacing: 8) {
                     Text("de").homeText(13, HomeTheme.muted)
                     hour("Début", minute: $draft.startMinute)
@@ -310,6 +313,7 @@ extension BlockRuleEditor {
             if draft.listIDs.count <= 1 { reasonRow; HomeLine() }
             pausesRow
             HomeLine()
+            if !draft.listIDs.isEmpty { passesRow; HomeLine() }
             stopRow
             if trigger == .schedule { HomeLine(); warningRow }
             if showsSurveillance {
@@ -412,6 +416,15 @@ extension BlockRuleEditor {
         }
     }
 
+    // MARK: Passes
+
+    /// The passes lift the lists only: the engine leaves the red screen and the surveillance as they are.
+    private var passesRow: some View {
+        BlocagePassesRow(passes: draft.passes, counter: draft.passCounter(of: rule), day: false, locked: stopLevel == .locked, readOnly: rule?.runsNow == true,
+                         note: draft.hasRedPart || draft.surveillance != nil ? "L’écran rouge et la surveillance restent." : nil,
+                         open: openFold == .passes, toggle: toggle(.passes), set: { draft.passes = $0 })
+    }
+
     // MARK: Stop
 
     var stopRow: some View {
@@ -444,42 +457,7 @@ extension BlockRuleEditor {
     }
 
     @ViewBuilder private var passwordPart: some View {
-        if let blocking {
-            BlockingFlow(spacing: 6) {
-                if blocking.hasPassword {
-                    BlocageChip(title: "Mot de passe de blocage", selected: draft.passwordProfileID == nil, height: 27) { draft.passwordProfileID = nil }
-                }
-                ForEach(blocking.passwordProfiles) { summary in
-                    BlocageChip(title: summary.defined ? summary.name : "\(summary.name) (illisible)", selected: draft.passwordProfileID == summary.id,
-                                height: 27) { draft.passwordProfileID = summary.id }
-                }
-                if blocking.hasPassword || !blocking.passwordProfiles.isEmpty {
-                    if blocking.passwordProfiles.count < BlockPasswordProfile.maximumCount {
-                        BlocageChip(title: "+ Un autre mot de passe", selected: false, height: 27) {
-                            knownPasswords = Set(blocking.passwordProfiles.map(\.id)); creatingPassword = true
-                        }
-                        .accessibilityIdentifier("blocking-password-profile-new")
-                    }
-                } else {
-                    BlocageChip(title: "+ Choisir un mot de passe", selected: false, height: 27) { settingPassword = true }
-                        .accessibilityIdentifier("blocking-password-set")
-                }
-            }
-            .sheet(isPresented: $creatingPassword) {
-                BlockingPasswordSheet(controller: blocking, purpose: .createProfile) {
-                    creatingPassword = false
-                    if let made = blocking.passwordProfiles.first(where: { !knownPasswords.contains($0.id) }) { draft.passwordProfileID = made.id }
-                }
-                .goalongControls()
-            }
-            if draft.passwordProfileID == nil, !blocking.hasPassword {
-                BlocageHelp("Pas encore de mot de passe.", error: true)
-            } else if let id = draft.passwordProfileID, !blocking.passwordProfiles.contains(where: { $0.id == id }) {
-                BlocageHelp("Ce mot de passe n’existe plus : choisis-en un autre.", error: true)
-            } else if draft.passwordProfileID != nil, !blocking.passwordAvailable(draft.passwordProfileID) {
-                BlocageHelp("Ce mot de passe n’est pas utilisable : la règle serait verrouillée.", error: true)
-            }
-        }
+        if let blocking { BlocagePasswordChoice(blocking: blocking, selection: $draft.passwordProfileID) }
     }
 
     // MARK: Footer

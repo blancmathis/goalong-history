@@ -122,7 +122,8 @@ struct HabitEditor: View {
                         }
                     }
                     if draft.kind == .count { BlocageHelp("Une séance compte à partir de 15 min de travail.") }
-                    if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
+                    if let habit = draft.existing { UntilRuleLinks(kind: .habit, id: habit.id, waits: isDirty, onClose: onClose) }
+                    if refused { BlocageHelp(center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true).accessibilityIdentifier("habit-refused") }
                     if tried, let problem = draft.problem { BlocageHelp(problem, error: true).accessibilityIdentifier("habit-problem") }
                 }
                 .padding(.horizontal, 24).padding(.bottom, 20)
@@ -308,7 +309,7 @@ struct HabitEditor: View {
     private var footer: some View {
         HStack(spacing: 8) {
             if let habit = draft.existing {
-                Button("Supprimer") { center.delete(habit.id); onClose() }.buttonStyle(HomeLinkButtonStyle())
+                Button("Supprimer") { if center.delete(habit.id) { onClose() } else { refused = true } }.buttonStyle(HomeLinkButtonStyle())
                     .help("Tu peux annuler juste après").accessibilityIdentifier("habit-delete")
             }
             Spacer(minLength: 0)

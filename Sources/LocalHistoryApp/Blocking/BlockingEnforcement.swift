@@ -12,6 +12,8 @@ import SwiftUI
     var siteActionStillRequired: ((BlockingObservation) -> Bool)? { get set }
     /// T-063 point 3: the block screen's code (list id, then what to lift). Set by the controller.
     var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)? { get set }
+    /// « C’est fait » and « Passer » on the screen of a blocked app or site. Set by the controller.
+    var screenAct: ((BlockScreenAct, BlockScreenOffer, BlockingObservation) -> BlockScreenAnswer?)? { get set }
     var siteActionDeadline: ((BlockingObservation) -> Date?)? { get set }
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get set }
     func observeBrowser(_ target: BlockingObservation)
@@ -49,6 +51,7 @@ import SwiftUI
 extension BlockingEnforcementBackend {
     var siteActionStillRequired: ((BlockingObservation) -> Bool)? { get { nil } set {} }
     var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)? { get { nil } set {} }
+    var screenAct: ((BlockScreenAct, BlockScreenOffer, BlockingObservation) -> BlockScreenAnswer?)? { get { nil } set {} }
     var siteActionDeadline: ((BlockingObservation) -> Date?)? { get { nil } set {} }
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get { nil } set {} }
     func invalidateSiteActions() {}
@@ -129,6 +132,7 @@ enum BlockingAppQuit {
     var appStillBlocked: ((BlockingObservation) -> Bool)?
     var siteActionStillRequired: ((BlockingObservation) -> Bool)?
     var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)?
+    var screenAct: ((BlockScreenAct, BlockScreenOffer, BlockingObservation) -> BlockScreenAnswer?)?
     private var codePanel: NSPanel?
     /// The password window over a blocked site or app is open (tests).
     var codePanelIsOpen: Bool { codePanel?.isVisible == true }
@@ -353,7 +357,8 @@ enum BlockingAppQuit {
                                                          onQuit: { [weak self] in self?.quitFromCover() },
                                                          onOpen: { [weak self] in self?.openFromBlockScreen($0) },
                                                          release: codeReleaseAction(presentation.screen),
-                                                         onRoutine: { [weak self] in self?.openRoutineFromCover($0) }), frame: screen.frame)
+                                                         onRoutine: { [weak self] in self?.openRoutineFromCover($0) },
+                                                         onAct: { [weak self] in self?.actFromCover($0) }), frame: screen.frame)
             panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless(); coverPanels.append(panel)
         }
     }
@@ -439,6 +444,14 @@ enum BlockingAppQuit {
         clearCover()
         BlockingRuntime.shared.onRoutine?(id)
     }
+    /// « C’est fait » or « Passer ». The engine lifts the cover when nothing closes the app any more: it then comes back in
+    /// front (activation only, never a launch).
+    private func actFromCover(_ act: BlockScreenAct) -> BlockScreenAnswer? {
+        guard let target = coverTarget, let asked = coverPresentation?.screen, let answer = screenAct?(act, asked, target) else { return nil }
+        if coverTarget == nil, let running = NSRunningApplication(processIdentifier: target.pid), running.bundleIdentifier == target.bundleIdentifier,
+           !running.isTerminated { running.activate(options: [.activateIgnoringOtherApps]) }
+        return answer
+    }
     /// « Quitter » : a polite quit request, only on this click. An app that stays (a save dialog) is hidden, never killed.
     private func quitFromCover() {
         guard let target = coverTarget, let running = NSRunningApplication(processIdentifier: target.pid),
@@ -484,7 +497,8 @@ enum BlockingAppQuit {
                                                   onOpen: { [weak self] in self?.openFromBlockScreen($0) },
                                                   onCode: { [weak self] in self?.showCodePanel(offer) },
                                                   onNote: { [weak self] in self?.showNotePanel() },
-                                                  onRoutine: { BlockingRuntime.shared.onRoutine?($0) })
+                                                  onRoutine: { BlockingRuntime.shared.onRoutine?($0) },
+                                                  onAct: { [weak self] in self?.screenAct?($0, offer, self?.veilTarget ?? target) })
                 .tint(LHTheme.accent).goalongControls())
             if let veilHost { veilHost.rootView = content } else {
                 let host = NSHostingView(rootView: content)

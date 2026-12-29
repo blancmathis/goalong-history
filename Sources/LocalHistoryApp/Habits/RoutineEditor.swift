@@ -121,11 +121,18 @@ struct RoutineEditor: View {
                 center.parked = ParkedRoutine(isNew: existing == nil, first: first, draft: draft, notifies: notifies)
                 onClose()
             })
-            if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
+            if let existing {
+                let isDirty = draft != first || notifies != wasNotifying
+                UntilRuleLinks(kind: .routine, id: existing.id, onClose: {
+                    if isDirty { center.parked = ParkedRoutine(isNew: false, first: first, draft: draft, notifies: notifies) }
+                    onClose()
+                })
+            }
+            if refused { BlocageHelp(center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true).accessibilityIdentifier("routine-refused") }
             if tried, let problem { BlocageHelp(problem, error: true).accessibilityIdentifier("routine-problem") }
         } foot: {
             if let existing {
-                Button("Supprimer") { center.delete(existing.id); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("routine-delete")
+                Button("Supprimer") { if center.delete(existing.id) { onClose() } else { refused = true } }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("routine-delete")
             }
             Spacer(minLength: 0)
             Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
@@ -214,9 +221,9 @@ private struct RoutineStepEditor: View {
                 Button("Descendre") { center.move(first.id, in: routineID, by: 1) }.disabled((index ?? 0) >= steps.count - 1).accessibilityIdentifier("routine-step-down")
                 if let index { Text("Étape \(index + 1) sur \(steps.count)").homeText(12, HomeTheme.muted).monospacedDigit() }
             }.buttonStyle(HomeSecondaryButtonStyle())
-            if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
+            if refused { BlocageHelp(center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
         } foot: {
-            Button("Retirer") { center.remove(first.id, from: routineID); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après")
+            Button("Retirer") { if center.remove(first.id, from: routineID) { onClose() } else { refused = true } }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après")
                 .accessibilityIdentifier("routine-step-remove")
             Spacer(minLength: 0)
             Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)

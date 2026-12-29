@@ -94,8 +94,9 @@ enum BlockingTimerSelection {
         /// Same order as `BlockingController.enforce`: a used quota veils for both actions unless its grace lets
         /// the target through (T-060 L3), a block or cover list without quota always veils.
         func veils(_ list: BlockList, _ target: BlockingObservation) -> Bool {
-            list.quotaMinutesPerDay == nil ? list.effectiveAction != .slowDown
-                : !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now)
+            BlockingRules.untilCloses(list.id, in: input.activeBlocks, at: now)
+                || (list.quotaMinutesPerDay == nil ? list.effectiveAction != .slowDown
+                    : !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now))
         }
         var candidates: [BlockingVisibleTimer] = []
 

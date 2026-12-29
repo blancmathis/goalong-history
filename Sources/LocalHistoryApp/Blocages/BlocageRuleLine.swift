@@ -182,6 +182,7 @@ struct BlocageNow: Identifiable, Equatable {
             if case .program = block.origin { continue }
             if block.origin == .focus { continue }
             if case .routine = block.origin { continue }
+            if case .until = block.origin { continue }
             let names = block.listIDs.compactMap { blocking?.list($0)?.name }
             let paused = block.breakEnds.values.filter { $0 > now }.max()
             rows.append(.init(id: block.id.uuidString,

@@ -139,9 +139,9 @@ struct RoutineBook: Codable, Equatable, PageBook {
     func runs(_ id: UUID) -> [RoutineRun] { runs[id.uuidString] ?? [] }
     func run(_ id: UUID, _ day: HabitDay) -> RoutineRun? { runs(id).last { $0.day == day } }
 
-    /// The last one of a day replaces the one before.
+    /// The last one of a day replaces the one before; begun again and left on the way, a routine already done stays done.
     mutating func record(_ run: RoutineRun, of id: UUID) {
-        guard run.isValid, run.done > 0 else { return }
+        guard run.isValid, run.done > 0, run.isWhole || self.run(id, run.day)?.isWhole != true else { return }
         var values = runs(id).filter { $0.day != run.day }
         values.append(run)
         values.sort { $0.day < $1.day }
