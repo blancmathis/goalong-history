@@ -1,0 +1,63 @@
+name: Portage tests
+
+# Tests and gallery of the long work branches, on a hosted Mac: the owner's Mac has no memory for them.
+# Synthetic data only. Never signs, publishes nor deploys anything.
+on:
+  push:
+    branches: ['portage/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portage-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Environment
+        run: |
+          sw_vers
+          xcrun swift --version
+      - name: Audit
+        run: ./scripts/audit_privacy_boundaries.sh
+      - name: Build
+        run: xcrun swift build --build-tests
+      - name: Tests
+        shell: bash
+        env:
+          GOALONG_TEST_HOME: /tmp/goalong-test-${{ github.run_id }}-${{ github.run_attempt }}
+          CFFIXED_USER_HOME: /tmp/goalong-test-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -uo pipefail
+          mkdir -p "$GOALONG_TEST_HOME"
+          LOG="$RUNNER_TEMP/swift-test.log"
+          xcrun swift test --skip-build 2>&1 | tee "$LOG"
+          STATUS=${PIPESTATUS[0]}
+          python3 scripts/skip_report.py "$LOG" --report-only || true
+          exit "$STATUS"
+
+  gallery:
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Render every screen with synthetic data
+        run: python3 scripts/gallery.py run --shards 3
+      - name: Keep the images
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gallery
+          path: qa/gallery/runs/
+          if-no-files-found: warn
+          retention-days: 3
