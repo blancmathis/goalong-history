@@ -3302,3 +3302,7 @@ tours/   # T-portage H1 : nouveaux écrans, « Sur plusieurs jours »
 habitudes/nouvelle   # T-portage H1 : lien « + Une chose à refaire tous les quelques jours »
 habitudes/vide   # T-portage H1 : même lien
 routines/vide   # T-portage H1 : même lien
+habitudes/semaine-proposee   # T-portage L3 : nouveaux rendus, « Proposer une semaine »
+habitudes/phrase-   # T-portage L3 : nouveau rendu, « tous les 12 jours » compris à la saisie
+habitudes/fiche-programme   # T-portage L3 : lien « Proposer une semaine »
+tours/   # T-portage L3 : « Concentration » sur l’étape du jour, listes prêtes, phrases

@@ -26,6 +26,7 @@ struct HabitsPage: View {
     #if DEBUG
     /// Test gallery only: the field of « + Nouvelle habitude » open.
     static var galleryAdding = false
+    static var gallerySentence = ""
     #endif
 
     init(model: DashboardViewModel) {
@@ -39,6 +40,7 @@ struct HabitsPage: View {
         _questionSets = ObservedObject(wrappedValue: QuestionSetCenter.current)
         #if DEBUG
         _adding = State(initialValue: Self.galleryAdding)
+        _sentence = State(initialValue: Self.gallerySentence)
         #endif
     }
 
@@ -136,9 +138,16 @@ struct HabitsPage: View {
         }.padding(.horizontal, 24)
     }
 
+    /// « Sortir une app tous les 12 jours » is a thing done again and again, not a habit of the week.
+    private var round: RoundPhrase.Found? { rounds.isReadOnly ? nil : RoundPhrase.read(sentence) }
     private var field: some View {
-        PageSentenceField(lead: "Chaque semaine, je", placeholder: "écris une habitude avec tes mots…", button: "Ajouter une habitude",
+        PageSentenceField(lead: round.map { "\(RoundText.every($0.every)), je" } ?? "Chaque semaine, je", placeholder: "écris une habitude avec tes mots…", button: round == nil ? "Ajouter une habitude" : "Ajouter",
                           text: $sentence, limit: Habit.nameLimit, id: "habits-add", takesFocus: !isBlank) {
+            if let round {
+                if !rounds.make(round) { roundSheet = .new(name: sentence, goalID: nil) }
+                sentence = ""; adding = false
+                return
+            }
             let name = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
             editing = HabitDraft(new: name.prefix(1).uppercased() + name.dropFirst()) {
                 sentence = ""; adding = false
