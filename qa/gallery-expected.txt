@@ -3335,3 +3335,4 @@ objectifs/fiche   # T-portage : la dernière date de l’axe reste dans le graph
 journal/   # T-portage J2 : « + Nommer le temps hors écran » à la place de « Hors écran », noms notés par la personne, « N trous hors écran » en tête
 bilan-semaine/   # T-portage W2 : bilan de la semaine comme la maquette, dans le Journal ; bilan du mois
 journal/tendances   # T-portage W2 : lien « Bilan de la semaine → » sous la vue d’ensemble
+journal/tendances   # T-portage T2 : « Année », Sommeil et Santé, « Choisir les données », « Comparer avec » ; nouvelles scènes
