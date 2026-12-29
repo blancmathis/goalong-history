@@ -35,7 +35,7 @@ extension BlockUntilThing {
         switch kind {
         case .focus: return 1...(per == .day ? 12 : 40)
         case .training: return per == .day ? 1...1 : 1...14
-        case .habit, .routine, .other: return per == .day ? 1...1 : 1...7
+        case .work, .habit, .routine, .other: return per == .day ? 1...1 : 1...7
         }
     }
 
