@@ -311,6 +311,8 @@ case "$mode" in
     for slow in "${SLOW_TESTS[@]}"; do args+=(--skip "$slow"); done
     budget_out=()
     while IFS= read -r cls; do [[ -n "$cls" ]] && { args+=(--skip "$cls"); budget_out+=("$cls"); }; done < <(budget_skips)
+    # A Mac short of memory (creneau.py, make perso) limits the compilers of the tests too, not only of the app.
+    [[ "${LOCALHISTORY_BUILD_JOBS:-}" =~ ^[1-9][0-9]?$ ]] && args+=(--jobs "$LOCALHISTORY_BUILD_JOBS")
     echo "Left out (run by make test): ${#SLOW_TESTS[@]} slow tests; time budgets: ${budget_out[*]-none}"
     report_screen
     echo "Full log: $check_log"
