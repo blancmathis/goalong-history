@@ -21,6 +21,8 @@ struct BlockedSiteVeil: View {
     var onAct: (BlockScreenAct) -> BlockScreenAnswer? = { _ in nil }
     @State var answer: BlockScreenAnswer? = nil
     @State var asksPass = false
+    /// New interface: « Autres choix » (renders may open it).
+    @State var othersOpen = false
 
     @ViewBuilder var body: some View {
         if GoalongNewInterface.current { newFace } else { oldFace }

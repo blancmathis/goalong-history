@@ -89,13 +89,15 @@ enum BlockingUntilWords {
     static let check = "Vérifier maintenant"
     static let checking = "Goalong relit tes mesures…"
     static let checked = "Vérifié à l’instant."
-    static let resume = "Reprendre"
+    static let resumeRecording = "Reprendre l’enregistrement"
+    static let others = "Autres choix"
     static let resumed = "L’enregistrement a repris."
     static let notResumed = "L’enregistrement n’a pas repris. Ouvre Goalong pour voir pourquoi."
 
     /// « Courir d’abord · 1 fois sur 3 cette semaine ».
     static func line(_ offer: BlockUntilOffer) -> String { ([offer.line] + [offer.progress].compactMap { $0 }).joined(separator: " · ") }
-    static func routine(_ offer: BlockUntilOffer) -> String { offer.hasBegun ? "Continuer la routine" : "Commencer la routine" }
+    static func routine(_ offer: BlockUntilOffer) -> String { routine(begun: offer.hasBegun) }
+    static func routine(begun: Bool) -> String { begun ? "Continuer la routine" : "Commencer la routine" }
 
     /// A goal of the week opens at its count, not at the next time.
     static func opens(_ offer: BlockUntilOffer, now: Date) -> String {
@@ -125,78 +127,41 @@ enum BlockingUntilWords {
     }
 }
 
-/// The routine to finish, first on the screen, as for a routine that blocks by itself.
-struct BlockingUntilRoutineButton: View {
+/// When the rule opens the list, and that today is counted already.
+struct BlockingUntilOpens: View {
     let offer: BlockUntilOffer
     let now: Date
-    var isDefault = false
-    let onRoutine: (UUID) -> Void
 
     var body: some View {
-        if let id = offer.routineID, !offer.isMarked {
-            VStack(spacing: 10) {
-                Button(BlockingUntilWords.routine(offer)) { onRoutine(id) }.buttonStyle(BlockingCoverButtonStyle(main: true))
-                    .keyboardShortcut(isDefault ? .defaultAction : nil).accessibilityIdentifier("blocking-cover-until-routine")
-                BlockingUntilNote(text: BlockingUntilWords.opens(offer, now: now), id: "blocking-cover-until-opens")
-            }
-        }
-    }
-}
-
-/// « C’est fait ». Never on Return: the member may be typing when the screen comes.
-struct BlockingUntilDoneButton: View {
-    let offer: BlockUntilOffer
-    let now: Date
-    /// The only strong button of the screen. False beside « Masquer ».
-    let main: Bool
-    let onAct: (BlockScreenAct) -> Void
-
-    var body: some View {
-        if offer.isMarked {
-            VStack(spacing: 10) {
+        VStack(spacing: 10) {
+            if offer.isMarked {
                 Text(BlockingUntilWords.marked).homeText(15, .medium, HomeTheme.ink).accessibilityIdentifier("blocking-cover-until-marked")
-                BlockingUntilNote(text: BlockingUntilWords.opens(offer, now: now), id: "blocking-cover-until-opens")
             }
-        } else if offer.canDeclare {
-            VStack(spacing: 10) {
-                Button(BlockingUntilWords.done) { onAct(.declare(offer.ruleID)) }.buttonStyle(BlockingCoverButtonStyle(main: main, tall: true))
-                    .accessibilityLabel("\(BlockingUntilWords.done) : \(offer.line)").accessibilityIdentifier("blocking-cover-done")
-                BlockingUntilNote(text: BlockingUntilWords.opens(offer, now: now), id: "blocking-cover-until-opens")
-            }
+            BlockingUntilNote(text: BlockingUntilWords.opens(offer, now: now), id: "blocking-cover-until-opens")
         }
     }
 }
 
-/// Several things, or a measure: one line each, with what is left to do, then « Vérifier maintenant ».
+/// Several things, or a measure: one line each, with how far it is. What to do about them is said under the list.
 struct BlockingUntilSteps: View {
     let offer: BlockUntilOffer
-    let now: Date
-    let onAct: (BlockScreenAct) -> Void
-    let onRoutine: (UUID) -> Void
 
     var body: some View {
         if !offer.steps.isEmpty {
-            VStack(spacing: 12) {
-                VStack(spacing: 0) {
-                    ForEach(Array(offer.steps.enumerated()), id: \.offset) { index, step in
-                        if index > 0 { HomeLine() }
-                        row(step, index: index)
-                    }
+            VStack(spacing: 0) {
+                ForEach(Array(offer.steps.enumerated()), id: \.offset) { index, step in
+                    if index > 0 { HomeLine() }
+                    row(step)
                 }
-                .frame(maxWidth: 440).accessibilityElement(children: .contain).accessibilityIdentifier("blocking-cover-until-steps")
-                if offer.canCheck {
-                    Button(BlockingUntilWords.check) { onAct(.check(offer.ruleID)) }.buttonStyle(BlockingCoverButtonStyle())
-                        .accessibilityHint("Relit ce que Goalong a mesuré").accessibilityIdentifier("blocking-cover-until-check")
-                }
-                BlockingUntilNote(text: BlockingUntilWords.opens(offer, now: now), id: "blocking-cover-until-opens")
             }
+            .frame(maxWidth: 440).accessibilityElement(children: .contain).accessibilityIdentifier("blocking-cover-until-steps")
         }
     }
 
-    private func row(_ step: BlockUntilStep, index: Int) -> some View {
+    private func row(_ step: BlockUntilStep) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: step.isDone ? "checkmark" : "circle").font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(step.isDone ? HomeTheme.ink : HomeTheme.muted).frame(width: 16).accessibilityHidden(true)
+                .foregroundStyle(step.isDone ? HomeTheme.ink : HomeTheme.muted).frame(width: 16)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(step.title).homeText(14, .medium, step.isDone ? HomeTheme.muted : HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
@@ -204,30 +169,11 @@ struct BlockingUntilSteps: View {
                     if let detail = step.detail { Text(detail).homeText(13, HomeTheme.muted).monospacedDigit().multilineTextAlignment(.trailing) }
                 }
                 if let reason = step.reason { Text(reason).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true) }
-                if step.canResume || step.canDeclare || step.routineID != nil { buttons(step, index: index) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 10)
-        .accessibilityElement(children: .contain).accessibilityLabel(Self.spoken(step))
-    }
-
-    private func buttons(_ step: BlockUntilStep, index: Int) -> some View {
-        HStack(spacing: 8) {
-            if step.canResume {
-                Button(BlockingUntilWords.resume) { onAct(.resume(offer.ruleID)) }
-                    .accessibilityLabel("Reprendre l’enregistrement").accessibilityIdentifier("blocking-cover-until-resume-\(index)")
-            }
-            if step.canDeclare {
-                Button(BlockingUntilWords.done) { onAct(.declareThing(offer.ruleID, step.thing)) }
-                    .accessibilityLabel("\(BlockingUntilWords.done) : \(step.title)").accessibilityIdentifier("blocking-cover-until-done-\(index)")
-            }
-            if let id = step.routineID {
-                Button(step.hasBegun ? "Continuer la routine" : "Commencer la routine") { onRoutine(id) }
-                    .accessibilityIdentifier("blocking-cover-until-routine-\(index)")
-            }
-        }
-        .buttonStyle(BlockingCoverButtonStyle()).padding(.top, 5)
+        .accessibilityElement(children: .ignore).accessibilityLabel(Self.spoken(step))
     }
 
     static func spoken(_ step: BlockUntilStep) -> String {
@@ -235,39 +181,44 @@ struct BlockingUntilSteps: View {
     }
 }
 
-/// « Passer aujourd’hui · il en reste 1 », its question in place, or why not. Then what the last click gave.
+/// « Passer aujourd’hui · il en reste 1 » under « Autres choix », its question in place, or why not.
 struct BlockingPassRow: View {
     let pass: BlockPassOffer?
-    let said: String?
     @Binding var asks: Bool
     let onAct: (BlockScreenAct) -> Void
 
     var body: some View {
         if let pass {
             if pass.left <= 0 {
-                BlockingUntilNote(text: pass.refusal ?? "", id: "blocking-cover-pass-refusal")
+                BlockingCoverChoiceBox { BlockingUntilNote(text: pass.refusal ?? "", id: "blocking-cover-pass-refusal") }
             } else if let refusal = pass.refusal {
-                VStack(spacing: 6) {
-                    Button(pass.button) {}.buttonStyle(BlockingCoverButtonStyle()).disabled(true).accessibilityIdentifier("blocking-cover-pass")
-                    BlockingUntilNote(text: refusal, id: "blocking-cover-pass-refusal")
-                }
+                BlockingCoverChoice(title: pass.button, note: refusal, id: "blocking-cover-pass") {}.disabled(true)
             } else if asks {
-                VStack(spacing: 6) {
-                    Text(BlockingUntilWords.asks(pass)).homeText(14, .medium, HomeTheme.ink).multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                    BlockingUntilNote(text: BlockingUntilWords.next(pass), id: "blocking-cover-pass-next")
-                    HStack(spacing: 8) {
-                        Button("Annuler") { asks = false }.keyboardShortcut(.cancelAction).accessibilityIdentifier("blocking-cover-pass-cancel")
-                        Button("Passer") { asks = false; onAct(.pass(pass.blockID)) }.accessibilityIdentifier("blocking-cover-pass-confirm")
+                BlockingCoverChoiceBox {
+                    VStack(spacing: 6) {
+                        Text(BlockingUntilWords.asks(pass)).homeText(14, .medium, HomeTheme.ink).multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        BlockingUntilNote(text: BlockingUntilWords.next(pass), id: "blocking-cover-pass-next")
+                        HStack(spacing: 8) {
+                            Button("Annuler") { asks = false }.keyboardShortcut(.cancelAction).accessibilityIdentifier("blocking-cover-pass-cancel")
+                            Button("Passer") { asks = false; onAct(.pass(pass.blockID)) }.accessibilityIdentifier("blocking-cover-pass-confirm")
+                        }
+                        .buttonStyle(BlockingCoverButtonStyle()).padding(.top, 6)
                     }
-                    .buttonStyle(BlockingCoverButtonStyle()).padding(.top, 6)
                 }
             } else {
-                Button(pass.button) { asks = true }.buttonStyle(BlockingCoverButtonStyle()).accessibilityIdentifier("blocking-cover-pass")
+                BlockingCoverChoice(title: pass.button, id: "blocking-cover-pass") { asks = true }
             }
         }
-        if let said {
-            Text(said).homeText(13, .medium, HomeTheme.ink).multilineTextAlignment(.center).frame(maxWidth: 420)
+    }
+}
+
+/// What the last click gave. Always in sight.
+struct BlockingCoverSaid: View {
+    let text: String?
+    var body: some View {
+        if let text {
+            Text(text).homeText(13, .medium, HomeTheme.ink).multilineTextAlignment(.center).frame(maxWidth: 420)
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("blocking-cover-said")
         }
     }

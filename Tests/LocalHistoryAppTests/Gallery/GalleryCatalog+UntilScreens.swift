@@ -85,25 +85,41 @@ extension GalleryCatalog {
                                                                         canDeclare: false, routineID: UUID(), hasBegun: begun, pass: pass()))
         }
         func said(_ screen: BlockScreenOffer, _ text: String?) -> BlockScreenAnswer? { text.map { BlockScreenAnswer(asked: screen, screen: screen, said: $0) } }
-        func app(_ id: String, _ screen: BlockScreenOffer, themes: [GalleryTheme] = GalleryTheme.standard, asks: Bool = false, says: String? = nil) -> GalleryEntry {
+        func app(_ id: String, _ screen: BlockScreenOffer, themes: [GalleryTheme] = GalleryTheme.standard, asks: Bool = false, says: String? = nil,
+                 others: Bool = false, returnName: String? = "Notes", code: Bool = false) -> GalleryEntry {
             panel("tant-que-ecran/app-" + id, width: 1_240, height: 900, themes: themes, clock: .injected) { ctx in
                 new(ctx)
                 return AnyView(CoveredAppShield(presentation: CoveredAppPresentation(appName: "Musique", bundleIdentifier: "com.apple.Music", listName: "Jeux",
-                                                                                     end: GalleryClock.at(20, 0), lock: .free, returnName: "Notes", screen: screen),
-                                                answer: said(screen, says), asksPass: asks))
+                                                                                     end: GalleryClock.at(20, 0), lock: .free, returnName: returnName, screen: screen),
+                                                release: { _, _ in .ok }, answer: said(screen, says), asksPass: asks, startsWithCode: code, othersOpen: others))
             }
         }
         func site(_ id: String, _ screen: BlockScreenOffer, themes: [GalleryTheme] = GalleryTheme.standard, asks: Bool = false, says: String? = nil,
-                  reason: BlockingVeilPresentation.Reason = .site("chess.com")) -> GalleryEntry {
-            panel("tant-que-ecran/site-" + id, width: 1_240, height: 900, themes: themes, clock: .injected) { ctx in
+                  reason: BlockingVeilPresentation.Reason = .site("chess.com"), others: Bool = false, pauses: Bool = false,
+                  width: CGFloat = 1_240, height: CGFloat = 900) -> GalleryEntry {
+            panel("tant-que-ecran/site-" + id, width: width, height: height, themes: themes, clock: .injected) { ctx in
                 new(ctx)
-                return AnyView(BlockedSiteVeil(presentation: BlockingVeilPresentation(reason: reason, listName: "Jeux", start: GalleryClock.at(4, 0),
-                                                                                      end: GalleryClock.at(20, 0), lock: .free, screen: screen),
-                                               now: GalleryClock.at(15, 10), onNote: {}, answer: said(screen, says), asksPass: asks))
+                var value = BlockingVeilPresentation(reason: reason, listName: "Jeux", start: GalleryClock.at(4, 0), end: GalleryClock.at(20, 0), lock: .free, screen: screen)
+                if pauses { value.breakMinutes = 5; value.breaksLeft = 2; value.graceMinutes = 2 }
+                return AnyView(BlockedSiteVeil(presentation: value, now: GalleryClock.at(15, 10), onNote: {}, answer: said(screen, says), asksPass: asks, othersOpen: others))
             }
         }
         let hours = BlockScreenOffer(listID: F.socialID, pass: pass(2, day: false))
         let none = "Plus de passage. Le prochain : \(HomeDate.text(next, "EEEE d MMMM"))."
+        // B1: « Autres choix » open, with every way at once, then with none of a rule.
+        func whole(_ screen: BlockScreenOffer) -> BlockScreenOffer {
+            var screen = screen
+            screen.codeRelease = true
+            screen.openActions = [BlockOpenAction(id: ruleID, title: "Ouvrir le plan de la semaine", url: "https://example.com")]
+            return screen
+        }
+        let everything = whole(steps([long, begun, paused], pass(), limit: limit)), plain = BlockScreenOffer(listID: F.socialID)
+        let choices: [GalleryEntry] = [
+            app("autres", steps([ran, hour, toRun], pass()), themes: GalleryTheme.withContrast, others: true), app("autres-tout", everything, others: true, returnName: nil),
+            app("autres-routine", routine(begun: true), others: true), app("autres-code", whole(habit(pass())), code: true), app("autres-vide", plain, others: true),
+            site("autres", steps([ran, hour, toRun], pass()), themes: GalleryTheme.withContrast, others: true), site("autres-tout", everything, others: true, pauses: true),
+            site("autres-petite-fenetre", everything, others: true, pauses: true, width: 700, height: 480), site("vide", plain),
+        ]
         let things: [GalleryEntry] = [
             page("plusieurs", [several, either, work]), page("plusieurs-836", width: 836, [several, either]),
             app("tout", steps([ran, hour, workout], pass()), themes: GalleryTheme.withContrast), app("une-au-choix", steps([toRun, hour], any: true, pass(), limit: limit)),
@@ -127,7 +143,7 @@ extension GalleryCatalog {
             site("note", habit(pass()), says: "C’est noté. Une journée compte une seule fois."),
             site("navigateur", habit(nil), reason: .unsupportedBrowser("Orion")),
         ]
-        return things + one
+        return choices + things + one
     }
 }
 #endif
