@@ -308,7 +308,8 @@ breaks left out, a session counts from 15 minutes), `training` (`runs`, `Trainin
 - `Habits/UntilMeasures.swift` reads the same files as Habitudes, on the Mac only: every 30 s while a rule waits for a measure
   (every 5 min far from its hours), never without such a rule. « Vérifier maintenant » reads at once.
 - A measure never opens by doubt. Not read yet: closed. Paused, off, undefined, unreadable, or too much time not seen: closed, with its
-  reason and « C'est fait » for it alone, noted as declared.
+  reason and « C'est fait » for it alone, noted as declared. Under « Mot de passe » and « Verrouillé », a recording paused or off
+  offers no « C'est fait »: it only has to go on.
 - `untilMarks`: a goal reached or declared stays done until its period ends, even if the figure goes down, and after a relaunch.
   The marks of protected rules are in `ProtectedFloor`: one that the copy does not know is dropped.
 - While a rule that is not « Libre » still waits for work, time classed « hors travail » cannot be classed again as something else, nor the

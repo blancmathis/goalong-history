@@ -401,6 +401,9 @@ extension BlockingController {
         guard let rule = untilRule(ruleID) else { return "Cette règle n’existe plus." }
         // Before the hour of the rule too: the day in progress.
         let day = untilDay(of: rule, at: now)
+        if let chosen, chosen.kind.isMeasured, case .blind(let why) = state(chosen, of: rule, on: day), mustResume(why, rule) {
+            return "Rallume l’enregistrement : cette règle est protégée."
+        }
         guard let thing = rule.things.first(where: { (chosen == nil || $0 == chosen) && canDeclare($0, of: rule, on: day) }) else {
             return "Goalong voit cette chose tout seul."
         }
@@ -409,11 +412,16 @@ extension BlockingController {
         untilFactsChanged()
         return nil
     }
+    /// Under « Mot de passe » and « Verrouillé », pausing the recording is not a way out: it goes on with one click. What the
+    /// person cannot repair at once (a file, a definition, time not seen) can still be declared.
+    private func mustResume(_ why: BlockUntilBlind, _ rule: BlockUntilRule) -> Bool {
+        (why == .paused || why == .recordingOff) && effectiveLock(rule.lock, key: rule.passwordProfileID).protectsLists
+    }
     /// « C’est fait » for a measure Goalong cannot verify: noted « déclaré », until the period ends.
     private func declareMeasure(_ thing: BlockUntilThing, of rule: BlockUntilRule, on day: String) -> String? {
         guard admitEdit() else { return error ?? Self.untilStoreText }
         // Verified in between: it is done, or it can be seen again.
-        guard case .blind = state(thing, of: rule, on: day), let civil = BlockUntilDay.civil(day, calendar: civilCalendar) else {
+        guard case .blind(let why) = state(thing, of: rule, on: day), !mustResume(why, rule), let civil = BlockUntilDay.civil(day, calendar: civilCalendar) else {
             return state(thing, of: rule, on: day).isDone ? nil : "Goalong voit cette chose tout seul."
         }
         let mark = BlockUntilMark(thing, rule: rule.id, on: civil, at: now, declared: true, calendar: civilCalendar)
@@ -421,7 +429,7 @@ extension BlockingController {
     }
     private func canDeclare(_ thing: BlockUntilThing, of rule: BlockUntilRule, on day: String) -> Bool {
         if thing.kind.isMeasured {
-            if case .blind = state(thing, of: rule, on: day) { return true }
+            if case .blind(let why) = state(thing, of: rule, on: day) { return !mustResume(why, rule) }
             return false
         }
         guard thing.kind == .habit, case .known(let progress) = fact(thing, of: rule) else { return false }
@@ -563,7 +571,7 @@ extension BlockingController {
             step.detail = (thing.kind.isMeasured && declared ? "déclaré" : "fait") + hour
             return step
         case .blind(let why):
-            step.reason = why.text; step.canDeclare = true; step.canResume = why == .paused
+            step.reason = why.text; step.canDeclare = !mustResume(why, rule); step.canResume = why == .paused
         default: break
         }
         step.detail = progressText(thing, progress, day: day)

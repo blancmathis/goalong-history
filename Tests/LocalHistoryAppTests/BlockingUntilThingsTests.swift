@@ -90,6 +90,22 @@ import XCTest
         XCTAssertEqual(value.untilOffer(listID: games.id)?.steps[1].detail?.hasPrefix("déclaré à "), true)
         XCTAssertNil(value.declareUntil(mine.id, thing: run)); XCTAssertFalse(closes(value))
     }
+    /// Pausing the recording never opens a protected rule; a file that cannot be read still can be declared.
+    func testAPauseIsNoWayOutOfAProtectedRule() throws {
+        for (why, open) in [(BlockUntilBlind.paused, false), (.recordingOff, false), (.unreadable, true), (.undefined, true)] {
+            facts = [.work: measured(38, blind: why)]
+            let mine = rule([hour], limit: 20 * 60, lock: .locked), value = controller(mine)
+            XCTAssertTrue(closes(value))
+            let step = try XCTUnwrap(value.untilOffer(listID: games.id)?.steps.first)
+            XCTAssertEqual(step.canDeclare, open); XCTAssertEqual(step.canResume, why == .paused); XCTAssertEqual(step.reason, why.text)
+            if !open { XCTAssertNotNil(value.declareUntil(mine.id)) }
+            XCTAssertEqual(value.declareUntil(mine.id, thing: hour) == nil, open)
+            XCTAssertEqual(closes(value), !open)
+        }
+        facts = [.work: measured(38, blind: .paused)]
+        let free = rule([hour], lock: .typing), value = controller(free)
+        XCTAssertNil(value.declareUntil(free.id, thing: hour)); XCTAssertFalse(closes(value), "« Strict » keeps « C’est fait »")
+    }
     func testAVerifiableMeasureIsNeverDeclared() {
         facts = [.work: measured(59)]
         let mine = rule([hour]), value = controller(mine)
