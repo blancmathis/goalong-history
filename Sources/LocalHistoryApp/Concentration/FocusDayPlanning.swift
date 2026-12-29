@@ -299,6 +299,14 @@ enum FocusDayPlanner {
     /// Missing wall-clock times on a spring DST transition are invalid, never silently shifted.
     /// Repeated wall-clock times use their first occurrence; durations here are wall-clock slots.
     static func date(day: String, minute: Int, timeZoneID: String) -> Date? {
+        known.value(for: Moment(day: day, minute: minute, zone: timeZoneID)) { compute(day: day, minute: minute, timeZoneID: timeZoneID) }
+    }
+    /// T-portage V1: each slot of the agenda asks for its two moments at each observation, about every second.
+    private struct Moment: Hashable { var day: String; var minute: Int; var zone: String }
+    private static let known = BoundedMemo<Moment, Date?>(limit: 1_024)
+    /// Real computations (tests).
+    static var computed: Int { known.computed }
+    private static func compute(day: String, minute: Int, timeZoneID: String) -> Date? {
         guard FocusValidation.day(day), (0...1440).contains(minute), let c = calendar(timeZoneID: timeZoneID) else { return nil }
         let parts = day.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3, let start = c.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return nil }
