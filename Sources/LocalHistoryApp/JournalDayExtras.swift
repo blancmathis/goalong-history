@@ -41,7 +41,7 @@ struct JournalDayExtras: View {
         }
         .padding(.horizontal, 24).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading).homeCard()
         .accessibilityElement(children: .contain).accessibilityIdentifier("journal-extras")
-        .onAppear(perform: openGallery)
+        .onAppearWhenShown { openGallery() }
         .taskWhenShown(id: Request(day: day, isStoppedNow: isStoppedNow, localEnabled: localEnabled)) {
             await model.readCalls(day, isToday: isToday, isStoppedNow: isStoppedNow, localEnabled: localEnabled)
         }

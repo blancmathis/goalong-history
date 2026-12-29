@@ -174,7 +174,8 @@ struct ScreenRampChart: View {
 
     private var spoken: String {
         func words(_ name: String, _ level: Double, _ track: ScreenRamp.Track) -> String {
-            "\(name) \(ScreenRuleAction.red.percent(level)), de \(BlocageWords.hour((start + track.start) % 1_440)) à \(BlocageWords.hour((start + track.end) % 1_440))"
+            let from = BlocageWords.hour((start + track.start) % 1_440), to = BlocageWords.hour((start + track.end) % 1_440)
+            return "\(name) \(ScreenRuleAction.red.percent(level)), de \(from) à \(to)"
         }
         return [light.map { words("La lumière descend à", $0, ramp.light) }, red.map { words("Le rouge monte à", $0, ramp.red) }]
             .compactMap { $0 }.joined(separator: ". ")

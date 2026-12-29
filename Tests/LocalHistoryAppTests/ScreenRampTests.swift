@@ -253,7 +253,7 @@ import XCTest
     func testTheLightComesBackAfterTheLastOfTwoRules() throws {
         for (second, light) in [(nil, 0.4), (ramp(), 0.4), (nil, 0.2), (ramp(), 0.2)] as [(ScreenRamp?, Double)] {
             let clocks = Clocks(evening), screens = FakeBrightness(), c = try controller(clocks, screens: screens)
-            let first = BlockProgramRange(weekdays: Set(1...7), startMinute: start, endMinute: 0, lock: .free)
+            let first = BlockProgramRange(weekdays: Set(1...7), startMinute: start, endMinute: 1_440, lock: .free)
             let night = BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: end, lock: .free)
             try c.saveRanges([write(first, ramp()), .init(range: night, intensity: 0.8, brightness: .some(light), ramp: .some(second))])
             run(c, clocks, to: utc("2026-11-04T23:00"))
@@ -283,7 +283,7 @@ import XCTest
     /// The person lowers the light during the second rule: it stays where they put it.
     func testALightLoweredDuringTheSecondRuleStays() throws {
         let clocks = Clocks(evening), screens = FakeBrightness(), c = try controller(clocks, screens: screens)
-        try c.saveRanges([write(BlockProgramRange(weekdays: Set(1...7), startMinute: start, endMinute: 0, lock: .free), ramp()),
+        try c.saveRanges([write(BlockProgramRange(weekdays: Set(1...7), startMinute: start, endMinute: 1_440, lock: .free), ramp()),
                           write(BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: end, lock: .free), nil)])
         run(c, clocks, to: utc("2026-11-05T02:00")); screens.userSets(0.15); run(c, clocks, to: utc("2026-11-05T06:00"))
         for _ in 0..<95 { step(c, clocks, 1) }
@@ -362,7 +362,7 @@ import XCTest
     /// A rule « D’un coup » is stored and applied as before: no new key, the same bytes, its levels at once.
     func testAFileWithoutARampReadsWritesAndAppliesAsBefore() throws {
         let rule = range(days: [3]), folder = try root(), file = store(folder).rangesURL
-        var old = RedScreenProgram(); old.follows = true; old.program.ranges = [rule]; old.intensities[rule.id] = 0.8; old.brightness = [rule.id: 0.4]
+        var old = RedScreenProgram(); old.follows = true; old.fullDayPaused = true; old.program.ranges = [rule]; old.intensities[rule.id] = 0.8; old.brightness = [rule.id: 0.4]
         try FileManager.default.createDirectory(at: store(folder).directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try store(folder).saveRanges(old)
         let before = try Data(contentsOf: file), text = String(decoding: before, as: UTF8.self)

@@ -360,7 +360,7 @@
                 display = ("Autorisation macOS à vérifier", "exclamationmark.triangle.fill",
                            "Ouvrez Goalong pour rétablir l’accès. Rien n’est enregistré en attendant.")
             } else if !recording {
-                display = (RecordingPauseWindow.title("Enregistrement suspendu", end: pauseEnd, now: Date()), "pause.circle.fill", "\(ProductIdentity.displayName) est suspendu")
+                display = (RecordingPauseWindow.title("Enregistrement suspendu", end: pauseEnd, now: GoalongToday.now), "pause.circle.fill", "\(ProductIdentity.displayName) est suspendu")
             } else if let suppression, suppression == .accessibilityUnavailable {
                 display = ("Navigateur non accessible", "exclamationmark.shield.fill",
                            "Cette fenêtre ne peut pas être lue en toute sécurité : aucun détail enregistré")

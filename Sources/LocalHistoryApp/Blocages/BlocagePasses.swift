@@ -13,7 +13,7 @@ enum BlocagePassWords {
         switch per {
         case .week: return "par semaine"
         case .month: return "par mois"
-        case .days(let n): return "tous les \(n) jours"
+        case .days(let n): return "tous les \(FrenchCount.count(n, "jour", "jours"))"
         }
     }
 
@@ -113,7 +113,7 @@ enum BlocagePassWords {
             }
             if case .days(let n) = passes.per {
                 Stepper(value: Binding(get: { n }, set: { change(passes, .days($0)) }), in: BlockPasses.dayRange) {
-                    Text("Tous les \(n) jours").homeText(13, HomeTheme.ink).monospacedDigit()
+                    Text("Tous les \(FrenchCount.count(n, "jour", "jours"))").homeText(13, HomeTheme.ink).monospacedDigit()
                 }
                 .fixedSize().accessibilityIdentifier("block-rule-passes-days")
             }

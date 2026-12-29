@@ -223,7 +223,7 @@ struct GalleryImage {
         host.layoutSubtreeIfNeeded()
         // Data first: the entry's own predicate (20 ms polls, 6 s at most: under load, with builds running beside, data can take more than 3 s).
         if let ready = entry.ready {
-            let deadline = Date().addingTimeInterval(6)
+            let deadline = Date().addingTimeInterval(6 * GalleryTests.patience)
             var isReady = ready(ctx)
             while !isReady && Date() < deadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.02))
@@ -231,7 +231,7 @@ struct GalleryImage {
             }
             if !isReady {
                 let capture = try capture(host, window: window)
-                return image(capture, host: host, window: window, status: .notReady, detail: "ready predicate not met in 6 s")
+                return image(capture, host: host, window: window, status: .notReady, detail: "ready predicate not met in \(Int(6 * GalleryTests.patience)) s")
             }
         }
         pump(0.05)

@@ -10,7 +10,9 @@ import XCTest
 /// Writes `png/<surface>/<state>--<theme>[--<size>].png`, one JSON line per image in `results-<i>.jsonl` and the
 /// screen facts in `env-<i>.json`. A relaunched shard skips the images already in its results file.
 final class GalleryTests: XCTestCase {
-    static let watchdogSeconds: TimeInterval = 10
+    /// A slow hosted Mac asks for more time per image (`GALLERY_PATIENCE`, never less than 1). The pictures do not change.
+    static let patience = max(1, min(10, Double(ProcessInfo.processInfo.environment["GOALONG_GALLERY_PATIENCE"] ?? "") ?? 1))
+    static let watchdogSeconds: TimeInterval = 10 * patience
     /// New processes an image gets when its one-line field stays sized from another font in all of one process's
     /// renders (O16). That fault sticks to the process: on 2026-11-02 and 11-03 `conversations-ia/analyse-partielle`
     /// kept « 15.0 pt for 16.0 » in six renders of one shard, then rendered right in the next process.

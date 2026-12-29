@@ -975,7 +975,7 @@ struct RedScreenRefusal: LocalizedError, Equatable {
     private func beginReturns(_ now: Date) {
         for (id, evening) in ranges.evenings ?? [:] where returns[id] == nil && !windows.contains(where: { $0.rangeID == id }) && evening.until <= now.addingTimeInterval(Self.endSlack) {
             if returns.isEmpty { returned = [:] }
-            returns[id] = now.timeIntervalSince(evening.until) < ScreenRamp.returnSeconds ? (evening.until, ScreenRamp.returnSeconds) : (now, 6)
+            returns[id] = now < evening.until.addingTimeInterval(ScreenRamp.returnSeconds) ? (evening.until, ScreenRamp.returnSeconds) : (now, 6)
         }
         for id in returns.keys where ranges.evenings?[id] == nil || windows.contains(where: { $0.rangeID == id }) { returns[id] = nil }
         for id in waiting.keys where returns[id] == nil { waiting[id] = nil }

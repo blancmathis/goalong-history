@@ -35,6 +35,7 @@ jobs:
       - name: Tests
         shell: bash
         env:
+          TZ: Europe/Paris
           GOALONG_TEST_HOME: /tmp/goalong-test-${{ github.run_id }}-${{ github.run_attempt }}
           CFFIXED_USER_HOME: /tmp/goalong-test-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
@@ -54,6 +55,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Render every screen with synthetic data
+        env:
+          GALLERY_PATIENCE: 4
         run: python3 scripts/gallery.py run --shards 3
       - name: Keep the images
         if: always()
