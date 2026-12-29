@@ -15,6 +15,7 @@ import SwiftUI
         entries += settingsNewEntries + screenEntries + soundEntries
         entries += habitsEntries
         entries += roundsEntries
+        entries += weekReviewEntries
         entries += routinesEntries + routineBlockingEntries
         entries += goalsEntries
         entries += calendarEntries

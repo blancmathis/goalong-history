@@ -333,6 +333,8 @@ struct JournalDayPage: View {
                 }
                 if state != .suspended, state != .loading {
                     CheckinDayCard(day: HabitDay(date), center: .current, routines: .current)
+                    JournalRounds(day: HabitDay(date)) { model.selectSection($0) }
+                    if state != .firstTime { JournalWeekRow(day: HabitDay(date), go: model.openPage) }
                 }
             }
             .opacity(veil)

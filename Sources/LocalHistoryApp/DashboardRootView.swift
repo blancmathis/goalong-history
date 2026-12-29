@@ -180,7 +180,7 @@
             case .ambiance:
                 if GoalongNewInterface.current { SoundsPage(model: model) } else { AmbiancePage(model: model) }
             case .practices:
-                PracticesPage(select: { [weak model] in model?.selectSection($0) }, links: .pages { [weak model] in model?.selectSection($0) })
+                PracticesPage(select: { [weak model] in model?.selectSection($0) }, links: .pages(model))
             case .training:
                 TrainingPage(links: .pages { [weak model] in model?.selectSection($0) })
             case .breathe:

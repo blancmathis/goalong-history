@@ -3328,3 +3328,5 @@ routine-bloque/app   # T-portage B1 : « Masquer », « Quitter », « Revenir �
 seance-notes/ecran-   # T-portage B1 : la note se trouve dans « Autres choix »
 accueil/habit-blocking-surfaces-voile-   # T-portage B1 : pauses, sursis, code et boutons d’ouverture derrière « Autres choix »
 accueil/habit-blocking-surfaces-couverture-code-saisie   # T-portage B1 : le code se saisit dans « Autres choix »
+bilan-semaine/   # T-portage W1 : nouveaux écrans, bilan de la semaine et programmes du jour dans le Journal
+journal/   # T-portage W1 : ligne « Bilan de la semaine » sous le jour
