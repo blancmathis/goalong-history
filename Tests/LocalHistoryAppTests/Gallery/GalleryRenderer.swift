@@ -124,6 +124,8 @@ struct GalleryImage {
         _ = PreparedSessionStore.shared
         // The sound button of Respirer: reads `GoalongDefaults.standard` once (T-portage D3).
         _ = BreatheSound.shared
+        // The stop level of a new rule: reads `GoalongDefaults.standard` once (T-deblocage D2).
+        _ = BlockDefaultLock.store
         _ = EnvironmentValues().goalongDefaults
     }
 

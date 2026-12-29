@@ -196,7 +196,7 @@ import XCTest
     func testSessionsAndWorkouts() {
         let start = HabitDay(at(28, 12)).start().addingTimeInterval(9 * 3_600), end = start.addingTimeInterval(86_400), key = HabitDay(start).key
         func focus(_ minutes: Double, stopped: Bool = true) -> FocusSession {
-            var value = FocusSession(intent: "Écrire", mode: FocusMode(kind: .free), startedAt: start, events: [.init(kind: .start, at: start)])
+            var value = FocusSession(intent: "Écrire", mode: FocusMode(kind: .free, minutes: nil), startedAt: start, events: [.init(kind: .start, at: start)])
             if stopped { value.events.append(.init(kind: .stop, at: start.addingTimeInterval(minutes * 60), reason: .member)) }
             return value
         }

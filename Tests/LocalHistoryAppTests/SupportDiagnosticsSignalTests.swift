@@ -258,7 +258,8 @@ final class SupportDiagnosticsSignalTests: XCTestCase {
         monitor.start()
         defer { monitor.stop() }
         let done = expectation(description: "stall")
-        DispatchQueue.main.async {
+        // Later, not now: the monitor times a wake-up, so the run loop must sleep before the work arrives.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             Self.stallTestBlockingWork()
             DispatchQueue.main.async { done.fulfill() }
         }

@@ -153,7 +153,7 @@ extension EnvironmentValues {
         .onChange(of: reason) { value in onDirty(draft != initial || value != nil) }
         // The figures of a measure just chosen are read once, for the line « Bloqué dès… ».
         .onChange(of: draft.things) { blocking.untilPrepare?($0) }
-        .onAppear { blocking.untilPrepare?(draft.things) }
+        .onAppearWhenShown { blocking.untilPrepare?(draft.things) }
         .onDisappear { blocking.untilPrepare?([]) }
         .alert("Supprimer cette règle ?", isPresented: $confirmingDelete) {
             Button("Supprimer", role: .destructive) { finish(blocking.deleteUntilRule(draft.id)) }

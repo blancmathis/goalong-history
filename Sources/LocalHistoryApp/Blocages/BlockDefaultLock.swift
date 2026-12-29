@@ -6,11 +6,13 @@ import SwiftUI
 /// copied into the draft of a new rule only: no rule already written ever changes.
 enum BlockDefaultLock {
     static let key = "goalong.blocking.defaultLock"
+    /// Asked once: a new rule and the line of Réglages read the same store.
+    static let store = GoalongDefaults.standard
     /// « Verrouillé » is always a choice made for one rule.
     static let choices = BlockLock.ordered.filter { $0 != .locked }
 
     static func read(_ raw: String?) -> BlockLock { raw.flatMap(BlockLock.init(rawValue:)).flatMap { choices.contains($0) ? $0 : nil } ?? .free }
-    static func current(_ defaults: UserDefaults = GoalongDefaults.standard) -> BlockLock { read(defaults.string(forKey: key)) }
+    static func current(_ defaults: UserDefaults = store) -> BlockLock { read(defaults.string(forKey: key)) }
 }
 
 /// The line of « Travail et concentration ».
@@ -20,7 +22,7 @@ struct BlockDefaultLockRow: View {
 
     let hasPassword: Bool
     var first = false
-    @AppStorage(BlockDefaultLock.key, store: GoalongDefaults.standard) private var stored = BlockLock.free.rawValue
+    @AppStorage(BlockDefaultLock.key, store: BlockDefaultLock.store) private var stored = BlockLock.free.rawValue
 
     var body: some View {
         SettingsFoldRow(title: Self.title, detail: Self.detail, first: first) {

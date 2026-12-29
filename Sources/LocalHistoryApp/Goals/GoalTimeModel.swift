@@ -81,7 +81,8 @@ struct GoalTimeBook: PageBook {
             var own = stops[key] ?? []
             let isOpen = stoppedAt(goal.id) != nil
             if goal.status == .active, isOpen, let last = own.popLast() {
-                if now.timeIntervalSince(last.from) >= Self.undoWindow { own.append(GoalTimeStop(from: last.from, until: now)) }
+                // Dates, not a gap: a clock set back writes no stop that ends before it starts.
+                if last.from.addingTimeInterval(Self.undoWindow) <= now { own.append(GoalTimeStop(from: last.from, until: now)) }
             } else if goal.status != .active, !isOpen {
                 // Ended while nobody looked (an older Goalong): all of that day counts, not the next one.
                 let end = goal.closed.flatMap { $0 < HabitDay(now) ? ($0 + 1).start() : nil } ?? now

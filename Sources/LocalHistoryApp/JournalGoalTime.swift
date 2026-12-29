@@ -289,7 +289,7 @@ struct JournalGoalMenu: View {
                 }
             }
             .frame(height: Self.listHeight(sections.map(\.choices.count)))
-            .onAppear { if let current, goals.contains(current) { scroll.scrollTo(current, anchor: .center) } }
+            .onAppearWhenShown { if let current, goals.contains(current) { scroll.scrollTo(current, anchor: .center) } }
             .onChange(of: pointed) { index in if let index, goals.indices.contains(index) { scroll.scrollTo(goals[index]) } }
         }
     }
