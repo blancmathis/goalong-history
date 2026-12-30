@@ -19,7 +19,9 @@ import XCTest
         let locked = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")], program: BlockProgram(ranges: [
             BlockProgramRange(weekdays: Set(1...7), startMinute: 9 * 60, endMinute: 12 * 60, lock: .locked)]), quotaMinutesPerDay: 30)
         let free = BlockList(name: "Vidéos", sites: [.init(pattern: "video.example")])
-        let world = try PhoneLinkV2World(lists: [locked, free])
+        // No session holds this one: only its own password does.
+        let coded = BlockList(name: "Jeux", sites: [.init(pattern: "games.example")])
+        let world = try PhoneLinkV2World(lists: [locked, free, coded])
         defer { world.end() }
         try await world.pair(sharing: PhoneLinkSharing(allowedAt: world.clock.now))
         let focus = try world.concentrate(), minute = world.minute, today = world.today, writer = CalendarPlanWriter(controller: focus)
@@ -96,10 +98,10 @@ import XCTest
             Gesture("block.start", needsMac: true) { _ in (["listIds": [free.id.uuidString], "until": "2026-11-25T10:30:00Z", "lock": "locked"], nil) },
             // The minutes given by the password end now: it closes (§5 ter).
             Gesture("pause.end") { world in
-                XCTAssertTrue(world.blocking.start(listIDs: [free.id], until: world.clock.now.addingTimeInterval(3_600), lock: .password))
-                XCTAssertEqual(world.blocking.releaseWithPassword("code", listID: free.id, .minutes(5)), .ok)
-                XCTAssertNotNil(world.blocking.pauseEnd(of: free.id, at: world.blocking.now))
-                return (["listId": free.id.uuidString], nil)
+                XCTAssertTrue(world.blocking.start(listIDs: [coded.id], until: world.clock.now.addingTimeInterval(3_600), lock: .password))
+                XCTAssertEqual(world.blocking.releaseWithPassword("code", listID: coded.id, .minutes(5)), .ok)
+                XCTAssertNotNil(world.blocking.pauseEnd(of: coded.id, at: world.blocking.now))
+                return (["listId": coded.id.uuidString], nil)
             },
             // A run opens nothing, received or removed (§5 bis).
             Gesture("run.add") { _ in (["run": PhoneRunSample.run()], nil) },
