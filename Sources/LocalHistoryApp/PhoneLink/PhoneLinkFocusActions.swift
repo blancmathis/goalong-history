@@ -24,7 +24,7 @@ extension PhoneLinkFocusPage {
         if controls?.pause != nil, pauseRefusal(controls, session) == nil { value.append("pause") }
         if controls?.resting != nil { value.append("resume") }
         if controls?.canExtend == true { value.append("extend") }
-        if stopRefusal(controller) == nil { value.append("stop") }
+        if stopRefusal(controller, blocking) == nil { value.append("stop") }
         return value
     }
     private static func pauseRefusal(_ controls: FocusSessionControls?, _ session: FocusSession) -> PhoneLinkRefusal? {
@@ -35,11 +35,12 @@ extension PhoneLinkFocusPage {
         case nil: return PhoneLinkRefusal(.conflict, "Aucune pause n’est possible maintenant.")
         }
     }
-    private static func stopRefusal(_ controller: ConcentrationController) -> PhoneLinkRefusal? {
+    private static func stopRefusal(_ controller: ConcentrationController, _ blocking: BlockingController?) -> PhoneLinkRefusal? {
         if controller.hasLockedSessionBlock { return PhoneLinkRefusal(.locked, "Cette séance est verrouillée jusqu’à sa fin.") }
         if controller.surveillanceProtected { return PhoneLinkRefusal(.locked, "La surveillance de cette séance est protégée : arrêtez-la sur le Mac.") }
         guard controller.currentSession?.blockListIds.isEmpty != false else { return PhoneLinkRefusal(.needsMac, "Cette séance bloque des listes : elle s’arrête sur le Mac.") }
-        return nil
+        // Stopped, it counts at once for a rule that waits for a session.
+        return blocking?.phoneRefusal(measure: .focus)
     }
 
     private func controller() throws -> ConcentrationController {
@@ -155,7 +156,7 @@ extension PhoneLinkFocusPage {
     private func stop(_ action: PhoneLinkAction) throws -> PhoneLinkActionResult {
         let controller = try controller(), outcome = try Self.outcome(action), note = try action.words("note", maximum: Self.longestText)
         guard let session = try running(action, controller) else { return done(controller, try action.uuid("sessionId"), applied: false) }
-        if let refusal = Self.stopRefusal(controller) { throw refusal }
+        if let refusal = Self.stopRefusal(controller, environment.blocking()) { throw refusal }
         try check(action, controller)
         if outcome == .done {
             if session.planItemId != nil { try controller.phoneMayFinish(at: environment.wallClock()) }

@@ -44,7 +44,7 @@ import XCTest
     @MainActor final class Planned { nonisolated init() {}; var lines: [String] = [] }
     static let phone = "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab"
 
-    init(lists: [BlockList] = [], goalsAreUnreadable: Bool = false, pages: (@MainActor (PhoneLinkService.Environment) -> [any PhoneLinkV2Page])? = nil) throws {
+    init(lists: [BlockList] = [], waiting: [BlockUntilRule] = [], goalsAreUnreadable: Bool = false, pages: (@MainActor (PhoneLinkService.Environment) -> [any PhoneLinkV2Page])? = nil) throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("phone-link-v2-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // The goals' store follows no symbolic link: `/var` is one.
@@ -52,7 +52,9 @@ import XCTest
         root = URL(fileURLWithPath: String(cString: real))
         let clock = clock, root = root
         var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
-        blocking = BlockingController(document: BlockingDocument(lists: lists, passwordLock: BlockPasswordLock.make("code", at: clock.now)),
+        var document = BlockingDocument(lists: lists, passwordLock: BlockPasswordLock.make("code", at: clock.now))
+        if !waiting.isEmpty { document.untilRules = waiting.map(BlockUntilEntry.rule) }
+        blocking = BlockingController(document: document,
             clock: { clock.now }, store: nil, calendar: utc, continuous: { clock.now.timeIntervalSince1970 }, boot: { "phone-link-v2-test" },
             runsTimers: false, runningApps: { [] })
         let folder = root.appendingPathComponent("Goals")
@@ -365,7 +367,7 @@ import XCTest
         }
         XCTAssertNil(refusal("/v2/now")); XCTAssertEqual(refusal("/v3/now"), 404); XCTAssertEqual(refusal("/"), 404)
         XCTAssertEqual(refusal("/v2/now", ["origin": "https://192.168.1.20:47735"]), 400)
-        XCTAssertEqual(refusal("/v2/now", ["sec-fetch-site": "cross-site"], host: "100.111.37.125", port: 47731), 400)
+        XCTAssertEqual(refusal("/v2/now", ["sec-fetch-site": "cross-site"], host: "100.101.102.103", port: 47731), 400)
     }
 
     // MARK: GET /v2/goals

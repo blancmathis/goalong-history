@@ -34,4 +34,24 @@ extension PhoneLinkBlockingPage {
         return done(true)
     }
 }
+
+/// The rules « tant que je n’ai pas fait… » of « Blocage » (T-deblocage): the click that does the thing opens their lists. From
+/// a phone nothing opens a list, whatever the lock (contract §6.4): that click is for the Mac. What only closes stays allowed.
+extension BlockingController {
+    /// Nil: no rule waits for this habit, a phone may tick, lighten or delete it.
+    func phoneRefusal(habit id: UUID) -> PhoneLinkRefusal? {
+        untilRules.first { rule in rule.things.contains { $0.kind == .habit && $0.id == id.uuidString } }.map {
+            PhoneLinkRefusal(.needsMac, "\(untilNames($0)) attend cette habitude : faites-le sur le Mac.")
+        }
+    }
+    /// Nil: no rule still waits for this measure in its period.
+    func phoneRefusal(measure kind: BlockUntilThing.Kind) -> PhoneLinkRefusal? {
+        guard let thing = untilWants().things.first(where: { $0.kind == kind }) else { return nil }
+        return PhoneLinkRefusal(.needsMac, "\(untilRules.first { $0.things.contains(thing) }.map(untilNames) ?? "Une liste") attend ce temps : faites-le sur le Mac.")
+    }
+    private func untilNames(_ rule: BlockUntilRule) -> String {
+        let names = rule.listIDs.compactMap { list($0)?.name }
+        return names.isEmpty ? "Une liste" : "« \(names.joined(separator: ", ")) »"
+    }
+}
 #endif

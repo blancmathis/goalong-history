@@ -471,6 +471,58 @@ import XCTest
 
     // MARK: Journal
 
+    /// The rules « tant que je n’ai pas fait… »: the click that opens their lists is for the Mac, whatever the lock (contract
+    /// §6.4). What closes, or changes nothing for them, stays allowed.
+    func testNoGestureOpensARuleThatWaits() async throws {
+        for lock in [BlockLock.free, .locked] {
+            let lists = ["Jeux", "Vidéo", "Achats"].map { BlockList(name: $0, sites: [.init(pattern: "\($0.count).example")]) }, habit = UUID(), id = habit.uuidString
+            let things = [BlockUntilThing(kind: .habit, id: id), .sessions(1), .work(60)]
+            let world = try PhoneLinkV2World(lists: lists, waiting: zip(lists, things).map { BlockUntilRule(listIDs: [$0.id], things: [$1], lock: lock) })
+            worlds.append(world)
+            try await world.pair(sharing: PhoneLinkSharing(allowedAt: world.clock.now))
+            world.blocking.untilFacts = { [weak world] thing in
+                thing.kind == .habit ? world?.habits.untilFact(thing.id) ?? .missing : .known(BlockUntilProgress(title: "", source: .measured))
+            }
+            func held() -> Set<String> {
+                world.blocking.refresh(enforceLast: false)
+                return Set(world.blocking.activeBlocks.flatMap(\.listIDs).compactMap { world.blocking.list($0)?.name })
+            }
+            func act(_ type: String, _ args: [String: Any], _ base: Any? = nil, id: String = UUID().uuidString) async -> String { said(await world.act(type, args, base: base, id: id)) }
+            func rev(_ id: String) async throws -> String { try await world.print("habits", "habits", "id", id) }
+            let all: Set = ["Jeux", "Vidéo", "Achats"], other = UUID().uuidString, today = "2026-11-25"
+            let sheet: [String: Any] = ["name": "Courir", "kind": "simple", "target": ["weekdays": [1, 2, 3, 4, 5, 6, 7]]]
+            for new in [id, other] { let made = await act("habit.save", sheet, id: new); XCTAssertEqual(made, "200 applied") }
+            XCTAssertEqual(held(), all, "\(lock)")
+
+            // The habit.
+            var answer = await act("habit.set", ["habitId": id, "day": today, "done": true], try await rev(id)); XCTAssertEqual(answer, "403 needsMac")
+            answer = await act("habit.save", sheet.merging(["habitId": id, "target": ["weekdays": [1, 2]]]) { $1 }, try await rev(id)); XCTAssertEqual(answer, "403 needsMac", "a day less")
+            answer = await act("habit.delete", ["habitId": id], try await rev(id)); XCTAssertEqual(answer, "403 needsMac")
+            XCTAssertEqual(held(), all); XCTAssertEqual(world.habits.book.ticks(habit), [])
+            answer = await act("habit.save", sheet.merging(["habitId": id, "name": "Courir 5 km"]) { $1 }, try await rev(id)); XCTAssertEqual(answer, "200 applied")
+            answer = await act("habit.set", ["habitId": other, "day": today, "done": true], try await rev(other)); XCTAssertEqual(answer, "200 applied", "no rule waits for it")
+            XCTAssertEqual(held(), all)
+            // Ticked on the Mac, it opens; unticked from the phone, it closes again.
+            XCTAssertTrue(world.habits.change { $0.set(habit, on: HabitDay(key: today)!, done: true) }); XCTAssertEqual(held(), ["Vidéo", "Achats"])
+            answer = await act("habit.set", ["habitId": id, "day": today, "done": false], try await rev(id)); XCTAssertEqual(answer, "200 applied"); XCTAssertEqual(held(), all)
+
+            // A session: stopped, it would count at once.
+            let focus = try world.concentrate()
+            answer = await act("focus.start", ["intent": "Écrire", "minutes": 25]); XCTAssertEqual(answer, "200 applied")
+            let row = try await world.session(); XCTAssertEqual(row["phoneCan"] as? [String], ["extend"])
+            answer = await act("focus.stop", ["sessionId": row["id"]!], row["rev"]); XCTAssertEqual(answer, "403 needsMac"); XCTAssertNotNil(focus.currentSession)
+            try focus.stopSession()
+
+            // Time at work.
+            try world.record([("Figma", nil, "Fenêtre", 40)], from: world.clock.now.addingTimeInterval(-3_600), key: world.today); world.usesWork = true
+            let rows = try await world.measured("journal", "rows"), line = try XCTUnwrap(rows.first { $0["kind"] as? String == "block" })
+            let args: [String: Any] = ["day": world.today, "start": line["start"]!, "class": "work"]
+            answer = await act("work.correct", args, line["rev"]); XCTAssertEqual(answer, "403 needsMac"); XCTAssertTrue(world.work.corrections.isEmpty)
+            answer = await act("work.correct", args.merging(["class": "other"]) { $1 }, line["rev"]); XCTAssertEqual(answer, "200 applied")
+            XCTAssertEqual(held(), all)
+        }
+    }
+
     func testWhatARowCountsFor() async throws {
         let world = try await world(), today = world.today
         try world.record([("Figma", nil, "Fenêtre secrète", 40)], from: world.clock.now.addingTimeInterval(-3_600), key: today); world.usesWork = true

@@ -67,6 +67,8 @@ extension PhoneLinkJournalPage {
         guard Self.rev(block, zone) == base else {
             throw PhoneLinkRefusal(.conflict, "Cette ligne a changé sur le Mac.", extra: ["current": Self.row(.block(block), id: "r", zone)])
         }
+        // Time that becomes work counts at once for a rule that waits for it.
+        if case .work = choice, count.kind != .work, let refusal = environment.blocking()?.phoneRefusal(measure: .work) { throw refusal }
         count.apply(choice, always: false, day: date, titles: named.value ?? [:], store: store)
         guard store.lastError == nil else { throw PhoneLinkRefusal(.off, "Le Mac n’a pas pu enregistrer ce changement. Réessayez.") }
         return result

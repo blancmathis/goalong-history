@@ -48,6 +48,8 @@ extension PhoneLinkHabitsPage {
         }
         // Two states only: when it is not the one asked, it is the one the phone showed. An old `base` changes nothing.
         guard center.book.ticks(id).contains(day) != wanted else { return done(center, id, applied: false) }
+        // Unticking closes, it is allowed.
+        if wanted, let refusal = environment.blocking()?.phoneRefusal(habit: id) { throw refusal }
         guard center.change({ $0.set(id, on: day, done: wanted) }) else { throw Self.unsaved }
         return done(center, id, applied: true)
     }
@@ -91,6 +93,8 @@ extension PhoneLinkHabitsPage {
             let base = try action.requiredBase()
             if next == existing { return done(center, existing.id, applied: false) }
             try check(base, existing, center)
+            // One day less: a rule that waits for it has nothing to wait for that day.
+            if !Set(existing.target.weekdays).isSubset(of: next.target.weekdays), let refusal = environment.blocking()?.phoneRefusal(habit: existing.id) { throw refusal }
         }
         guard center.save(next) else { throw Self.unsaved }
         return done(center, next.id, applied: true)
@@ -124,6 +128,7 @@ extension PhoneLinkHabitsPage {
         let id = try action.uuid("habitId"), base = try action.requiredBase()
         let (center, habit) = try open(id)
         try check(base, habit, center)
+        if let refusal = environment.blocking()?.phoneRefusal(habit: id) { throw refusal }
         // The way back is the phone's: the bar at the bottom of the Mac's page stays as it was.
         let shown = center.undo
         center.delete(id)
