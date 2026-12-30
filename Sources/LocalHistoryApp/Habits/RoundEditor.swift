@@ -39,6 +39,7 @@ struct RoundEditor: View {
     /// The rhythm last read in the sentence: one typed by hand in its own field stays.
     @State private var understood: Int?
     @FocusState private var nameFocused: Bool
+    @FocusState private var everyFocused: Bool
     private let first: Round
 
     init(round: Round?, name: String, goalID: UUID?, center: RoundsCenter, habits: HabitsCenter, onClose: @escaping () -> Void) {
@@ -60,10 +61,14 @@ struct RoundEditor: View {
         if let firstDone, start > firstDone { return "Une étape est faite le \(firstDone.text("d MMMM")). Choisis ce jour, ou un jour avant." }
         return nil
     }
+    private var message: String? {
+        if tried, let problem { return problem }
+        return refused ? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie." : nil
+    }
     private var isDirty: Bool { name != first.name || every != "\(first.every)" || start != first.start || goalID != first.goalID }
 
     var body: some View {
-        RoutineSheetFrame(title: existing?.name ?? "Sur plusieurs jours", id: "round-editor", isDirty: isDirty, onClose: onClose) {
+        RoutineSheetFrame(title: existing?.name ?? "Sur plusieurs jours", id: "round-editor", isDirty: isDirty, message: message, messageID: "round-problem", onClose: onClose) {
             RoutineLabelled(title: "Je veux") {
                 BlocageField(label: "Je veux", placeholder: "Sortir une app", text: $name).accessibilityIdentifier("round-name")
                     .focused($nameFocused).takesKeyboardWhenShown($nameFocused, if: existing == nil && first.name.isEmpty)
@@ -77,6 +82,7 @@ struct RoundEditor: View {
                 RoutineLabelled(title: "Tous les") {
                     HStack(spacing: 8) {
                         BlocageField(label: "Tous les, en jours", placeholder: "14", text: $every).frame(width: 64).accessibilityIdentifier("round-every")
+                            .focused($everyFocused).takesKeyboardWhenShown($everyFocused, if: existing == nil && !first.name.isEmpty)
                         Text("jours").homeText(13, HomeTheme.body)
                     }
                 }
@@ -93,8 +99,6 @@ struct RoundEditor: View {
                     }
                 }
             }
-            if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
-            if tried, let problem { BlocageHelp(problem, error: true).accessibilityIdentifier("round-problem") }
         } foot: {
             if let existing {
                 Button("Supprimer") { center.delete(existing.id); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("round-delete")
@@ -145,7 +149,7 @@ struct RoundStepEditor: View {
 
     var body: some View {
         let steps = center.rules.round(round.id)?.steps ?? [], index = steps.firstIndex { $0.id == item.id } ?? 0
-        RoutineSheetFrame(title: item.step.name, id: "round-step-editor", isDirty: isDirty, onClose: onClose) {
+        RoutineSheetFrame(title: item.step.name, id: "round-step-editor", isDirty: isDirty, message: refused ? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie." : nil, onClose: onClose) {
             RoutineLabelled(title: "Nom") {
                 BlocageField(label: "Nom", placeholder: "Une étape", text: $name).accessibilityIdentifier("round-step-name")
                     .onChange(of: name) { if $0.count > Round.stepNameLimit { name = String($0.prefix(Round.stepNameLimit)) } }
@@ -163,7 +167,6 @@ struct RoundStepEditor: View {
                 Button("Descendre") { move(by: 1) }.disabled(index >= steps.count - 1).accessibilityIdentifier("round-step-down")
                 Text("Étape \(index + 1) sur \(steps.count)").homeText(12, HomeTheme.muted).monospacedDigit()
             }.buttonStyle(HomeSecondaryButtonStyle())
-            if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
         } foot: {
             Button("Retirer") { center.remove(item.id, from: round.id); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après")
                 .accessibilityIdentifier("round-step-remove")

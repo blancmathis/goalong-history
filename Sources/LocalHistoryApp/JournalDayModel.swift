@@ -46,7 +46,11 @@ enum JournalText {
     static func range(_ start: Date, _ end: Date) -> String { "\(GoalongUIFormat.time(start)) – \(GoalongUIFormat.time(end))" }
 
     static func name(application: String?, host: String?) -> String {
-        if let host, !host.isEmpty { return newTabs.contains(host.lowercased()) ? "Nouvel onglet" : host }
+        if let host, !host.isEmpty {
+            if newTabs.contains(host.lowercased()) { return "Nouvel onglet" }
+            if host.lowercased() == "profile-picker" { return "Choix du profil" }
+            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        }
         return GoalongActivityPresentation.displayName(application ?? "")
     }
     static func name(_ place: GoalongDayBlocks.Place) -> String { name(application: place.application, host: place.host) }

@@ -162,7 +162,9 @@ import XCTest
     /// D44: « Pas encore de date » opens the sheet on a date; the other ways leave it as it is.
     func testTheSheetOpensOnWhatWasClicked() throws {
         let center = center()
-        let plain = try XCTUnwrap(center.book.goal(try add(center, "Garder la santé"))), dated = try XCTUnwrap(center.book.goal(try add(center, "lire 12 livres d’ici décembre")))
+        // The book is read after the goal is in it.
+        let first = try add(center, "Garder la santé"), second = try add(center, "lire 12 livres d’ici décembre")
+        let plain = try XCTUnwrap(center.book.goal(first)), dated = try XCTUnwrap(center.book.goal(second))
         XCTAssertNil(plain.due); XCTAssertNotNil(dated.due)
         XCTAssertTrue(GoalEditSheet.startsWithDate(plain, .date)); XCTAssertFalse(GoalEditSheet.startsWithDate(plain, .measure)); XCTAssertFalse(GoalEditSheet.startsWithDate(plain, .nothing))
         XCTAssertTrue(GoalEditSheet.startsWithDate(dated, .nothing))

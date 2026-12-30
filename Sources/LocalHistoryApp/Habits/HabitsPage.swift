@@ -137,7 +137,7 @@ struct HabitsPage: View {
                 Button("+ Une routine, en étapes") { adding = false; routineSheet = .new }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("habits-new-routine")
             }
             if !rounds.isReadOnly {
-                Button("+ Une chose à refaire tous les quelques jours") { adding = false; roundSheet = .new(name: "", goalID: nil) }.buttonStyle(HomeLinkButtonStyle())
+                Button("+ Une chose à refaire tous les quelques jours") { adding = false; roundSheet = .new(name: sentence, goalID: nil); sentence = "" }.buttonStyle(HomeLinkButtonStyle())
                     .accessibilityIdentifier("habits-new-round")
             }
         }.padding(.horizontal, 24)

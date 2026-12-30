@@ -205,7 +205,8 @@ import SwiftUI
 
     static func make(_ live: TrainingLive? = nil) -> TrainingLiveLayer {
         let live = live ?? .shared
-        let layer = TrainingLiveLayer(rootView: AnyView(WorkoutLiveView(live: live).environment(\.locale, GoalongUIFormat.locale).goalongControls()))
+        let layer = TrainingLiveLayer(rootView: AnyView(WorkoutLiveView(live: live).environment(\.locale, GoalongUIFormat.locale)
+            .tint(LHTheme.accent).accentColor(LHTheme.accent).goalongControls()))
         layer.sizingOptions = []
         layer.isHidden = !live.isOpen
         layer.watch = live.$player.map { $0 != nil }.removeDuplicates().sink { [weak layer] open in layer?.set(open: open) }

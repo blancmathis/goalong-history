@@ -155,11 +155,11 @@ struct WeekReviewPage: View {
     @ViewBuilder private func header(isTight: Bool) -> some View {
         if isTight {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) { title; Spacer(minLength: 0); back }.frame(height: 31)
-                HStack(spacing: 12) { dates; Spacer(minLength: 0); spans }.frame(height: 31)
+                HStack(spacing: 12) { title; Spacer(minLength: 0); back }.frame(height: HomeLayout.titleHeight)
+                HStack(spacing: 12) { dates; Spacer(minLength: 0); spans }.frame(height: HomeLayout.titleHeight)
             }
         } else {
-            HStack(spacing: 14) { title; dates; Spacer(minLength: 8); spans; back }.frame(height: 31)
+            HStack(spacing: 14) { title; dates; Spacer(minLength: 8); spans; back }.frame(height: HomeLayout.titleHeight)
         }
     }
     private var title: some View {

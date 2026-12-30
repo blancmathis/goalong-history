@@ -1143,7 +1143,8 @@
         }
 
         var body: some View {
-            GoalongSheetScrollLayout(cap: cap) { ScrollView { content } }
+            // Laid out after the title and the foot of the sheet: they keep their height in a short window.
+            GoalongSheetScrollLayout(cap: cap) { ScrollView { content } }.layoutPriority(-1)
         }
     }
 
@@ -1154,7 +1155,9 @@
 
         static func height(content: CGFloat, cap: CGFloat, offered: CGFloat?) -> CGFloat {
             let full = min(content, cap)
-            guard let offered else { return full }
+            // Nothing offered = « the least you need »: the height of the content. A sheet grows only when its least does; else
+            // a line added under a form (« Écris ce que tu veux faire. ») stays under the fold.
+            guard let offered, offered > 0 else { return full }
             return min(full, max(offered, floor))
         }
 

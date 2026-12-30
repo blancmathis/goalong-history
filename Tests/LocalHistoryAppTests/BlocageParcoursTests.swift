@@ -48,11 +48,12 @@ import XCTest
         let view = NSHostingView(rootView: BlocagesLive(blocking: nil, braise: nil, focus: focus, now: now, liveClock: false, showsError: true)
             .frame(width: 600).environment(\.goalongReduceMotion, true))
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 600)
-        XCTAssertTrue(BlocageAX.read(view).contains("concentration-stop"))
+        let before = BlocageAX.read(view)
+        XCTAssertTrue(before.contains("concentration-stop"), "\(before.sorted().prefix(60))")
         try focus.stopSession(surveillanceConfirmed: true)
         let after = BlocageAX.read(view)
         XCTAssertFalse(after.contains("concentration-stop"), "the same minute, the same controllers: the session must still go")
-        XCTAssertTrue(after.contains("blocages-idle"))
+        XCTAssertTrue(after.contains("blocages-idle"), "\(after.sorted().prefix(60))")
     }
 
     // MARK: D11

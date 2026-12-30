@@ -64,17 +64,18 @@ struct HomeSidebar: View {
                         ScrollView(.vertical, showsIndicators: false) {
                             entries(compact: compact).padding(.horizontal, 14)
                                 .background(GeometryReader { list in
-                                    Color.clear.preference(key: HomeMenuBottom.self, value: list.frame(in: .named("home-menu")).maxY)
+                                    // What lies under the bottom: it changes with a scroll, and with the window too.
+                                    Color.clear.preference(key: HomeMenuBottom.self, value: list.frame(in: .named("home-menu")).maxY - area.size.height)
                                 })
                         }
                         .homeMenuBounce()
                         .coordinateSpace(name: "home-menu")
-                        .onPreferenceChange(HomeMenuBottom.self) { bottom in
+                        .onPreferenceChange(HomeMenuBottom.self) { below in
                             // Half an entry at least: the rounding of the layout is not « more below ».
-                            let more = bottom > area.size.height + 12
+                            let more = below > 12
                             if more != hasMoreBelow { hasMoreBelow = more }
                         }
-                        .onAppear { scroll.scrollTo(selection) }
+                        .onAppear { scroll.scrollTo(selection) } // own layout
                         .onChange(of: selection) { value in withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { scroll.scrollTo(value) } }
                     }
                 }

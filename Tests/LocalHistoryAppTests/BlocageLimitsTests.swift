@@ -179,6 +179,7 @@ import XCTest
         next.quota = nil
         writes = BlocageLimits.writes(next, lists: BlocageLimits.joined(lists), from: old)
         XCTAssertEqual(writes.first { $0.id == quota.id }?.program.ranges, []); XCTAssertEqual(writes.count, 2)
+        XCTAssertNil(writes.first { $0.id == quota.id }?.quotaMinutesPerDay, "a removed limit leaves no free time in the list")
         // Back again: the same list serves, no third one.
         let kept = writes.sorted { $0.name < $1.name }
         next.quota = 30

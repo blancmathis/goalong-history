@@ -541,7 +541,8 @@ struct FocusPlanChip: View {
                 }
             }
         }
-        .accessibilityIdentifier("concentration-session")
+        // A container: without it this identifier replaces the ones of its buttons.
+        .accessibilityElement(children: .contain).accessibilityIdentifier("concentration-session")
     }
 
     var phaseLine: some View {

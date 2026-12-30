@@ -47,7 +47,8 @@ struct QuestionSetEditor: View {
     }
 
     var body: some View {
-        RoutineSheetFrame(title: existing == nil ? "Nouvelles questions" : "Modifier les questions", id: "question-editor", isDirty: draft != first || notifies != wasNotifying, onClose: onClose) {
+        RoutineSheetFrame(title: existing == nil ? "Nouvelles questions" : "Modifier les questions", id: "question-editor", isDirty: draft != first || notifies != wasNotifying,
+                          message: message, messageID: "question-problem", onClose: onClose) {
             RoutineLabelled(title: "Nom") {
                 BlocageField(label: "Nom", placeholder: "Bilan de lecture", text: limited($draft.name, QuestionSet.nameLimit)).accessibilityIdentifier("question-set-name")
             }
@@ -79,19 +80,13 @@ struct QuestionSetEditor: View {
                     .disabled(draft.questions.count >= QuestionSet.questionLimit).accessibilityIdentifier("question-add")
             }
         } foot: {
-            VStack(alignment: .leading, spacing: 12) {
-                // Beside the button, out of what scrolls: a refusal is seen where the click was.
-                if let message { BlocageHelp(message, error: true).accessibilityIdentifier("question-problem") }
-                HStack(spacing: 8) {
-                    if let existing {
-                        Button("Supprimer") { center.delete(existing.id); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("question-delete")
-                    }
-                    Spacer(minLength: 0)
-                    Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
-                    Button(existing == nil ? "Ajouter ces questions" : "Enregistrer", action: save).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
-                        .accessibilityIdentifier("question-save")
-                }
+            if let existing {
+                Button("Supprimer") { center.delete(existing.id); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("question-delete")
             }
+            Spacer(minLength: 0)
+            Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
+            Button(existing == nil ? "Ajouter ces questions" : "Enregistrer", action: save).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
+                .accessibilityIdentifier("question-save")
         }
     }
 

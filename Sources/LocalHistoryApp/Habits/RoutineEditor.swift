@@ -23,6 +23,9 @@ struct RoutineSheetFrame<Content: View, Foot: View>: View {
     let title: String
     let id: String
     let isDirty: Bool
+    /// Why it was not saved, beside the button and out of what scrolls: a refusal is seen where the click was.
+    var message: String?
+    var messageID = ""
     let onClose: () -> Void
     @ViewBuilder let content: Content
     @ViewBuilder let foot: Foot
@@ -33,6 +36,9 @@ struct RoutineSheetFrame<Content: View, Foot: View>: View {
                 VStack(alignment: .leading, spacing: 18) { content }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.bottom, 20)
             }
             HomeLine()
+            if let message {
+                BlocageHelp(message, error: true).accessibilityIdentifier(messageID).padding(.horizontal, 24).padding(.top, 14)
+            }
             HStack(spacing: 8) { foot }.padding(.horizontal, 24).padding(.vertical, 16)
         }
         .frame(width: 480).background(HomeTheme.card)
@@ -83,9 +89,14 @@ struct RoutineEditor: View {
         if draft.start != .mac, !hourIsRight { return "Écris une heure, par exemple 18:30." }
         return draft.days.isEmpty ? "Choisis au moins un jour." : RoutineBlockSection.problem(draft, hourIsRight: limitIsRight)
     }
+    private var message: String? {
+        if tried, let problem { return problem }
+        return refused ? center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie." : nil
+    }
 
     var body: some View {
-        RoutineSheetFrame(title: existing.map { RoutineText.title($0) } ?? "Nouvelle routine", id: "routine-editor", isDirty: draft != first || notifies != wasNotifying, onClose: onClose) {
+        RoutineSheetFrame(title: existing.map { RoutineText.title($0) } ?? "Nouvelle routine", id: "routine-editor", isDirty: draft != first || notifies != wasNotifying,
+                          message: message, messageID: "routine-problem", onClose: onClose) {
             if existing == nil, !center.templates.isEmpty {
                 RoutineLabelled(title: "Prêt à l’emploi") {
                     HStack(spacing: 8) {
@@ -128,8 +139,6 @@ struct RoutineEditor: View {
                     onClose()
                 })
             }
-            if refused { BlocageHelp(center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true).accessibilityIdentifier("routine-refused") }
-            if tried, let problem { BlocageHelp(problem, error: true).accessibilityIdentifier("routine-problem") }
         } foot: {
             if let existing {
                 Button("Supprimer") { if center.delete(existing.id) { onClose() } else { refused = true } }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("routine-delete")

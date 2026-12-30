@@ -89,6 +89,7 @@ struct HabitEditor: View {
     @ObservedObject var center: HabitsCenter
     @State private var refused = false
     @FocusState private var nameFocused: Bool
+    @FocusState private var whenFocused: Bool
     private let first: HabitDraft
     /// « Tous les X jours » is another sheet: its tab is there only where a round can be written.
     let onRound: ((String, UUID?) -> Void)?
@@ -129,12 +130,12 @@ struct HabitEditor: View {
                     }
                     if draft.kind == .count { BlocageHelp("Une séance compte à partir de 15 min de travail.") }
                     if let habit = draft.existing { UntilRuleLinks(kind: .habit, id: habit.id, waits: isDirty, onClose: onClose) }
-                    if refused { BlocageHelp(center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true).accessibilityIdentifier("habit-refused") }
-                    if tried, let problem = draft.problem { BlocageHelp(problem, error: true).accessibilityIdentifier("habit-problem") }
                 }
                 .padding(.horizontal, 24).padding(.bottom, 20)
             }
             HomeLine()
+            // Beside the button, out of what scrolls: a refusal is seen where the click was.
+            if let message { BlocageHelp(message, error: true).accessibilityIdentifier("habit-problem").padding(.horizontal, 24).padding(.top, 14) }
             footer.padding(.horizontal, 24).padding(.vertical, 16)
         }
         .frame(width: 480).background(HomeTheme.card)
@@ -235,6 +236,8 @@ struct HabitEditor: View {
         case .simple:
             labelled("Quand") {
                 BlocageField(label: "Quand", placeholder: "Après le café", text: $draft.anchor).accessibilityIdentifier("habit-when")
+                    // The name was just written on the page: the next thing to say. Selected, the first key would erase it.
+                    .focused($whenFocused).takesKeyboardWhenShown($whenFocused, if: first.existing == nil && !first.name.isEmpty)
             }
             labelled("Fréquence") { days([Habit.threeDays, Habit.workDays, Habit.everyDay]) }
         case .time:
@@ -313,6 +316,10 @@ struct HabitEditor: View {
 
     // MARK: Foot
 
+    private var message: String? {
+        if tried, let problem = draft.problem { return problem }
+        return refused ? center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie." : nil
+    }
     private var footer: some View {
         HStack(spacing: 8) {
             if let habit = draft.existing {

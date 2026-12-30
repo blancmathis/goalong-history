@@ -14,7 +14,8 @@ import SwiftUI
     func show(_ content: FocusPanel, controller: ConcentrationController) {
         let width = ConcentrationPanelView.width(content.kind)
         let root = ConcentrationPanelView(content: content, controller: controller)
-            .frame(width: width).fixedSize(horizontal: false, vertical: true).goalongControls()
+            .frame(width: width).fixedSize(horizontal: false, vertical: true)
+            .tint(LHTheme.accent).accentColor(LHTheme.accent).goalongControls()
         let host = NSHostingView(rootView: root)
         host.sizingOptions = []
         // With no sizing options, fittingSize is zero; ask SwiftUI for the real height.
@@ -204,7 +205,7 @@ struct FocusReviewPanelView: View {
                 .accessibilityIdentifier("menubar-review-panel")
         } else {
             FocusPanelSurface { content }
-                .accessibilityIdentifier("concentration-review-panel")
+                .accessibilityElement(children: .contain).accessibilityIdentifier("concentration-review-panel")
         }
     }
 

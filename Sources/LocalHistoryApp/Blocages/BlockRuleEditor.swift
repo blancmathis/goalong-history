@@ -1239,8 +1239,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
 
     /// The rule in one sentence, with what its stop will ask (S3). « Verrouillé » is said as a warning.
     @ViewBuilder private func sentence(now: Date) -> some View {
-        if let text = BlockRuleSentence.text(trigger: trigger, draft: draft, lists: lists, lock: stopLevel, passwordName: chosenPasswordName,
-                                             session: trigger == .session ? sessionWords(now: now) : nil, now: now) {
+        if let text = sentenceText(now: now) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if stopLevel == .locked { Image(systemName: BlockLock.locked.symbol).accessibilityHidden(true) }
                 Text(text).fixedSize(horizontal: false, vertical: true)
@@ -1252,6 +1251,11 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("block-rule-sentence")
         }
+    }
+
+    private func sentenceText(now: Date) -> String? {
+        BlockRuleSentence.text(trigger: trigger, draft: draft, lists: lists, lock: stopLevel, passwordName: chosenPasswordName,
+                               session: trigger == .session ? sessionWords(now: now) : nil, now: now)
     }
 
     private func sessionWords(now: Date) -> BlockRuleSentence.Session {
@@ -1282,7 +1286,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         if let hint = footerHint(now: now) {
             Text(hint).font(.system(size: 12)).foregroundStyle(LHTheme.tertiaryText).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28).padding(.bottom, 10)
+                .padding(.horizontal, 28).padding(.top, sentenceText(now: now) == nil ? 10 : 0).padding(.bottom, 10)
                 .accessibilityIdentifier("block-rule-hint")
         }
     }

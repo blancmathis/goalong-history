@@ -80,7 +80,8 @@ struct MomentView: View {
 
     static func make(_ stage: MomentStage? = nil, training: TrainingLive? = nil) -> MomentLayer {
         let stage = stage ?? .shared, training = training ?? .shared
-        let layer = MomentLayer(rootView: AnyView(MomentView(stage: stage).environment(\.locale, GoalongUIFormat.locale).goalongControls().goalongMotion()))
+        let layer = MomentLayer(rootView: AnyView(MomentView(stage: stage).environment(\.locale, GoalongUIFormat.locale)
+            .tint(LHTheme.accent).accentColor(LHTheme.accent).goalongControls().goalongMotion())) // the cursor of a field, black as on the pages
         layer.sizingOptions = []
         layer.isHidden = stage.moment == nil
         // A workout started by a step covers this one; at its end the pages behind stay out of VoiceOver.

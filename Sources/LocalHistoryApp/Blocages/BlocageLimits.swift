@@ -131,7 +131,9 @@ struct BlocageLimits: Equatable {
                 result.append(list)
             }
         } else if let running {
-            result[running].program.ranges = []
+            // The limit goes with its time: a list that kept it would still let that time pass in a later « Bloquer ».
+            result[running].program.ranges = []; result[running].quotaMinutesPerDay = nil
+            result[running].earn = nil; result[running].softLimit = nil
         }
 
         // The closed hours.

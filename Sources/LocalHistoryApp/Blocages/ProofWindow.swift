@@ -48,8 +48,11 @@ import SwiftUI
             // Pressed through accessibility, no event follows: the modal loop needs one to end.
             if let wake = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                              context: nil, subtype: 0, data1: 0, data2: 0) { NSApplication.shared.postEvent(wake, atStart: false) }
-        }.ignoresSafeArea().goalongControls()))
+        }.ignoresSafeArea().frame(maxHeight: .infinity, alignment: .top).background(HomeTheme.card)
+            .tint(LHTheme.accent).accentColor(LHTheme.accent).goalongControls()))
         host.sizingOptions = [.preferredContentSize]
+        // The hidden title bar counts in the height otherwise: an empty strip under the buttons.
+        if #available(macOS 13.3, *) { host.safeAreaRegions = [] }
         panel.contentViewController = host
         panel.setContentSize(host.view.fittingSize)
         place(panel)
@@ -143,7 +146,7 @@ import SwiftUI
         .padding(24).frame(width: Self.width).fixedSize(horizontal: false, vertical: true).background(HomeTheme.card).foregroundStyle(HomeTheme.body)
         // Asked during the first layout, the focus is dropped: one turn later (D5). By the run loop: a caller inside a
         // main-queue block (a task, the SIGTERM source) keeps that queue still while this window is open.
-        .onAppear { AppDelegate.onMainRunLoop { MainActor.assumeIsolated { focused = first } } }
+        .onAppear { AppDelegate.onMainRunLoop { MainActor.assumeIsolated { focused = first } } } // own layout: its own window, on no page
         .accessibilityElement(children: .contain).accessibilityIdentifier("proof-sheet")
     }
 

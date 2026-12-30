@@ -12,7 +12,7 @@ enum SessionMode: String, Hashable, CaseIterable, Identifiable {
     /// What you get, in one line, and what you do not.
     var promise: String {
         self == .work ? tu("Minuteur, repos et bilan. Vous nommez ce que vous faites.")
-                      : "Bloque les listes choisies maintenant, pour une durée. Sans minuteur ni bilan."
+                      : "Bloque des listes tout de suite, pour une durée. Sans minuteur ni bilan."
     }
     private static let key = "goalong.blocking.sessionMode.v1"
     /// The last type started from the editor; « Séance de travail » the first time.

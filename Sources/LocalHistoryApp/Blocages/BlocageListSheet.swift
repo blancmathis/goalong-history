@@ -59,6 +59,9 @@ import SwiftUI
     @State private var refusal: String?
     @State private var known: [BlockAppRule] = []
     @State private var used: [GoalongActivityUsageItem] = []
+    @State private var confirmingDelete = false
+    /// A list that exists is opened for what it holds, not for its name: the cursor waits in « Ajouter une app ou un site ».
+    @FocusState private var addFocused: Bool
     private let initial: Draft
 
     init(controller: BlockingController, listID: UUID?, now: Date, usage: @escaping () async -> [GoalongActivityUsageItem] = { [] },
@@ -108,7 +111,19 @@ import SwiftUI
             known = await BlockingController.installedApps()
             used = await usage()
         }
+        .alert("Supprimer « \(list?.name ?? initial.name) » ?", isPresented: $confirmingDelete) {
+            Button("Annuler", role: .cancel) {}
+            Button("Supprimer", role: .destructive, action: delete)
+        } message: { Text("La liste part avec ses sites et ses apps. Aucune règle ne s’en sert.") }
         .accessibilityElement(children: .contain).accessibilityIdentifier("blocage-list-sheet")
+    }
+
+    /// The lists of one rule are one list on the page: they go together. What still protects says no here, in its words.
+    private func delete() {
+        guard let listID else { return }
+        if controller.deleteRule(of: listID) { onClose(nil); return }
+        refusal = controller.error ?? "La liste n’a pas pu être supprimée."
+        controller.error = nil
     }
 
     // MARK: Content
@@ -123,7 +138,7 @@ import SwiftUI
             }
             HStack(spacing: 8) {
                 BlocageField(label: "Ajouter une app ou un site", placeholder: "Ajouter une app ou un site", text: $typed)
-                    .onSubmit(add).accessibilityIdentifier("blocking-list-add-field")
+                    .onSubmit(add).focused($addFocused).takesKeyboardWhenShown($addFocused, if: listID != nil).accessibilityIdentifier("blocking-list-add-field")
                 Button("Ajouter", action: add).buttonStyle(HomeSecondaryButtonStyle(tall: true)).disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier("blocking-list-add")
             }
@@ -267,8 +282,7 @@ import SwiftUI
             if let listID {
                 if uses == 0 {
                     Button("Supprimer") {
-                        if controller.deleteWithUndo(listID) { onClose(nil) }
-                        else { refusal = "Cette liste protège encore quelque chose. « Plus de réglages… » dit quoi, et permet de la supprimer." }
+                        if controller.ruleLists(listID).count == 1, controller.deleteWithUndo(listID) { onClose(nil) } else { confirmingDelete = true }
                     }
                     .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("blocking-list-delete")
                 } else {
