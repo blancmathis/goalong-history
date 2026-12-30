@@ -471,12 +471,13 @@ final class KeyAuditWindow: NSWindow {
     func changed(_ a: NSBitmapImageRep?, _ b: NSBitmapImageRep?, around frame: NSRect) -> Int {
         guard let a, let b, a.bytesPerRow == b.bytesPerRow, a.pixelsHigh == b.pixelsHigh, let x = a.bitmapData, let y = b.bitmapData else { return -1 }
         let scale = CGFloat(a.pixelsWide) / host.bounds.width, area = window.convertFromScreen(frame).insetBy(dx: -12, dy: -12)
-        let rows = max(0, Int((host.bounds.height - area.maxY) * scale))..<max(1, min(a.pixelsHigh, Int((host.bounds.height - area.minY) * scale)))
-        let columns = max(0, Int(area.minX * scale))..<max(1, min(a.pixelsWide, Int(area.maxX * scale)))
+        let top = max(0, Int((host.bounds.height - area.maxY) * scale)), bottom = min(a.pixelsHigh, Int((host.bounds.height - area.minY) * scale))
+        let left = max(0, Int(area.minX * scale)), right = min(a.pixelsWide, Int(area.maxX * scale))
+        // Outside of the picture: nothing to compare, and no range the wrong way round.
+        guard top < bottom, left < right else { return -1 }
         let bytes = a.bitsPerPixel / 8
         var count = 0
-        guard rows.lowerBound < rows.upperBound else { return -1 }
-        for row in rows { for column in columns {
+        for row in top..<bottom { for column in left..<right {
             let at = row * a.bytesPerRow + column * bytes
             if x[at] != y[at] || x[at + 1] != y[at + 1] || x[at + 2] != y[at + 2] { count += 1 }
         } }
