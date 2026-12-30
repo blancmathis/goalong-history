@@ -6,6 +6,8 @@ import Foundation
 extension PhoneLinkCheckinsPage {
     /// How late the answers of a day may come, from the day of the gesture.
     static let daysBack = 2
+    /// Older, back to here: only a day without any answer (D7). A late answer writes nothing in a plan.
+    static let longestPast = 62
 
     var actions: [PhoneLinkActionType] {
         [PhoneLinkActionType(name: "checkin.save", right: .checkins, keeps: 2 * PhoneLinkActionType.day) { [unowned self] in try save($0) },
@@ -21,12 +23,14 @@ extension PhoneLinkCheckinsPage {
         let center = environment.now.checkin()
         guard !center.isReadOnly else { throw PhoneLinkRefusal(.off, "Les réponses ne peuvent pas être modifiées sur ce Mac pour le moment.") }
         let moment = RoutinesCenter.moment(action.at), latest = center.day(kind), seen = min(CheckinRules.day(kind, today: moment.day, minute: moment.minute), latest)
-        guard day <= latest, day >= seen - Self.daysBack else { throw PhoneLinkRefusal(.badRequest, "day doit être un des \(Self.daysBack + 1) derniers jours.") }
+        let isOld = day < seen - Self.daysBack
+        guard day <= latest, day >= latest - Self.longestPast else { throw PhoneLinkRefusal(.badRequest, "day : un des \(Self.longestPast) derniers jours, jamais demain.") }
         let current = center.book.record(kind, day)?.answers ?? [:]
         func done(_ applied: Bool) -> PhoneLinkActionResult { PhoneLinkActionResult(applied: applied, rev: Self.rev(kind, day, center.book), pages: [name]) }
         if wanted.allSatisfy({ current[$0.key] == $0.value }) { return done(false) }
         // An old print: only a question already answered otherwise is a conflict.
-        guard base == Self.rev(kind, day, center.book) || wanted.allSatisfy({ current[$0.key] == nil || current[$0.key] == $0.value }) else {
+        // An old day that has an answer is never written, whatever was seen of it.
+        guard isOld ? current.isEmpty : base == Self.rev(kind, day, center.book) || wanted.allSatisfy({ current[$0.key] == nil || current[$0.key] == $0.value }) else {
             throw PhoneLinkRefusal(.conflict, "Ces questions ont déjà une réponse sur le Mac.", extra: ["current": Self.set(kind, day, center.book)])
         }
         var run = CheckinRun(kind, without: Set(kind.questions.map(\.id)).subtracting(wanted.keys))
@@ -36,7 +40,7 @@ extension PhoneLinkCheckinsPage {
         guard !run.answers.isEmpty else { throw PhoneLinkRefusal(.badRequest, "answers : au moins une réponse.") }
         // Answers that waited for the Mac: the first thing of a day that has begun is no longer put in its plan.
         let now = center.now, next = day + 1
-        guard center.finish(run, on: day, plans: next > now.today || (next == now.today && now.minute < TomorrowPlan.from)) else {
+        guard center.finish(run, on: day, plans: !isOld && (next > now.today || (next == now.today && now.minute < TomorrowPlan.from))) else {
             throw PhoneLinkRefusal(.off, "Le Mac n’a pas pu enregistrer ces réponses. Réessayez.")
         }
         return done(true)

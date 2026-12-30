@@ -236,7 +236,7 @@ import XCTest
         let paired = try PhoneLinkV2World.object(try await world.pair())
         XCTAssertEqual(Set(paired.keys), ["deviceToken", "macId", "macName", "goalongVersion", "linkVersion", "apiVersions", "capabilities"])
         let answer = await world.send("GET", "/v1/status")
-        let fields = #""apiVersions":[1,2],"capabilities":["home","calendar","goals","habits","journal","trends","blocking","focus","checkins","settings","runs","actions","action.undo","block.start","checkin.save","focus.extend","focus.outcome","focus.pause","focus.resume","focus.start","focus.stop","goal.action","goal.add","goal.status","goal.update","goal.value","habit.delete","habit.save","habit.set","note.add","note.put","otto.answer","pause.end","plan.add","plan.finish","plan.place","plan.remove","plan.update","run.add","run.remove","work.correct","habit.created"],"#
+        let fields = #""apiVersions":[1,2],"capabilities":["home","calendar","goals","habits","journal","trends","blocking","focus","checkins","settings","runs","actions","action.undo","block.start","checkin.save","focus.extend","focus.outcome","focus.pause","focus.resume","focus.start","focus.stop","goal.action","goal.add","goal.status","goal.update","goal.value","habit.delete","habit.save","habit.set","note.add","note.put","otto.answer","pause.end","plan.add","plan.finish","plan.place","plan.remove","plan.update","run.add","run.remove","work.correct","checkin.late","habit.created"],"#
         let text = String(decoding: answer.body, as: UTF8.self)
         XCTAssertTrue(text.contains(fields), text)
         XCTAssertEqual(text.replacingOccurrences(of: fields, with: ""),

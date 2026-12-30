@@ -60,6 +60,7 @@ import XCTest
             Gesture("habit.save") { _ in (["name": "Lire", "kind": "simple", "target": ["weekdays": [1, 2, 3, 4, 5, 6, 7]], "created": "2026-09-01"], nil) },
             Gesture("habit.set") { (["habitId": try XCTUnwrap($0.habits.habits.first).id.uuidString, "day": "2026-10-12", "done": true], "") },
             Gesture("checkin.save") { (["kind": "evening", "day": "2026-11-25", "answers": ["tomorrow": ["text": "La RFC"]]], try await $0.print("checkins", "sets", "kind", "evening")) },
+            Gesture("checkin.save") { _ in (["kind": "evening", "day": "2026-10-12", "answers": ["energy": ["scale": 4]]], "") },
             Gesture("note.add") { _ in (["text": "Rappeler Léa"], nil) },
             Gesture("note.put") { (["noteId": try XCTUnwrap($0.notes.waiting.first).id.uuidString, "place": "tomorrow"], nil) },
             Gesture("action.undo") { _ in (["actionId": last], nil) },
@@ -309,6 +310,33 @@ import XCTest
         var sharing = PhoneLinkSharing(allowedAt: world.clock.now); sharing.checkins = false
         world.service.setSharing(sharing, for: PhoneLinkV2World.phone)
         let closed = await save(["energy": ["scale": 3]], empty); XCTAssertEqual(said(closed), "403 needsMac")
+    }
+
+    /// Answers kept on the phone before the link: an old day only when it has none (§5 ter).
+    func testAnOldDayIsOnlyFilledWhenItIsEmpty() async throws {
+        let world = try await world()
+        func save(_ answers: [String: Any], _ day: String, kind: String = "evening") async throws -> PhoneLinkResponse {
+            let read = try await world.data("/v2/checkins?day=\(day)"), set = try XCTUnwrap((read["sets"] as? [[String: Any]])?.first { $0["kind"] as? String == kind })
+            return await world.act("checkin.save", ["kind": kind, "day": day, "answers": answers], base: set["rev"])
+        }
+        let old = HabitDay(key: "2026-10-12")!
+        let first = try await save(["energy": ["scale": 4], "tomorrow": ["text": "Courir"]], old.key); XCTAssertEqual(said(first), "200 applied")
+        XCTAssertEqual(world.checkin.book.record(.evening, old)?.answers, ["energy": .scale(4), "tomorrow": .text("Courir")]); XCTAssertTrue(world.planned.lines.isEmpty, "a late answer plans nothing")
+        let same = try await save(["energy": ["scale": 4]], old.key); XCTAssertEqual(said(same), "200 already")
+        let kept = world.checkin.book
+        // Even with the right print, even for a question left without an answer.
+        for answers in [["energy": ["scale": 1]], ["day": ["scale": 5]], ["energy": NSNull()]] as [[String: Any]] {
+            let refused = try await save(answers, old.key); XCTAssertEqual(said(refused), "409 conflict", "\(answers)"); XCTAssertNotNil(try field(refused, "current"))
+        }
+        XCTAssertEqual(world.checkin.book, kept)
+        let morning = try await save(["rest": ["scale": 3]], old.key, kind: "morning"); XCTAssertEqual(said(morning), "200 applied", "the other questions of that day")
+        let edge = try await save(["energy": ["scale": 2]], "2026-09-24"); XCTAssertEqual(said(edge), "200 applied")
+        for day in ["2026-09-23", "2026-11-26"] {
+            let refused = await world.act("checkin.save", ["kind": "evening", "day": day, "answers": ["energy": ["scale": 2]]], base: "0000000000000000"); XCTAssertEqual(refused.status, 400, day)
+        }
+        // The last three days as before: another answer replaces the one that was seen.
+        for scale in [2, 5] { let recent = try await save(["energy": ["scale": scale]], "2026-11-23"); XCTAssertEqual(said(recent), "200 applied") }
+        XCTAssertEqual(world.checkin.book.record(.evening, HabitDay(key: "2026-11-23")!)?.answers["energy"], .scale(5)); XCTAssertTrue(world.planned.lines.isEmpty)
     }
 
     func testTheNotesFromThePhone() async throws {

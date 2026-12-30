@@ -86,7 +86,7 @@ struct PhoneLinkRefusal: Error {
         return ["apiVersions": [1, 2], "capabilities": pages.map(\.name) + [PhoneLinkRunActions.capability] + (types.isEmpty ? [] : ["actions"] + types + Self.widened)]
     }
     /// What an older Mac would ignore and answer « applied » to all the same: the phone waits for these names (contract §5 ter).
-    static let widened = ["habit.created"]
+    static let widened = ["checkin.late", "habit.created"]
 
     /// `current`: the device as the Mac knows it now (removed, or its rights changed, while a page was computed).
     func answer(_ request: PhoneLinkRequest, device: PhoneLinkDevice, current: () -> PhoneLinkDevice?) async -> PhoneLinkResponse {
