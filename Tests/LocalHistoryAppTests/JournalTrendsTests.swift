@@ -177,6 +177,9 @@ import XCTest
         XCTAssertEqual(text([60, 70, 60.2, 5]), "Aucun vrai changement en 4 semaines.")
         XCTAssertEqual(text([60, 5]), "Pas encore assez de semaines pour comparer.")
         XCTAssertNil(JournalTrendsText.change(GoalongTrends(weeks: [nil]), .work))
+        XCTAssertEqual(text([600, 4, 2, 5]), "Il manque des mesures pour comparer : 2 semaines ont trop peu de jours mesurés.")
+        XCTAssertEqual(text([600, 4, 5]), "Il manque des mesures pour comparer : 1 semaine a trop peu de jours mesurés.")
+        XCTAssertEqual(JournalTrendsText.note(week(date(-11), work: 4), .work, usual: 5_400), "trop peu de mesures pour comparer")
     }
 
     func testAShareIsNeverRoundedToAll() {

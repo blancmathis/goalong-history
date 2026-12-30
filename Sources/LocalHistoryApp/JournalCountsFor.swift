@@ -25,17 +25,32 @@ struct JournalCount: Equatable, Identifiable {
     /// What these windows were, and the windows of the same task this day: a goal is chosen for them.
     let visits: [GoalongDayBlocks.Visit]
     let taskWindows: [Window]
+    /// The only place of the row this answer is for: the others keep theirs. Nil when it is for all the row.
+    var onlyPlace: String?
 
     static func id(_ block: GoalongDayBlocks.Block) -> String { "row-\(block.start.timeIntervalSinceReferenceDate)" }
     static func id(_ visit: GoalongDayBlocks.Visit) -> String { "window-\(visit.start.timeIntervalSinceReferenceDate)" }
     static func canChange(_ visits: [GoalongDayBlocks.Visit]) -> Bool { visits.contains { $0.contextKey != nil } }
 
-    /// A row: the windows that count for the same thing as the row. A detour keeps its own answer.
+    /// A row: the windows of what leads it, that count for the same thing as it. A detour keeps its own answer.
     init?(_ block: GoalongDayBlocks.Block, day: JournalDay, verdicts: GoalongWorkVerdicts) {
-        self.init(id: Self.id(block), kind: block.kind, task: block.task, visits: Self.own(block, verdicts), day: day)
+        let own = Self.own(block, verdicts)
+        self.init(id: Self.id(block), kind: block.kind, task: block.task, visits: own, day: day)
+        if Set(own.map(\.place)).count == 1, Set(block.visits.map(\.place)).count > 1, let first = own.first {
+            onlyPlace = JournalText.name(application: first.application, host: first.host)
+        }
+    }
+    /// The places that lead the row: its own ones, never its detours. « Divers » has no single one: its longest.
+    private static func leading(_ block: GoalongDayBlocks.Block) -> Set<String> {
+        guard block.isMixed else { return Set(block.places.map(\.id)) }
+        let longest = block.places.first { place in
+            block.visits.contains { $0.place == place.id && $0.kind == block.kind && $0.contextKey != nil }
+        }
+        return longest.map { [$0.id] } ?? []
     }
     static func own(_ block: GoalongDayBlocks.Block, _ verdicts: GoalongWorkVerdicts) -> [GoalongDayBlocks.Visit] {
-        let same = block.visits.filter { $0.kind == block.kind && (block.isMixed || $0.task == block.task) }
+        let leading = leading(block)
+        let same = block.visits.filter { leading.contains($0.place) && $0.kind == block.kind && (block.isMixed || $0.task == block.task) }
         // A few seconds elsewhere can be lent to the task around them: that window never said it was this.
         let own = same.filter { Self.isOwn($0, verdicts) }
         return own.isEmpty ? same : own
@@ -228,8 +243,8 @@ struct JournalCountMenu: View {
 
     /// Enough to know on which side of the pill it opens.
     static func height(_ count: JournalCount, tasks: [String], showsGoal: Bool) -> CGFloat {
-        let rows = CGFloat(shown(tasks, current: count.task).count + 3) * 28, always: CGFloat = count.place != nil ? 30 : 0, goal: CGFloat = showsGoal ? 41 : 0
-        return rows + 82 + always + goal
+        let rows = CGFloat(shown(tasks, current: count.task).count + 3) * 28, always: CGFloat = count.place != nil ? 44 : 0, goal: CGFloat = showsGoal ? 41 : 0
+        return rows + 96 + always + goal
     }
 
     private var showsAlways: Bool { (count.place?.visits ?? 0) > 1 || hasRule }
@@ -257,12 +272,24 @@ struct JournalCountMenu: View {
             row(tasks.count + 2, "Hors travail", HomeTheme.rest, on: count.choice == .other) { onChoose(.other, always) }
             HomeLine().padding(.vertical, 5)
             if showsAlways, let place = count.place { alwaysRow(place) }
-            Text(count.windows.count > 1 ? "Change toutes les visites de ces \(count.windows.count) fenêtres." : "Change toutes les visites de cette fenêtre.")
+            Text(Self.reach(count))
                 .homeText(11, HomeTheme.muted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 5)
         }
         .modifier(JournalMenuCard()).background(keys)
         .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal).accessibilityLabel("Compte pour")
         .accessibilityIdentifier("journal-count-menu")
+    }
+
+    /// What the answer changes, in one sentence.
+    static func reach(_ count: JournalCount) -> String {
+        if let place = count.onlyPlace { return "Vaut pour \(place) seulement. Le reste du bloc ne change pas." }
+        return count.windows.count > 1 ? "Change toutes les visites de ces \(count.windows.count) fenêtres." : "Change toutes les visites de cette fenêtre."
+    }
+    static func alwaysTitle(_ place: JournalCount.Place) -> String {
+        "Toujours pour " + (place.scope == .site ? JournalText.name(application: nil, host: place.name) : place.name)
+    }
+    static func alwaysNote(_ place: JournalCount.Place, isToday: Bool) -> String {
+        GoalongUIFormat.count(place.visits, "visite") + (isToday ? " aujourd’hui" : " ce jour-là")
     }
 
     private func startNaming() { naming = true; DispatchQueue.main.async { nameFocused = true } }
@@ -287,7 +314,7 @@ struct JournalCountMenu: View {
     }
 
     private func alwaysRow(_ place: JournalCount.Place) -> some View {
-        JournalMenuCheck(title: "Toujours pour \(place.name)", note: "\(place.visits) \(isToday ? "aujourd’hui" : "ce jour-là")", isOn: always,
+        JournalMenuCheck(title: Self.alwaysTitle(place), note: Self.alwaysNote(place, isToday: isToday), isOn: always,
                          isPointed: pointed == tasks.count + 3, onPoint: { pointed = tasks.count + 3 }, action: toggleAlways)
             .accessibilityIdentifier("journal-count-always")
     }

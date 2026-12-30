@@ -142,15 +142,18 @@ struct JournalMenuCheck: View {
                     .overlay(RoundedRectangle(cornerRadius: 3.5, style: .continuous).strokeBorder(isOn ? HomeTheme.ink : HomeTheme.lineMark, lineWidth: 1))
                     .overlay { if isOn { HomeIcon(path: HomeIcons.check, size: 10, stroke: 2.6).foregroundStyle(HomeTheme.onInk) } }
                     .frame(width: 14, height: 14)
-                Text(title).homeText(12, HomeTheme.ink).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                if let note { Text(note).homeText(12, HomeTheme.muted).lineLimit(1).fixedSize() }
+                // The note goes under the name: beside it, it cut the name of the application.
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).homeText(12, HomeTheme.ink).lineLimit(1).truncationMode(.middle)
+                    if let note { Text(note).homeText(11, HomeTheme.muted).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10).frame(height: 30).modifier(JournalMenuPoint(isPointed: isPointed))
+            .padding(.horizontal, 10).frame(height: note == nil ? 30 : 44).modifier(JournalMenuPoint(isPointed: isPointed))
         }
         .buttonStyle(.plain).onHover { if $0 { onPoint() } }
-        .help("Vaut aussi pour les autres jours")
-        .accessibilityLabel(title).accessibilityValue(isOn ? "activé" : "désactivé")
+        .help(title + ". Vaut aussi pour les autres jours.")
+        .accessibilityLabel([title, note].compactMap { $0 }.joined(separator: ", ")).accessibilityValue(isOn ? "activé" : "désactivé")
     }
 }
 

@@ -112,8 +112,8 @@ enum JournalTrendsText {
             }
             if short { return nil }
             if let start = week.journalStart { return "depuis le \(day(start, calendar: calendar))" }
-            // A month hardly measured is not compared: « 5 jours mesurés sur 31 » is said beside it.
-            guard week.isWhole else { return nil }
+            // A week or a month hardly measured is not compared, and says why.
+            guard week.isWhole else { return thin }
             return usual.map { gap(seconds, usual: $0) }
         }
     }
@@ -138,7 +138,7 @@ enum JournalTrendsText {
     static func change(_ trends: GoalongTrends, _ metric: GoalongTrendMetric, period: JournalTrendPeriod = .week,
                        calendar: Calendar = .current) -> (before: String, figure: String, after: String)? {
         guard trends.isRead else { return nil }
-        guard let change = trends.change(metric) else { return (tooFew(period), "", "") }
+        guard let change = trends.change(metric) else { return (trends.thinWeeks > 0 ? missing(trends.thinWeeks, period) : tooFew(period), "", "") }
         guard isReal(change.seconds) else { return (noChange(change.weeksAgo, period), "", "") }
         let index = trends.weeks.count - change.weeksAgo
         let start = trends.weeks.indices.contains(index) ? trends.weeks[index]?.start : nil
@@ -151,6 +151,10 @@ enum JournalTrendsText {
         }
     }
     static func tooFew(_ period: JournalTrendPeriod) -> String { "Pas encore assez de \(period == .week ? "semaines" : "mois") pour comparer." }
+    static let thin = "trop peu de mesures pour comparer"
+    static func missing(_ count: Int, _ period: JournalTrendPeriod) -> String {
+        "Il manque des mesures pour comparer : \(period.count(count)) \(count == 1 ? "a" : "ont") trop peu de jours mesurés."
+    }
     static func noChange(_ ago: Int, _ period: JournalTrendPeriod) -> String { "Aucun vrai changement en \(period.count(ago))." }
 
     /// « 4 jours mesurés sur 7 »; nil when every day of the week was.
@@ -182,7 +186,7 @@ enum JournalTrendsText {
         case .untasked: return "Travail sans tâche"
         case .other: return "Hors travail"
         case .unclassified: return "À classer"
-        case .use(let use): return GoalongActivityPresentation.displayName(use.name)
+        case .use(let use): return use.isWebsite ? JournalText.name(application: nil, host: use.name) : GoalongActivityPresentation.displayName(use.name)
         case .day(let date): return HomeDate.text(date, "EEE d MMM", calendar)
         }
     }

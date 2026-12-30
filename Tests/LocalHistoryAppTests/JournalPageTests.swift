@@ -91,6 +91,43 @@ import XCTest
         XCTAssertEqual(found("ecran"), 1, "Window titles, without accents"); XCTAssertEqual(found("spotify"), 0); XCTAssertEqual(found(" "), 2)
     }
 
+    func testTheSearchShowsAndCountsOnlyWhatMatches() throws {
+        let day = day([segment(540, 560, .work, key: "k", task: "Atlas"), segment(560, 562, .other, app: "Discord", key: "d"), segment(562, 580, .work, key: "l", task: "Atlas")])
+        let row = try XCTUnwrap(day.blocks.rows.first), titles = ["k": "Accueil", "l": "Bouton"]
+        XCTAssertEqual(JournalText.found(row, "bouton", titles: titles)?.block?.seconds, 18 * 60)
+        XCTAssertEqual(JournalText.found(row, "discord", titles: titles)?.block?.places.map(\.application), ["Discord"], "The detour, not the hour around it")
+        XCTAssertEqual(JournalText.found(row, "", titles: titles), row); XCTAssertNil(JournalText.found(row, "spotify", titles: titles))
+    }
+
+    func testAWindowTitleLosesWhatTheBrowserAddsToIt() {
+        func clean(_ title: String, _ application: String? = "Google Chrome", _ host: String? = "exemple.fr") -> String { JournalWindowTitle.clean(title, application: application, host: host) }
+        XCTAssertEqual(clean("Atlas – Tableau - High memory usage - 1.2 GB - Google Chrome – Perso"), "Atlas – Tableau")
+        XCTAssertEqual(clean("Atlas - Google Chrome"), "Atlas"); XCTAssertEqual(clean("Atlas — Mozilla Firefox", "Firefox"), "Atlas")
+        XCTAssertEqual(clean("Google Chrome"), "", "A title that only names the browser says nothing")
+        XCTAssertNil(JournalText.windowTitle("Google Chrome", besides: "exemple.fr", application: "Google Chrome", host: "exemple.fr"))
+        XCTAssertEqual(clean("Régler Google Chrome pour lire"), "Régler Google Chrome pour lire")
+        XCTAssertEqual(clean("Notes - Safari", "Notes", nil), "Notes - Safari", "Only a browser adds its name")
+    }
+
+    func testTheInnerPageOfABrowserIsNotASite() {
+        XCTAssertEqual(JournalText.name(application: "Google Chrome", host: "newtab"), "Nouvel onglet")
+        XCTAssertEqual(JournalText.name(application: "Google Chrome", host: "newtab.fr"), "newtab.fr")
+    }
+
+    /// Without Accessibility the applications are still recorded: only what is really missing is said.
+    func testAMissingAccessSaysWhatIsMissing() {
+        XCTAssertNil(JournalText.ongoing(.permissions, journalStopped: false)); XCTAssertEqual(JournalText.ongoing(.permissions, journalStopped: true), .off)
+        XCTAssertEqual(JournalText.ongoing(.paused, journalStopped: false), .paused); XCTAssertEqual(JournalText.ongoing(.off, journalStopped: false), .off)
+        XCTAssertNil(JournalText.ongoing(.input, journalStopped: false)); XCTAssertNil(JournalText.ongoing(nil, journalStopped: false))
+        func runtime(_ granted: Bool) -> RuntimePresentation {
+            RuntimePresentation(state: .permissionsMissing, accessibilityGranted: granted, inputMonitoringGranted: false, eventTapRunning: false,
+                                verificationEnabled: false, verificationServer: nil, captureHealth: nil)
+        }
+        XCTAssertTrue(JournalText.missesTitles(runtime(false))); XCTAssertFalse(JournalText.missesTitles(runtime(true)))
+        XCTAssertEqual(JournalText.missingAccess(titles: true).title, "Les titres et les sites ne sont plus notés")
+        XCTAssertTrue(JournalText.missingAccess(titles: true).text.contains("Tes apps et leur temps sont encore notés"))
+    }
+
     func testHoursOfTheBandNeverTouch() {
         for (hours, width) in [(10.2, 848.0), (10.2, 700), (17, 700), (24, 640), (1, 640), (3.02, 1_000)] {
             let start = midnight.addingTimeInterval(7 * 3_600), end = start.addingTimeInterval(hours * 3_600)

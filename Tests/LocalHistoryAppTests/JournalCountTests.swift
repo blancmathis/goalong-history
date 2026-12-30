@@ -78,6 +78,31 @@ import XCTest
         XCTAssertEqual(day(visits, store.verdicts).blocks.blocks.first?.task, "Atlas", "The row keeps what it counts for")
     }
 
+    func testAnAnswerNeverReachesADetourOfTheSameKind() throws {
+        let store = store(), day = day([("Figma", nil, "accueil", 20), ("Discord", nil, "salon", 2), ("Figma", nil, "bouton", 10)], .init())
+        let count = try XCTUnwrap(JournalCount(try XCTUnwrap(day.blocks.blocks.first), day: day, verdicts: .init()))
+        XCTAssertEqual(count.windows.map(\.key), ["accueil", "bouton"], "Nobody classified Discord either: it is still a detour")
+        XCTAssertEqual(count.onlyPlace, "Figma"); XCTAssertEqual(JournalCountMenu.reach(count), "Vaut pour Figma seulement. Le reste du bloc ne change pas.")
+        count.apply(.work(task: nil), always: false, day: midnight, titles: [:], store: store)
+        XCTAssertEqual(Set(store.verdicts.contexts.keys), ["accueil", "bouton"])
+    }
+
+    func testAMixedRowAnswersForItsLongestPlaceOnly() throws {
+        let day = day([("Mail", nil, "boite", 1), ("Mail", nil, "reponse", 0.9), ("Finder", nil, "dossier", 1), ("Notes", nil, "idees", 1.5)], .init())
+        let block = try XCTUnwrap(day.blocks.blocks.first); XCTAssertTrue(block.isMixed)
+        let count = try XCTUnwrap(JournalCount(block, day: day, verdicts: .init()))
+        XCTAssertEqual(count.windows.map(\.key), ["boite", "reponse"]); XCTAssertEqual(count.onlyPlace, "Mail"); XCTAssertEqual(count.place?.target, "fixture.mail")
+        let alone = try XCTUnwrap(JournalCount(try XCTUnwrap(block.visits.first), day: day)); XCTAssertNil(alone.onlyPlace)
+    }
+
+    func testAlwaysNamesItsPlaceAndCountsVisits() throws {
+        let day = day([("Safari", "exemple.fr", "a", 10), ("Notes", nil, "b", 10), ("Safari", "exemple.fr", "c", 10)], .init())
+        let place = try XCTUnwrap(JournalCount(try XCTUnwrap(day.blocks.blocks.first), day: day, verdicts: .init())?.place)
+        XCTAssertEqual(JournalCountMenu.alwaysTitle(place), "Toujours pour exemple.fr")
+        XCTAssertEqual(JournalCountMenu.alwaysNote(place, isToday: false), "\(GoalongUIFormat.count(2, "visite")) ce jour-là")
+        XCTAssertTrue(JournalCountMenu.alwaysNote(place, isToday: true).hasSuffix("visites aujourd’hui"))
+    }
+
     func testABrowserHasNoAlwaysButASiteHas() throws {
         let day = day([("Safari", "www.exemple.fr", "a", 10), ("Notes", nil, "b", 10), ("Safari", "exemple.fr", "c", 10), ("Mail", nil, "d", 10), ("Safari", nil, "e", 10)], .init())
         func place(_ key: String) throws -> JournalCount.Place? {

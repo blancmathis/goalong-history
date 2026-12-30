@@ -46,10 +46,13 @@ enum JournalText {
     static func range(_ start: Date, _ end: Date) -> String { "\(GoalongUIFormat.time(start)) – \(GoalongUIFormat.time(end))" }
 
     static func name(application: String?, host: String?) -> String {
-        if let host, !host.isEmpty { return host }
+        if let host, !host.isEmpty { return newTabs.contains(host.lowercased()) ? "Nouvel onglet" : host }
         return GoalongActivityPresentation.displayName(application ?? "")
     }
     static func name(_ place: GoalongDayBlocks.Place) -> String { name(application: place.application, host: place.host) }
+
+    /// The inner page of a browser is not a site.
+    private static let newTabs: Set<String> = ["newtab", "new-tab-page", "new-tab-page-third-party"]
 
     static func title(_ block: GoalongDayBlocks.Block) -> String {
         if block.isMixed { return "Divers" }
@@ -60,8 +63,8 @@ enum JournalText {
     static func isOnePlace(_ block: GoalongDayBlocks.Block) -> Bool { !block.isMixed && block.task == nil && block.places.count == 1 }
 
     /// A window title that only repeats the name beside it says nothing.
-    static func windowTitle(_ title: String?, besides name: String) -> String? {
-        guard let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty,
+    static func windowTitle(_ title: String?, besides name: String, application: String? = nil, host: String? = nil) -> String? {
+        guard let title = title.map({ JournalWindowTitle.clean($0, application: application, host: host) }), !title.isEmpty,
               title.caseInsensitiveCompare(name) != .orderedSame else { return nil }
         return title
     }
@@ -85,21 +88,62 @@ enum JournalText {
         }
     }
 
+    /// What is said at the end of today’s rows. Without an access macOS still names the application in front: the journal
+    /// goes on, and only a journal that really stopped is said to be off.
+    static func ongoing(_ issue: GoalongRecordingStateNotice.Kind?, journalStopped: Bool) -> GoalongDayBlocks.GapKind? {
+        switch issue {
+        case .paused?: return .paused
+        case .off?: return .off
+        case .permissions?: return journalStopped ? .off : nil
+        case .input?, nil: return nil
+        }
+    }
+
+    /// What an access taken back by macOS really costs.
+    static func missingAccess(titles: Bool) -> (title: String, text: String) {
+        titles ? ("Les titres et les sites ne sont plus notés", "Il manque l’accès Accessibilité. Tes apps et leur temps sont encore notés.")
+            : ("Il manque un accès à Goalong", "Tes apps sont encore notées, mais une partie de ton activité peut manquer.")
+    }
+    static func missesTitles(_ runtime: RuntimePresentation) -> Bool {
+        !runtime.accessibilityGranted || runtime.captureHealth?.state == .accessibilityContextUnavailable
+    }
+
     static func date(_ day: Date, now: Date, calendar: Calendar = .current) -> String {
         let sameYear = calendar.component(.year, from: day) == calendar.component(.year, from: now)
         return HomeDate.text(day, sameYear ? "EEEE d MMMM" : "EEEE d MMMM yyyy", calendar)
     }
 
     /// The filter behind the loupe: the words of one day, never another one.
-    static func matches(_ row: GoalongDayBlocks.Row, _ raw: String, titles: [String: String]) -> Bool {
+    static func matches(_ row: GoalongDayBlocks.Row, _ raw: String, titles: [String: String]) -> Bool { found(row, raw, titles: titles) != nil }
+    /// The row with only the windows that match: what is shown, opened and counted is what was asked for.
+    static func found(_ row: GoalongDayBlocks.Row, _ raw: String, titles: [String: String]) -> GoalongDayBlocks.Row? {
         let query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return true }
-        guard let block = row.block else { return false }
-        if title(block).localizedStandardContains(query) { return true }
-        return block.visits.contains { visit in
-            [visit.application, visit.host, visit.task, visit.contextKey.flatMap { titles[$0] }]
-                .contains { $0?.localizedStandardContains(query) == true }
-        }
+        guard !query.isEmpty else { return row }
+        guard let block = row.block else { return nil }
+        if let kept = block.keeping({ matches($0, query, titles: titles) }) { return .block(kept) }
+        // « Divers » is only the name of the row.
+        return title(block).localizedStandardContains(query) ? row : nil
+    }
+    private static func matches(_ visit: GoalongDayBlocks.Visit, _ query: String, titles: [String: String]) -> Bool {
+        let name = name(application: visit.application, host: visit.host)
+        let title = windowTitle(visit.contextKey.flatMap { titles[$0] }, besides: "", application: visit.application, host: visit.host)
+        return [name, visit.application, visit.host, visit.task, title].contains { $0?.localizedStandardContains(query) == true }
+    }
+}
+
+/// A window title without what the browser adds to it: its name, its profile, its memory warning. For the screen only: the
+/// journal keeps the title it read.
+enum JournalWindowTitle {
+    private static let browsers = "Google Chrome(?: (?:Beta|Dev|Canary))?|Chromium|Brave(?: Browser)?|Microsoft\u{200B}? Edge|Mozilla Firefox|Firefox|Safari|Vivaldi|Opera|Arc|Aside"
+    private static let memory = "(?:^|\\s[-–—]\\s)(?:High memory usage|Utilisation (?:élevée de (?:la )?mémoire|(?:de (?:la )?)?mémoire élevée))(?:\\s?[-–—:]\\s?[0-9.,]+\\s?[KMG][Bo])?"
+    private static let suffix = "(?:^|\\s[-–—]\\s)(?:" + browsers + ")(?:\\s[-–—]\\s[^–—]{1,40})?$"
+
+    static func clean(_ raw: String, application: String?, host: String?) -> String {
+        var title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isBrowser = host?.isEmpty == false || application?.range(of: "^(?:" + browsers + ")", options: .regularExpression) != nil
+        guard isBrowser else { return title }
+        title = title.replacingOccurrences(of: suffix, with: "", options: .regularExpression)
+        return title.replacingOccurrences(of: memory, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

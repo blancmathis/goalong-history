@@ -235,8 +235,9 @@ import SwiftUI
             }
             .padding(.bottom, 8)
         } else if access == .permissions || access == .input {
-            SettingsStateCard(icon: HomeIcons.eyeOff, title: access == .input ? "Goalong ne reçoit plus tes frappes ni tes clics" : "Goalong ne voit plus tes apps",
-                              detail: access == .input ? "Une partie de ton activité peut manquer." : "macOS a retiré l’accès. Rien n’est enregistré tant qu’il manque.", id: "settings-state-access") {
+            let missing = JournalText.missingAccess(titles: JournalText.missesTitles(runtimeStore.runtime))
+            SettingsStateCard(icon: HomeIcons.eyeOff, title: access == .input ? "Goalong ne reçoit plus tes frappes ni tes clics" : missing.title,
+                              detail: access == .input ? "Une partie de ton activité peut manquer." : missing.text, id: "settings-state-access") {
                 Button(access == .input ? "Vérifier l’accès" : "Rétablir l’accès") { sheet = .access }.buttonStyle(HomeMainButtonStyle(small: true))
             }
             .padding(.bottom, 8)

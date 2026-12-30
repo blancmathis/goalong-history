@@ -64,6 +64,21 @@ public struct GoalongDayBlocks: Equatable, Sendable {
         public var id: Date { start }
         /// The window title that lasted the longest in the block's own time.
         public let mainContextKey: String?
+
+        /// This block with only some of its windows (a search): its hours, its time and its places are theirs. Nil without any.
+        public func keeping(_ isKept: (Visit) -> Bool) -> Block? {
+            let kept = visits.filter(isKept)
+            guard let first = kept.first, let last = kept.last else { return nil }
+            guard kept.count < visits.count else { return self }
+            let task = Set(kept.map(\.task)).count == 1 ? first.task : nil
+            let places = GoalongDayBlocks.places(kept)
+            var contexts: [String: TimeInterval] = [:]
+            for visit in kept { if let key = visit.contextKey { contexts[key, default: 0] += visit.seconds } }
+            return Block(start: first.start, end: last.end, seconds: kept.reduce(0) { $0 + $1.seconds },
+                         kind: GoalongDayBlocks.majority(kept.map { ($0.kind, $0.seconds) }), task: task,
+                         isMixed: task == nil && places.count > 1, places: places, interruptions: [], visits: kept,
+                         mainContextKey: GoalongDayBlocks.longest(contexts))
+        }
     }
 
     public enum GapKind: String, Equatable, Sendable { case away, paused, off, hidden }

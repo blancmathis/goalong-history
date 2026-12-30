@@ -342,6 +342,7 @@ enum SupportSourceAllowlist {
         "JevWorkContextStore.swift",
         "JournalAway.swift",
         "JournalAwayRow.swift",
+        "JournalClassify.swift",
         "JournalCountsFor.swift",
         "JournalDayExtras.swift",
         "JournalDayExtrasModel.swift",

@@ -26,8 +26,7 @@ struct JournalTrendsSection: View {
 
     var body: some View {
         if let place = review.place { WeekReviewHost(model: model, place: place) } else if showsDetail {
-            GoalongAnalyticsPage(model: model, navigation: $navigation, analytics: analytics)
-                .safeAreaInset(edge: .top, spacing: 0) { SettingsBackBar(title: "Retour aux tendances") { showsDetail = false } }
+            GoalongAnalyticsPage(model: model, navigation: $navigation, analytics: analytics) { showsDetail = false }
         } else {
             JournalTrendsPage(model: model, trends: trends, health: health, choice: $choice) {
                 navigation.today(); navigation.selectPeriod(28)
@@ -77,7 +76,6 @@ struct JournalTrendsPage: View {
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @ObservedObject private var dayPlan = DayPlanPresentation.shared
     @ObservedObject private var concentrationRuntime = ConcentrationRuntime.shared
-    @StateObject private var states = GoalongWorkStateModel()
     @State private var revision = 0
     @State private var forceNext = false
     @State private var now = GoalongToday.now
@@ -138,7 +136,7 @@ struct JournalTrendsPage: View {
         .sheet(isPresented: $choosing) {
             JournalTrendsChooser(available: material.available, shown: shownBinding) { choosing = false }.goalongControls()
         }
-        .sheet(isPresented: $clarifying) { GoalongWorkClarifySheet(states: states).goalongControls().goalongDismissOnOutsideClick() }
+        .sheet(isPresented: $clarifying) { JournalClassifySheet(days: daysToClassify) { clarifying = false }.goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $definingWork) {
             GoalongWorkSheet(model: model).goalongControls()
                 .goalongDismissOnOutsideClick(isDirty: { JevWorkContextControls.hasUnsavedDefinition },
@@ -392,7 +390,10 @@ struct JournalTrendsPage: View {
     @ViewBuilder private var notice: some View {
         if state == .figures {
             if recordingIssue == .paused { HomePauseRow(text: pauseText, onResume: model.resumeRecording) }
-            else if needsAccess {
+            else if recordingIssue == .permissions {
+                let missing = JournalText.missingAccess(titles: JournalText.missesTitles(runtimeStore.runtime))
+                JournalNotice(title: missing.title, text: missing.text, action: "Autoriser…", perform: authorize)
+            } else if needsAccess {
                 JournalNotice(title: "L’enregistrement est coupé", text: "Tes courbes restent. Rien ne s’y ajoute tant que Goalong ne voit pas ce Mac.",
                               action: "Autoriser…", perform: authorize)
             }
@@ -416,12 +417,11 @@ struct JournalTrendsPage: View {
             if undefined { definingWork = true } else { clarify() }
         }
     }
-    private func clarify() {
-        // The chosen week, or the last days the classification can still ask about.
-        let isMonth = choice.range == .year && choice.week != nil
-        let end = choice.week.flatMap { Calendar.current.date(byAdding: .day, value: isMonth ? 27 : 6, to: $0) }.map { min($0, GoalongToday.now) } ?? GoalongToday.now
-        states.load(day: end, period: isMonth ? 28 : 7)
-        clarifying = true
+    private func clarify() { clarifying = true }
+    /// The days of the list: the chosen week or month, else all the period. The two totals are the same.
+    private var daysToClassify: [GoalongTrendDay] {
+        let read = trends.trends(range).read
+        return (read.first { $0.start == choice.week }.map { [$0] } ?? read).flatMap(\.days)
     }
 
     /// Sleep is on screen: its limit is said.
