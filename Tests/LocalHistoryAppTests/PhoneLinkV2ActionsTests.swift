@@ -57,6 +57,8 @@ import XCTest
                 let id = try XCTUnwrap(world.habits.habits.first).id.uuidString
                 return (["habitId": id], try await world.print("habits", "habits", "id", id))
             },
+            Gesture("habit.save") { _ in (["name": "Lire", "kind": "simple", "target": ["weekdays": [1, 2, 3, 4, 5, 6, 7]], "created": "2026-09-01"], nil) },
+            Gesture("habit.set") { (["habitId": try XCTUnwrap($0.habits.habits.first).id.uuidString, "day": "2026-10-12", "done": true], "") },
             Gesture("checkin.save") { (["kind": "evening", "day": "2026-11-25", "answers": ["tomorrow": ["text": "La RFC"]]], try await $0.print("checkins", "sets", "kind", "evening")) },
             Gesture("note.add") { _ in (["text": "Rappeler Léa"], nil) },
             Gesture("note.put") { (["noteId": try XCTUnwrap($0.notes.waiting.first).id.uuidString, "place": "tomorrow"], nil) },
@@ -169,7 +171,7 @@ import XCTest
         let now = try await world.print("habits", "habits", "id", id); XCTAssertEqual(try field(ticked, "rev") as? String, now); XCTAssertNotEqual(now, base)
         // The state asked is there already; the other state from an old print is a gesture like another.
         let twice = await world.act("habit.set", tick, base: base); XCTAssertEqual(said(twice), "200 already")
-        for (day, code) in [("2026-11-26", 400), ("2026-11-24", 400), ("2026-11-10", 400)] {
+        for (day, code) in [("2026-11-26", 400), ("2026-11-24", 400), ("2026-11-10", 400), ("2024-11-10", 400)] {
             let refused = await world.act("habit.set", tick.merging(["day": day]) { $1 }, base: now); XCTAssertEqual(refused.status, code, day)
         }
         let gone = await world.act("habit.set", tick.merging(["habitId": UUID().uuidString]) { $1 }, base: now); XCTAssertEqual(said(gone), "404 notFound")
@@ -190,6 +192,33 @@ import XCTest
         let back = await world.act("action.undo", ["actionId": delete]); XCTAssertEqual(said(back), "200 applied")
         XCTAssertEqual(world.habits.book.habits, book.habits); XCTAssertEqual(world.habits.book.ticks(habit.id), book.ticks(habit.id))
         let unknown = await world.act("action.undo", ["actionId": UUID().uuidString]); XCTAssertEqual(said(unknown), "404 notFound")
+    }
+
+    /// A habit kept on the phone before the link: it comes with its first day and its ticks (§5 ter).
+    func testAHabitThatBeganBefore() async throws {
+        let world = try await world(), id = UUID().uuidString, uuid = try XCTUnwrap(UUID(uuidString: id)), first = HabitDay(key: "2026-09-01")!
+        let args: [String: Any] = ["name": "Lire", "kind": "simple", "target": ["weekdays": [1, 2, 3, 4, 5, 6, 7]]]
+        for day in ["2026-11-26", "2025-11-23", "hier", ""] {
+            let refused = await world.act("habit.save", args.merging(["created": day]) { $1 }); XCTAssertEqual(refused.status, 400, day)
+        }
+        XCTAssertTrue(world.habits.habits.isEmpty)
+        let made = await world.act("habit.save", args.merging(["created": first.key]) { $1 }, id: id); XCTAssertEqual(said(made), "200 applied")
+        let habit = try XCTUnwrap(world.habits.habits.first); XCTAssertEqual(habit.created, first); XCTAssertEqual(habit.targets.map(\.from), [first])
+        func tick(_ day: String, _ done: Bool = true) async -> String { said(await world.act("habit.set", ["habitId": id, "day": day, "done": done], base: "0000000000000000")) }
+        for (day, answer) in [("2026-09-01", "200 applied"), ("2026-10-12", "200 applied"), ("2026-10-12", "200 already"), ("2026-11-25", "200 applied"), ("2026-08-31", "400 badRequest"), ("2026-11-26", "400 badRequest")] {
+            let told = await tick(day); XCTAssertEqual(told, answer, day)
+        }
+        // An old day is ticked, never unticked.
+        let old = await tick("2026-10-12", false); XCTAssertEqual(old, "400 badRequest"); let recent = await tick("2026-11-25", false); XCTAssertEqual(recent, "200 applied")
+        XCTAssertEqual(Set(world.habits.book.ticks(uuid).map(\.key)), ["2026-09-01", "2026-10-12"])
+
+        // The start of a habit that is there never moves, by a change or by the same gesture again.
+        let base = try await world.print("habits", "habits", "id", id)
+        let moved = await world.act("habit.save", args.merging(["habitId": id, "created": "2026-08-01"]) { $1 }, base: base); XCTAssertEqual(moved.status, 400)
+        try FileManager.default.removeItem(at: world.journal); world.restart()
+        let again = await world.act("habit.save", args.merging(["created": "2026-08-01"]) { $1 }, id: id); XCTAssertEqual(said(again), "200 already")
+        let renamed = await world.act("habit.save", args.merging(["habitId": id, "name": "Lire un peu"]) { $1 }, base: base); XCTAssertEqual(said(renamed), "200 applied")
+        XCTAssertEqual(world.habits.habits.first?.created, first); XCTAssertEqual(world.habits.habits.first?.name, "Lire un peu"); XCTAssertEqual(world.habits.habits.count, 1)
     }
 
     func testTheKindsOfHabits() async throws {
@@ -559,11 +588,12 @@ import XCTest
             func rev(_ id: String) async throws -> String { try await world.print("habits", "habits", "id", id) }
             let all: Set = ["Jeux", "Vidéo", "Achats"], other = UUID().uuidString, today = "2026-11-25"
             let sheet: [String: Any] = ["name": "Courir", "kind": "simple", "target": ["weekdays": [1, 2, 3, 4, 5, 6, 7]]]
-            for new in [id, other] { let made = await act("habit.save", sheet, id: new); XCTAssertEqual(made, "200 applied") }
+            for new in [id, other] { let made = await act("habit.save", sheet.merging(["created": "2026-11-01"]) { $1 }, id: new); XCTAssertEqual(made, "200 applied") }
             XCTAssertEqual(held(), all, "\(lock)")
 
             // The habit.
             var answer = await act("habit.set", ["habitId": id, "day": today, "done": true], try await rev(id)); XCTAssertEqual(answer, "403 needsMac")
+            answer = await act("habit.set", ["habitId": id, "day": "2026-11-03", "done": true], try await rev(id)); XCTAssertEqual(answer, "403 needsMac", "an old day too")
             answer = await act("habit.save", sheet.merging(["habitId": id, "target": ["weekdays": [1, 2]]]) { $1 }, try await rev(id)); XCTAssertEqual(answer, "403 needsMac", "a day less")
             answer = await act("habit.delete", ["habitId": id], try await rev(id)); XCTAssertEqual(answer, "403 needsMac")
             XCTAssertEqual(held(), all); XCTAssertEqual(world.habits.book.ticks(habit), [])

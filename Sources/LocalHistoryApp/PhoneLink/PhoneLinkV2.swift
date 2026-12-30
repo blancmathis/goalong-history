@@ -83,8 +83,10 @@ struct PhoneLinkRefusal: Error {
     func versions(platform: String) -> [String: Any] {
         guard platform != "web" else { return ["apiVersions": [1], "capabilities": [String]()] }
         let types = actions.types.keys.sorted()
-        return ["apiVersions": [1, 2], "capabilities": pages.map(\.name) + [PhoneLinkRunActions.capability] + (types.isEmpty ? [] : ["actions"] + types)]
+        return ["apiVersions": [1, 2], "capabilities": pages.map(\.name) + [PhoneLinkRunActions.capability] + (types.isEmpty ? [] : ["actions"] + types + Self.widened)]
     }
+    /// What an older Mac would ignore and answer « applied » to all the same: the phone waits for these names (contract §5 ter).
+    static let widened = ["habit.created"]
 
     /// `current`: the device as the Mac knows it now (removed, or its rights changed, while a page was computed).
     func answer(_ request: PhoneLinkRequest, device: PhoneLinkDevice, current: () -> PhoneLinkDevice?) async -> PhoneLinkResponse {

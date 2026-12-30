@@ -6,6 +6,8 @@ import Foundation
 extension PhoneLinkHabitsPage {
     /// `habit.set`: how far back a day may be ticked, from the day of the gesture.
     static let daysBack = 7
+    /// A new habit may have begun this long ago (D7), and its days since then may be ticked, not unticked.
+    static let longestPast = 366
 
     var actions: [PhoneLinkActionType] {
         [PhoneLinkActionType(name: "habit.set", right: .app, keeps: 7 * PhoneLinkActionType.day) { [unowned self] in try set($0) },
@@ -43,8 +45,8 @@ extension PhoneLinkHabitsPage {
         _ = try action.requiredBase()
         let (center, habit) = try open(id), today = HabitDay(environment.wallClock())
         guard habit.kind.isTicked else { throw PhoneLinkRefusal(.badRequest, "Goalong mesure cette habitude : elle ne se coche pas.") }
-        guard day <= today, day >= min(HabitDay(action.at), today) - Self.daysBack, day >= habit.created else {
-            throw PhoneLinkRefusal(.badRequest, "day : une semaine en arrière au plus, jamais demain, jamais avant le début de l’habitude.")
+        guard day <= today, day >= min(HabitDay(action.at), today) - (wanted ? Self.longestPast : Self.daysBack), day >= habit.created else {
+            throw PhoneLinkRefusal(.badRequest, "day : jamais demain, jamais avant le début de l’habitude ; un an en arrière au plus, une semaine pour décocher.")
         }
         // Two states only: when it is not the one asked, it is the one the phone showed. An old `base` changes nothing.
         guard center.book.ticks(id).contains(day) != wanted else { return done(center, id, applied: false) }
@@ -54,8 +56,9 @@ extension PhoneLinkHabitsPage {
         return done(center, id, applied: true)
     }
 
-    /// The whole habit, as the Mac's sheet saves it: `{habitId?, name, kind, target, anchor?, mini?, goalIds?}`, `target`
-    /// as in `GET /v2/habits`. Without `habitId`, a new one, which takes the gesture's id. A field left out is kept.
+    /// The whole habit, as the Mac's sheet saves it: `{habitId?, name, kind, target, anchor?, mini?, goalIds?,
+    /// created?}`, `target` as in `GET /v2/habits`. Without `habitId`, a new one, which takes the gesture's id and may have begun
+    /// before (`created`). A field left out is kept.
     private func save(_ action: PhoneLinkAction) throws -> PhoneLinkActionResult {
         let args = action.args, today = HabitDay(environment.wallClock())
         let isNew = args["habitId"] == nil || args["habitId"] is NSNull
@@ -65,6 +68,12 @@ extension PhoneLinkHabitsPage {
             (center, existing) = (found.center, found.habit)
         }
         if isNew, center.habits.contains(where: { $0.id == action.id }) { return done(center, action.id, applied: false) }
+        var start = today
+        if let raw = args["created"], !(raw is NSNull) {
+            guard isNew else { throw PhoneLinkRefusal(.badRequest, "created : pour une nouvelle habitude seulement.") }
+            start = try action.day("created")
+            guard start <= today, start >= today - Self.longestPast else { throw PhoneLinkRefusal(.badRequest, "created : jamais demain, un an en arrière au plus.") }
+        }
         guard let kind = (args["kind"] as? String).flatMap(Habit.Kind.init(rawValue:)), existing.map({ $0.kind == kind }) != false else {
             throw PhoneLinkRefusal(.badRequest, "kind : simple, time, count ou plan ; il ne change pas ensuite.")
         }
@@ -86,7 +95,7 @@ extension PhoneLinkHabitsPage {
             draft.goalIDs = ids
         }
         try Self.read(args["target"], into: &draft)
-        guard var next = draft.habit(today: today) else { throw PhoneLinkRefusal(.badRequest, draft.problem ?? "Habitude invalide.") }
+        guard var next = draft.habit(today: isNew ? start : today) else { throw PhoneLinkRefusal(.badRequest, draft.problem ?? "Habitude invalide.") }
         if isNew { next.id = action.id }
         guard next.isValid else { throw PhoneLinkRefusal(.badRequest, "Habitude invalide.") }
         if let existing {
