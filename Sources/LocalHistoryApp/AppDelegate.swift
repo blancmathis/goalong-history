@@ -166,6 +166,8 @@ import AppleScreenTime
         /// An installer's SIGTERM was refused by a protection the member can pass: its prompt is open (Mathis, 2026-11-21).
         private var quitForInstall = false
         private var launchedAsLoginItem = false
+        /// `open -j` (installer, scripts): macOS starts the app hidden.
+        private var launchedHidden = false
         private var quitAction: String { quitForInstall ? "Quitter Goalong pour l’installation" : "Quitter Goalong" }
         private var protectedSurveillanceObserver: NSObjectProtocol?
         private let continuityPreferences = BackgroundContinuityPreferences()
@@ -185,6 +187,7 @@ import AppleScreenTime
 
         func applicationDidFinishLaunching(_ notification: Notification) {
             launchedAsLoginItem = Self.isLoginItemLaunch(NSAppleEventManager.shared().currentAppleEvent)
+            launchedHidden = NSApplication.shared.isHidden
             PermissionRecovery.launchWhenParentHasExited { [weak self] in self?.startApplication() }
         }
 
@@ -1501,29 +1504,24 @@ import AppleScreenTime
             }
         }
 
-        /// D1: the member opened Goalong (Dock, Finder, Spotlight): its window shows. A start at login, by the guard, by an
-        /// update or with `open -g` never brings Goalong to the front, so it stays in the menu bar.
+        /// D1: the member opened Goalong (Dock, Finder, Spotlight): its window shows, in front. macOS never activates an app
+        /// of the menu bar at its launch, so being active says nothing here (measured 2026-12-30). A start at login, by the
+        /// guard, by an update or by an installer (`open -g -j`, hidden) stays in the menu bar.
         private func showDashboardWhenOpenedByTheMember() {
             let quietUntil = GoalongDefaults.standard.double(forKey: Self.quietRelaunchKey)
             GoalongDefaults.standard.removeObject(forKey: Self.quietRelaunchKey)
-            guard Self.mayShowWindowAtLaunch(loginItem: launchedAsLoginItem, guardRelaunch: GoalongGuardFiles.isGuardRelaunch,
+            let session = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.launchDate
+            guard Self.mayShowWindowAtLaunch(loginItem: launchedAsLoginItem, guardRelaunch: GoalongGuardFiles.isGuardRelaunch, hidden: launchedHidden,
+                                             sessionAge: session.map { Date().timeIntervalSince($0) } ?? .infinity,
                                              quietUntil: quietUntil, now: Date().timeIntervalSince1970) else { return } // wall: a date kept across two runs
-            let show = { [weak self] in
-                guard let self, self.dashboardWindowController?.window?.isVisible != true else { return }
-                self.dashboardWindowController?.show(section: nil)
-            }
-            if NSApplication.shared.isActive { show(); return }
-            // macOS activates the app just after its launch.
-            var observer: NSObjectProtocol?
-            let forget = { if let known = observer { NotificationCenter.default.removeObserver(known); observer = nil } }
-            observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-                forget(); show()
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { forget() }
+            guard dashboardWindowController?.window?.isVisible != true else { return }
+            dashboardWindowController?.show(section: nil)
         }
         static let quietRelaunchKey = "goalong.quietRelaunchUntil"
-        static func mayShowWindowAtLaunch(loginItem: Bool, guardRelaunch: Bool, quietUntil: TimeInterval, now: TimeInterval) -> Bool {
-            !loginItem && !guardRelaunch && quietUntil <= now
+        /// The first minute of a session belongs to the login items, even one macOS does not name as such.
+        static func mayShowWindowAtLaunch(loginItem: Bool, guardRelaunch: Bool, hidden: Bool = false, sessionAge: TimeInterval = .infinity,
+                                          quietUntil: TimeInterval, now: TimeInterval) -> Bool {
+            !loginItem && !guardRelaunch && !hidden && sessionAge > 60 && quietUntil <= now
         }
         static func isLoginItemLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
             guard let event, event.eventClass == AEEventClass(kCoreEventClass), event.eventID == AEEventID(kAEOpenApplication) else { return false }

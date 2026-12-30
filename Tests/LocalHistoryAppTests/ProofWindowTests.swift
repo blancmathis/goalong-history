@@ -118,6 +118,18 @@ import XCTest
         XCTAssertFalse(AppDelegate.mayShowWindowAtLaunch(loginItem: false, guardRelaunch: true, quietUntil: 0, now: 100))
         XCTAssertFalse(AppDelegate.mayShowWindowAtLaunch(loginItem: false, guardRelaunch: false, quietUntil: 150, now: 100), "an update without a window")
         XCTAssertTrue(AppDelegate.mayShowWindowAtLaunch(loginItem: false, guardRelaunch: false, quietUntil: 50, now: 100))
+        XCTAssertFalse(AppDelegate.mayShowWindowAtLaunch(loginItem: false, guardRelaunch: false, hidden: true, quietUntil: 0, now: 100), "open -g -j")
+        XCTAssertFalse(AppDelegate.mayShowWindowAtLaunch(loginItem: false, guardRelaunch: false, sessionAge: 20, quietUntil: 0, now: 100), "the session just began")
+        XCTAssertTrue(AppDelegate.mayShowWindowAtLaunch(loginItem: false, guardRelaunch: false, sessionAge: 61, quietUntil: 0, now: 100))
+    }
+
+    /// macOS never activates an app of the menu bar at its launch: a window that waits for it never comes (D1, second pass).
+    func testTheFirstWindowDoesNotWaitForAnActivation() throws {
+        let code = try source("AppDelegate.swift")
+        let start = try XCTUnwrap(code.range(of: "private func showDashboardWhenOpenedByTheMember()")), end = try XCTUnwrap(code.range(of: "static let quietRelaunchKey"))
+        let body = code[start.lowerBound..<end.lowerBound]
+        XCTAssertFalse(body.contains("isActive")); XCTAssertFalse(body.contains("didBecomeActive"))
+        XCTAssertTrue(body.contains("show(section: nil)"))
     }
 
     func testAStartAtLoginIsRecognised() {
