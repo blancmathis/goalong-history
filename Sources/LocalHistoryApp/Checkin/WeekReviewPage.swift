@@ -41,6 +41,7 @@ struct WeekReviewPage: View {
     @State private var isDone = false
     @State private var unfolded: Set<Fold>
     @State private var retry = 0
+    @State private var classifying = false
     @AccessibilityFocusState private var focusesDone: Bool
 
     static let shownChoices = 3
@@ -73,6 +74,7 @@ struct WeekReviewPage: View {
     }
 
     private var isCurrent: Bool { week >= center.today.monday }
+    private var after: WeekAfter { WeekAfter(week, today: center.today) }
 
     var body: some View {
         GeometryReader { area in
@@ -84,7 +86,7 @@ struct WeekReviewPage: View {
                     if span == .week {
                         weekCard(isTight: isTight)
                         WeekReviewLater(notes: notes, plan: plan)
-                        nextCard(isTight: isTight)
+                        if after == .over { planned } else { nextCard }
                         detailCard
                     } else {
                         WeekReviewMonth(first: month, reading: reading, goals: goals.rules, rounds: rounds.rounds, evenings: checkin.book.records,
@@ -104,6 +106,9 @@ struct WeekReviewPage: View {
             if span == .week { await reading.load(week, now: center.now, verdicts: verdicts.verdicts, rules: goalTime.rules) } else {
                 await reading.load(month: month, now: center.now, verdicts: verdicts.verdicts, rules: goalTime.rules)
             }
+        }
+        .sheet(isPresented: $classifying) {
+            JournalClassifySheet(days: reading.measured) { classifying = false }.goalongControls().goalongDismissOnOutsideClick()
         }
         // The menu is there: a page can be asked without a button of this one.
         .onReceive(requests) { _ in if center.keep(answer, goal: goal, week: week) { onClose() } else { refused = true } }
@@ -206,12 +211,19 @@ struct WeekReviewPage: View {
         let change = WeekGoalChange.greatest(goals.book, days: reading.days, week: week, today: center.today)
         let words = WeekSentence(work: work, change: change, isCurrent: isCurrent)
         let total = work.seconds.map(WeekReviewText.duration).flatMap { $0 == words.strong ? nil : "Travail : \($0)" }
-        let line = [total, WeekReviewText.gaps(work)].compactMap { $0 }.joined(separator: " · ")
+        let line = [total, WeekReviewText.toClassify(work), WeekReviewText.gaps(work)].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 8) {
             (Text(words.before) + Text(words.strong).fontWeight(.semibold).foregroundColor(HomeTheme.ink) + Text(words.after))
                 .homeText(15, HomeTheme.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 660, alignment: .leading)
                 .accessibilityIdentifier("week-review-sentence")
-            if !line.isEmpty { Text(line).homeText(12, HomeTheme.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
+            if !line.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(line).homeText(12, HomeTheme.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("week-review-line")
+                    if WeekReviewText.toClassify(work) != nil, !reading.measured.isEmpty {
+                        Button("Classer") { classifying = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("week-review-classify")
+                    }
+                }
+            }
         }
     }
 
@@ -223,30 +235,42 @@ struct WeekReviewPage: View {
         if let kept = goals.book.goal(goal), !values.contains(where: { $0.id == kept.id }) { values.append(kept) }
         return values
     }
-    static func short(_ title: String) -> String { title.count > 28 ? title.prefix(27).trimmingCharacters(in: .whitespaces) + "…" : title }
+    /// Whole, on a line of its own if it needs one; only a very long title is cut.
+    static func short(_ title: String) -> String { title.count > 64 ? title.prefix(63).trimmingCharacters(in: .whitespaces) + "…" : title }
 
-    private func nextCard(isTight: Bool) -> some View {
-        WeekReviewCard(title: "Semaine prochaine", id: "week-review-next") {
-            if isDone { done } else { form(isTight: isTight) }
+    private var nextCard: some View {
+        WeekReviewCard(title: after.title, id: "week-review-next") {
+            if isDone { done } else { form }
         }
     }
-    @ViewBuilder private func form(isTight: Bool) -> some View {
+    /// That week is over: what was chosen for it is read, nothing is asked.
+    @ViewBuilder private var planned: some View {
+        let entry = center.book.entry(week), first = goals.book.goal(entry?.goal).map { "D’abord : \($0.title)" }
+        let words = [entry?.answer, first].compactMap { $0 }
+        if !words.isEmpty {
+            WeekReviewCard(title: after.title, id: "week-review-planned") {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(words, id: \.self) { Text($0).homeText(13, HomeTheme.body).fixedSize(horizontal: false, vertical: true) }
+                }
+            }
+        }
+    }
+    @ViewBuilder private var form: some View {
         let choices = choices
         VStack(alignment: .leading, spacing: 12) {
             if !choices.isEmpty {
-                Text(WeekReviewText.next).homeText(13, HomeTheme.body)
-                let chips = isTight ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-                chips {
+                Text(after.question).homeText(13, HomeTheme.body)
+                BlockingFlow(spacing: 8) {
                     ForEach(choices) { value in
                         // A second click takes the choice back.
                         BlocageChip(title: Self.short(value.title), selected: goal == value.id) { refused = false; goal = goal == value.id ? nil : value.id }
                             .help(value.title).accessibilityLabel(value.title)
                     }
                 }
-                .accessibilityElement(children: .contain).accessibilityLabel(WeekReviewText.next).accessibilityIdentifier("week-review-choices")
+                .accessibilityElement(children: .contain).accessibilityLabel(after.question).accessibilityIdentifier("week-review-choices")
             }
             HStack(spacing: 14) {
-                BlocageField(label: WeekReviewText.note, placeholder: WeekReviewText.note, text: words).onSubmit(finish).accessibilityIdentifier("week-review-answer")
+                BlocageField(label: after.note, placeholder: after.note, text: words).onSubmit(finish).accessibilityIdentifier("week-review-answer")
                 Button("Terminer le bilan", action: finish).buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("week-review-end")
             }
             .padding(.top, 4)
@@ -259,7 +283,7 @@ struct WeekReviewPage: View {
         return HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Bilan terminé · \(WeekReviewText.shortDates(week))").homeText(12, HomeTheme.muted).monospacedDigit()
-                Text([entry?.answer, first].compactMap { $0 }.first ?? "Prêt pour la semaine prochaine.").homeText(14, HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
+                Text([entry?.answer, first].compactMap { $0 }.first ?? after.ready).homeText(14, HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
                 if entry?.answer != nil, let first { Text(first).homeText(13, HomeTheme.muted).fixedSize(horizontal: false, vertical: true) }
             }
             .accessibilityElement(children: .combine).accessibilityFocused($focusesDone)
