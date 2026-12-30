@@ -189,7 +189,7 @@ struct BlockingOpenActionsRow: View {
                 .keyboardShortcut(.cancelAction)
         }
         .font(.system(size: 13))
-        .onAppearWhenShown { focused = true }
+        .takesKeyboardWhenShown($focused)
     }
 
     private func send(_ what: BlockingController.CodeRelease) {

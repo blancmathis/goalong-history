@@ -311,6 +311,12 @@ extension BlocageThing {
         }
     }
 
+    /// The ranges the member stopped until their end, that « Reprendre » closes again.
+    @MainActor func stopped(_ blocking: BlockingController?) -> Set<UUID> {
+        let ranges = rules.flatMap(\.lists).filter { if case .stopped = $0.state { return true } else { return false } }.flatMap(\.rangeIDs)
+        return Set(ranges).intersection(blocking?.stoppedProgramRanges ?? [])
+    }
+
     /// The stop level: the strongest of what runs, else of all the limits.
     var lock: BlockRule? {
         let running = rules.filter(\.runsNow)

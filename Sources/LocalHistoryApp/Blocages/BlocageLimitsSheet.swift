@@ -34,7 +34,9 @@ import SwiftUI
          onOther: @escaping () -> Void = {}, onList: @escaping (UUID) -> Void = { _ in }, onClose: @escaping () -> Void) {
         self.blocking = blocking; self.thing = thing; self.now = now; self.usage = usage; self.maxHeight = maxHeight
         self.onOther = onOther; self.onList = onList; self.onClose = onClose
-        let first = thing?.lists.first?.id ?? chosen
+        let offered = thing == nil && chosen == nil ? Self.choices(in: blocking.lists) : []
+        // One list only: nothing to choose.
+        let first = thing?.lists.first?.id ?? chosen ?? (offered.count == 1 ? offered[0].id : nil)
         let limits = first.flatMap { BlocageLimits(Self.lists(of: $0, in: blocking.lists)) } ?? BlocageLimits()
         _chosen = State(initialValue: first); _initial = State(initialValue: limits)
         _draft = State(initialValue: draft ?? limits); _openFold = State(initialValue: openFold)
@@ -51,10 +53,11 @@ import SwiftUI
     private var name: String { BlocageThings.name(lists.map(\.name)) }
 
     /// What can be chosen: each thing once, with the limits this window can show.
-    private var choices: [(id: UUID, name: String)] {
+    private var choices: [(id: UUID, name: String)] { Self.choices(in: blocking.lists) }
+    static func choices(in lists: [BlockList]) -> [(id: UUID, name: String)] {
         var seen: Set<UUID> = [], result: [(id: UUID, name: String)] = []
-        for list in blocking.lists where !seen.contains(list.id) {
-            let same = Self.lists(of: list.id, in: blocking.lists)
+        for list in lists where !seen.contains(list.id) {
+            let same = Self.lists(of: list.id, in: lists)
             seen.formUnion(same.map(\.id))
             if BlocageLimits(same) != nil { result.append((list.id, BlocageThings.name(same.map(\.name)))) }
         }
@@ -219,7 +222,7 @@ import SwiftUI
                     unreadable = unreadable.filter { !$0.hasPrefix(hours.id.uuidString) }
                 }
             }
-            if !hours.isAlways { days(value) }
+            if !hours.isAlways { BlocageDayChips(days: value.weekdays) }
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
         .accessibilityElement(children: .contain).accessibilityIdentifier("blocage-limits-hours-\(index)")
@@ -229,20 +232,6 @@ import SwiftUI
         BlocageHourField(title: title, minute: minute) { valid in
             let key = "\(hours.id.uuidString)|\(title)"
             if valid { unreadable.remove(key) } else { unreadable.insert(key) }
-        }
-    }
-
-    private func days(_ hours: Binding<BlocageLimits.Hours>) -> some View {
-        HStack(spacing: 0) {
-            ForEach(1...7, id: \.self) { day in
-                let on = hours.wrappedValue.weekdays.contains(day)
-                Button { if on { hours.wrappedValue.weekdays.remove(day) } else { hours.wrappedValue.weekdays.insert(day) } } label: {
-                    Text(["L", "M", "M", "J", "V", "S", "D"][day - 1]).homeText(12, .medium, on ? HomeTheme.onInk : HomeTheme.muted)
-                        .frame(width: 28, height: 27)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? HomeTheme.ink : .clear)).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityLabel(BlockingFormat.weekdayShort[day - 1]).accessibilityAddTraits(on ? .isSelected : [])
-            }
         }
     }
 

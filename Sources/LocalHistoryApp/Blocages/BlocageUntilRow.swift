@@ -13,6 +13,8 @@ struct BlocageUntilRow: Identifiable, Equatable {
     var level: String
     var running = false
     var stop: BlocageStop?
+    /// Lifted for the day (« Arrêter » or a pass): « Reprendre » closes again.
+    var resumes = false
 
     /// The whole line, for VoiceOver.
     var spoken: String {
@@ -31,6 +33,7 @@ struct BlocageUntilRow: Identifiable, Equatable {
                 row.running = true
                 row.stop = blocking.activeBlocks.first { $0.origin == .until(rule.id) }.flatMap { BlocageStop.of($0, blocking: blocking, now: now) }
             }
+            if case .skipped = value.moment { row.resumes = true }
             return row
         }
     }

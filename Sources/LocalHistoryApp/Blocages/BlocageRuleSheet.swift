@@ -148,18 +148,34 @@ extension BlockRuleEditor {
         draft.listIDs.insert(id)
     }
 
+    /// A saved rule that blocks no list (« Surveillance » alone, with or without the screen): the sentence says what it does
+    /// and offers no list to block. Nil = the usual sentence; also once the rule holds nothing, so a list can be chosen.
+    static func wordsWithoutList(_ rule: BlockRule?, draft: BlockRuleDraft) -> String? {
+        guard let rule, rule.lists.isEmpty, draft.listIDs.isEmpty else { return nil }
+        switch (draft.surveillance != nil, draft.hasRedPart) {
+        case (true, true): return "Surveiller et régler l’écran"
+        case (true, false): return "Surveiller"
+        case (false, true): return "Régler l’écran"
+        case (false, false): return nil
+        }
+    }
+
     private var phraseBox: some View {
         VStack(alignment: .leading, spacing: 8) {
             BlockingFlow(spacing: 8) {
-                BlocageMenu(title: shownAction?.title ?? "Selon la liste", label: "Action") {
-                    ForEach(BlocageAction.allCases, id: \.self) { action in
-                        Toggle(action.title, isOn: Binding(get: { shownAction == action }, set: { _ in setAction(action) }))
+                if let words = Self.wordsWithoutList(rule, draft: draft) {
+                    Text(words).homeText(14, .medium, HomeTheme.ink).frame(height: 33).accessibilityIdentifier("block-rule-no-list")
+                } else {
+                    BlocageMenu(title: shownAction?.title ?? "Selon la liste", label: "Action") {
+                        ForEach(BlocageAction.allCases, id: \.self) { action in
+                            Toggle(action.title, isOn: Binding(get: { shownAction == action }, set: { _ in setAction(action) }))
+                        }
                     }
+                    .accessibilityIdentifier("block-rule-action")
+                    listMenu
+                    if shownAction == .limit { limitMenu }
+                    if shownAction == .slowDown { waitMenu }
                 }
-                .accessibilityIdentifier("block-rule-action")
-                listMenu
-                if shownAction == .limit { limitMenu }
-                if shownAction == .slowDown { waitMenu }
                 momentMenu
             }
             if trigger == .schedule { hoursRow }
@@ -310,7 +326,8 @@ extension BlockRuleEditor {
 
     private var folds: some View {
         BlocageFoldFrame {
-            if draft.listIDs.count <= 1 { reasonRow; HomeLine() }
+            // The reason belongs to a list: without one there is nowhere to keep it.
+            if draft.listIDs.count <= 1, Self.wordsWithoutList(rule, draft: draft) == nil { reasonRow; HomeLine() }
             pausesRow
             HomeLine()
             if !draft.listIDs.isEmpty { passesRow; HomeLine() }

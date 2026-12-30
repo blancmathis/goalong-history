@@ -14,8 +14,15 @@ enum BlockingFormat {
 
     /// An end at 00:00 reads « minuit », so an all-day block is not shown as « 00:00 → 00:00 ».
     static func endTime(_ date: Date) -> String {
-        let value = time(date)
+        let value = time(settled(date))
         return value == "00:00" ? "minuit" : value
+    }
+
+    /// An end moved between the trusted clock and the wall clock lands a moment before its minute: « 18:00 » read « 17:59 »
+    /// until the next tick. Two seconds are that drift, never a real end.
+    static func settled(_ date: Date) -> Date {
+        let seconds = date.timeIntervalSinceReferenceDate, next = (seconds / 60).rounded(.up) * 60
+        return next - seconds <= 2 ? Date(timeIntervalSinceReferenceDate: next) : date
     }
 
     /// Quota bonus earned by focusing: « +1 min de pause gagnée pendant vos séances de concentration ».
@@ -95,8 +102,9 @@ enum BlockingFormat {
     }
 
     /// The day an end belongs to and its time: 0:00 reads « minuit » of the day before.
-    private static func endParts(_ date: Date, calendar: Calendar) -> (Date, String) {
-        calendar.startOfDay(for: date) == date ? (date.addingTimeInterval(-1), "minuit") : (date, time(date))
+    private static func endParts(_ value: Date, calendar: Calendar) -> (Date, String) {
+        let date = settled(value)
+        return calendar.startOfDay(for: date) == date ? (date.addingTimeInterval(-1), "minuit") : (date, time(date))
     }
 
     /// « aujourd’hui », « demain », « lundi » within a week, else « le 31 oct. », « le 1er nov. ».

@@ -64,7 +64,8 @@ enum BlocagesFold: Hashable { case words, plan, commitments, pastSessions, prote
                            measurementError: focus.measurementError,
                            todayUsage: { await Self.todayUsage(model) },
                            onOpenRecording: { model.openRecordingSettings() }, onOpenWork: { model.selectSection(.work) },
-                           onOpenScreen: { model.selectSection(.braise) }, onOpenSettings: { model.openWorkFold($0) })
+                           onOpenScreen: { model.selectSection(.braise) }, onOpenSettings: { model.openWorkFold($0) },
+                           onOpenAccess: { model.openAccessibilitySettings() })
         } else {
             BlocagesPageContent(blocking: blocking.controller, braise: braise.controller, focus: focusController,
                                 target: BlocagesTarget(navigationStore.selectedSection), request: requests,
@@ -395,13 +396,23 @@ struct BlocagesFoldView<Content: View>: View {
     let liveClock: Bool
     let showsError: Bool
 
+    /// Every engine is observed here: with the same controllers and the same minute, SwiftUI does not draw this view again
+    /// for a change seen by its parent (a stopped session kept its timer until the next tick, 2026-12-30).
     var body: some View {
+        ObservedOptional(object: focus) { focus in
+            ObservedOptional(object: braise) { braise in
+                ObservedOptional(object: blocking) { blocking in content(blocking: blocking, braise: braise, focus: focus) }
+            }
+        }
+    }
+
+    private func content(blocking: BlockingController?, braise: BraiseController?, focus: ConcentrationController?) -> some View {
         let session = focus?.currentSession
         let redLive = braise.map(BraisePageContent.hasLive) ?? false
         let blocksLive = blocking.map { controller in
             controller.activeBlocks.contains { $0.end > now } || (controller.freeze.map { $0.end > now } ?? false)
         } ?? false
-        VStack(alignment: .leading, spacing: 22) {
+        return VStack(alignment: .leading, spacing: 22) {
             if let focus, let session {
                 FocusActiveSession(controller: focus, session: session, now: now, live: liveClock)
             }

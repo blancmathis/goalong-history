@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import LocalHistoryCore
 import SwiftUI
 
@@ -46,6 +47,8 @@ import SwiftUI
     var onOpenWork: () -> Void = {}
     var onOpenScreen: () -> Void = {}
     var onOpenSettings: (SettingsWorkPart) -> Void = { _ in }
+    /// Opens « Accessibilité » in macOS.
+    var onOpenAccess: () -> Void = {}
     @State private var sheet: Sheet?
     @State private var stop: BlocageRuleStops.Request?
     @State private var refusal: String?
@@ -58,13 +61,14 @@ import SwiftUI
          target: BlocagesTarget = .top, request: Int = 0, preparedStore: PreparedSessionStore = .shared, concentrationFailed: Bool = false,
          measurementError: String? = nil, sheet: Sheet? = nil, todayUsage: @escaping () async -> [GoalongActivityUsageItem] = { [] },
          onOpenRecording: @escaping () -> Void = {}, onOpenWork: @escaping () -> Void = {}, onOpenScreen: @escaping () -> Void = {},
-         onOpenSettings: @escaping (SettingsWorkPart) -> Void = { _ in }) {
+         onOpenSettings: @escaping (SettingsWorkPart) -> Void = { _ in }, onOpenAccess: @escaping () -> Void = {}) {
         (self.blocking, self.braise, self.focus, self.now) = (blocking, braise, focus, now)
         (self.target, self.request, self.preparedStore) = (target, request, preparedStore)
         (self.concentrationFailed, self.measurementError) = (concentrationFailed, measurementError)
         self.todayUsage = todayUsage
         self.onOpenRecording = onOpenRecording; self.onOpenWork = onOpenWork
         self.onOpenScreen = onOpenScreen; self.onOpenSettings = onOpenSettings
+        self.onOpenAccess = onOpenAccess
         _sheet = State(initialValue: sheet)
     }
 
@@ -96,6 +100,10 @@ import SwiftUI
             guard let session else { return }
             sheet = .rule(.prepared(session))
             DispatchQueue.main.async { preparedStore.request = nil }
+        }
+        // Back from macOS with the access given: the line goes at once.
+        .onReceiveWhileShown(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if blocking?.siteBlockingAvailable == false { blocking?.refresh() }
         }
         // « Ouvre Jeux → », from the sheet of a habit or of a routine.
         .onReceive(UntilRuleRequest.shared.$rule) { id in
@@ -284,7 +292,7 @@ import SwiftUI
     private func row(_ value: BlocageUntilRow, index: Int) -> some View {
         Button { open(.until(value.rule)) } label: {
             BlocageRow(sentence: value.sentence, note: value.note, state: value.state, level: value.level, locked: value.rule.lock == .locked,
-                       running: value.running, stop: value.stop)
+                       running: value.running, stop: value.stop, resumes: value.resumes)
         }
         .buttonStyle(HomeRowButtonStyle(spread: 12))
         .accessibilityElement(children: .combine)
@@ -293,9 +301,11 @@ import SwiftUI
         .contextMenu {
             Button(value.running ? "Voir…" : "Modifier…") { open(.until(value.rule)) }
             if let stopping = value.stop { Button(stopping.isFree ? "Arrêter" : "Arrêter…") { stop = .stop(stopping) } }
+            if value.resumes { Button(BlocageResumeButton.title) { resume([value.rule.id]) } }
         }
         .overlay(alignment: .trailing) {
             if let stopping = value.stop { BlocageStopButton(stop: stopping, id: "blocage-until-stop-\(index)") { stop = .stop(stopping) } }
+            else if value.resumes { BlocageResumeButton(name: value.sentence, id: "blocage-until-resume-\(index)") { resume([value.rule.id]) } }
         }
     }
 
@@ -305,9 +315,10 @@ import SwiftUI
         let level = held.map { rule in BlocageWords.level(rule.lock, passwordName: rule.key.passwordProfileID.flatMap { blocking?.passwordProfileName($0) }) } ?? ""
         let stopping = BlocageStop.of(thing, blocking: blocking, now: now)
         let note = ([thing.limits] + Set(thing.rules.compactMap { $0.pauseBudget(blocking: blocking) }).sorted()).joined(separator: " · ")
-        let words = thing.state(blocking: blocking, now: now)
+        let words = thing.state(blocking: blocking, now: now), stopped = thing.stopped(blocking)
         return Button { open(thing) } label: {
-            BlocageRow(sentence: thing.title, note: note, state: words, level: level, locked: held?.lock == .locked, running: thing.runsNow, stop: stopping)
+            BlocageRow(sentence: thing.title, note: note, state: words, level: level, locked: held?.lock == .locked, running: thing.runsNow, stop: stopping,
+                       resumes: !stopped.isEmpty)
         }
         .buttonStyle(HomeRowButtonStyle(spread: 12))
         .accessibilityElement(children: .combine)
@@ -320,6 +331,7 @@ import SwiftUI
             }
             if thing.runsNow { Button("Pauses et tentatives…") { sheet = .live } }
             if let stopping { Button(stopping.isFree ? "Arrêter" : "Arrêter…") { stop = .stop(stopping) } }
+            if !stopped.isEmpty { Button(BlocageResumeButton.title) { resume(stopped) } }
             if thing.rules.count == 1, let rule = thing.rules.first {
                 Divider()
                 Button("Supprimer…", role: .destructive) { stop = .delete(rule) }
@@ -327,8 +339,12 @@ import SwiftUI
         }
         .overlay(alignment: .trailing) {
             if let stopping { BlocageStopButton(stop: stopping, id: "blocages-stop-\(index)") { stop = .stop(stopping) } }
+            else if !stopped.isEmpty { BlocageResumeButton(name: thing.title, id: "blocages-resume-\(index)") { resume(stopped) } }
         }
     }
+
+    /// No proof: the rule only blocks again.
+    private func resume(_ ids: Set<UUID>) { refusal = blocking?.resumeStopped(ids) }
 
     private func open(_ thing: BlocageThing) {
         if thing.editable != nil { open(.limits(thing)) }
@@ -412,11 +428,20 @@ import SwiftUI
 
     // MARK: What went wrong
 
+    /// Without the macOS access, no address is read: a list that needs one hides the whole browser. Nil = nothing to say.
+    static func accessText(available: Bool, lists: [BlockList]) -> String? {
+        guard !available, lists.contains(where: BlockingRules.hasSites) else { return nil }
+        return "Goalong n’a pas l’accès « Accessibilité » de macOS. Sans lui, bloquer un site masque tout le navigateur."
+    }
+
     private func notices(blocking: BlockingController?, focus: ConcentrationController?) -> [BlocageNotice] {
         var values: [BlocageNotice] = []
         if let refusal { values.append(.init(id: "refusal", text: refusal, onClose: { self.refusal = nil })) }
         if let blocking, let error = blocking.error, sheet == nil {
             values.append(.init(id: "blocking-error", text: error, onClose: { blocking.error = nil }))
+        }
+        if let blocking, let text = Self.accessText(available: blocking.siteBlockingAvailable, lists: blocking.lists) {
+            values.append(.init(id: "blocking-access", text: text, action: "Donner l’accès", perform: onOpenAccess))
         }
         if let blocking, BlockingProtectionDetails.showsRetry(blocking.protection), let help = BlockingProtectionDetails.levelHelp(blocking.protection) {
             values.append(.init(id: "blocking-guard-error", text: help, action: "Réessayer", perform: { blocking.retryGuardService() }))

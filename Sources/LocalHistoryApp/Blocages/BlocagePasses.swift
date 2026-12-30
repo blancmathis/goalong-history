@@ -134,7 +134,7 @@ struct BlocageDayChips: View {
     @Binding var days: Set<Int>
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             ForEach(1...7, id: \.self) { day in
                 let on = days.contains(day)
                 Button { if on { days.remove(day) } else { days.insert(day) } } label: {
