@@ -28,7 +28,7 @@ import java.net.InetAddress
 class AndroidVpnRoutesTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
     private val manager = context.getSystemService(ConnectivityManager::class.java)
-    private val mac = "100.111.37.125"
+    private val mac = "100.101.102.103"
 
     private class R(val address: String, val prefix: Int, val type: Int = RouteInfo.RTN_UNICAST)
 
@@ -62,12 +62,12 @@ class AndroidVpnRoutesTest {
     @Test fun aMobileNetworkThatRoutesTheCgnatRangeIsNeverUsed() {
         // Cas de la revue : Tailscale coupé, l’opérateur route lui-même 100.64.0.0/10.
         addNetwork(201, NetworkCapabilities.TRANSPORT_CELLULAR, ConnectivityManager.TYPE_MOBILE, R("0.0.0.0", 0), R("100.64.0.0", 10))
-        addNetwork(202, NetworkCapabilities.TRANSPORT_WIFI, ConnectivityManager.TYPE_WIFI, R("100.111.37.125", 32))
+        addNetwork(202, NetworkCapabilities.TRANSPORT_WIFI, ConnectivityManager.TYPE_WIFI, R("100.101.102.103", 32))
         assertEquals(VpnLookup.NoVpn, lookup())
     }
 
     @Test fun aVpnWithoutRouteToTheMacIsNoRoute() {
-        addNetwork(203, NetworkCapabilities.TRANSPORT_VPN, ConnectivityManager.TYPE_VPN, R("10.0.0.0", 8), R("100.111.37.124", 32))
+        addNetwork(203, NetworkCapabilities.TRANSPORT_VPN, ConnectivityManager.TYPE_VPN, R("10.0.0.0", 8), R("100.101.102.102", 32))
         assertEquals(VpnLookup.NoRoute, lookup())
     }
 
@@ -82,7 +82,7 @@ class AndroidVpnRoutesTest {
     }
 
     @Test fun aPeerRouteOrADefaultRouteOnTheVpnIsEnough() {
-        addNetwork(206, NetworkCapabilities.TRANSPORT_VPN, ConnectivityManager.TYPE_VPN, R("100.111.37.125", 32))
+        addNetwork(206, NetworkCapabilities.TRANSPORT_VPN, ConnectivityManager.TYPE_VPN, R("100.101.102.103", 32))
         assertTrue(lookup() is VpnLookup.Route)
         addNetwork(207, NetworkCapabilities.TRANSPORT_VPN, ConnectivityManager.TYPE_VPN, R("0.0.0.0", 0))
         assertTrue(AndroidVpnRoutes(context).lookup("100.64.0.9") is VpnLookup.Route)

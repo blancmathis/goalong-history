@@ -86,7 +86,7 @@ class WifiLinkTest {
         // Une adresse privée sans empreinte : refusée (Tailscale seulement sans TLS).
         assertEquals("badHost", expectError { releaseGate.check("192.168.1.20") }.code)
         // Une adresse Tailscale avec une empreinte : refusée.
-        assertEquals("badHost", expectError { releaseGate.check("100.111.37.125", fingerprint) }.code)
+        assertEquals("badHost", expectError { releaseGate.check("100.101.102.103", fingerprint) }.code)
         // Empreinte mal formée.
         assertEquals("badHost", expectError { releaseGate.check("192.168.1.20", "abc") }.code)
         assertEquals("badHost", expectError { releaseGate.check("192.168.1.20", fingerprint.uppercase()) }.code)

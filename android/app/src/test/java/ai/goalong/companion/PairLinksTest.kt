@@ -11,9 +11,9 @@ import org.junit.Test
 
 class PairLinksTest {
     @Test fun parsesTheQrLink() {
-        val link = PairLinks.parse("goalong-link://pair?v=1&host=100.111.37.125&port=47731&code=ABCDEFGH&mac=MacBook%20de%20Mathis")
+        val link = PairLinks.parse("goalong-link://pair?v=1&host=100.101.102.103&port=47731&code=ABCDEFGH&mac=MacBook%20de%20Mathis")
         assertNotNull(link)
-        assertEquals("100.111.37.125", link!!.host)
+        assertEquals("100.101.102.103", link!!.host)
         assertEquals(47731, link.port)
         assertEquals("ABCDEFGH", link.code)
         assertEquals("MacBook de Mathis", link.macName)
@@ -26,12 +26,12 @@ class PairLinksTest {
     }
 
     @Test fun refusesOtherLinks() {
-        assertNull(PairLinks.parse("https://pair?host=100.111.37.125&code=ABCDEFGH"))
-        assertNull(PairLinks.parse("goalong-link://pair?v=2&host=100.111.37.125&code=ABCDEFGH"))
+        assertNull(PairLinks.parse("https://pair?host=100.101.102.103&code=ABCDEFGH"))
+        assertNull(PairLinks.parse("goalong-link://pair?v=2&host=100.101.102.103&code=ABCDEFGH"))
         assertNull("Wi-Fi local refusé en v1", PairLinks.parse("goalong-link://pair?host=192.168.1.10&code=ABCDEFGH"))
-        assertNull("code avec 0 et O", PairLinks.parse("goalong-link://pair?host=100.111.37.125&code=ABCD0OGH"))
-        assertNull(PairLinks.parse("goalong-link://pair?host=100.111.37.125&code=ABC"))
-        assertNull(PairLinks.parse("goalong-link://pair?host=100.111.37.125&port=99999&code=ABCDEFGH"))
+        assertNull("code avec 0 et O", PairLinks.parse("goalong-link://pair?host=100.101.102.103&code=ABCD0OGH"))
+        assertNull(PairLinks.parse("goalong-link://pair?host=100.101.102.103&code=ABC"))
+        assertNull(PairLinks.parse("goalong-link://pair?host=100.101.102.103&port=99999&code=ABCDEFGH"))
         assertNull(PairLinks.parse("pas un lien"))
     }
 
@@ -47,14 +47,14 @@ class PairLinksTest {
         assertFalse(HostPolicy.isAllowed("100.63.255.255", false))
         assertFalse(HostPolicy.isAllowed("100.128.0.1", false))
         assertFalse(HostPolicy.isAllowed("mac.tail1234.ts.net", false))
-        assertFalse(HostPolicy.isAllowed("100.111.37.256", false))
+        assertFalse(HostPolicy.isAllowed("100.101.102.256", false))
     }
 
     @Test fun manualEntry() {
-        val ok = PairLinks.manual(" 100.111.37.125:47731 ", "abcd efgh").getOrThrow()
-        assertEquals("100.111.37.125", ok.host)
+        val ok = PairLinks.manual(" 100.101.102.103:47731 ", "abcd efgh").getOrThrow()
+        assertEquals("100.101.102.103", ok.host)
         assertEquals("ABCDEFGH", ok.code)
-        assertTrue(PairLinks.manual("100.111.37.125", "ABCD").isFailure)
+        assertTrue(PairLinks.manual("100.101.102.103", "ABCD").isFailure)
         assertTrue(PairLinks.manual("8.8.8.8", "ABCDEFGH").isFailure)
         assertEquals("ABCD-EFGH", PairLinks.displayCode("ABCDEFGH"))
     }
@@ -83,7 +83,7 @@ class PairLinksTest {
         assertEquals("192.168.1.20", link?.host)
         assertEquals(47735, link?.port)
         assertEquals("ab".repeat(32), link?.tls)
-        assertNull(PairLinks.parse("goalong-link://pair?host=100.111.37.125&code=ABCDEFGH")?.tls)
+        assertNull(PairLinks.parse("goalong-link://pair?host=100.101.102.103&code=ABCDEFGH")?.tls)
     }
 
     @Test fun aPrivateAddressNeedsAValidFingerprint() {
@@ -91,7 +91,7 @@ class PairLinksTest {
         assertNull(PairLinks.parse("goalong-link://pair?host=192.168.1.20&port=47735&code=ABCDEFGH"))
         assertNull(PairLinks.parse("goalong-link://pair?host=192.168.1.20&code=ABCDEFGH&tls=abc"))
         assertNull(PairLinks.parse("goalong-link://pair?host=192.168.1.20&code=ABCDEFGH&tls="))
-        assertNull(PairLinks.parse("goalong-link://pair?host=100.111.37.125&code=ABCDEFGH&tls=$tls"))
+        assertNull(PairLinks.parse("goalong-link://pair?host=100.101.102.103&code=ABCDEFGH&tls=$tls"))
         assertNull(PairLinks.parse("goalong-link://pair?host=8.8.8.8&code=ABCDEFGH&tls=$tls"))
         assertNull(PairLinks.parse("goalong-link://pair?host=127.0.0.1&code=ABCDEFGH&tls=$tls"))
         assertNotNull(PairLinks.parse("goalong-link://pair?host=127.0.0.1&code=ABCDEFGH&tls=$tls", allowDevHosts = true))

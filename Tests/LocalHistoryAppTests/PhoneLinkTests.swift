@@ -127,13 +127,13 @@ import XCTest
     }
 
     func testOnlyATailscaleAddressOnUtunIsUsed() {
-        XCTAssertTrue(PhoneLinkAddress.isTailscale("100.111.37.125"))
+        XCTAssertTrue(PhoneLinkAddress.isTailscale("100.101.102.103"))
         XCTAssertTrue(PhoneLinkAddress.isTailscale("100.64.0.1"))
         XCTAssertFalse(PhoneLinkAddress.isTailscale("100.128.0.1"))
         XCTAssertFalse(PhoneLinkAddress.isTailscale("100.63.255.255"))
         XCTAssertFalse(PhoneLinkAddress.isTailscale("192.168.1.20"))
         XCTAssertNil(PhoneLinkAddress.tailscaleIPv4([.init(name: "en0", ipv4: "100.100.1.1"), .init(name: "en0", ipv4: "192.168.1.2")]))
-        XCTAssertEqual(PhoneLinkAddress.tailscaleIPv4([.init(name: "lo0", ipv4: "127.0.0.1"), .init(name: "utun4", ipv4: "100.111.37.125")]), "100.111.37.125")
+        XCTAssertEqual(PhoneLinkAddress.tailscaleIPv4([.init(name: "lo0", ipv4: "127.0.0.1"), .init(name: "utun4", ipv4: "100.101.102.103")]), "100.101.102.103")
     }
 
     // MARK: Pairing
@@ -236,8 +236,8 @@ import XCTest
     func testQRLinkCarriesHostPortCodeAndMac() throws {
         let service = service()
         let code = try XCTUnwrap(service.startPairing()).code
-        let link = try XCTUnwrap(service.pairingURL(host: "100.111.37.125", port: 47731))
-        XCTAssertEqual(link, "goalong-link://pair?v=1&host=100.111.37.125&port=47731&code=\(code)&mac=Mac%20de%20test")
+        let link = try XCTUnwrap(service.pairingURL(host: "100.101.102.103", port: 47731))
+        XCTAssertEqual(link, "goalong-link://pair?v=1&host=100.101.102.103&port=47731&code=\(code)&mac=Mac%20de%20test")
     }
 
     // MARK: Routes
@@ -763,13 +763,13 @@ import XCTest
     // MARK: Page (A2)
 
     func testPageWordsFollowTheState() {
-        XCTAssertEqual(PhoneLinkPage.statusText(.listening(address: "100.111.37.125"), port: 47731), "Prête sur 100.111.37.125, port 47731 (Tailscale).")
+        XCTAssertEqual(PhoneLinkPage.statusText(.listening(address: "100.101.102.103"), port: 47731), "Prête sur 100.101.102.103, port 47731 (Tailscale).")
         XCTAssertTrue(PhoneLinkPage.isWarning(.noTailscale))
         XCTAssertFalse(PhoneLinkPage.isWarning(.off))
         let device = PhoneLinkDevice(id: phoneID, name: "Pixel 11", platform: "android", appVersion: nil, tokenHash: "x",
                                      pairedAt: clock.now, lastSeen: nil)
         XCTAssertEqual(PhoneLinkPage.deviceDetail(device, screenSeconds: 7_800, now: clock.now), "Android · écran aujourd’hui : " + DashboardFormatters.duration(minutes: 130))
-        XCTAssertNotNil(PhoneLinkQRCode.image("goalong-link://pair?v=1&host=100.111.37.125&port=47731&code=ABCDEFGH&mac=Mac"))
+        XCTAssertNotNil(PhoneLinkQRCode.image("goalong-link://pair?v=1&host=100.101.102.103&port=47731&code=ABCDEFGH&mac=Mac"))
     }
 
     func testStatusPrefersTailscaleAndReportsAFailedListener() {
@@ -843,7 +843,7 @@ import XCTest
         XCTAssertEqual(release.status, .noTailscale)
         release.shutdown()
         // A loopback peer is served by the loopback listener only; a LAN or public peer never.
-        XCTAssertTrue(PhoneLinkServer.serves(peer: "100.111.37.125", host: "100.64.0.1"))
+        XCTAssertTrue(PhoneLinkServer.serves(peer: "100.101.102.103", host: "100.64.0.1"))
         XCTAssertFalse(PhoneLinkServer.serves(peer: "127.0.0.1", host: "100.64.0.1"))
         XCTAssertTrue(PhoneLinkServer.serves(peer: "127.0.0.1", host: "127.0.0.1"))
         XCTAssertFalse(PhoneLinkServer.serves(peer: "192.168.1.20", host: "127.0.0.1"))

@@ -144,7 +144,7 @@ class NoticesTest {
             }
         }.also { server = it }
         val pairingStore = PairingStore(context, PlainSealer)
-        pairingStore.save(Pairing("100.111.37.125", s.port, "jeton", "m1", "Mac", "0.6.90", 1L))
+        pairingStore.save(Pairing("100.101.102.103", s.port, "jeton", "m1", "Mac", "0.6.90", 1L))
         val gate = LinkGate(allowDevHosts = false, vpn = FakeVpn { it.routeTo(s.port) })
         NoticeRefresh.fetchAndApply(context, pairingStore, gate)
         assertEquals(listOf("/v1/today", "/v1/block-lists"), s.requests.map { it.path })
@@ -155,7 +155,7 @@ class NoticesTest {
 
     @Test fun theWorkerRunsForNoticesEvenWhenUsageSendingIsOff() {
         val pairingStore = PairingStore(context, PlainSealer)
-        pairingStore.save(Pairing("100.111.37.125", 1, "jeton", "m1", "Mac", "0.6.90", 1L))
+        pairingStore.save(Pairing("100.101.102.103", 1, "jeton", "m1", "Mac", "0.6.90", 1L))
         pairingStore.usageEnabled = false
         assertTrue(UsageUploadWorker.wanted(context, pairingStore))
         store.rangeEnabled = false

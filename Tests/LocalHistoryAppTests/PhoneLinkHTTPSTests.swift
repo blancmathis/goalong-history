@@ -9,18 +9,18 @@ import XCTest
 /// real configuration (the member's own ports and a Funnel port must stay as they are). Tailscale itself is never run.
 @MainActor final class PhoneLinkHTTPSTests: XCTestCase {
     private let https = "mac.tail1234.ts.net:47733"
-    private let target = "http://100.111.37.125:47731"
+    private let target = "http://100.101.102.103:47731"
 
     // MARK: Host and Origin
 
     func testTheHTTPSPageIsAcceptedAndThePlainPageNoLonger() {
         func refusal(_ headers: [String: String], https: String?, method: String = "POST", path: String = "/v1/pair") -> Int? {
             let value = PhoneLinkRequest(method: method, path: path, headers: headers)
-            return PhoneLinkServer.refusal(value, host: "100.111.37.125", port: 47731, https: https)?.status
+            return PhoneLinkServer.refusal(value, host: "100.101.102.103", port: 47731, https: https)?.status
         }
         let json = ["content-type": "application/json"]
-        let app = json.merging(["host": "100.111.37.125:47731"]) { $1 }
-        let plainPage = app.merging(["origin": "http://100.111.37.125:47731", "sec-fetch-site": "same-origin"]) { $1 }
+        let app = json.merging(["host": "100.101.102.103:47731"]) { $1 }
+        let plainPage = app.merging(["origin": "http://100.101.102.103:47731", "sec-fetch-site": "same-origin"]) { $1 }
         let httpsPage = json.merging(["host": https, "origin": "https://\(https)", "sec-fetch-site": "same-origin"]) { $1 }
 
         // HTTPS chosen: the HTTPS page and the app; never the plain page.
@@ -29,8 +29,8 @@ import XCTest
         XCTAssertNil(refusal(["host": https], https: https, method: "GET", path: "/"), "the page itself")
         XCTAssertNil(refusal(app, https: https), "the Android app: no Origin, the address of the QR code")
         XCTAssertEqual(refusal(plainPage, https: https), 400, "a browser at the plain address")
-        XCTAssertEqual(refusal(["host": "100.111.37.125:47731", "origin": "http://100.111.37.125:47731"], https: https, method: "GET", path: "/v1/status"), 400)
-        for origin in ["https://100.111.37.125:47731", "http://\(https)", "https://mac.tail1234.ts.net", "https://other.tail1234.ts.net:47733", "null"] {
+        XCTAssertEqual(refusal(["host": "100.101.102.103:47731", "origin": "http://100.101.102.103:47731"], https: https, method: "GET", path: "/v1/status"), 400)
+        for origin in ["https://100.101.102.103:47731", "http://\(https)", "https://mac.tail1234.ts.net", "https://other.tail1234.ts.net:47733", "null"] {
             XCTAssertEqual(refusal(httpsPage.merging(["origin": origin]) { $1 }, https: https), 400, origin)
         }
         XCTAssertEqual(refusal(httpsPage.merging(["host": "other.tail1234.ts.net:47733"]) { $1 }, https: https), 400, "another name")
@@ -44,10 +44,10 @@ import XCTest
     }
 
     func testTheProxyMayHoldEveryConnection() {
-        let open = Array(repeating: "100.111.37.125", count: 6)
-        XCTAssertTrue(PhoneLinkServer.mayAccept(peer: "100.111.37.125", open: open, proxy: true))
-        XCTAssertFalse(PhoneLinkServer.mayAccept(peer: "100.111.37.125", open: open))
-        XCTAssertFalse(PhoneLinkServer.mayAccept(peer: "100.111.37.125", open: Array(repeating: "100.111.37.125", count: 16), proxy: true))
+        let open = Array(repeating: "100.101.102.103", count: 6)
+        XCTAssertTrue(PhoneLinkServer.mayAccept(peer: "100.101.102.103", open: open, proxy: true))
+        XCTAssertFalse(PhoneLinkServer.mayAccept(peer: "100.101.102.103", open: open))
+        XCTAssertFalse(PhoneLinkServer.mayAccept(peer: "100.101.102.103", open: Array(repeating: "100.101.102.103", count: 16), proxy: true))
     }
 
     // MARK: The moved page
@@ -56,15 +56,15 @@ import XCTest
         func get(_ path: String, host: String) -> PhoneLinkRequest {
             PhoneLinkRequest(method: "GET", path: path, headers: ["host": host])
         }
-        let moved = try XCTUnwrap(PhoneLinkRuntime.movedPage(get("/", host: "100.111.37.125:47731"), https: https))
+        let moved = try XCTUnwrap(PhoneLinkRuntime.movedPage(get("/", host: "100.101.102.103:47731"), https: https))
         let html = String(decoding: moved.body, as: UTF8.self)
         let script = "try{localStorage.clear()}catch(e){}location.replace(\"https://\(https)/\")"
         XCTAssertTrue(html.contains("<script>\(script)</script>"), html)
         let hash = Data(SHA256.hash(data: Data(script.utf8))).base64EncodedString()
         XCTAssertTrue(moved.headers.contains { $0.hasPrefix("Content-Security-Policy: default-src 'none'; script-src 'sha256-\(hash)'") }, "\(moved.headers)")
         XCTAssertNil(PhoneLinkRuntime.movedPage(get("/", host: https), https: https), "the HTTPS page itself")
-        XCTAssertNil(PhoneLinkRuntime.movedPage(get("/icon.svg", host: "100.111.37.125:47731"), https: https))
-        XCTAssertNil(PhoneLinkRuntime.movedPage(get("/", host: "100.111.37.125:47731"), https: nil), "HTTPS not chosen")
+        XCTAssertNil(PhoneLinkRuntime.movedPage(get("/icon.svg", host: "100.101.102.103:47731"), https: https))
+        XCTAssertNil(PhoneLinkRuntime.movedPage(get("/", host: "100.101.102.103:47731"), https: nil), "HTTPS not chosen")
         // A name that is not a plain host and port never reaches a script.
         let odd = String(decoding: PhoneLinkWeb.movedResponse(to: "evil\")</script>:1").body, as: UTF8.self)
         XCTAssertFalse(odd.contains("<script>"), odd)
@@ -72,11 +72,11 @@ import XCTest
     }
 
     func testTheMacPageGivesTheHTTPSAddressOnceChosen() {
-        XCTAssertEqual(PhoneLinkPage.webAddress(.listening(address: "100.111.37.125"), port: 47731, https: https), "https://\(https)")
-        XCTAssertEqual(PhoneLinkPage.webAddress(.listening(address: "100.111.37.125"), port: 47731), "http://100.111.37.125:47731")
+        XCTAssertEqual(PhoneLinkPage.webAddress(.listening(address: "100.101.102.103"), port: 47731, https: https), "https://\(https)")
+        XCTAssertEqual(PhoneLinkPage.webAddress(.listening(address: "100.101.102.103"), port: 47731), "http://100.101.102.103:47731")
         XCTAssertNil(PhoneLinkPage.webAddress(.noTailscale, port: 47731, https: https))
         XCTAssertEqual(PhoneLinkPage.httpsCommand(httpsPort: 47733, target: target),
-                       "tailscale serve --bg --https=47733 http://100.111.37.125:47731")
+                       "tailscale serve --bg --https=47733 http://100.101.102.103:47731")
     }
 
     // MARK: Tailscale's configuration
@@ -91,7 +91,7 @@ import XCTest
             "mac.tail1234.ts.net:8446":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3774"}}}},
      "AllowFunnel":{"mac.tail1234.ts.net:10000":true}}
     """
-    private static let status = #"{"Self":{"DNSName":"Mac.Tail1234.ts.net.","TailscaleIPs":["100.111.37.125"]}}"#
+    private static let status = #"{"Self":{"DNSName":"Mac.Tail1234.ts.net.","TailscaleIPs":["100.101.102.103"]}}"#
 
     /// A fake `tailscale`: answers `status` and `serve status`, applies `serve --bg --https=…` and `serve … off` to
     /// its configuration like the real one, and records every call.
@@ -249,7 +249,7 @@ import XCTest
         XCTAssertNil(runtime.httpsHost, "not listening: nothing to proxy to, nothing run")
         XCTAssertEqual(fake.calls, [])
 
-        runtime.showForGallery(address: "100.111.37.125", service: service)
+        runtime.showForGallery(address: "100.101.102.103", service: service)
         XCTAssertEqual(runtime.httpsTarget, target)
         await runtime.enableHTTPS()
         XCTAssertEqual(runtime.httpsHost, https)

@@ -373,7 +373,7 @@ class AppViewModelTest {
 
     @Test fun aFailedRelinkWhileAlreadyLinkedKeepsTheDialogAndShowsTheError() {
         val store = PairingStore(app, PlainSealer)
-        val old = Pairing("100.111.37.125", 47731, "ancien-jeton", "m0", "Ancien Mac", "0.6.90", 1L)
+        val old = Pairing("100.101.102.103", 47731, "ancien-jeton", "m0", "Ancien Mac", "0.6.90", 1L)
         store.save(old)
         reply = { Response(401, """{"error":"notPaired","message":"Code faux.","remainingAttempts":3}""") }
         val vm = AppViewModel(app, store, gate)

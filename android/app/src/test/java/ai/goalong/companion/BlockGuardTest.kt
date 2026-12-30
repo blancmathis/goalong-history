@@ -45,7 +45,7 @@ class BlockGuardTest {
     )
 
     @Before fun linked() {
-        PairingStore(app, PlainSealer).save(Pairing("100.111.37.125", 47731, "jeton", "mac-1", "Mac", "0.6.90", 0))
+        PairingStore(app, PlainSealer).save(Pairing("100.101.102.103", 47731, "jeton", "mac-1", "Mac", "0.6.90", 0))
         GuardStore(app).snapshot = rules()
     }
 

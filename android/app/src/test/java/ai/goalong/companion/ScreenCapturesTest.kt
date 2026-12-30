@@ -70,7 +70,7 @@ class ScreenCapturesTest {
 
     private val day = ZonedDateTime.now().toLocalDate().toString()
 
-    private val pairing = Pairing("100.111.37.125", 47731, "jeton", "mac-1", "MacBook de Mathis", "0.6.90", System.currentTimeMillis() - 86_400_000L)
+    private val pairing = Pairing("100.101.102.103", 47731, "jeton", "mac-1", "MacBook de Mathis", "0.6.90", System.currentTimeMillis() - 86_400_000L)
 
     private fun linkedState(tab: Tab): UiState {
         val today = GoalongJson.today(JSONObject("""
@@ -168,7 +168,7 @@ class ScreenCapturesTest {
     }
 
     @Test fun relierConfirmer() {
-        render(UiState(pendingLink = PairLink("100.111.37.125", 47731, "K7MQ4XRT", "MacBook de Mathis")))
+        render(UiState(pendingLink = PairLink("100.101.102.103", 47731, "K7MQ4XRT", "MacBook de Mathis")))
         shot("02-relier-confirmer")
     }
 

@@ -44,7 +44,7 @@ class UsageUploadTest {
     private val gate = LinkGate(allowDevHosts = false, vpn = vpn)
 
     @Before fun pair() {
-        store.save(Pairing("100.111.37.125", server.port, "jeton", "m1", "Mac", "0.6.90", 1L))
+        store.save(Pairing("100.101.102.103", server.port, "jeton", "m1", "Mac", "0.6.90", 1L))
         setUsageAccess(AppOpsManager.MODE_ALLOWED)
     }
 

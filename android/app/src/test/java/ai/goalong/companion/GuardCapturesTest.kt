@@ -94,7 +94,7 @@ class GuardCapturesTest {
 
     @Test fun blocageSombre() { block(tiktok, dark = true); shot("74-blocage-sombre") }
 
-    private val pairing = Pairing("100.111.37.125", 47731, "jeton", "mac-1", "MacBook de Mathis", "0.6.90", System.currentTimeMillis() - 86_400_000L)
+    private val pairing = Pairing("100.101.102.103", 47731, "jeton", "mac-1", "MacBook de Mathis", "0.6.90", System.currentTimeMillis() - 86_400_000L)
 
     private val lists = GoalongJson.blockLists(JSONObject("""
       {"lists":[

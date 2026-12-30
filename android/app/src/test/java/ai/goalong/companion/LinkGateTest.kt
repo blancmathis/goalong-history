@@ -20,7 +20,7 @@ import org.junit.Test
 /** B1 et I1 de la revue : la liaison ne sort que par le VPN du téléphone, vers une adresse Tailscale. */
 class LinkGateTest {
     private val server = TinyHttpServer { Response(200, STATUS) }
-    private val mac = "100.111.37.125"
+    private val mac = "100.101.102.103"
 
     @After fun close() = server.close()
 
@@ -114,11 +114,11 @@ class LinkGateTest {
         fun route(a: Int, b: Int, c: Int, d: Int, prefix: Int) = Ipv4Route(byteArrayOf(a.toByte(), b.toByte(), c.toByte(), d.toByte()), prefix)
         val host = HostPolicy.parseIpv4(mac)!!
         assertTrue(VpnRouteMatch.covers(listOf(route(100, 64, 0, 0, 10)), host))
-        assertTrue(VpnRouteMatch.covers(listOf(route(100, 111, 37, 125, 32)), host))
+        assertTrue(VpnRouteMatch.covers(listOf(route(100, 101, 102, 103, 32)), host))
         assertTrue(VpnRouteMatch.covers(listOf(route(0, 0, 0, 0, 0)), host))
-        assertTrue(VpnRouteMatch.covers(listOf(route(10, 0, 0, 0, 8), route(100, 111, 37, 0, 24)), host))
+        assertTrue(VpnRouteMatch.covers(listOf(route(10, 0, 0, 0, 8), route(100, 101, 102, 0, 24)), host))
         assertFalse(VpnRouteMatch.covers(emptyList(), host))
-        assertFalse(VpnRouteMatch.covers(listOf(route(100, 111, 37, 124, 32)), host))
+        assertFalse(VpnRouteMatch.covers(listOf(route(100, 101, 102, 102, 32)), host))
         assertFalse(VpnRouteMatch.covers(listOf(route(10, 0, 0, 0, 8), route(192, 168, 0, 0, 16)), host))
         assertFalse(VpnRouteMatch.covers(listOf(route(100, 128, 0, 0, 9)), host))
         // Route IPv6 ou préfixe absurde : ignorée.

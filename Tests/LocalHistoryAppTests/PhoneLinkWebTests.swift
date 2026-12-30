@@ -496,8 +496,8 @@ import XCTest
     }
 
     func testTheMacPageGivesTheAddressOfTheWebPage() {
-        XCTAssertEqual(PhoneLinkPage.webAddress(.listening(address: "100.111.37.125"), port: 47731), "http://100.111.37.125:47731")
-        XCTAssertEqual(PhoneLinkPage.webAddress(.listening(address: "100.111.37.125"), port: 47731), PhoneLinkWeb.origin(host: "100.111.37.125", port: 47731))
+        XCTAssertEqual(PhoneLinkPage.webAddress(.listening(address: "100.101.102.103"), port: 47731), "http://100.101.102.103:47731")
+        XCTAssertEqual(PhoneLinkPage.webAddress(.listening(address: "100.101.102.103"), port: 47731), PhoneLinkWeb.origin(host: "100.101.102.103", port: 47731))
         for status in [PhoneLinkRuntime.Status.off, .starting, .noTailscale, .failed("Port déjà utilisé.")] {
             XCTAssertNil(PhoneLinkPage.webAddress(status, port: 47731))
         }
