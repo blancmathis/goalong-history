@@ -259,7 +259,7 @@ struct SourceReads: View {
                     Button("Fait", action: onClose).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("source-done")
                 }
             }
-            .accessibilityIdentifier("source-sheet-device")
+            .accessibilityElement(children: .contain).accessibilityIdentifier("source-sheet-device")
         } else {
             Color.clear.frame(width: 480, height: 120).onAppearWhenShown { onClose() } // the phone left while its sheet was open
         }
@@ -310,7 +310,7 @@ struct SourceReads: View {
         .padding(24).frame(width: 440).fixedSize(horizontal: false, vertical: true).background(HomeTheme.card).foregroundStyle(HomeTheme.body)
         .onExitCommand(perform: onClose).goalongDismissOnOutsideClick(onCancel: onClose)
         .onDisappear { if asked { phones.cancelPairing() } }
-        .accessibilityIdentifier("source-sheet-pair")
+        .accessibilityElement(children: .contain).accessibilityIdentifier("source-sheet-pair")
     }
 
     /// The code carries what this screen just said: the app's choices, or nothing of the full app for a browser.

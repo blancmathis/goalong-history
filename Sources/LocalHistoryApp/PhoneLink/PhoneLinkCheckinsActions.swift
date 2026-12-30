@@ -58,6 +58,8 @@ extension PhoneLinkCheckinsPage {
             case .text:
                 guard let text = try PhoneLinkAction.words("text", in: answer, maximum: CheckinAnswer.limit) else { throw PhoneLinkRefusal(.badRequest, "\(id) : text attendu.") }
                 value[id] = .some(text.isEmpty ? nil : .text(text))
+            // Never in the two lists of Goalong; the questions the person wrote are answered on the Mac.
+            case .own: throw PhoneLinkRefusal(.needsMac, "Réponds à cette question sur ton Mac.")
             }
         }
         return value

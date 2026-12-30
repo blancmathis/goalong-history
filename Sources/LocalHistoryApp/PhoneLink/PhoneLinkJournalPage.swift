@@ -123,6 +123,7 @@ import LocalHistoryCore
             switch answer {
             case .scale(let value): return ["id": id, "scale": value]
             case .text(let text): return ["id": id, "text": text]
+            case .picks: return ["id": id, "text": answer.words]
             }
         }]
     }

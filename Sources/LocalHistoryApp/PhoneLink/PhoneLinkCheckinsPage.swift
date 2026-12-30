@@ -45,6 +45,8 @@ import Foundation
         switch value {
         case .scale(let value): return ["scale": value]
         case .text(let value): return ["text": value]
+        // Only in the questions the person wrote, which this page does not send: as its file would write it.
+        case .picks: return ["text": value?.words ?? ""]
         case nil: return NSNull()
         }
     }
