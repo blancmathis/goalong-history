@@ -1974,12 +1974,12 @@ import LocalHistoryQueryCLI
         let now = clock()
         func over() -> [BlockingActiveBlock] { activeBlocks.filter { $0.listIDs.contains(listID) } }
         func runs(_ end: Date?) -> Bool { end.map { $0 > now } == true }
-        var stops = Set(list.program.ranges.map(\.id))
-        for held in document.heldPrograms ?? [] where held.listIDs.contains(listID) { stops.insert(held.id) }
-        for rule in untilRules where rule.listIDs.contains(listID) { stops.insert(rule.id) }
-        for rule in routineRules() where rule.listIDs.contains(listID) { stops.insert(rule.id) }
-        stops = stops.filter { runs(document.programSkips?[$0]) }
-        let passes = over().map(\.id).filter { runs(document.passwordPasses?[$0]) }
+        var ids = Set(list.program.ranges.map(\.id)).union(over().map(\.id))
+        for held in document.heldPrograms ?? [] where held.listIDs.contains(listID) { ids.insert(held.id) }
+        for rule in untilRules where rule.listIDs.contains(listID) { ids.insert(rule.id) }
+        for rule in routineRules() where rule.listIDs.contains(listID) { ids.insert(rule.id) }
+        // A block stopped during the minutes of its password carries both.
+        let stops = ids.filter { runs(document.programSkips?[$0]) }, passes = ids.filter { runs(document.passwordPasses?[$0]) }
         let opened = !stops.isEmpty || !passes.isEmpty
         if opened {
             guard writeDocument({ document in

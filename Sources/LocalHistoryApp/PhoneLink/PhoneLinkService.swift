@@ -366,9 +366,8 @@ import LocalHistoryQueryCLI
         if var soft = Self.softLimit(list) {
             soft["warnedToday"] = usage.softWarned?.contains(list.id) == true
             soft["graceUsedToday"] = usage.graceStarts?[list.id] != nil
-            if BlockingRules.graceRunning(list, usage: usage, at: now), let end = BlockingRules.graceEnd(list, usage: usage) {
-                soft["graceUntil"] = iso(blocking.wallFrame(end))
-            }
+            // Not while a rule « tant que » closes the list: the grace opens nothing then, on the phone either.
+            if let end = blocking.graceRunningEnd(listID: list.id) { soft["graceUntil"] = iso(end) }
             row["softLimit"] = soft
         }
         if let end = over.map(\.end).max() { row["activeUntil"] = iso(blocking.wallFrame(end)) }

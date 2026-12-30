@@ -285,15 +285,16 @@ with an `ETag`; an unchanged page is a 304 without a body.
   the « answers and notes » switch.
 - `GET /v2/goals`: the goals (title, « done when », date, measure, values, state, actions) and the lists with a daily
   time (name, time used, limit).
-- `GET /v2/habits` (T-mobile D2): the habits (name, anchor, target, marks of the week and of 30 days, amounts, streak)
-  and the routines (name, hour, steps, last runs). Right: the app.
+- `GET /v2/habits` (T-mobile D2): the habits (name, anchor, target, marks of the week and of 30 days, amounts, streak,
+  the names of the lists that wait for it) and the routines (name, hour, steps, last runs). Right: the app.
 - `GET /v2/checkins`: the questions of a day with the person's own answers, and the quick notes still open. Right:
   « answers and notes ». These words, the intent of a session and the names given in Goalong are the only text a person
   typed that leaves; what the Mac recorded from the keyboard never does.
 - `GET /v2/focus`: the running session and what it allows (stop, pause and its gate, more minutes), the sessions planned
   today, the last session not reviewed yet (its intent).
-- `GET /v2/blocking`: the rules (names of the lists, days, hours, stop level, reason, pauses left) and the lists that can
-  be started. Never the sites, apps or words of a list: the v1 route `/v1/block-lists` gives them as before.
+- `GET /v2/blocking`: the rules (names of the lists, days, hours, stop level, reason, pauses left), the rules « tant que je n’ai
+  pas fait… » (lists, hours, stop level, and each thing waited for: its name, amount, period, done or not) and the lists that
+  can be started. Never the sites, apps or words of a list: the v1 route `/v1/block-lists` gives them as before.
 - `GET /v2/settings`: whether the recording runs, each source and its state as a code, what leaves the Mac as a code, and
   the switches of this device.
 - The measured pages (T-mobile D3), read only, with the figures of the Mac's own pages. The measures are read when a

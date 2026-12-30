@@ -308,6 +308,105 @@ import XCTest
         XCTAssertEqual(json(after.first?["pauses"]), #"{"gate":"none","left":1,"minutes":5,"minutesLeft":5,"period":"day"}"#)
     }
 
+    /// The rules « tant que je n’ai pas fait… »: the words of the Mac, and « on ne sait pas » when it cannot read.
+    func testTheRulesThatWaitAreReadable() async throws {
+        let games = BlockList(name: "Jeux", sites: [.init(pattern: "games.example")]), video = BlockList(name: "Vidéo", sites: [.init(pattern: "video.example")])
+        let habit = UUID(), today = "2026-11-25"
+        let first = BlockUntilRule(listIDs: [games.id, video.id], things: [BlockUntilThing(kind: .habit, id: habit.uuidString), .work(60)], startMinute: 8 * 60, limitMinute: 22 * 60, lock: .password)
+        let evening = BlockUntilRule(listIDs: [games.id], things: [.sessions(2, per: .week)], weekdays: [1, 2, 3], startMinute: 20 * 60)
+        let lost = BlockUntilRule(listIDs: [video.id], things: [BlockUntilThing(kind: .habit, id: UUID().uuidString)])
+        let world = try PhoneLinkV2World(lists: [games, video], waiting: [first, evening, lost]); worlds.append(world)
+        try await world.pair(sharing: PhoneLinkSharing(allowedAt: world.clock.now))
+        func read() async throws -> [[String: Any]] { try rows(try await world.data("/v2/blocking")["untilRules"]) }
+        func state(_ row: [String: Any]) -> String { json(row["state"]) }
+        func things(_ row: [String: Any]) throws -> [String] {
+            try rows(row["things"]).map { "\($0["title"]!) \(json($0["got"]))/\($0["amount"]!) \($0["unit"]!) \($0["per"]!) \($0["state"]!) \(json($0["why"]))" }
+        }
+
+        // Just after launch: it closes, and nothing is known.
+        var all = try await read(), row = all[0]
+        XCTAssertEqual(row["closesNow"] as? Bool, true); XCTAssertEqual(state(row), "{\"code\":\"running\",\"until\":\"\(PhoneLinkJSON.iso(world.clock.now + 12 * 3_600, TimeZone(identifier: "UTC")!))\"}")
+        XCTAssertEqual(try things(row).last, #"1 h de travail null/60 minutes day unknown "reading""#)
+
+        var made = Habit.simple("Courir", from: HabitDay(world.clock.now)); made.id = habit; XCTAssertTrue(world.habits.save(made))
+        var work = BlockUntilProgress(title: "", source: .measured, measures: [today: .init(value: 38)])
+        world.blocking.untilFacts = { [weak world] thing in
+            switch thing.kind {
+            case .habit: return world?.habits.untilFact(thing.id) ?? .missing
+            case .work: return .known(work)
+            default: return .known(BlockUntilProgress(title: "", source: .measured, measures: [today: .init(value: 1)]))
+            }
+        }
+        all = try await read(); row = all[0]
+        XCTAssertEqual(row["names"] as? [String], ["Jeux", "Vidéo"]); XCTAssertEqual(row["listIds"] as? [String], [games.id.uuidString, video.id.uuidString])
+        XCTAssertEqual(row["lock"] as? String, "password"); XCTAssertEqual(row["need"] as? String, "all"); XCTAssertEqual(row["start"] as? Int, 480); XCTAssertEqual(row["limit"] as? Int, 1_320)
+        XCTAssertEqual(try things(row), ["Courir 0/1 times day open null", "1 h de travail 38/60 minutes day open null"])
+        XCTAssertEqual(try rows(row["things"]).map { json($0["id"]) }, ["\"\(habit.uuidString)\"", "null"])
+        XCTAssertEqual(all[1]["closesNow"] as? Bool, false); XCTAssertTrue(all[1]["limit"] is NSNull); XCTAssertEqual(all[1]["weekdays"] as? [Int], [1, 2, 3])
+        XCTAssertEqual((all[1]["state"] as? [String: Any])?["code"] as? String, "next"); XCTAssertEqual(try things(all[1]), ["2 séances de concentration 1/2 times week open null"])
+        XCTAssertEqual(state(all[2]), #"{"code":"broken","why":"missing"}"#); XCTAssertEqual(all[2]["closesNow"] as? Bool, false)
+        XCTAssertEqual(try things(all[2]), [#"Introuvable null/1 times day unknown "missing""#])
+
+        // The habit says it beforehand; another one does not wait.
+        let other = Habit.simple("Lire", from: HabitDay(world.clock.now)); XCTAssertTrue(world.habits.save(other))
+        var habits = try rows(try await world.data("/v2/habits")["habits"])
+        XCTAssertEqual(habits.map { $0["macOnly"] as? Bool }, [true, false]); XCTAssertEqual(habits.map { $0["waitedBy"] as? [String] }, [["Jeux", "Vidéo"], []]); XCTAssertEqual(habits.map { $0["canTick"] as? Bool }, [true, true])
+        XCTAssertNil(world.blocking.deleteUntilRule(lost.id)); XCTAssertTrue(world.blocking.saveUntilRule(BlockUntilRule(listIDs: [video.id], things: [BlockUntilThing(kind: .habit, id: other.id.uuidString)])) == nil)
+        habits = try rows(try await world.data("/v2/habits")["habits"]); XCTAssertEqual(habits.map { $0["waitedBy"] as? [String] }, [["Jeux", "Vidéo"], ["Vidéo"]], "the page is computed again")
+
+        // What the Mac cannot read is not « not done ».
+        work.blind = .paused; row = try await read()[0]
+        XCTAssertEqual(try things(row).last, #"1 h de travail null/60 minutes day unknown "paused""#); XCTAssertEqual(row["closesNow"] as? Bool, true)
+
+        XCTAssertEqual(world.blocking.releaseWithPassword("code", listID: games.id, .minutes(5)), .ok); row = try await read()[0]
+        XCTAssertEqual(row["closesNow"] as? Bool, false); XCTAssertEqual((row["state"] as? [String: Any])?["code"] as? String, "paused")
+        XCTAssertEqual(world.blocking.releaseWithPassword("code", listID: games.id, .stop), .ok); row = try await read()[0]
+        XCTAssertEqual((row["state"] as? [String: Any])?["code"] as? String, "stopped"); XCTAssertEqual(row["closesNow"] as? Bool, false)
+        let ended = await world.act("pause.end", ["listId": games.id.uuidString]); XCTAssertEqual(ended.status, 200)
+        row = try await read()[0]; XCTAssertEqual(row["closesNow"] as? Bool, true)
+
+        // Done on the Mac: both.
+        work = BlockUntilProgress(title: "", source: .measured, measures: [today: .init(value: 75)])
+        XCTAssertTrue(world.habits.change { $0.set(habit, on: HabitDay(key: today)!, done: true) }); row = try await read()[0]
+        XCTAssertEqual(try things(row), ["Courir 1/1 times day done null", "1 h de travail 60/60 minutes day done null"])
+        XCTAssertEqual(state(row), #"{"code":"done"}"#); XCTAssertEqual(row["closesNow"] as? Bool, false)
+    }
+
+    /// `GET /v1/today` is what the phone's own guard reads: it closes with a rule « tant que », and opens when the thing is done.
+    func testTheGuardOfThePhoneFollowsARuleThatWaits() async throws {
+        for (lock, protection) in [(BlockLock.free, "none"), (.password, "password"), (.locked, "locked")] {
+            let list = BlockList(name: "Jeux", sites: [.init(pattern: "games.example")], quotaMinutesPerDay: 30, softLimit: BlockSoftLimit(graceMinutes: 10)), habit = UUID()
+            // « Verrouillé » always has a limit hour; the others last until 4 h.
+            let rule = BlockUntilRule(listIDs: [list.id], things: [BlockUntilThing(kind: .habit, id: habit.uuidString)], limitMinute: lock == .locked ? 18 * 60 : nil, lock: lock)
+            let world = try PhoneLinkV2World(lists: [list], waiting: [rule]); worlds.append(world)
+            try await world.pair(sharing: PhoneLinkSharing(allowedAt: world.clock.now))
+            var made = Habit.simple("Courir", from: HabitDay(world.clock.now)); made.id = habit; XCTAssertTrue(world.habits.save(made))
+            world.blocking.untilFacts = { [weak world] in world?.habits.untilFact($0.id) ?? .missing }
+            // A grace taken today: it opens nothing while the rule closes.
+            var usage = world.blocking.todayUsage(); usage.quotaSecondsUsed[list.id] = 1_800; usage.graceStarts = [list.id: world.clock.now]
+            XCTAssertTrue(world.blocking.writeDocument { $0.usage = usage })
+            func today() async throws -> [String: Any] {
+                let answer = try PhoneLinkV2World.object(await world.send("GET", "/v1/today"))
+                return try XCTUnwrap((answer["lists"] as? [[String: Any]])?.first)
+            }
+            func until(_ row: [String: Any]) -> Date? { (row["activeUntil"] as? String).flatMap(PhoneLinkJSON.date) }
+            let end = world.clock.now + (lock == .locked ? 8 : 18) * 3_600
+            var row = try await today()
+            XCTAssertEqual(row["activeNow"] as? Bool, true, protection); XCTAssertEqual(row["protection"] as? String, protection); XCTAssertEqual(row["lock"] as? String, lock.rawValue)
+            XCTAssertEqual(until(row), end, protection); XCTAssertNil(row["pausedUntil"]); XCTAssertNil((row["softLimit"] as? [String: Any])?["graceUntil"], "the grace opens nothing here")
+
+            XCTAssertTrue(world.habits.change { $0.set(habit, on: HabitDay(world.clock.now), done: true) }); row = try await today()
+            XCTAssertEqual(row["activeNow"] as? Bool, false, protection); XCTAssertNil(row["activeUntil"]); XCTAssertEqual(row["protection"] as? String, "none")
+            XCTAssertNotNil((row["softLimit"] as? [String: Any])?["graceUntil"])
+            // Unticked, it closes again.
+            XCTAssertTrue(world.habits.change { $0.set(habit, on: HabitDay(world.clock.now), done: false) }); row = try await today()
+            XCTAssertEqual(row["activeNow"] as? Bool, true, protection); XCTAssertEqual(until(row), end, protection)
+            // Its day is over without it: open, until the next one starts.
+            world.clock.now = end; row = try await today()
+            XCTAssertEqual(row["activeNow"] as? Bool, lock != .locked, protection)
+        }
+    }
+
     // MARK: Settings
 
     func testTheSettingsSayWhatThisPhoneMayRead() async throws {

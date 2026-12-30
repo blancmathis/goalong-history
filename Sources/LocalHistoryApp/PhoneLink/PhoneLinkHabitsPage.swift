@@ -21,6 +21,8 @@ import Foundation
         let rounds: RoundRules?
         /// The routines that hold lists until they are done.
         let holds: Set<UUID>
+        /// The habits a rule « tant que » waits for, with the names of its lists (D7).
+        let waits: [UUID: [String]]
         let state: PhoneLinkPhoto.State
         let day: String
     }
@@ -51,14 +53,15 @@ import Foundation
         return Input(habits: center.isReadOnly ? nil : center.book, measures: center.rules.measures, today: center.rules.today,
                      routines: routines.isReadOnly ? nil : environment.now.routineRules(at: now),
                      hasPrograms: hasPrograms, rounds: rounds.isReadOnly ? nil : PhoneLinkMeasures.rounds(rounds, HabitDay(now)),
-                     holds: environment.settings.newInterface() ? Set(routines.blockRules.map(\.id)) : [], state: state, day: environment.day)
+                     holds: environment.settings.newInterface() ? Set(routines.blockRules.map(\.id)) : [],
+                     waits: environment.blocking()?.phoneWaits ?? [:], state: state, day: environment.day)
     }
 
     nonisolated static func make(_ input: Input, asOf: Date) -> PhoneLinkPhoto {
         let rules = input.habits.map { HabitRules(book: $0, measures: input.measures, today: input.today) }
         let object: [String: Any] = [
             "needsDefinition": input.measures.needsDefinition,
-            "habits": PhoneLinkJSON.orNull(rules.map { rules in rules.book.habits.map { row($0, rules) } }),
+            "habits": PhoneLinkJSON.orNull(rules.map { rules in rules.book.habits.map { row($0, rules, waits: input.waits) } }),
             "programsReadable": input.hasPrograms,
             // One line at a time, as the Mac: the session missed yesterday, else the advice.
             "missedSession": PhoneLinkJSON.orNull(rules?.missedSession.map {
@@ -73,7 +76,7 @@ import Foundation
 
     // MARK: Habits
 
-    nonisolated static func row(_ habit: Habit, _ rules: HabitRules) -> [String: Any] {
+    nonisolated static func row(_ habit: Habit, _ rules: HabitRules, waits: [UUID: [String]]) -> [String: Any] {
         let session = rules.session(habit, rules.today), streak = rules.streak(habit), total = rules.week(habit, of: rules.today), amount = rules.measures.amount(habit.kind, rules.today)
         return [
             "id": habit.id.uuidString, "rev": rev(habit, rules.book), "name": habit.name, "kind": habit.kind.rawValue, "anchor": habit.anchor, "mini": habit.mini,
@@ -83,6 +86,8 @@ import Foundation
             "week": rules.today.week.map { PhoneLinkMeasures.mark(rules.mark(habit, $0)) }, "month": rules.month(habit).map(PhoneLinkMeasures.mark),
             "weekTotal": PhoneLinkJSON.orNull(total.map { pair($0.got, $0.aim, habit.kind) }),
             "streak": PhoneLinkJSON.orNull(streak?.days), "streakIsAtLeast": streak?.isAtLeast ?? false, "canTick": habit.kind.isTicked,
+            // A rule « tant que » waits for it: ticked on the Mac only, « Libre » included (contract §6.4).
+            "macOnly": waits[habit.id] != nil, "waitedBy": waits[habit.id] ?? [],
             // A programme: what today asks, and the days of this week whose session is done another day.
             "session": PhoneLinkJSON.orNull(session.isEmpty ? nil : session), "movedAway": rules.today.week.filter { rules.isMovedAway(habit, $0) }.map(\.key),
         ]

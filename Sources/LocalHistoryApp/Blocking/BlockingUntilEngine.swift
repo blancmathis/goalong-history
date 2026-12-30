@@ -632,6 +632,33 @@ extension BlockingController {
         }
     }
 
+    /// One thing of a rule for a phone (T-mobile D7): the words of the page, and what is known of it. Same day, same facts as
+    /// `untilStates`.
+    struct UntilThing: Equatable {
+        var thing: BlockUntilThing
+        var title: String
+        var state: BlockUntilState
+        /// Done in the period, `amount` at most. Nil: not known.
+        var got: Int?
+    }
+    func untilThings(_ rule: BlockUntilRule) -> [UntilThing] {
+        let day = untilDay(of: rule, at: now), civil = BlockUntilDay.civil(day, calendar: civilCalendar)
+        return rule.things.map { thing in
+            var state = state(thing, of: rule, on: day), got: Int?
+            // A measure not read yet closes like one at zero; it is not known for all that.
+            if state == .notYet, thing.kind.isMeasured, (untilFacts?(thing) ?? .pending) == .pending { state = .pending }
+            switch state {
+            case .done(let declared, _): got = thing.kind.isMeasured && declared ? nil : thing.amount
+            case .notYet:
+                guard let civil, case .known(let progress) = fact(thing, of: rule) else { break }
+                got = thing.kind.isMeasured ? Int(min(Double(thing.amount), thing.measured(progress, on: civil, calendar: civilCalendar).value))
+                    : min(thing.amount, thing.done(progress, on: civil, calendar: civilCalendar))
+            case .pending, .missing, .unreadable, .off, .notPlanned, .blind: break
+            }
+            return UntilThing(thing: thing, title: untilTitle(thing, of: rule), state: state, got: got)
+        }
+    }
+
     private func untilTitle(_ thing: BlockUntilThing, of rule: BlockUntilRule) -> String {
         if case .known(let progress) = fact(thing, of: rule) { return progress.title }
         return thing.measuredTitle ?? "Introuvable"

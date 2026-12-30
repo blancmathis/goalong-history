@@ -15,6 +15,8 @@ import Foundation
         blocking.refresh(enforceLast: false)
         let data: [String: Any] = [
             "rules": environment.rules(blocking, now).map { rule($0, blocking) },
+            // T-mobile D7: beside the rules with hours, those that wait for something done. Read only (contract §4.8).
+            "untilRules": blocking.untilStates.map { until($0, blocking) }, "untilUnreadable": blocking.unreadableUntilRules,
             "startable": blocking.lists.filter { !$0.isEmpty }.map { ["listId": $0.id.uuidString, "name": $0.name] },
         ]
         return PhoneLinkPhoto(.ready, day: environment.day, asOf: now, data: PhoneLinkPhoto.fit(data, list: "rules", maximum: PhoneLinkGoalsPage.maximumBytes))
@@ -40,8 +42,68 @@ import Foundation
         }
         return row
     }
+
+    // MARK: « Tant que je n’ai pas fait… »
+
+    private func until(_ value: BlockingController.UntilState, _ blocking: BlockingController) -> [String: Any] {
+        let rule = value.rule, lists = rule.listIDs.compactMap { blocking.list($0) }
+        // The minutes given by the password: the rule still runs, its lists are open.
+        let pause = blocking.activeBlocks.first { $0.origin == .until(rule.id) }.flatMap { $0.breakEnds.values.min() }.flatMap { $0 > blocking.now ? $0 : nil }
+        var state: [String: Any], closes = false
+        switch value.moment {
+        case .running(let end):
+            if let pause { state = ["code": "paused", "until": iso(blocking.wallFrame(pause))] } else { state = ["code": "running", "until": iso(end)]; closes = true }
+        case .done: state = ["code": "done"]
+        case .notPlanned: state = ["code": "notPlanned"]
+        case .skipped(let end): state = ["code": "stopped", "until": iso(end)]
+        case .waiting(let next): state = next.map { ["code": "next", "at": iso($0)] } ?? ["code": "idle"]
+        case .broken(let why): state = ["code": "broken", "why": Self.code(why)]
+        }
+        return [
+            "id": PhoneLinkJSON.print(rule.id.uuidString), "listIds": lists.map(\.id.uuidString), "names": lists.map(\.name),
+            "lock": blocking.effectiveLock(rule.lock, key: rule.passwordProfileID).rawValue, "weekdays": rule.weekdays.sorted(),
+            "start": rule.startMinute, "limit": PhoneLinkJSON.orNull(rule.limitMinute), "need": rule.need.rawValue,
+            "closesNow": closes, "state": state, "things": blocking.untilThings(rule).map(Self.thing),
+        ]
+    }
+    private static func thing(_ value: BlockingController.UntilThing) -> [String: Any] {
+        let thing = value.thing, (state, why) = code(value.state)
+        return ["kind": thing.kind.raw, "id": PhoneLinkJSON.orNull(thing.kind.isMeasured ? nil : UUID(uuidString: thing.id)?.uuidString), "title": value.title,
+                "amount": thing.amount, "unit": thing.countsMinutes ? "minutes" : "times", "per": thing.per.rawValue,
+                "got": PhoneLinkJSON.orNull(value.got), "state": state, "why": PhoneLinkJSON.orNull(why)]
+    }
+    /// « Done » only when the Mac says so; what it cannot read is « unknown », with why.
+    static func code(_ state: BlockUntilState) -> (state: String, why: String?) {
+        switch state {
+        case .done: return ("done", nil)
+        case .notYet: return ("open", nil)
+        case .notPlanned: return ("notPlanned", nil)
+        case .pending: return ("unknown", "reading")
+        case .missing: return ("unknown", "missing")
+        case .unreadable: return ("unknown", "unreadable")
+        case .off: return ("unknown", "off")
+        case .blind(let why):
+            switch why {
+            case .paused: return ("unknown", "paused")
+            case .recordingOff: return ("unknown", "recordingOff")
+            case .undefined: return ("unknown", "undefined")
+            case .unreadable: return ("unknown", "unreadable")
+            case .late: return ("unknown", "late")
+            case .unseen: return ("unknown", "unseen")
+            }
+        }
+    }
+    private static func code(_ why: BlockUntilReading.Broken) -> String {
+        switch why {
+        case .missing: return "missing"
+        case .unreadable: return "unreadable"
+        case .off: return "off"
+        case .late: return "late"
+        }
+    }
+
+    private func iso(_ date: Date) -> Any { BlockingFormat.isOpenEnded(date) ? NSNull() : PhoneLinkJSON.iso(date, environment.timeZone()) }
     private func state(_ state: BlockRule.State) -> [String: Any] {
-        func iso(_ date: Date) -> Any { BlockingFormat.isOpenEnded(date) ? NSNull() : PhoneLinkJSON.iso(date, environment.timeZone()) }
         switch state {
         case .running(let end): return ["code": "running", "until": iso(end)]
         case .stopped(let end): return ["code": "stopped", "until": iso(end)]

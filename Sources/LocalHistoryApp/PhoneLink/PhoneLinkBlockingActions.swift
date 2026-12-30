@@ -68,6 +68,16 @@ extension BlockingController {
         guard let thing = untilWants().things.first(where: { $0.kind == kind }) else { return nil }
         return PhoneLinkRefusal(.needsMac, "\(untilRules.first { $0.things.contains(thing) }.map(untilNames) ?? "Une liste") attend ce temps : faites-le sur le Mac.")
     }
+    /// The habits a rule waits for, each with the names of its lists: what `phoneRefusal(habit:)` refuses, said before the tap.
+    var phoneWaits: [UUID: [String]] {
+        untilRules.reduce(into: [:]) { waits, rule in
+            let names = rule.listIDs.compactMap { list($0)?.name }
+            for thing in rule.things where thing.kind == .habit {
+                guard let id = UUID(uuidString: thing.id) else { continue }
+                waits[id] = names.reduce(into: waits[id] ?? []) { if !$0.contains($1) { $0.append($1) } }
+            }
+        }
+    }
     private func untilNames(_ rule: BlockUntilRule) -> String {
         let names = rule.listIDs.compactMap { list($0)?.name }
         return names.isEmpty ? "Une liste" : "« \(names.joined(separator: ", ")) »"

@@ -31,7 +31,7 @@ extension PhoneLinkHabitsPage {
     }
     private func check(_ base: String, _ habit: Habit, _ center: HabitsCenter) throws {
         guard base == Self.rev(habit, center.book) else {
-            throw PhoneLinkRefusal(.conflict, "Cette habitude a changé sur le Mac.", extra: ["current": Self.row(habit, center.rules)])
+            throw PhoneLinkRefusal(.conflict, "Cette habitude a changé sur le Mac.", extra: ["current": Self.row(habit, center.rules, waits: environment.blocking()?.phoneWaits ?? [:])])
         }
     }
     private static let unsaved = PhoneLinkRefusal(.off, "Le Mac n’a pas pu enregistrer ce changement. Réessayez.")
