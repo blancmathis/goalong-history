@@ -202,7 +202,7 @@ def verify_manifest(value: dict, info: dict, edition: str) -> int:
             "actions": ["action.undo", "block.start", "checkin.save", "focus.extend", "focus.outcome", "focus.pause",
                         "focus.resume", "focus.start", "focus.stop", "goal.action", "goal.add", "goal.status",
                         "goal.update", "goal.value", "habit.delete", "habit.save", "habit.set", "note.add", "note.put",
-                        "otto.answer", "plan.add", "plan.finish", "plan.place", "plan.remove", "plan.update",
+                        "otto.answer", "pause.end", "plan.add", "plan.finish", "plan.place", "plan.remove", "plan.update",
                         "run.add", "run.remove", "work.correct"],
             "actionJournal": "local-0600-file-8-days-500-per-device-same-id-same-answer",
             "passwordFromPhone": "refused",

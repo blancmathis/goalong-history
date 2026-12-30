@@ -85,6 +85,13 @@ import XCTest
             Gesture("focus.stop", needsMac: true) { try await session($0) },
             Gesture("block.start") { _ in (["listIds": [locked.id.uuidString], "until": "2026-11-25T10:30:00Z", "lock": "free"], nil) },
             Gesture("block.start", needsMac: true) { _ in (["listIds": [free.id.uuidString], "until": "2026-11-25T10:30:00Z", "lock": "locked"], nil) },
+            // The minutes given by the password end now: it closes (§5 ter).
+            Gesture("pause.end") { world in
+                XCTAssertTrue(world.blocking.start(listIDs: [free.id], until: world.clock.now.addingTimeInterval(3_600), lock: .password))
+                XCTAssertEqual(world.blocking.releaseWithPassword("code", listID: free.id, .minutes(5)), .ok)
+                XCTAssertNotNil(world.blocking.pauseEnd(of: free.id, at: world.blocking.now))
+                return (["listId": free.id.uuidString], nil)
+            },
             // A run opens nothing, received or removed (§5 bis).
             Gesture("run.add") { _ in (["run": PhoneRunSample.run()], nil) },
             Gesture("run.remove") { _ in (["runId": PhoneRunSample.id], nil) },
@@ -473,6 +480,67 @@ import XCTest
 
     /// The rules « tant que je n’ai pas fait… »: the click that opens their lists is for the Mac, whatever the lock (contract
     /// §6.4). What closes, or changes nothing for them, stays allowed.
+    /// Everything that opens a list before its time ends, whatever opened it; it never opens, and gives nothing back.
+    func testAPauseEndsFromThePhone() async throws {
+        func range(_ lock: BlockLock, _ pause: PausePolicy? = nil) -> BlockProgramRange {
+            var range = BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: 1_440, lock: lock); range.pause = pause; return range
+        }
+        let pause = PausePolicy(budgetMinutes: 10, maxPauseMinutes: 5, maxPauses: 2)
+        let social = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")], program: BlockProgram(ranges: [range(.free, pause)]))
+        let code = BlockList(name: "Vidéos", sites: [.init(pattern: "video.example")], program: BlockProgram(ranges: [range(.password)]))
+        let games = BlockList(name: "Jeux", sites: [.init(pattern: "games.example")]), calm = BlockList(name: "Calme", sites: [.init(pattern: "calm.example")])
+        let rule = BlockUntilRule(listIDs: [games.id], things: [.sessions(1)]), routine = UUID()
+        let world = try PhoneLinkV2World(lists: [social, code, games, calm], waiting: [rule]); worlds.append(world)
+        try await world.pair(sharing: PhoneLinkSharing(allowedAt: world.clock.now))
+        let blocking = world.blocking
+        blocking.untilFacts = { _ in .known(BlockUntilProgress(title: "", source: .measured)) }
+        blocking.routineRules = { [BlockRoutineRule(id: routine, title: "Routine du matin", listIDs: [calm.id], weekdays: Set(1...7), startMinute: 9 * 60, minutes: 180)] }
+        blocking.refresh(enforceLast: false)
+        func closed(_ list: BlockList) -> Bool {
+            blocking.refresh(enforceLast: false)
+            return blocking.activeBlocks.contains { $0.listIDs.contains(list.id) } && blocking.pauseEnd(of: list.id, at: blocking.now) == nil
+        }
+        func end(_ list: BlockList) async throws -> String {
+            let answer = await world.act("pause.end", ["listId": list.id.uuidString]), object = try PhoneLinkV2World.object(answer)
+            XCTAssertTrue(object["undoUntil"] is NSNull); XCTAssertEqual((object["result"] as? [String: Any])?["activeNow"] as? Bool, closed(list), list.name)
+            return said(answer)
+        }
+        func block(_ list: BlockList) throws -> UUID { try XCTUnwrap(blocking.activeBlocks.first { $0.listIDs.contains(list.id) }).id }
+        for list in [social, code, games, calm] {
+            XCTAssertTrue(closed(list), list.name)
+            let answer = try await end(list); XCTAssertEqual(answer, "200 already", "nothing runs on \(list.name)")
+        }
+
+        // A pause of the rule: only the time used counts.
+        guard case .ok = blocking.takeBreak(listID: social.id) else { return XCTFail("the pause starts") }
+        world.clock.now += 60; XCTAssertFalse(closed(social))
+        var answer = try await end(social); XCTAssertEqual(answer, "200 applied"); XCTAssertTrue(closed(social))
+        XCTAssertEqual(blocking.snapshot.pauses?[pause.id]?.usedSeconds, 60)
+        answer = try await end(social); XCTAssertEqual(answer, "200 already")
+
+        // The minutes of the password, then « Arrêter cette fois », of a range, a rule « tant que » and a routine.
+        XCTAssertEqual(blocking.releaseWithPassword("code", listID: code.id, .minutes(15)), .ok); XCTAssertFalse(closed(code))
+        answer = try await end(code); XCTAssertEqual(answer, "200 applied"); XCTAssertTrue(closed(code)); XCTAssertNil(blocking.snapshot.passwordPasses?[try block(code)])
+        XCTAssertEqual(blocking.releaseWithPassword("code", listID: code.id, .stop), .ok)
+        for list in [social, games, calm] { blocking.stop(try block(list)) }
+        for list in [social, code, games, calm] {
+            XCTAssertFalse(closed(list), list.name)
+            answer = try await end(list); XCTAssertEqual(answer, "200 applied", list.name); XCTAssertTrue(closed(list), list.name)
+        }
+
+        // A block started by hand and stopped is no longer there.
+        let other = BlockList(name: "Seule", sites: [.init(pattern: "alone.example")]); blocking.save(other)
+        XCTAssertTrue(blocking.start(listIDs: [other.id], until: world.clock.now.addingTimeInterval(3_600), lock: .free))
+        blocking.stop(try block(other))
+        answer = try await end(other); XCTAssertEqual(answer, "200 already"); XCTAssertFalse(closed(other))
+
+        let before = blocking.snapshot
+        for (args, status) in [([:], 400), (["listId": "réseaux"], 400), (["listId": UUID().uuidString], 404), (["listId": social.id.uuidString, "password": "code"], 400)] as [([String: Any], Int)] {
+            let refused = await world.act("pause.end", args); XCTAssertEqual(refused.status, status, "\(args)")
+        }
+        XCTAssertEqual(blocking.snapshot.pauses, before.pauses); XCTAssertEqual(blocking.snapshot.programSkips, before.programSkips)
+    }
+
     func testNoGestureOpensARuleThatWaits() async throws {
         for lock in [BlockLock.free, .locked] {
             let lists = ["Jeux", "Vidéo", "Achats"].map { BlockList(name: $0, sites: [.init(pattern: "\($0.count).example")]) }, habit = UUID(), id = habit.uuidString

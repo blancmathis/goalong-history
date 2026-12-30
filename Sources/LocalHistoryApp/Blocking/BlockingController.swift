@@ -1965,6 +1965,34 @@ import LocalHistoryQueryCLI
         if givenBack { onFocusTimerPause?() }
     }
 
+    /// `pause.end` of the phone (T-mobile D7): « Reprendre », and also what has no such click on the Mac: the minutes given by
+    /// the password, « Arrêter cette fois » and a pass, of a range, a rule « tant que » or a routine. It only closes: no pass is
+    /// given back, and a session stopped by hand no longer exists. Nil: nothing opened this list. False: nothing was written.
+    func closeAgain(listID: UUID) -> Bool? {
+        guard admitEdit() else { return false }
+        guard let list = list(listID) else { return nil }
+        let now = clock()
+        func over() -> [BlockingActiveBlock] { activeBlocks.filter { $0.listIDs.contains(listID) } }
+        func runs(_ end: Date?) -> Bool { end.map { $0 > now } == true }
+        var stops = Set(list.program.ranges.map(\.id))
+        for held in document.heldPrograms ?? [] where held.listIDs.contains(listID) { stops.insert(held.id) }
+        for rule in untilRules where rule.listIDs.contains(listID) { stops.insert(rule.id) }
+        for rule in routineRules() where rule.listIDs.contains(listID) { stops.insert(rule.id) }
+        stops = stops.filter { runs(document.programSkips?[$0]) }
+        let passes = over().map(\.id).filter { runs(document.passwordPasses?[$0]) }
+        let opened = !stops.isEmpty || !passes.isEmpty
+        if opened {
+            guard writeDocument({ document in
+                for id in stops { document.programSkips?[id] = nil }
+                for id in passes { document.passwordPasses?[id] = nil }
+            }) else { return false }
+        }
+        // Read after that write: a block that just came back may carry a pause that still runs.
+        guard runs(todayUsage().breakEnds[listID]) || over().contains(where: { runs($0.breakEnds[listID]) }) else { return opened ? true : nil }
+        endBreak(listID: listID)
+        return !runs(todayUsage().breakEnds[listID]) && !over().contains { runs($0.breakEnds[listID]) }
+    }
+
     /// Point 10, once: a list's `BlockBreaks` become the pauses of each of its ranges, same limits, same counter.
     /// Returns whether the document changed.
     private func migratePauses() -> Bool {

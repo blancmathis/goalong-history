@@ -1,12 +1,31 @@
 #if os(macOS)
 import Foundation
 
-/// T-mobile D4: `block.start`. It only blocks more: nothing here stops, pauses or shortens (the v1 does, with its password).
+/// T-mobile D4: `block.start`, and D7: `pause.end`. They only block more: nothing here stops, pauses or shortens (the v1
+/// does, with its password).
 extension PhoneLinkBlockingPage {
     static let longest: TimeInterval = 12 * 3_600
 
     var actions: [PhoneLinkActionType] {
-        [PhoneLinkActionType(name: "block.start", right: .app, keeps: nil) { [unowned self] in try start($0) }]
+        [PhoneLinkActionType(name: "block.start", right: .app, keeps: nil) { [unowned self] in try start($0) },
+         PhoneLinkActionType(name: "pause.end", right: .app, keeps: nil) { [unowned self] in try endPause($0) }]
+    }
+
+    /// `{listId}`: ends now what opens this list before its time. No way back: it would open it again.
+    private func endPause(_ action: PhoneLinkAction) throws -> PhoneLinkActionResult {
+        guard let blocking = environment.blocking() else { throw PhoneLinkRefusal(.off, "Blocage est éteint sur ce Mac.") }
+        let id = try action.uuid("listId")
+        blocking.refresh(enforceLast: false)
+        guard blocking.list(id) != nil else { throw PhoneLinkRefusal(.notFound, "Cette liste n’existe plus sur le Mac.") }
+        // What the engine says when it refuses goes to the phone, not on the Mac's page.
+        let shown = blocking.error, ended = blocking.closeAgain(listID: id)
+        guard ended != false else {
+            let said = blocking.error
+            blocking.error = shown
+            throw PhoneLinkRefusal(.off, said ?? "Le Mac n’a pas pu finir cette pause. Réessayez.")
+        }
+        let isClosed = blocking.activeBlocks.contains { $0.listIDs.contains(id) } && blocking.pauseEnd(of: id, at: blocking.now) == nil
+        return PhoneLinkActionResult(applied: ended == true, result: ["listId": id.uuidString, "activeNow": isClosed], pages: [name, "home", "focus"])
     }
 
     /// `{listIds, until, lock}`: the block takes the gesture's id. No way back: taking it back would open its lists.

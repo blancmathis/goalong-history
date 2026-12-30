@@ -315,7 +315,7 @@ with an `ETag`; an unchanged page is a 304 without a body.
   `habit.save`, `habit.delete`), with the « answers and notes » switch the answers (`checkin.save`) and the notes
   (`note.add`, `note.put`), and `action.undo` (ten minutes, in memory). The plan of a day (`plan.add`, `plan.update`,
   `plan.remove`, `plan.place`, `plan.finish`), the session (`focus.start`, `focus.pause`, `focus.resume`,
-  `focus.extend`, `focus.stop`, `focus.outcome`), Otto's question (`otto.answer`), a new block (`block.start`) and,
+  `focus.extend`, `focus.stop`, `focus.outcome`), Otto's question (`otto.answer`), a new block (`block.start`), the end of a pause (`pause.end`: it only closes the list again) and,
   with the « journal » switch, what a row of the Journal counts for (`work.correct`: the window titles stay on the Mac).
   The runs of the phone (`run.add`, `run.remove`): hours, length, distance, climb and time of each kilometre, received
   and kept on this Mac only (`Runs/runs.json`, 0600). Never a position, a track or a place: an unknown field in a run is
