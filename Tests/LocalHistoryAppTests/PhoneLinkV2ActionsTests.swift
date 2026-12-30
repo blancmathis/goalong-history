@@ -604,7 +604,14 @@ import XCTest
         // A pause of the rule: only the time used counts.
         guard case .ok = blocking.takeBreak(listID: social.id) else { return XCTFail("the pause starts") }
         world.clock.now += 60; XCTAssertFalse(closed(social))
+        // Nothing goes back to the budget: what the Mac says is left is the same just before and just after.
+        func budget() throws -> [String] {
+            let used = try XCTUnwrap(blocking.snapshot.pauses?[pause.id])
+            return [blocking.pauseBudgetText(pause, listID: social.id), "\(PauseEngine.secondsLeft(pause, usage: used, now: blocking.now))", "\(used.count)"]
+        }
+        let left = try budget(); XCTAssertEqual(Array(left.dropFirst()), ["540.0", "1"])
         var answer = try await end(social); XCTAssertEqual(answer, "200 applied"); XCTAssertTrue(closed(social))
+        XCTAssertEqual(try budget(), left)
         XCTAssertEqual(blocking.snapshot.pauses?[pause.id]?.usedSeconds, 60)
         answer = try await end(social); XCTAssertEqual(answer, "200 already")
 
