@@ -228,6 +228,18 @@ import XCTest
 
     // MARK: Focus
 
+    /// Defect 101: « Fait » was said while stopping, and the phone asked « C’est fait ? » again.
+    func testASessionStoppedWithItsAnswerAsksNothing() async throws {
+        let world = try await world([])
+        let controller = try focus(world)
+        try controller.startSession(intent: "Finir la RFC", mode: FocusMode(minutes: 45), blockListIds: [])
+        try controller.stopSession(outcome: .partly)
+        let answered = try await world.data("/v2/focus"); XCTAssertTrue(answered["toReview"] is NSNull)
+        try controller.startSession(intent: "Écrire", mode: FocusMode(minutes: 45), blockListIds: [])
+        try controller.stopSession()
+        let asked = try await world.data("/v2/focus"); XCTAssertEqual((asked["toReview"] as? [String: Any])?["intent"] as? String, "Écrire")
+    }
+
     func testTheSessionSaysWhatItAllows() async throws {
         let list = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")])
         let world = try await world([list])

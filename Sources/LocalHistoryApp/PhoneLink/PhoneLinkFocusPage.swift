@@ -86,6 +86,8 @@ import Foundation
     }
     private static func review(_ controller: ConcentrationController) -> [String: Any]? {
         guard let panel = controller.panel, panel.kind == .sessionReview, let id = panel.sessionID else { return nil }
+        // Stopped with its answer: the window of the Mac may still be there, but nothing is left to ask.
+        if (try? controller.endedSession(id))?.outcome != nil { return nil }
         let session = controller.reviewedSession.flatMap { $0.id == id ? $0 : nil } ?? controller.sessions.first { $0.id == id }
         return ["sessionId": id.uuidString, "intent": session?.intent ?? ""]
     }
