@@ -113,6 +113,8 @@ struct RoundRow: View {
     let onSheet: (RoundSheet) -> Void
 
     private var isOpen: Bool { center.unfolded == round.id }
+    /// The line where the next step is written: the page scrolls to it.
+    static func writingID(_ round: UUID) -> String { "round-write-\(round.uuidString)" }
 
     var body: some View {
         let rules = center.rules, state = rules.look(round), tone = habits.tone(round)
@@ -230,7 +232,8 @@ private struct RoundBody: View {
 
     private func add(isFirst: Bool) -> some View {
         HStack(spacing: 8) {
-            PageLinesField(text: $step, label: "Nouvelle étape", id: "round-new-step", onSubmit: submit) { center.add($0, to: round.id) }
+            PageLinesField(text: $step, label: "Nouvelle étape", id: "round-new-step", onSubmit: submit,
+                           onKeyboard: center.writing == round.id ? { if center.writing == round.id { center.writing = nil } } : nil) { center.add($0, to: round.id) }
                 .overlay(alignment: .leading) {
                     if step.isEmpty {
                         Text(isFirst ? "Écris la première étape" : "Écris l’étape suivante").homeText(13, HomeTheme.faint).allowsHitTesting(false).accessibilityHidden(true)
@@ -243,6 +246,7 @@ private struct RoundBody: View {
             Button("Ajouter", action: submit).buttonStyle(HomeSecondaryButtonStyle(tall: true))
                 .disabled(Round.lines(step).isEmpty || round.steps.count >= Round.stepLimit).accessibilityIdentifier("round-add-step")
         }
+        .id(RoundRow.writingID(round.id))
     }
     private func submit() {
         if Round.lines(step).isEmpty { step = "" } else if center.add(step, to: round.id) { step = "" }

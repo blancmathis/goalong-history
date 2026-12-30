@@ -8,8 +8,11 @@ struct HomeGoalsCard: View {
     let period: HomePeriod
     let limits: [HomeLimit]
     let limitColumns: Int
+    /// The « Moins de » that only speak: shown with the lists of Blocage.
+    var less: [HomeLess] = []
     let onOpen: (UUID?) -> Void
     let onLimits: () -> Void
+    var onLess: () -> Void = {}
     @State private var showsAll = false
     @State private var adding = false
     @State private var opened: UUID?
@@ -40,15 +43,17 @@ struct HomeGoalsCard: View {
                 if center.asking == goal.id { GoalAsk(goal: goal, center: center) { center.asking = nil }.padding(.leading, 60).padding(.bottom, 14) }
                 if opened == goal.id { steps(goal, rules) }
             }
-            if !limits.isEmpty {
+            if hasLimits {
                 HomeLine().padding(.top, goals.isEmpty ? 8 : 0)
-                HomeLimitsCard(values: limits, columns: limitColumns, bare: true, onOpen: onLimits).padding(.top, 16)
+                HomeLimitsCard(values: limits, less: less, columns: limitColumns, bare: true, onOpen: onLimits, onLess: onLess).padding(.top, 16)
             }
         }
-        .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, limits.isEmpty ? 10 : 20)
+        .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, hasLimits ? 20 : 10)
         .frame(maxWidth: .infinity, alignment: .leading).homeCard()
         .accessibilityElement(children: .contain).accessibilityIdentifier("home-goals")
     }
+
+    private var hasLimits: Bool { !limits.isEmpty || !less.isEmpty }
 
     private func row(_ goal: Goal, _ rules: GoalRules) -> some View {
         let actions = rules.openActions(goal.id), isOpen = opened == goal.id
@@ -65,6 +70,7 @@ struct HomeGoalsCard: View {
             }.monospacedDigit().frame(height: 72)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .accessibilityAction { opened = isOpen ? nil : goal.id }
         .accessibilityLabel(goal.title).accessibilityValue(Self.spoken(goal, rules, period, actions))
         .accessibilityHint(isOpen ? "Ferme les actions" : "Ouvre les actions").accessibilityIdentifier("home-goal-\(goal.id.uuidString)")
     }
@@ -74,7 +80,7 @@ struct HomeGoalsCard: View {
             ForEach(rules.actions(goal.id).filter { $0.done == nil || $0.done == rules.today }) { action in
                 GoalActionRow(action: action, tone: rules.side(goal).tone, today: rules.today, onToggle: { center.toggleAction(action.id) }, onDelete: { center.deleteAction(action.id) })
             }
-            GoalInlineAdd(title: "Ajouter une action", placeholder: "La prochaine chose à faire", id: "home-goal-add-action") { center.addAction($0, to: goal.id) }
+            GoalInlineAdd(title: "Ajouter une action", placeholder: "La prochaine chose à faire", id: "home-goal-add-action", startsOpen: rules.openActions(goal.id) == 0) { center.addAction($0, to: goal.id) }
             Button { onOpen(goal.id) } label: { HStack(spacing: 5) { Text("Voir l’objectif"); HomeIcon(path: HomeIcons.arrow, size: 11, stroke: 2.2) } }
                 .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("home-goal-page")
         }

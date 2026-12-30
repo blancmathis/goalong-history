@@ -48,7 +48,7 @@ struct GoalRoundsCard: View {
                 HomeIcon(path: HomeIcons.chevron, size: 12, stroke: 2).foregroundStyle(HomeTheme.muted)
             }.frame(height: 56)
         }
-        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { onOpen(round.id) }
         .accessibilityLabel(round.name).accessibilityValue("\(line), \(figures.got) sur \(figures.of)").accessibilityHint("Ouvre le programme dans Habitudes")
         .accessibilityIdentifier("goal-round-\(round.name)")
     }

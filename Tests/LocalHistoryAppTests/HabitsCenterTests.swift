@@ -197,5 +197,11 @@ import XCTest
         XCTAssertFalse(DashboardSection.sidebarSections(modules: Set(GoalongModule.allCases)).contains(.habits))
         XCTAssertEqual(GoalongNewInterface.resumed(.habits, on: false), .overview); XCTAssertEqual(GoalongNewInterface.resumed(.habits, on: true), .habits)
     }
+
+    /// D24: the ideas leave as soon as the person writes their own words.
+    func testTheIdeasAreForAnEmptyName() {
+        XCTAssertTrue(HabitEditor.showsIdeas("")); XCTAssertTrue(HabitEditor.showsIdeas("  ")); XCTAssertTrue(HabitEditor.showsIdeas(HabitEditor.ideas[1]), "one idea can replace another")
+        XCTAssertFalse(HabitEditor.showsIdeas("Lire 20 pages"))
+    }
 }
 #endif

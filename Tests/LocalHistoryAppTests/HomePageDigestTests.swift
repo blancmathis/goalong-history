@@ -306,5 +306,12 @@ final class HomePageDigestTests: XCTestCase {
         XCTAssertFalse(HomeLayout(width: 1_239 - 240).isWide); XCTAssertTrue(HomeLayout(width: 1_240 - 240).isWide)
         XCTAssertEqual(HomeLayout(width: 901 - 240).limitColumns, 1); XCTAssertEqual(HomeLayout(width: 900 - 64).limitColumns, 1); XCTAssertEqual(HomeLayout(width: 1_100 - 240).limitColumns, 3)
     }
+
+    /// D20: « Maintenant » and « 09:00 » were written one over the other.
+    func testTheHourBesideNowSaysNothing() {
+        func label(_ hour: Int, now: Int) -> String? { summary([day(0, [(8, 60, .work)])], now: at(now, 30)).bars.first { $0.id == at(hour) }?.label }
+        XCTAssertEqual(label(10, now: 10), "Maintenant"); XCTAssertEqual(label(9, now: 10), "")
+        XCTAssertEqual(label(12, now: 10), GoalongUIFormat.time(minuteOfDay: 12 * 60)); XCTAssertEqual(label(12, now: 11), ""); XCTAssertEqual(label(12, now: 12), "Maintenant")
+    }
 }
 #endif

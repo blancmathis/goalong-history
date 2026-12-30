@@ -290,17 +290,25 @@ struct CalendarDayHead: View {
     @State private var hovered = false
     var body: some View {
         Button(action: onOpen) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(isToday ? "Aujourd’hui" : HomeDate.text(day.date, "EEE")).homeText(12, isToday ? .semibold : .regular, isToday ? HomeTheme.ink : HomeTheme.soft)
-                Text(HomeDate.text(day.date, "d")).homeText(17, isToday ? .semibold : .medium, HomeTheme.ink)
+            Group {
+                if isToday {
+                    // A narrow column says « Auj. »: the whole word ran under the next day.
+                    ViewThatFits(in: .horizontal) { name("Aujourd’hui"); name("Auj.") }
+                } else { name(HomeDate.text(day.date, "EEE")) }
             }
-            .fixedSize() // « Aujourd’hui 23 » runs over the margin of a narrow column, as in the mock-up
             .padding(.vertical, 6).padding(.horizontal, 7).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading) // 0: its column keeps its width
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovered ? HomeTheme.well : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hovered = $0 }.padding(.horizontal, 3).frame(minWidth: 0, maxWidth: .infinity)
         .help("Voir ce jour").accessibilityLabel("Voir \(HomeDate.text(day.date, "EEEE d MMMM"))")
+    }
+
+    private func name(_ word: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(word).homeText(12, isToday ? .semibold : .regular, isToday ? HomeTheme.ink : HomeTheme.soft)
+            Text(HomeDate.text(day.date, "d")).homeText(17, isToday ? .semibold : .medium, HomeTheme.ink)
+        }.fixedSize()
     }
 }
 
@@ -382,7 +390,6 @@ struct CalendarDayList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if day.blocks.isEmpty {
-                HomeLine()
                 HStack(spacing: 12) {
                     Text(day.hidden > 0 ? "Rien de prévu en plus de ta journée type." : "Rien à heure fixe.").homeText(13, HomeTheme.soft)
                     Spacer(minLength: 0)
@@ -395,7 +402,7 @@ struct CalendarDayList: View {
             }
             ForEach(Array(day.blocks.enumerated()), id: \.element.id) { index, block in
                 if index == nextIndex { nowRow }
-                HomeLine()
+                if index > 0 { HomeLine() } // nothing above the first one: a line there closes nothing
                 row(block)
             }
             if nextIndex == day.blocks.count, !day.blocks.isEmpty { nowRow }

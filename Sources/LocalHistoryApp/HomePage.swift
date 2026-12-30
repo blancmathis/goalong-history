@@ -19,8 +19,10 @@ struct HomePage: View {
     @ObservedObject private var rounds = RoundsCenter.current
     @ObservedObject private var checkin = CheckinCenter.current
     @ObservedObject private var questionSets = QuestionSetCenter.current
+    @ObservedObject private var less = LessCenter.current
     @State private var scoreIsOpen = false
     @State private var focusing: HomeFocusSheet.Reason?
+    @State private var session: HomeSessionSheet?
     @StateObject private var home: HomeModel
     @StateObject private var workStates = GoalongWorkStateModel()
     @State private var period: HomePeriod
@@ -63,14 +65,9 @@ struct HomePage: View {
         .sheet(isPresented: $classifying) { GoalongWorkClarifySheet(states: workStates).goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
         .sheet(isPresented: $notes.sheetIsOpen) { QuickNotesSheet(notes: notes, plan: home.plan) { notes.sheetIsOpen = false }.goalongControls() }
-        .sheet(item: $focusing) { reason in
-            HomeFocusSheet(reason: reason, slots: HomeFocusSheet.slots(home.today), ready: home.ready,
-                           onSlot: { focusing = nil; home.perform(.focus($0)) }, onReady: { focusing = nil; home.launch($0) },
-                           onNew: { focusing = nil; model.selectSection(.concentration) }, onClose: { focusing = nil })
-                .goalongControls().taskWhenShown { await home.readReady() }
-        }
+        .modifier(HomeSessionSheets(model: model, home: home, focusing: $focusing, session: $session))
         .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
-        .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh() }
+        .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh(); less.refresh() }
         .taskWhenShown(id: request) {
             let request = request
             guard request.permitsLoading else { return }
@@ -106,13 +103,14 @@ struct HomePage: View {
                   Date().throttleElapsed(since: lastAutomaticRefresh) >= max(30, lastReadSeconds * 10) else { return }
             lastAutomaticRefresh = Date()
             habits.refresh()
+            less.refresh()
             revision += 1
         }
         .onChange(of: notes.document) { _ in home.tick() }
-        .onDisappear { classifying = false; scoreIsOpen = false; focusing = nil; notes.sheetIsOpen = false }
+        .onDisappear { classifying = false; scoreIsOpen = false; focusing = nil; session = nil; notes.sheetIsOpen = false }
     }
 
-    private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh(); revision += 1 }
+    private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh(); less.refresh(); revision += 1 }
     /// The page is always about today.
     private func followDay() {
         let today = GoalongCalendarDay(GoalongToday.now)
@@ -141,18 +139,19 @@ struct HomePage: View {
                               onBlocks: { model.selectSection(.blocking) },
                               controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
                               onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
-                              onReturn: { model.selectSection(.concentration) }, onFocus: { focusing = $0 }, notes: notes,
-                              pills: habitPills(layout), moment: moment)
+                              onReturn: { session = .live }, onFocus: { focusing = $0 }, notes: notes,
+                              pills: habitPills(layout), moment: moment, only: only)
             } else {
+                if let only { HomeOnlyLine(text: only).padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 HomeNoteBar(notes: notes)
             }
             if !goals.rules.tops.isEmpty {
-                HomeGoalsCard(center: goals, period: period, limits: home.limits, limitColumns: layout.limitColumns,
-                              onOpen: { goals.open($0); model.selectSection(.goals) }, onLimits: { model.selectSection(.blocking) })
-            } else if !home.limits.isEmpty {
-                HomeLimitsCard(values: home.limits, columns: layout.limitColumns) { model.selectSection(.blocking) }
+                HomeGoalsCard(center: goals, period: period, limits: home.limits, limitColumns: layout.limitColumns, less: lessToday,
+                              onOpen: { goals.open($0); model.selectSection(.goals) }, onLimits: { model.selectSection(.blocking) }, onLess: openLess)
+            } else if !home.limits.isEmpty || !less.book.limits.isEmpty {
+                HomeLimitsCard(values: home.limits, less: lessToday, columns: layout.limitColumns, onOpen: { model.selectSection(.blocking) }, onLess: openLess)
             }
             HomeActivityCard(period: home.summary?.period ?? period, usage: home.paused ? [] : home.summary?.usage ?? [],
                              message: activityMessage, onOpen: openActivity)
@@ -215,6 +214,10 @@ struct HomePage: View {
         }
     }
 
+    private var lessToday: [HomeLess] { less.book.limits.map { HomeLess(limit: $0, day: less.day($0)) } }
+    /// The list of Objectifs, where each « Moins de » has its line and its sheet.
+    private func openLess() { goals.open(nil); model.selectSection(.goals) }
+    private var only: String? { HomeTodayCard.only(checkin.book, HabitDay(day.start())) }
     /// The questions, or the routine that asks them, when it is their time.
     private var moment: HomeMomentLine? {
         HomeMoment.now(checkin: checkin, routines: routines.rules, today: home.today, sets: questionSets).map { HomeMomentLine(moment: $0, onOpen: open) }

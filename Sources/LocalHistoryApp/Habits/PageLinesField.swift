@@ -12,6 +12,8 @@ struct PageLinesField: NSViewRepresentable {
     var onSubmit: (() -> Void)?
     /// Called when the person leaves the field; Return leaves it too.
     var onEnd: (() -> Void)?
+    /// Set: the field takes the keyboard as soon as it is in its window, then calls it once.
+    var onKeyboard: (() -> Void)?
     var font = NSFont.systemFont(ofSize: 13)
     let onLines: (String) -> Void
 
@@ -33,6 +35,7 @@ struct PageLinesField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
         if field.stringValue != text { field.stringValue = text }
+        (field as? Field)?.onKeyboard = onKeyboard
     }
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
@@ -57,6 +60,17 @@ struct PageLinesField: NSViewRepresentable {
     private final class Field: NSTextField {
         /// Its own editor, kept here: a cell is copied by AppKit and must hold nothing.
         let editor = Editor(frame: .zero)
+        var onKeyboard: (() -> Void)? { didSet { takeKeyboard() } }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); takeKeyboard() }
+        /// One turn later: during the update of the page, the field is not where it will be.
+        private func takeKeyboard() {
+            guard onKeyboard != nil, window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let done = self.onKeyboard, let window = self.window else { return }
+                self.onKeyboard = nil
+                if window.makeFirstResponder(self) { done() }
+            }
+        }
         override class var cellClass: AnyClass? { get { Cell.self } set {} }
         override init(frame: NSRect) {
             super.init(frame: frame)

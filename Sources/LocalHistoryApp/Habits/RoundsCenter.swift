@@ -21,6 +21,8 @@ import LocalHistoryCore
     @Published var undo: PageUndo?
     /// The one open in the page Habitudes.
     @Published var unfolded: UUID?
+    /// The one just made on the page: its first step is what comes next, so its field takes the keyboard once.
+    @Published var writing: UUID?
     private(set) var isReadOnly = false
 
     var rounds: [Round] { rules.book.rounds }
@@ -97,11 +99,19 @@ import LocalHistoryCore
         unfolded = round.id
         return true
     }
+    /// From the page: a new round opens on its steps, ready to be written.
+    @discardableResult func saveThenWrite(_ round: Round) -> Bool {
+        let isNew = rules.round(round.id) == nil
+        guard save(round) else { return false }
+        if isNew { writing = round.id }
+        return true
+    }
     func delete(_ id: UUID) {
         guard let index = rounds.firstIndex(where: { $0.id == id }) else { return }
         let round = rounds[index]
         guard change({ $0.rounds.remove(at: index) }) else { return }
         if unfolded == id { unfolded = nil }
+        if writing == id { writing = nil }
         undo = PageUndo(text: "« \(round.name) » : supprimé.") { [weak self] in
             self?.change { book in
                 guard !book.rounds.contains(where: { $0.id == id }) else { return }

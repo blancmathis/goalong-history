@@ -38,6 +38,7 @@ struct RoundEditor: View {
     @State private var refused = false
     /// The rhythm last read in the sentence: one typed by hand in its own field stays.
     @State private var understood: Int?
+    @FocusState private var nameFocused: Bool
     private let first: Round
 
     init(round: Round?, name: String, goalID: UUID?, center: RoundsCenter, habits: HabitsCenter, onClose: @escaping () -> Void) {
@@ -65,6 +66,7 @@ struct RoundEditor: View {
         RoutineSheetFrame(title: existing?.name ?? "Sur plusieurs jours", id: "round-editor", isDirty: isDirty, onClose: onClose) {
             RoutineLabelled(title: "Je veux") {
                 BlocageField(label: "Je veux", placeholder: "Sortir une app", text: $name).accessibilityIdentifier("round-name")
+                    .focused($nameFocused).takesKeyboardWhenShown($nameFocused, if: existing == nil && first.name.isEmpty)
                     .onChange(of: name) { text in
                         if text.count > Round.nameLimit { name = String(text.prefix(Round.nameLimit)) }
                         guard existing == nil, let found = RoundPhrase.read(text)?.every, found != understood else { return }
@@ -110,7 +112,7 @@ struct RoundEditor: View {
         // The round as it is now: a step can have been ticked under the sheet.
         var value = center.rules.round(first.id) ?? first
         value.name = clean; value.change(every: rhythm); value.start = start; value.goalID = goalID
-        refused = !center.save(value)
+        refused = !center.saveThenWrite(value)
         if !refused { onClose() }
     }
 }

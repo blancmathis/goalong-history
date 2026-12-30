@@ -125,7 +125,7 @@ struct GoalRow: View {
                 .monospacedDigit().padding(.trailing, 28).frame(height: narrow ? 50 : 44)
             }
             .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12))
-            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { onOpen() }
             .accessibilityLabel(goal.title).accessibilityValue(spoken(state, rest)).accessibilityHint("Ouvre l’objectif")
             .accessibilityIdentifier("goal-row-\(goal.id.uuidString)")
             GoalMenuButton(menu: menu).focused($menuFocused).opacity(hovered || menuFocused ? 1 : 0.001)
@@ -242,7 +242,11 @@ struct GoalAsk: View {
         GoalPhrase(target: goal.measure?.target, unit: goal.measure?.unit ?? "", lowerIsBetter: goal.measure?.lowerIsBetter == true, due: goal.due, kind: goal.kind)
             .summary(today: center.rules.today).map { needsDate ? $0 : $0.hasSuffix(".") ? $0 : $0 + "." }
     }
-    private var placeholder: String { goal.measure?.unit == "min" ? "0 h 30" : "0" }
+    private var placeholder: String { Self.placeholder(center.book.values(goal.id).last?.value, unit: goal.measure?.unit ?? "") }
+    /// The last value given, as one would type it; « 0 » only while there is none.
+    static func placeholder(_ last: Double?, unit: String) -> String {
+        last.map { GoalEditSheet.typed($0, unit) } ?? (unit == "min" ? "0 h 30" : "0")
+    }
     private var example: String { goal.measure?.unit == "min" ? "1 h 45" : goal.measure?.unit == "€" ? "412 k€" : "3" }
 
     private func save() {
@@ -362,10 +366,18 @@ struct GoalInlineAdd: View {
     let title: String
     let placeholder: String
     let id: String
+    /// Escape: the field is a link again. Whoever opened it from elsewhere takes note.
+    let onClose: () -> Void
     let onAdd: (String) -> Void
-    @State private var isOpen = false
+    @State private var isOpen: Bool
     @State private var text = ""
     @FocusState private var focused: Bool
+
+    /// `startsOpen`: the person already asked for it, or there is nothing else to do here. One click is enough.
+    init(title: String, placeholder: String, id: String, startsOpen: Bool = false, onClose: @escaping () -> Void = {}, onAdd: @escaping (String) -> Void) {
+        self.title = title; self.placeholder = placeholder; self.id = id; self.onClose = onClose; self.onAdd = onAdd
+        _isOpen = State(initialValue: startsOpen)
+    }
 
     var body: some View {
         if isOpen {
@@ -375,11 +387,11 @@ struct GoalInlineAdd: View {
                         if text.isEmpty { Text(placeholder).homeText(13, HomeTheme.faint).allowsHitTesting(false).accessibilityHidden(true) }
                     }
                     .onChange(of: text) { if $0.count > Goal.nameLimit { text = String($0.prefix(Goal.nameLimit)) } }
-                    .onSubmit(add).onExitCommand { isOpen = false; text = "" }
+                    .onSubmit(add).onExitCommand { isOpen = false; text = ""; onClose() }
                     .accessibilityLabel(title).accessibilityIdentifier("\(id)-field")
                 Button("Ajouter", action: add).buttonStyle(HomeSecondaryButtonStyle()).disabled(isEmpty)
             }
-            .frame(height: 40).onAppearWhenShown { focused = true }
+            .frame(height: 40).takesKeyboardWhenShown($focused)
         } else {
             Button { isOpen = true } label: {
                 Text("+ \(title)…").homeText(13, HomeTheme.faint).frame(maxWidth: .infinity, alignment: .leading).frame(height: 40)
@@ -415,7 +427,7 @@ struct GoalActionRow: View {
                 }.frame(height: 44)
             }
             .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 12))
-            .accessibilityElement(children: .ignore).accessibilityLabel(action.title).accessibilityAddTraits(.isButton)
+            .accessibilityElement(children: .ignore).accessibilityLabel(action.title).accessibilityAddTraits(.isButton).accessibilityAction { onToggle() }
             .accessibilityValue(action.done == nil ? "À faire" : "Fait").accessibilityIdentifier("goal-action-\(action.id.uuidString)")
             Button(action: onDelete) { HomeIcon(path: HomeIcons.close, size: 12, stroke: 2) }
                 .buttonStyle(HomeIconButtonStyle()).focused($deleteFocused).opacity(hovered || deleteFocused ? 1 : 0.001).help("Supprimer l’action").accessibilityLabel("Supprimer « \(action.title) »")

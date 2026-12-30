@@ -162,5 +162,30 @@ import XCTest
         step.help = String(repeating: "a", count: Routine.helpLimit + 1)
         XCTAssertFalse(step.isValid)
     }
+
+    // MARK: Nothing prepared yet, and the answer of the morning
+
+    /// D6: the sheet is never empty, and what it offers really starts in one click.
+    func testWithoutAnySessionTwoAreOffered() {
+        let values = HomeReadySession.offered([])
+        XCTAssertEqual(values.map { $0.session.minutes(now: at(5, 9)) }, [25, 50]); XCTAssertEqual(Set(values.map(\.id)).count, 2)
+        XCTAssertEqual(HomeReadySession.make(prepared: values.map(\.session), recent: [], lists: [:], now: at(5, 9)), values, "free, without a list, complete")
+        for value in values {
+            XCTAssertEqual(PreparedSessionLauncher.path(value.session, hasFocus: true, hasBlocking: false, hasBraise: false, lists: []), .focus)
+        }
+        let own = HomeReadySession.make(prepared: [PreparedSession(name: "Écriture")], recent: [], lists: [:], now: at(5, 9))
+        XCTAssertEqual(HomeReadySession.offered(own), own)
+    }
+
+    func testTheOnlyThingToFinishIsTheAnswerOfThisMorning() {
+        let day = HabitDay(at(5, 9)), book = CheckinBook(records: [
+            CheckinRecord(kind: .morning, day: day, minute: 500, answers: ["one": .text("Envoyer le devis"), "rest": .scale(3)]),
+            CheckinRecord(kind: .evening, day: day + 1, minute: 1_200, answers: ["one": .text("Le soir")]),
+            CheckinRecord(kind: .morning, day: day + 2, minute: 500, answers: ["rest": .scale(3)])
+        ])
+        XCTAssertEqual(HomeTodayCard.only(book, day), "Envoyer le devis")
+        XCTAssertNil(HomeTodayCard.only(book, day + 1)); XCTAssertNil(HomeTodayCard.only(book, day + 2), "skipped: nothing is shown")
+        XCTAssertTrue(CheckinKind.morning.questions.contains { $0.id == "one" }, "the answer is read by the id of its question")
+    }
 }
 #endif

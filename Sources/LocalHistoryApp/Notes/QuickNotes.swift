@@ -1,6 +1,7 @@
 #if os(macOS)
 import Combine
 import Foundation
+import LocalHistoryCore
 
 /// One line kept for tonight (T-portage D2). The person sorts it: tomorrow, later, or dropped.
 struct QuickNote: Codable, Equatable, Identifiable {
@@ -179,6 +180,6 @@ extension QuickNotes {
     static func hour(of note: QuickNote, now: Date) -> String {
         Calendar.current.isDate(note.at, inSameDayAs: now) ? GoalongUIFormat.time(note.at) : HomeDate.text(note.at, "EEE d MMM")
     }
-    static func count(_ count: Int) -> String { "\(GoalongUIFormat.number(count)) en attente" }
+    static func count(_ count: Int) -> String { "\(FrenchCount.count(count, "note", "notes")) pour ce soir" }
 }
 #endif

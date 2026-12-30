@@ -108,5 +108,9 @@ import XCTest
         model.openNotes()
         XCTAssertEqual(opened, [.home]); XCTAssertTrue(QuickNotes.current.sheetIsOpen)
     }
+
+    func testTheLineOfAccueilSaysWhatWaitsAndWhen() {
+        XCTAssertEqual(QuickNotes.count(1), "1 note pour ce soir"); XCTAssertEqual(QuickNotes.count(2), "2 notes pour ce soir")
+    }
 }
 #endif

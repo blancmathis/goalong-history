@@ -1,12 +1,15 @@
 #if os(macOS)
 import SwiftUI
 
+/// What the person clicked before « Modifier l’objectif »: its field takes the keyboard.
+enum GoalEditFocus { case nothing, measure, date }
+
 enum GoalSheet: Identifiable {
-    case move(UUID), edit(UUID), habit(HabitDraft), less(LessDraft)
+    case move(UUID), edit(UUID, GoalEditFocus = .nothing), habit(HabitDraft), less(LessDraft)
     var id: String {
         switch self {
         case .move(let id): return "move-\(id)"
-        case .edit(let id): return "edit-\(id)"
+        case .edit(let id, _): return "edit-\(id)"
         case .habit(let draft): return "habit-\(draft.id)"
         case .less(let draft): return "less-\(draft.id)"
         }
@@ -21,7 +24,7 @@ struct GoalSheetView: View {
     var body: some View {
         switch sheet {
         case .move(let id): if let goal = center.book.goal(id) { GoalMoveSheet(goal: goal, center: center, onClose: onClose) }
-        case .edit(let id): if let goal = center.book.goal(id) { GoalEditSheet(goal: goal, center: center, onClose: onClose) }
+        case .edit(let id, let focus): if let goal = center.book.goal(id) { GoalEditSheet(goal: goal, center: center, focus: focus, onClose: onClose) }
         case .habit(let draft): HabitEditor(draft: draft, center: .current, onClose: onClose)
         case .less(let draft):
             LessSheet(draft: draft, less: .current, blocking: GoalsLimits.live, onUndo: { center.undo = $0 }, onBlocage: onBlocage, onClose: onClose)
@@ -72,6 +75,7 @@ struct GoalMoveSheet: View {
 struct GoalEditSheet: View {
     let goal: Goal
     let center: GoalsCenter
+    let focus: GoalEditFocus
     let onClose: () -> Void
     @State private var title: String
     @State private var kind: Goal.Kind
@@ -81,15 +85,23 @@ struct GoalEditSheet: View {
     @State private var unit: String
     @State private var target: String
     @State private var problem: String?
+    @FocusState private var measureFocused: Bool
+    @FocusState private var dateFocused: Bool
+    /// As the sheet opened.
+    private let hadDate: Bool, firstDate: HabitDay
     static let units = ["€", "%", "min"]
 
-    init(goal: Goal, center: GoalsCenter, onClose: @escaping () -> Void) {
-        self.goal = goal; self.center = center; self.onClose = onClose
-        _title = State(initialValue: goal.title); _kind = State(initialValue: goal.kind); _hasDate = State(initialValue: goal.due != nil)
-        _date = State(initialValue: (goal.due ?? GoalPhrase.after(center.today, months: 6)).start())
+    init(goal: Goal, center: GoalsCenter, focus: GoalEditFocus = .nothing, onClose: @escaping () -> Void) {
+        self.goal = goal; self.center = center; self.focus = focus; self.onClose = onClose
+        let hadDate = Self.startsWithDate(goal, focus), firstDate = goal.due ?? GoalPhrase.after(center.today, months: 6)
+        self.hadDate = hadDate; self.firstDate = firstDate
+        _title = State(initialValue: goal.title); _kind = State(initialValue: goal.kind); _hasDate = State(initialValue: hadDate)
+        _date = State(initialValue: firstDate.start())
         _name = State(initialValue: goal.measure?.name ?? ""); _unit = State(initialValue: goal.measure?.unit ?? "")
         _target = State(initialValue: goal.measure?.target.map { GoalEditSheet.typed($0, goal.measure?.unit ?? "") } ?? "")
     }
+    /// A click on « Pas encore de date » is about the date: its field is already there.
+    static func startsWithDate(_ goal: Goal, _ focus: GoalEditFocus) -> Bool { goal.due != nil || focus == .date }
     /// A target as one would type it: every figure of it, never rounded for the eye.
     static func typed(_ value: Double, _ unit: String) -> String {
         if unit == "min" { return HabitText.minutes(value) }
@@ -97,7 +109,7 @@ struct GoalEditSheet: View {
     }
 
     private var isDirty: Bool {
-        title != goal.title || kind != goal.kind || hasDate != (goal.due != nil) || (hasDate && goal.due.map { HabitDay(date) != $0 } == true)
+        title != goal.title || kind != goal.kind || hasDate != hadDate || (hasDate && HabitDay(date) != firstDate)
             || name != (goal.measure?.name ?? "") || unit != (goal.measure?.unit ?? "") || target != (goal.measure?.target.map { Self.typed($0, goal.measure?.unit ?? "") } ?? "")
     }
 
@@ -115,12 +127,14 @@ struct GoalEditSheet: View {
                             if hasDate {
                                 DatePicker("Échéance", selection: $date, displayedComponents: .date).labelsHidden().goalongDateField().accessibilityLabel("Échéance")
                                     .accessibilityIdentifier("goal-edit-date")
+                                    .focused($dateFocused).takesKeyboardWhenShown($dateFocused, if: focus == .date)
                             }
                         }
                     }
                 }
                 labelled("Ce que tu comptes") {
                     BlocageField(label: "Ce que tu comptes", placeholder: "Livres lus cette année", text: $name).accessibilityIdentifier("goal-edit-name")
+                        .focused($measureFocused).takesKeyboardWhenShown($measureFocused, if: focus == .measure)
                 }
                 HStack(alignment: .top, spacing: 12) {
                     labelled(kind == .finish ? "But" : "But (si tu en as un)") { BlocageField(label: "But", placeholder: "12", text: $target).accessibilityIdentifier("goal-edit-target") }

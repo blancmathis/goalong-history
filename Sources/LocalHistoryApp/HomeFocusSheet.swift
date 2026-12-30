@@ -15,6 +15,16 @@ struct HomeReadySession: Identifiable, Equatable {
     /// How far back the last ones are looked for.
     static let days = 14
 
+    /// Nothing prepared and nothing done yet: two free sessions, so that the first click already starts one.
+    static let starters: [HomeReadySession] = [("5E55104E-0000-4000-8000-000000000025", 25), ("5E55104E-0000-4000-8000-000000000050", 50)].compactMap { id, minutes -> HomeReadySession? in
+        guard let id = UUID(uuidString: id) else { return nil }
+        var session = PreparedSession(id: id)
+        session.intent = "Concentration"; session.span = .minutes(minutes)
+        return HomeReadySession(session: session, title: "Concentration", detail: session.summary(listNames: [:]))
+    }
+    /// What the sheet shows: never an empty list.
+    static func offered(_ ready: [HomeReadySession]) -> [HomeReadySession] { ready.isEmpty ? starters : ready }
+
     /// The sessions the person prepared first, then the last ones used. One that needs its window (a stop that is not free, the whole
     /// Mac, the screen) or a list that is gone is left out: nothing is promised here that one click cannot keep.
     static func make(prepared: [PreparedSession], recent: [FocusSession], lists: [UUID: String], now: Date) -> [HomeReadySession] {
@@ -102,11 +112,7 @@ struct HomeFocusSheet: View {
             }
             .padding(.top, slots.isEmpty ? 18 : 22)
             if let ready {
-                if ready.isEmpty {
-                    Text("Prépare une séance, et elle se lance d’ici en un clic.").homeText(13, HomeTheme.soft)
-                        .fixedSize(horizontal: false, vertical: true).padding(.vertical, 12)
-                }
-                ForEach(Array(ready.enumerated()), id: \.element.id) { index, value in
+                ForEach(Array(HomeReadySession.offered(ready).enumerated()), id: \.element.id) { index, value in
                     if index > 0 { HomeLine() }
                     row(value.title, value.detail, id: "home-focus-ready", hint: "Lance la séance") { onReady(value) }
                 }
@@ -136,7 +142,45 @@ struct HomeFocusSheet: View {
         }
         .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8))
         .accessibilityElement(children: .ignore).accessibilityLabel("\(title), \(detail)").accessibilityHint(hint)
-        .accessibilityAddTraits(.isButton).accessibilityIdentifier(id)
+        .accessibilityAddTraits(.isButton).accessibilityAction { action() }.accessibilityIdentifier(id)
+    }
+}
+
+/// The two other sheets of a session: a new one to prepare, and the one that runs.
+enum HomeSessionSheet: String, Identifiable {
+    case new, live
+    var id: String { rawValue }
+}
+
+/// Everything about a session opens on Accueil: no page changes under the person.
+@MainActor struct HomeSessionSheets: ViewModifier {
+    let model: DashboardViewModel
+    @ObservedObject var home: HomeModel
+    @Binding var focusing: HomeFocusSheet.Reason?
+    @Binding var session: HomeSessionSheet?
+    /// « + Nouvelle séance »: its sheet opens once the first one is gone, macOS shows one at a time.
+    @State private var opensNew = false
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $focusing, onDismiss: { if opensNew { opensNew = false; session = .new } }) { reason in
+                HomeFocusSheet(reason: reason, slots: HomeFocusSheet.slots(home.today), ready: home.ready,
+                               onSlot: { focusing = nil; home.perform(.focus($0)) }, onReady: { focusing = nil; home.launch($0) },
+                               onNew: { opensNew = true; focusing = nil }, onClose: { focusing = nil })
+                    .goalongControls().taskWhenShown { await home.readReady() }
+            }
+            .sheet(item: $session, onDismiss: { home.tick() }) { sheet($0) }
+    }
+
+    @ViewBuilder private func sheet(_ value: HomeSessionSheet) -> some View {
+        switch value {
+        case .new:
+            SettingsWorkSheet(part: .start, maxHeight: 640, onRecording: { session = nil; model.openRecordingSettings() },
+                              onWork: { session = nil; model.openSettingsPane(.work) }, onClose: { session = nil }).goalongControls()
+        case .live:
+            BlocageLiveSheet(blocking: home.blocking, braise: BraiseRuntime.shared.controller, focus: home.plan, onClose: { session = nil })
+                .environment(\.openJevSettings) { session = nil; model.openWorkFold(.jev) }.goalongControls()
+        }
     }
 }
 #endif

@@ -88,7 +88,7 @@ extension RoundsCenter {
     func make(_ found: RoundPhrase.Found) -> Bool {
         guard !isReadOnly, !found.name.isEmpty, Round.rhythms.contains(found.every) else { return false }
         refresh()
-        return save(Round(name: String(found.name.prefix(Round.nameLimit)), every: found.every, start: rules.today))
+        return saveThenWrite(Round(name: String(found.name.prefix(Round.nameLimit)), every: found.every, start: rules.today))
     }
 }
 #endif

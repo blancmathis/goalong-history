@@ -24,7 +24,7 @@ struct LessRow: View {
             }
             .monospacedDigit().padding(.trailing, narrow ? 0 : 28).frame(height: 44)
         }
-        .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { onOpen() }
         .accessibilityLabel(limit.thing.name).accessibilityValue(LessText.today(day) + ", message seulement").accessibilityHint("Ouvre ce maximum")
         .accessibilityIdentifier("less-row-\(limit.thing.key)")
     }

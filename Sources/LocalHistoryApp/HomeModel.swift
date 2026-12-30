@@ -42,7 +42,7 @@ import SwiftUI
     #endif
 
     private var concentration: ConcentrationController?
-    private var blocking: BlockingController?
+    private(set) var blocking: BlockingController?
     private var subscriptions = Set<AnyCancellable>()
     private var concentrationChange: AnyCancellable?
     private var blockingChange: AnyCancellable?

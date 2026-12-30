@@ -151,5 +151,22 @@ import XCTest
         XCTAssertEqual(HomeGoalsCard.parts(goal, center.rules, .week).gain, "+6 pts en 7 jours")
         XCTAssertEqual(HomeGoalsCard.parts(goal, center.rules, .week).parent, "Pour « Atteindre 1 M€ »")
     }
+
+    /// D45: the field of « Où en es-tu ? » recalls the last value instead of « 0 ».
+    func testTheFieldRecallsTheLastValue() {
+        XCTAssertEqual(GoalAsk.placeholder(nil, unit: "livres"), "0"); XCTAssertEqual(GoalAsk.placeholder(nil, unit: "min"), "0 h 30")
+        XCTAssertEqual(GoalAsk.placeholder(4, unit: "livres"), "4"); XCTAssertEqual(GoalAsk.placeholder(2.5, unit: ""), "2,5")
+        XCTAssertEqual(GoalAsk.placeholder(90, unit: "min"), GoalEditSheet.typed(90, "min"))
+    }
+
+    /// D44: « Pas encore de date » opens the sheet on a date; the other ways leave it as it is.
+    func testTheSheetOpensOnWhatWasClicked() throws {
+        let center = center()
+        let plain = try XCTUnwrap(center.book.goal(try add(center, "Garder la santé"))), dated = try XCTUnwrap(center.book.goal(try add(center, "lire 12 livres d’ici décembre")))
+        XCTAssertNil(plain.due); XCTAssertNotNil(dated.due)
+        XCTAssertTrue(GoalEditSheet.startsWithDate(plain, .date)); XCTAssertFalse(GoalEditSheet.startsWithDate(plain, .measure)); XCTAssertFalse(GoalEditSheet.startsWithDate(plain, .nothing))
+        XCTAssertTrue(GoalEditSheet.startsWithDate(dated, .nothing))
+        XCTAssertEqual(GoalSheet.edit(plain.id, .measure).id, GoalSheet.edit(plain.id).id, "one sheet, whatever takes the keyboard")
+    }
 }
 #endif

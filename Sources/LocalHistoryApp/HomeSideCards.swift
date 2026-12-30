@@ -48,13 +48,27 @@ struct HomeCommitmentsCard: View {
     }
 }
 
-/// « Réduire »: used / allowed today, for the lists that have a daily time.
+/// One « Moins de » of Objectifs, with its day.
+struct HomeLess: Identifiable, Equatable {
+    let limit: LessLimit
+    let day: LessRules.Day
+    var id: UUID { limit.id }
+    /// « – »: a day Goalong did not see is not a zero.
+    var usedText: String { day.isKnown ? LessText.minutes(day.minutes) : "–" }
+    var limitText: String { LessText.minutes(day.maximum) }
+    var fraction: Double { day.isKnown ? day.fraction : 0 }
+    var spoken: String { "\(limit.thing.name) : \(day.isKnown ? "\(usedText) sur \(limitText)" : "pas de mesure, \(limitText) au plus") aujourd’hui" }
+}
+
+/// « Réduire »: used / allowed today, for the lists that have a daily time, then for each « Moins de ».
 struct HomeLimitsCard: View {
     let values: [HomeLimit]
+    var less: [HomeLess] = []
     let columns: Int
     /// Inside the card « Objectifs »: no ground of its own.
     var bare = false
     let onOpen: () -> Void
+    var onLess: () -> Void = {}
 
     var body: some View {
         if bare { content } else { content.padding(.horizontal, 24).padding(.vertical, 20).homeCard() }
@@ -66,33 +80,42 @@ struct HomeLimitsCard: View {
                 Text("Réduire").homeText(14, .semibold, tracking: -0.1, HomeTheme.ink)
                 Text("Aujourd’hui").homeText(14, HomeTheme.muted)
             }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: min(columns, max(1, values.count))), spacing: 10) {
-                ForEach(values) { tile($0) }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: min(columns, max(1, values.count + less.count))), spacing: 10) {
+                ForEach(values) { value in
+                    tile(value.list.name, value.usedText, value.limitText, value.fraction, isOver: value.isOver,
+                         spoken: "\(value.list.name) : \(value.usedText) sur \(value.limitText) aujourd’hui", onOpen) { HomeListIcon(list: value.list) }
+                }
+                ForEach(less) { value in
+                    tile(value.limit.thing.name, value.usedText, value.limitText, value.fraction, isOver: value.day.mark == .over, spoken: value.spoken, onLess) {
+                        BlockingIconStack(items: [value.limit.thing.item], size: 20)
+                    }.accessibilityIdentifier("home-less-\(value.limit.thing.key)")
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain).accessibilityIdentifier("home-limits")
     }
 
-    private func tile(_ value: HomeLimit) -> some View {
-        Button(action: onOpen) {
+    private func tile(_ name: String, _ used: String, _ limit: String, _ fraction: Double, isOver: Bool, spoken: String, _ action: @escaping () -> Void,
+                      @ViewBuilder icon: () -> some View) -> some View {
+        Button(action: action) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {
-                    HomeListIcon(list: value.list)
-                    Text(value.list.name).homeText(13, HomeTheme.active).lineLimit(1).truncationMode(.tail)
+                    icon()
+                    Text(name).homeText(13, HomeTheme.active).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 8)
                     HStack(spacing: 0) {
-                        Text(value.usedText).homeText(13, .medium, HomeTheme.ink)
-                        Text(" / " + value.limitText).homeText(12, HomeTheme.muted)
+                        Text(used).homeText(13, .medium, HomeTheme.ink)
+                        Text(" / " + limit).homeText(12, HomeTheme.muted)
                     }.monospacedDigit().fixedSize()
                 }.frame(height: 20)
-                HomeBar(fraction: value.fraction, color: value.isOver ? HomeTheme.muted : HomeTheme.rest, height: 4)
+                HomeBar(fraction: fraction, color: isOver ? HomeTheme.muted : HomeTheme.rest, height: 4)
             }
             .padding(.horizontal, 13).padding(.vertical, 11)
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(HomeTheme.border, lineWidth: 1))
         }
         .buttonStyle(HomeRowButtonStyle()).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
-        .accessibilityLabel("\(value.list.name) : \(value.usedText) sur \(value.limitText) aujourd’hui")
+        .accessibilityAction { action() }.accessibilityLabel(spoken)
     }
 }
 

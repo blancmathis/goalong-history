@@ -47,7 +47,7 @@ struct HabitsPage: View {
     var body: some View {
         GeometryReader { area in
             let narrow = area.size.width <= 840, margin: CGFloat = narrow ? 24 : 48
-            ScrollView {
+            ScrollViewReader { place in ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                     if let notice = center.notice { PageNotice(text: notice) }
@@ -79,6 +79,11 @@ struct HabitsPage: View {
                 .padding(.horizontal, margin).padding(.top, narrow ? 24 : 32).padding(.bottom, narrow ? 36 : 48)
                 .frame(maxWidth: .infinity)
             }
+            // The one just made is at the bottom of the list: its first step comes into view, one turn later (its line is not laid out yet).
+            .onChange(of: rounds.writing) { id in
+                guard let id else { return }
+                DispatchQueue.main.async { place.scrollTo(RoundRow.writingID(id), anchor: .center) }
+            } }
         }
         .background(HomeTheme.canvas)
         .overlay(alignment: .bottom) { if questionSets.undo != nil { PageUndoBar(undo: $questionSets.undo) } else if rounds.undo != nil { PageUndoBar(undo: $rounds.undo) } else if routines.undo != nil { PageUndoBar(undo: $routines.undo) } else { PageUndoBar(undo: $center.undo) } }
