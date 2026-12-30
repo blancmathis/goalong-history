@@ -176,7 +176,9 @@ final class GoalongDeveloperModelTests: XCTestCase {
         }
         for _ in 0..<5 { monitor.synchronizeForTesting(); Thread.sleep(forTimeInterval: 0.2) }
         let recorded = store.read(day: Date())
-        XCTAssertEqual(recorded.fileChanges, 1, "Watcher status: \(monitor.snapshotStatus())")
+        // One file in each bucket written: a run that crosses a five-minute mark writes one on each side.
+        XCTAssertFalse(recorded.buckets.isEmpty, "Watcher status: \(monitor.snapshotStatus())")
+        XCTAssertTrue(recorded.buckets.allSatisfy { $0.modifiedFiles == 1 }, "\(recorded.buckets.map(\.modifiedFiles))")
         let journal = try FileManager.default.contentsOfDirectory(at: store.root.appendingPathComponent("developer"), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "jsonl" }.map { try String(contentsOf: $0) }.joined()
         XCTAssertEqual(journal.split(separator: "\n").count, recorded.buckets.count)
