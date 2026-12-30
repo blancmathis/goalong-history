@@ -23,6 +23,8 @@ import SwiftUI
         let run: RoutineRun
         /// The first thing of tomorrow is chosen.
         var isTomorrowReady = false
+        /// Under the title. With every step passed, nothing was made ready: nothing is said.
+        var words: String? { isTomorrowReady && run.done > 0 && routine.order >= RoutineRules.evening ? "Demain est prêt. Bonne nuit." : nil }
     }
 
     @Published private(set) var routine: Routine?
@@ -37,6 +39,11 @@ import SwiftUI
     @Published private(set) var lines: [String] = []
     /// The questions of this step.
     @Published var questions: CheckinRun?
+    /// What is typed and not kept yet: a line of « Se vider la tête », or the first thing of tomorrow.
+    @Published var draft = ""
+    /// What a step left by « Fermer » had begun, until it is opened again that day.
+    private struct Unfinished { let day: HabitDay, draft: String, questions: CheckinRun? }
+    private var unfinished: [UUID: Unfinished] = [:]
 
     private let centers: @MainActor () -> (routines: RoutinesCenter, checkin: CheckinCenter)
     private let uptime: () -> Double
@@ -78,7 +85,9 @@ import SwiftUI
         spent = Double(place?.spent ?? 0)
         results = Array((place?.results ?? []).prefix(routine.steps.count - 1))
         (ending, flash, isPaused, self.routine) = (nil, nil, false, routine)
-        watch(); enter(); follow()
+        watch(); enter()
+        guard step != nil else { finish(routine); return }
+        follow()
     }
 
     func done(_ by: RoutineRun.By = .you) { pass(by) }
@@ -106,11 +115,11 @@ import SwiftUI
     /// Closes; the place is kept until the end of the day.
     func close() {
         guard routine != nil else { return }
-        if ending == nil { settle(); pause() }
+        if ending == nil { settle(); hold(); pause() }
         shut()
     }
     private func shut() {
-        (routine, results, ending, flash, questions, lines, isPaused, left) = (nil, [], nil, nil, nil, [], false, 0)
+        (routine, results, ending, flash, questions, lines, draft, isPaused, left) = (nil, [], nil, nil, nil, [], "", false, 0)
         (since, end, rest) = (nil, nil, nil)
         follow()
         for (center, token) in watched { center.removeObserver(token) }
@@ -125,6 +134,15 @@ import SwiftUI
         saveLines()
     }
     func removeLine(at index: Int) { if lines.indices.contains(index) { lines.remove(at: index); saveLines() } }
+    /// The line being typed is kept with the others.
+    func keepDraft() { keep(line: draft); draft = "" }
+    /// Closed in the middle of a step: what was typed in it is not lost.
+    private func hold() {
+        guard let step, ending == nil else { return }
+        if step.kind == .notes { keepDraft() }
+        let begun = questions.flatMap { $0.index > 0 || !$0.answers.isEmpty ? $0 : nil }
+        unfinished[step.id] = draft.isEmpty && begun == nil ? nil : Unfinished(day: day, draft: draft, questions: begun)
+    }
     private func saveLines() { centers().checkin.keep(lines, on: day) }
 
     func setFirst(_ text: String) { if centers().checkin.setFirst(text, evening: day) { done(.goalong) } }
@@ -166,12 +184,26 @@ import SwiftUI
         if step.check == .timer { done(.timer) }
     }
 
+    /// These questions are already answered for this day, here or elsewhere, and so is the first thing of tomorrow: nothing is asked twice.
+    private func isAnswered(_ step: Routine.Step) -> Bool {
+        let checkin = centers().checkin
+        if step.kind == .tomorrow { return checkin.book.first(for: day + 1) != nil }
+        guard let kind = step.questions, let record = checkin.book.record(kind, kind == .evening ? day : checkin.day(kind)) else { return false }
+        // « Préparer demain » alone is not an answer to the questions of the evening.
+        return record.answers.keys.contains { $0 != CheckinQuestion.first }
+    }
     private func enter() {
+        while let step, isAnswered(step) { results.append(.init(id: step.id, name: step.name, by: .goalong)) }
+        draft = ""; questions = nil
         guard let step else { return }
+        let kept = unfinished.removeValue(forKey: step.id).flatMap { $0.day == day ? $0 : nil }
+        draft = kept?.draft ?? ""
         if step.kind == .training { TrainingStore.shared.reload() }
         lines = step.kind == .notes ? centers().checkin.lines(on: day) : []
         questions = step.questions.map { kind in
-            CheckinRun(kind, without: routine?.steps.contains { $0.kind == .tomorrow } == true ? [CheckinQuestion.first] : [])
+            let fresh = CheckinRun(kind, without: routine?.steps.contains { $0.kind == .tomorrow } == true ? [CheckinQuestion.first] : [])
+            if let begun = kept?.questions, begun.questions == fresh.questions { return begun }
+            return fresh
         }
         since = uptime()
         end = step.seconds > 0 ? uptime() + Double(step.seconds) : nil
@@ -180,6 +212,7 @@ import SwiftUI
     private func pass(_ by: RoutineRun.By?) {
         guard let step, flash == nil, ending == nil else { return }
         if isPaused { resume() }
+        if step.kind == .notes { keepDraft() }
         count()
         guard by != nil, flashes > 0 else { settle(step, by); return }
         flash = by; left = 0; pending = (step, by)
@@ -191,9 +224,10 @@ import SwiftUI
         pending = nil; flash = nil
         guard let routine else { return }
         results.append(.init(id: step.id, name: step.name, by: by))
-        guard self.step != nil else { finish(routine); return }
-        enter(); save()
-        if let next = self.step { sound(routine.cue, next.name) }
+        enter()
+        guard let next = self.step else { finish(routine); return }
+        save()
+        sound(routine.cue, next.name)
     }
     private func finish(_ routine: Routine) {
         since = nil; end = nil; left = 0
