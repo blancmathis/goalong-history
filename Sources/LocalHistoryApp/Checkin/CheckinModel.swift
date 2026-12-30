@@ -156,14 +156,22 @@ struct CheckinRun: Equatable {
     private(set) var index = 0
     private(set) var answers: [String: CheckinAnswer] = [:]
     private(set) var isOver = false
+    /// What was already answered that day: shown again, and kept by « Passer » unless the person emptied it.
+    private var noted: [String: CheckinAnswer] = [:]
 
-    init(_ kind: CheckinKind, without: Set<String> = []) {
+    init(_ kind: CheckinKind, without: Set<String> = [], noted: [String: CheckinAnswer] = [:]) {
         self.kind = kind; set = nil; day = nil; session = nil
         questions = kind.questions.filter { !without.contains($0.id) }
+        remember(noted)
     }
-    init(_ set: QuestionSet, day: HabitDay, session: UUID? = nil) {
+    init(_ set: QuestionSet, day: HabitDay, session: UUID? = nil, noted: [String: CheckinAnswer] = [:]) {
         kind = nil; self.set = set; self.day = day; self.session = session
         questions = set.questions.map { .init(id: $0.id.uuidString, name: $0.text, title: $0.text, form: .own($0), side: $0.theme == .health ? .health : .time, why: $0.why) }
+        remember(noted)
+    }
+    private mutating func remember(_ values: [String: CheckinAnswer]) {
+        for question in questions { if let answer = question.clean(values[question.id]) { noted[question.id] = answer } }
+        answers = noted
     }
     var question: CheckinQuestion { questions[min(index, questions.count - 1)] }
     var isLast: Bool { index >= questions.count - 1 }
@@ -172,7 +180,7 @@ struct CheckinRun: Equatable {
 
     mutating func give(_ value: CheckinAnswer) { answers[question.id] = value }
     mutating func next() { answers[question.id] = question.clean(answer); step() }
-    mutating func skip() { answers[question.id] = nil; step() }
+    mutating func skip() { answers[question.id] = answer == nil || canGoOn ? noted[question.id] : nil; step() }
     mutating func back() { if index > 0 { index -= 1 } }
     private mutating func step() { if isLast { isOver = true } else { index += 1 } }
     func text(_ id: String) -> String? { if case .text(let value)? = answers[id]?.clean { return value }; return nil }

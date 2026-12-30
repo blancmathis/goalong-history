@@ -66,7 +66,13 @@ import LocalHistoryCore
         let parts = Calendar.current.dateComponents([.hour, .minute], from: clock())
         return set.when == .last ? CheckinRules.day(.evening, today: today, minute: (parts.hour ?? 0) * 60 + (parts.minute ?? 0)) : today
     }
-    func run(_ set: QuestionSet) -> CheckinRun { CheckinRun(set, day: day(set), session: about(set)) }
+    /// Opened again for the same day (or the same session), the questions show what was answered.
+    func run(_ set: QuestionSet) -> CheckinRun {
+        let day = day(set), session = about(set), entries = book.records.last { $0.set == set.id && $0.day == day && $0.session == session }?.entries ?? []
+        var noted: [String: CheckinAnswer] = [:]
+        for entry in entries { if let answer = set.questions.first(where: { $0.id == entry.id })?.answer(entry) { noted[entry.id.uuidString] = answer } }
+        return CheckinRun(set, day: day, session: session, noted: noted)
+    }
     func records(on day: HabitDay) -> [QuestionRecord] { book.records.filter { $0.day == day } }
 
     // MARK: Writing

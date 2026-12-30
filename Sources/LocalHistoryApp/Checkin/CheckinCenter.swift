@@ -51,6 +51,8 @@ import LocalHistoryCore
     }
     /// The day these questions are for, now.
     func day(_ kind: CheckinKind) -> HabitDay { let now = now; return CheckinRules.day(kind, today: now.today, minute: now.minute) }
+    /// Opened again the same day, the questions show what was answered.
+    func run(_ kind: CheckinKind) -> CheckinRun { CheckinRun(kind, noted: book.record(kind, day(kind))?.answers ?? [:]) }
     /// The questions to offer now; nil once they are answered, or paused.
     func asked(dayIsOver: Bool) -> CheckinKind? {
         guard !isReadOnly, let kind = CheckinRules.asked(minute: now.minute, dayIsOver: dayIsOver), !book.paused.contains(kind),
@@ -86,9 +88,11 @@ import LocalHistoryCore
         var record = CheckinRecord(kind: kind, day: day, minute: now.minute, answers: answers)
         // A question that was not asked this time keeps its answer (« Préparer demain » already gave the first thing).
         let asked = Set(run.questions.map(\.id))
-        for (id, value) in book.record(kind, day)?.answers ?? [:] where !asked.contains(id) { record.answers[id] = value }
+        let before = book.record(kind, day)?.answers ?? [:]
+        for (id, value) in before where !asked.contains(id) { record.answers[id] = value }
         guard change({ $0.keep(record) }) else { return false }
-        if plans, kind == .evening, let first = run.text(CheckinQuestion.first) { plan(first, day + 1) }
+        // Seen again and left as it is, the first thing is already in the plan of the day after.
+        if plans, kind == .evening, let first = run.text(CheckinQuestion.first), before[CheckinQuestion.first] != run.answers[CheckinQuestion.first] { plan(first, day + 1) }
         return true
     }
     /// « Préparer demain » of a routine.

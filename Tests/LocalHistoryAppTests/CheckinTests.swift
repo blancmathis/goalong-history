@@ -60,6 +60,25 @@ import XCTest
         XCTAssertTrue(center.finish(run))
         XCTAssertEqual(center.book.first(for: friday + 1), "Relire le contrat"); XCTAssertEqual(planned, ["2026-10-24 Relire le contrat"])
     }
+    /// Opened again, the questions show what was answered; « Passer » leaves it, an emptied field erases it.
+    func testAnsweredQuestionsOpenWithTheirAnswers() {
+        let center = center(); var run = center.run(.morning)
+        run.give(.scale(2)); run.next(); run.give(.scale(5)); run.next(); run.give(.text("Lire")); run.next(); XCTAssertTrue(center.finish(run))
+        run = center.run(.morning); XCTAssertEqual(run.answer, .scale(2)); XCTAssertTrue(run.canGoOn)
+        run.skip(); run.give(.scale(1)); run.next(); XCTAssertEqual(run.answer, .text("Lire")); run.skip(); XCTAssertTrue(center.finish(run))
+        XCTAssertEqual(center.book.record(.morning, friday)?.answers, ["rest": .scale(2), "energy": .scale(1), "one": .text("Lire")])
+        run = center.run(.morning); run.skip(); run.give(.scale(4)); run.skip(); run.give(.text(" ")); run.skip(); XCTAssertTrue(center.finish(run))
+        XCTAssertEqual(center.book.record(.morning, friday)?.answers, ["rest": .scale(2), "energy": .scale(1)])
+        now = at(9, day: 1); XCTAssertNil(center.run(.morning).answer, "another day starts empty")
+    }
+    func testTheFirstThingIsPlannedOnce() {
+        now = at(23); let center = center(); XCTAssertTrue(center.setFirst("Relire le contrat", evening: friday))
+        var run = center.run(.evening); while !run.isOver { run.skip() }
+        XCTAssertTrue(center.finish(run)); XCTAssertEqual(planned, ["2026-10-24 Relire le contrat"])
+        XCTAssertEqual(center.book.first(for: friday + 1), "Relire le contrat")
+        run = center.run(.evening); while !run.isLast { run.skip() }
+        run.give(.text("Courir")); run.next(); XCTAssertTrue(center.finish(run)); XCTAssertEqual(planned.last, "2026-10-24 Courir")
+    }
     /// The card keeps the height of its tallest question: the room kept for each answer is at least the answer itself.
     func testEveryAnswerFitsInTheRoomKeptForIt() {
         let owns = OwnQuestion.Kind.allCases.map { OwnQuestion(text: "Une question ?", kind: $0, options: ["Un", "Deux", "Trois"], other: $0 == .choice ? true : nil) }

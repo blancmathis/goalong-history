@@ -89,6 +89,22 @@ import XCTest
         XCTAssertEqual(center.records(on: friday).map(\.words), ["Qu’est-ce que tu as lu ? Deux"])
         now = at(9, day: 1); XCTAssertNotNil(center.asked(dayIsOver: false), "asked again the day after")
     }
+    /// Opened again, each kind of question shows what was answered, and « Passer » leaves it.
+    func testAnsweredQuestionsOpenWithTheirAnswers() {
+        let values: [(OwnQuestion, CheckinAnswer)] = [
+            (.init(text: "Forme ?", kind: .scale, steps: 10), .scale(7)), (.init(text: "Où ?", kind: .choice, options: ["Ici", "Là"], other: true), .text("Ailleurs")),
+            (.init(text: "Quoi ?", kind: .multi, options: ["Un", "Deux, trois", "Trois"]), .picks(["Un", "Deux, trois"])), (.init(text: "Fait ?", kind: .yesno), .text(OwnQuestion.yes)),
+            (.init(text: "Combien ?", kind: .number, unit: "km", min: 0, max: 20, step: 0.5), .text("7,5")), (.init(text: "Un mot ?"), .text("Bien")),
+            (.init(text: "Raconte", kind: .long), .text("Une ligne\nDeux lignes")), (.init(text: "Quand ?", kind: .time), .text("7:30")), (.init(text: "Combien de temps ?", kind: .duration), .text("45")),
+        ]
+        let center = center(); XCTAssertTrue(center.save(asks("Tout", values.map(\.0)))); let set = center.sets[0]
+        XCTAssertNil(center.run(set).answer); XCTAssertTrue(answer(center, set, values.map(\.1)))
+        let kept = center.records(on: friday), run = center.run(set)
+        XCTAssertEqual(kept.first?.entries.count, values.count)
+        for (own, value) in values { XCTAssertEqual(run.answers[own.id.uuidString], own.clean(value), own.text) }
+        XCTAssertTrue(answer(center, set, values.map { _ in nil })); XCTAssertEqual(center.records(on: friday), kept)
+        now = at(9, day: 1); XCTAssertNil(center.run(set).answer, "another day starts empty")
+    }
     func testTheMomentOfEachSet() {
         let center = center(), daily = one("Matin", minute: 540), week = one("Semaine", .weekdays, minute: 600), focus = one("Séance", .focus), last = one("Fin", .last)
         for set in [daily, week, focus, last] { XCTAssertTrue(center.save(set)) }

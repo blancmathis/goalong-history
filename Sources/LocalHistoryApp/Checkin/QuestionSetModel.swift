@@ -203,6 +203,19 @@ struct OwnQuestion: Codable, Equatable, Identifiable {
         }
         return entry
     }
+    /// The other way: what the fields show for an answer already given. Nil once the question no longer takes it.
+    func answer(_ entry: QuestionRecord.Entry) -> CheckinAnswer? {
+        switch kind {
+        case .scale:
+            guard let value = entry.value.flatMap({ Int(exactly: $0) }), (entry.max ?? 5) == (steps ?? 5) else { return nil }
+            return clean(.scale(value))
+        case .multi:
+            let text = ", \(entry.text), "
+            return clean(.picks(choices.filter { text.contains(", \($0), ") }))
+        case .number, .duration: return entry.value.flatMap { clean(.text(Self.words($0))) }
+        case .choice, .yesno, .text, .long, .time: return clean(.text(entry.text))
+        }
+    }
 }
 
 struct QuestionRecord: Codable, Equatable {

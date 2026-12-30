@@ -21,7 +21,7 @@ struct CheckinPage: View {
         let center = center ?? .current
         title = kind.title; keep = { center.finish($0) }; day = { center.day(kind) }
         self.onHome = onHome; self.onJournal = onJournal
-        _run = State(initialValue: run ?? CheckinRun(kind))
+        _run = State(initialValue: run ?? center.run(kind))
     }
     init(set: QuestionSet, center: QuestionSetCenter? = nil, run: CheckinRun? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
         let center = center ?? .current
