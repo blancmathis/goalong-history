@@ -60,13 +60,22 @@ struct CalendarPopover: View {
             }
             if let id = block.routine, let open = links.openRoutine {
                 link("Ouvrir la routine →") { calendar.close(); open(id) }
-            } else if block.slot != nil, !past {
-                link("Tout le plan du jour →") { calendar.close(); onPlan() }
+            } else if block.slot != nil, let link = Self.planLink(block.day, today: calendar.now.key, span: calendar.span) {
+                switch link {
+                case .plan: self.link("Tout le plan du jour →") { calendar.close(); onPlan() }
+                case .day: self.link("Voir toute cette journée →") { calendar.close(); calendar.showDay(block.date) }
+                }
             }
             if past || (block.kind == .agenda && block.isOver(calendar.now)) {
                 link("Voir dans le Journal →") { calendar.close(); onJournal(block.date) }
             }
         }
+    }
+    enum PlanLink { case plan, day }
+    /// The window of the plan is always about today. Another day opens in the page itself; in the view of one day, it is already there.
+    static func planLink(_ day: String, today: String, span: CalendarSpan) -> PlanLink? {
+        if day == today { return .plan }
+        return day > today && span != .day ? .day : nil
     }
     private func acts(_ block: CalendarBlock) -> Bool {
         block.day == calendar.now.key && (calendar.canBegin(block) || calendar.canFinish(block))

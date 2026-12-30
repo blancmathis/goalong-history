@@ -88,11 +88,14 @@ struct HabitEditor: View {
     @State private var tried = false
     @ObservedObject var center: HabitsCenter
     @State private var refused = false
+    @FocusState private var nameFocused: Bool
     private let first: HabitDraft
     /// « Tous les X jours » is another sheet: its tab is there only where a round can be written.
     let onRound: ((String, UUID?) -> Void)?
     let onClose: () -> Void
     static let ideas = ["Au lit à 23 h", "Marcher dehors", "Appeler quelqu’un que j’aime", "Pas de café après 14 h"]
+    /// The ideas fill an empty name, or replace another idea. Beside words already written, they are only noise.
+    static func showsIdeas(_ name: String) -> Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || ideas.contains(name) }
 
     init(draft: HabitDraft, center: HabitsCenter, onRound: ((String, UUID?) -> Void)? = nil, onClose: @escaping () -> Void) {
         _draft = State(initialValue: draft); first = draft; self.center = center; self.onRound = onRound; self.onClose = onClose
@@ -110,7 +113,7 @@ struct HabitEditor: View {
                 .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
             GoalongSheetScroll(cap: 520) {
                 VStack(alignment: .leading, spacing: 18) {
-                    if let habit = draft.existing { past(habit) } else { kinds; if draft.kind == .simple { ideas } }
+                    if let habit = draft.existing { past(habit) } else { kinds; if draft.kind == .simple, Self.showsIdeas(draft.name) { ideas } }
                     fields
                     BlocageFoldFrame {
                         if !center.goalChoices.isEmpty { goalRow }
@@ -226,6 +229,7 @@ struct HabitEditor: View {
         let example = [Habit.Kind.simple: "Étirements", .time: "Travail", .count: "Séances de concentration", .plan: "Plan d’entraînement"][draft.kind] ?? ""
         labelled("Habitude") {
             BlocageField(label: "Habitude", placeholder: example, text: $draft.name).accessibilityIdentifier("habit-name")
+                .focused($nameFocused).takesKeyboardWhenShown($nameFocused, if: first.existing == nil && first.name.isEmpty)
         }
         switch draft.kind {
         case .simple:

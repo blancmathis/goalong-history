@@ -434,6 +434,49 @@ import XCTest
         XCTAssertEqual(offending, [], "appear logic outside the gate of its page (use onAppearWhenShown / taskWhenShown)")
     }
 
+    /// Every Swift file of the app, but the one that writes the rule.
+    private static func appSources() throws -> [URL] {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/LocalHistoryApp")
+        return try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" && $0.lastPathComponent != "DashboardKeptPages.swift" }
+    }
+
+    /// D5: a field given the keyboard in the same turn as `onAppear` does not get it, and the keys go to another field.
+    /// `takesKeyboardWhenShown` asks one turn later. A sheet measured by hand keeps `// own layout` on its line.
+    func testAFieldTakesTheKeyboardOneTurnAfterItIsShown() throws {
+        // Being changed by others the same day: take a name out as soon as its file is done.
+        let waiting: Set<String> = ["BlockingCoverViews.swift", "BlockingPasswordViews.swift", "CheckinPage.swift", "QuestionSetAnswer.swift"]
+        let early = try NSRegularExpression(pattern: #"\.onAppear(WhenShown)?\s*\{[^}]{0,300}[fF]ocused\s*=\s*true"#)
+        let files = try Self.appSources()
+        XCTAssertGreaterThan(files.count, 50)
+        var offending: [String] = []
+        for file in files where !waiting.contains(file.lastPathComponent) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for match in early.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                guard let range = Range(match.range, in: text), !text[text.lineRange(for: range)].contains("// own layout") else { continue }
+                offending.append("\(file.lastPathComponent):\(text[..<range.lowerBound].components(separatedBy: "\n").count)")
+            }
+        }
+        XCTAssertEqual(offending, [], "a field focused too early (use takesKeyboardWhenShown)")
+    }
+
+    /// D23: a button whose children are hidden from VoiceOver loses its press; it says it again with `accessibilityAction`.
+    func testAButtonReadAsOneThingCanStillBePressed() throws {
+        let folders: Set<String> = ["Calendar", "Goals", "Habits", "Notes"]
+        let files = try Self.appSources().filter { $0.lastPathComponent.hasPrefix("Home") || folders.contains($0.deletingLastPathComponent().lastPathComponent) }
+        XCTAssertGreaterThan(files.count, 30)
+        var mute: [String] = []
+        for file in files {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+            for (index, line) in lines.enumerated() where line.contains(".accessibilityElement(children: .ignore)") {
+                let modifiers = lines[index..<min(lines.count, index + 4)].joined(separator: "\n")
+                if modifiers.contains(".isButton"), !modifiers.contains(".accessibilityAction") { mute.append("\(file.lastPathComponent):\(index + 1)") }
+            }
+        }
+        XCTAssertEqual(mute, [], "a button VoiceOver reads but cannot press")
+    }
+
     struct CloseRoot: View {
         @ObservedObject var source: Source
         let selected: String

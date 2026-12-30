@@ -1,6 +1,19 @@
 #if os(macOS)
 import SwiftUI
 
+/// « La seule chose à finir · Envoyer le devis »: the answer of the morning, in view all day.
+struct HomeOnlyLine: View {
+    let text: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("La seule chose à finir").homeText(12, HomeTheme.soft).lineLimit(1).fixedSize()
+            Text(text).homeText(13, .medium, HomeTheme.ink).lineLimit(2).truncationMode(.tail).fixedSize(horizontal: false, vertical: true).help(text)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 12).accessibilityElement(children: .combine).accessibilityIdentifier("home-only")
+    }
+}
+
 /// The day: what is on now and its one button, what is blocked, the other slots, tomorrow.
 struct HomeTodayCard: View {
     let today: HomeToday?
@@ -29,6 +42,11 @@ struct HomeTodayCard: View {
     var pills: HomeHabitPills?
     /// « Questions du matin · 3 questions → ».
     var moment: HomeMomentLine?
+    /// What the person answered this morning: « la seule chose à finir ».
+    var only: String?
+
+    /// The answer of the morning. Nil: not answered, or skipped.
+    static func only(_ book: CheckinBook, _ day: HabitDay) -> String? { book.record(.morning, day)?.answers["one"]?.words }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -44,6 +62,7 @@ struct HomeTodayCard: View {
                 }
             }.frame(height: 29)
             if let now = today?.now { nowBlock(now) } else { quiet }
+            if let only { HomeLine(); HomeOnlyLine(text: only) }
             if let moment, !moment.closes { HomeLine(); moment }
             if let today {
                 ForEach(today.slots) { slot in HomeLine(); row(slot) }
@@ -212,7 +231,7 @@ struct HomeTodayCard: View {
                     }.frame(height: 28)
                 }
                 .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(block.names) : \(block.text)").accessibilityAddTraits(.isButton)
+                .accessibilityLabel("\(block.names) : \(block.text)").accessibilityAddTraits(.isButton).accessibilityAction { onBlocks() }
             }
         }
     }

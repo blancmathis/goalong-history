@@ -109,7 +109,7 @@ struct GoalDetail: View {
                 .accessibilityAddTraits(.isHeader).accessibilityIdentifier("goal-title")
             Spacer(minLength: 12)
             // A finished goal without a date says nothing here.
-            if isActive || goal.due != nil { Button { onSheet(.edit(goal.id)) } label: {
+            if isActive || goal.due != nil { Button { onSheet(.edit(goal.id, .date)) } label: {
                 HStack(spacing: 8) {
                     HomeIcon(path: HomeIcons.calendar, size: 15, stroke: 1.8)
                     Text(goal.kind == .ongoing ? "En continu · sans date de fin" : goal.due.map { "Échéance : \(GoalText.day($0, today: rules.today))" } ?? "Pas encore de date")
@@ -251,7 +251,8 @@ struct GoalDetail: View {
                 GoalActionRow(action: action, tone: tone, today: rules.today, onToggle: { center.toggleAction(action.id) }, onDelete: { center.deleteAction(action.id) })
             }
             if isActive {
-                GoalInlineAdd(title: "Ajouter une action", placeholder: "Écrire le plan du premier article", id: "goal-add-action") { center.addAction($0, to: goal.id) }
+                GoalInlineAdd(title: "Ajouter une action", placeholder: "La prochaine chose à faire", id: "goal-add-action", startsOpen: actionField,
+                              onClose: { actionField = false }) { center.addAction($0, to: goal.id) }
             }
         }
     }
@@ -279,7 +280,7 @@ struct GoalDetail: View {
             if !hasChildren { Button("+ Sous-objectif") { childField = true }.accessibilityIdentifier("goal-foot-child") }
             if !hasActions { Button("+ Action") { actionField = true }.accessibilityIdentifier("goal-foot-action") }
             if !hasHabits, !habits.isReadOnly { Button("+ Habitude", action: newHabit).accessibilityIdentifier("goal-foot-habit") }
-            if goal.measure == nil { Button("+ Mesure") { onSheet(.edit(goal.id)) }.accessibilityIdentifier("goal-foot-measure") }
+            if goal.measure == nil { Button("+ Mesure") { onSheet(.edit(goal.id, .measure)) }.accessibilityIdentifier("goal-foot-measure") }
             if !hasTime, !showsTime { Button("+ Temps") { showsTime = true }.accessibilityHint("Dit comment compter du temps du Journal").accessibilityIdentifier("goal-foot-time") }
         }.buttonStyle(HomeLinkButtonStyle())
     }

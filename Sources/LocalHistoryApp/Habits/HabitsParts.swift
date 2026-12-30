@@ -193,7 +193,7 @@ struct PageSentenceField: View {
                 .accessibilityLabel("\(lead)…").accessibilityIdentifier("\(id)-field")
             Button(button, action: onSubmit).buttonStyle(HomeMainButtonStyle()).disabled(isEmpty).accessibilityIdentifier("\(id)-submit")
         }
-        .onAppearWhenShown { if takesFocus { focused = true } }
+        .takesKeyboardWhenShown($focused, if: takesFocus)
     }
 }
 #endif

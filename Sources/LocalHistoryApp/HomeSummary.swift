@@ -219,7 +219,9 @@ struct HomeSummary: Equatable, Sendable {
             }
             let parts = Parts(work: found?.workSeconds ?? 0, other: found?.otherSeconds ?? 0, unclassified: found?.unclassifiedSeconds ?? 0,
                               health: health)
-            return Bar(id: start, label: hour == current ? "Maintenant" : hour % 3 == 0 ? GoalongUIFormat.time(minuteOfDay: hour * 60) : "",
+            // « Maintenant » is wider than its column: the hour just beside it says nothing.
+            let label = hour == current ? "Maintenant" : hour % 3 == 0 && abs(hour - current) > 1 ? GoalongUIFormat.time(minuteOfDay: hour * 60) : ""
+            return Bar(id: start, label: label,
                        fullLabel: "\(GoalongUIFormat.time(minuteOfDay: hour * 60)) – \(GoalongUIFormat.time(minuteOfDay: (hour + 1) * 60))",
                        parts: parts, measure: hour > current ? .future : measured ? .complete : .none, isCurrent: hour == current)
         }

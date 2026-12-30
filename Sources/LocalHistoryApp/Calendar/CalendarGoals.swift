@@ -98,7 +98,7 @@ struct CalendarDeadlinesCard: View {
                     .frame(minHeight: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).disabled(onOpen == nil)
-                .accessibilityElement(children: .ignore)
+                .accessibilityElement(children: .ignore).accessibilityAction { onOpen?(value.id) }
                 .accessibilityLabel([value.title, value.date, value.rest].filter { !$0.isEmpty }.joined(separator: ", "))
                 .accessibilityHint("Ouvre l’objectif").accessibilityAddTraits(.isButton).accessibilityIdentifier("calendar-deadline")
             }

@@ -36,7 +36,7 @@ struct QuickNoteField: View {
                 Text(problem).homeText(12, HomeTheme.error).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .onAppearWhenShown { if takesFocus { focused = true } }
+        .takesKeyboardWhenShown($focused, if: takesFocus)
         .onChange(of: focused) { value in
             // Left empty: the field goes. The click that took the keyboard has its effect first.
             guard !value, let onCancel, text.isEmpty else { return }
@@ -53,7 +53,7 @@ struct QuickNoteField: View {
 
 // MARK: - Accueil
 
-/// « + Note pour ce soir », then the line, then « Gardé · 2 en attente ».
+/// « + Note pour ce soir », then the line, then « 2 notes pour ce soir ».
 struct HomeNoteBar: View {
     #if DEBUG
     static var galleryIsOpen = false
@@ -63,21 +63,20 @@ struct HomeNoteBar: View {
     #endif
     @ObservedObject var notes: QuickNotes
     @State private var isOpen = HomeNoteBar.startsOpen
-    @State private var kept = false
 
     var body: some View {
         if isOpen {
             QuickNoteField(notes: notes, placeholder: "Une seule ligne. Tu t’en occupes ce soir.", id: "home-note",
-                           onKept: { kept = true; isOpen = false }, onCancel: { isOpen = false })
+                           onKept: { isOpen = false }, onCancel: { isOpen = false })
         } else {
             HStack(spacing: 14) {
-                Button { kept = false; isOpen = true } label: {
+                Button { isOpen = true } label: {
                     HStack(spacing: 6) { HomeIcon(path: HomeIcons.plus, size: 11, stroke: 2.2); Text("Note pour ce soir") }
                 }
                 .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("home-note")
                 let count = notes.waiting.count
                 if count > 0 {
-                    Button((kept ? "Gardé · " : "") + QuickNotes.count(count)) { notes.sheetIsOpen = true }
+                    Button(QuickNotes.count(count)) { notes.sheetIsOpen = true }
                         .buttonStyle(HomeLinkButtonStyle()).help("Pour ce soir").accessibilityIdentifier("home-note-list")
                 }
             }
@@ -195,7 +194,7 @@ struct MenuBarNoteRoom: View {
             }
         }
         .padding(MenuBarNewPanel.margin)
-        .onAppearWhenShown { focused = true }
+        .takesKeyboardWhenShown($focused)
     }
 
     private func list(_ kept: [QuickNote]) -> some View {

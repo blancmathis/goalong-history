@@ -507,7 +507,7 @@ private struct RedScreenChallenge: Identifiable {
             }
         }.font(.system(size: 13)).padding(28).frame(width: 460)
             .background(LHTheme.pageBackground).foregroundStyle(LHTheme.text)
-            .onAppear { passwordFocused = true } // own layout
+            .takesKeyboardWhenShown($passwordFocused)
     }
     /// T-060 L2b: the ranges in progress name their password when it is a profile.
     private var prompt: String {

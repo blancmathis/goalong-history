@@ -254,5 +254,37 @@ import XCTest
         XCTAssertEqual(box.ends, ["Liste de lecture"])
         XCTAssertFalse(window.firstResponder is NSTextView)
     }
+
+    /// D48: after « Ensuite : les étapes », the first step is what comes next. A round changed, or made elsewhere, asks for nothing.
+    func testANewRoundIsReadyToBeWritten() {
+        let center = center(), round = app(start: today, [])
+        XCTAssertTrue(center.save(app(start: today))); XCTAssertNil(center.writing)
+        XCTAssertTrue(center.saveThenWrite(round)); XCTAssertEqual(center.writing, round.id); XCTAssertEqual(center.unfolded, round.id)
+        center.writing = nil
+        XCTAssertTrue(center.saveThenWrite(round)); XCTAssertNil(center.writing, "a change, not a new one")
+        XCTAssertTrue(center.make(.init(every: 12, name: "Trier"))); XCTAssertEqual(center.writing, center.rounds.last?.id)
+        if let last = center.rounds.last { center.delete(last.id) }
+        XCTAssertNil(center.writing)
+    }
+
+    func testTheFieldAskedForTakesTheKeyboardOnce() throws {
+        final class Box: ObservableObject { @Published var asked = false; var taken = 0 }
+        struct Host: View {
+            @ObservedObject var box: Box
+            var body: some View {
+                PageLinesField(text: .constant(""), label: "Étape", id: "round-new-step", onKeyboard: box.asked ? { box.taken += 1; box.asked = false } : nil) { _ in }
+                    .frame(width: 300, height: 24)
+            }
+        }
+        let box = Box(), host = NSHostingView(rootView: Host(box: box))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 60), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = host; window.alphaValue = 0
+        defer { window.close() }
+        func spin() { RunLoop.main.run(until: Date().addingTimeInterval(0.2)) }
+        host.layoutSubtreeIfNeeded(); spin()
+        XCTAssertFalse(window.firstResponder is NSTextView); XCTAssertEqual(box.taken, 0)
+        box.asked = true; spin()
+        XCTAssertTrue(window.firstResponder is NSTextView); XCTAssertEqual(box.taken, 1)
+    }
 }
 #endif

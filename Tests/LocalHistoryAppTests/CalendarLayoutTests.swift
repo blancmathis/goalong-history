@@ -125,5 +125,16 @@ final class CalendarLayoutTests: XCTestCase {
         XCTAssertEqual(CalendarPage.place(CGRect(x: 100, y: 650, width: 120, height: 40), in: page, height: 200, under: false).y, 488)
         XCTAssertEqual(CalendarPage.place(CGRect(x: 850, y: 30, width: 90, height: 30), in: page, height: 200, under: true), CGPoint(x: 620, y: 68))
     }
+
+    /// D2: the window of the plan is about today; another day opens in the page, unless it is already the one shown.
+    func testTheLinkOfABlockLeadsToItsOwnDay() {
+        let today = "2026-10-23"
+        for span in CalendarSpan.allCases {
+            XCTAssertEqual(CalendarPopover.planLink(today, today: today, span: span), .plan)
+            XCTAssertNil(CalendarPopover.planLink("2026-10-22", today: today, span: span))
+            let later: CalendarPopover.PlanLink? = span == .day ? nil : .day
+            XCTAssertEqual(CalendarPopover.planLink("2026-10-25", today: today, span: span), later)
+        }
+    }
 }
 #endif

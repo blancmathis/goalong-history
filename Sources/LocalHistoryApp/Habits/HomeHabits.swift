@@ -235,7 +235,7 @@ struct HomeScoreRow: View {
             }.frame(height: 29)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).frame(maxWidth: 560)
-        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { onOpen() }
         .accessibilityLabel("\(Self.title(period)) : \(value.map { "\($0) sur 100" } ?? "pas encore de score")")
         .accessibilityHint("Ouvre le détail du score").accessibilityIdentifier("home-score")
     }
@@ -293,7 +293,7 @@ struct HomeScoreSheet: View {
                     HStack(spacing: 0) {
                         Text("\(line.got)").homeText(13, .semibold, HomeTheme.ink)
                         Text(" sur \(line.of)").homeText(13, HomeTheme.muted)
-                    }.monospacedDigit().frame(width: 72, alignment: .trailing)
+                    }.lineLimit(1).fixedSize().monospacedDigit().frame(width: 92, alignment: .trailing) // « 100 sur 100 » on one line
                 }
                 .frame(height: 48).accessibilityElement(children: .combine)
             }

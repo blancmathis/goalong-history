@@ -252,5 +252,16 @@ import XCTest
         GoalsLinks.showRound(one.id) { section = $0 }
         XCTAssertEqual(section, .habits); XCTAssertEqual(center.unfolded, one.id)
     }
+
+    /// D49: « Moins de » is in « Réduire » on Accueil too, and a day without measure is not a zero.
+    func testAccueilShowsTheTimeOfEachLess() {
+        let limit = LessLimit(thing: video, minutes: 30, created: today - 5)
+        func less(_ reading: LessReading?) -> HomeLess { HomeLess(limit: limit, day: LessRules.day(limit, today, reading, today: today)) }
+        let seen = less(reading(12))
+        XCTAssertEqual(seen.id, limit.id); XCTAssertEqual(seen.usedText, LessText.minutes(12)); XCTAssertEqual(seen.limitText, LessText.minutes(30)); XCTAssertEqual(seen.fraction, 0.4, accuracy: 0.001)
+        XCTAssertTrue(seen.spoken.hasPrefix("\(video.name) : "))
+        let unseen = less(LessReading())
+        XCTAssertEqual(unseen.usedText, "–"); XCTAssertEqual(unseen.fraction, 0); XCTAssertTrue(unseen.spoken.contains("pas de mesure"))
+    }
 }
 #endif

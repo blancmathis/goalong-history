@@ -300,7 +300,7 @@ struct GoalFinishedRow: View {
                 if let day = goal.closed { Text(GoalText.day(day, today: rules.today)).homeText(12, HomeTheme.muted) }
             }.frame(height: 40)
         }
-        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { onOpen() }
         .accessibilityLabel(goal.title).accessibilityValue(goal.closed.map { "Terminé le \(GoalText.day($0, today: rules.today))" } ?? "Terminé")
     }
 }
@@ -371,7 +371,7 @@ struct GoalLimitsCard: View {
                     }
                     .monospacedDigit().padding(.trailing, narrow ? 0 : 28).frame(height: 44)
                 }
-                .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
+                .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { onOpen() }
                 .accessibilityLabel(value.list.name).accessibilityValue("\(value.usedText) sur \(value.limitText) aujourd’hui, \(Self.rest(value)), bloqué ensuite")
                 .accessibilityHint("Ouvre Blocage")
             }
