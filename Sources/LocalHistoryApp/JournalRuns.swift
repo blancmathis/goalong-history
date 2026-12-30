@@ -1,7 +1,8 @@
 #if os(macOS)
 import SwiftUI
 
-/// The words of a run. Pure, tested. The figures are cut, never rounded up, as on the phone.
+/// The words of a run. Pure, tested. The distance is cut, never rounded up, and the pace goes
+/// to the nearest second, as on the phone.
 enum JournalRunText {
     static func title(_ run: PhoneRun) -> String { run.partial ? "Course partielle" : "Course" }
     /// « 5,80 km · 31:33 · 5:25 /km »

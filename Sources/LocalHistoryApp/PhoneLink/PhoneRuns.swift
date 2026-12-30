@@ -36,8 +36,9 @@ struct PhoneRun: Codable, Equatable, Identifiable {
 
     /// The day of its start, from 04:00 to 04:00 on the phone.
     var day: HabitDay { HabitDay(number: Int(((start.timeIntervalSince1970 + Double(startOffset) - 4 * 3_600) / 86_400).rounded(.down))) }
-    /// Seconds per kilometre. Nil under 100 m, or when the distance is not known.
-    var pace: Int? { meters.flatMap { $0 >= 100 && moving > 0 ? moving * 1_000 / $0 : nil } }
+    /// Seconds per kilometre, to the nearest one, as on the phone and on the site. Nil under 100 m, or when the distance is
+    /// not known.
+    var pace: Int? { meters.flatMap { $0 >= 100 && moving > 0 ? (moving * 1_000 + $0 / 2) / $0 : nil } }
 
     /// On the phone's clock, where it was.
     static func hour(_ date: Date, _ offset: Int) -> String {

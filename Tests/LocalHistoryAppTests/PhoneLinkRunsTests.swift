@@ -189,6 +189,7 @@ enum PhoneRunSample {
         run.partial = true; run.meters = nil; run.climb = nil; run.last = nil; run.splits = []; run.source = "com.example.run"
         XCTAssertEqual(JournalRunText.title(run), "Course partielle"); XCTAssertEqual(JournalRunText.figures(run), "Distance inconnue · 31:33")
         XCTAssertTrue(JournalRunText.splits(run).isEmpty); XCTAssertEqual(JournalRunText.facts(run), "Montée pas mesurée · Mesurée par une autre app · Reçue du téléphone")
+        run.moving = 1_888; XCTAssertEqual(run.pace, 326, "325.5 s: the nearest second, not cut"); run.moving = 1_885
         run.meters = 90; XCTAssertEqual(JournalRunText.figures(run), "0,09 km · 31:33", "too short for a pace")
         run.meters = 1_000; XCTAssertEqual(JournalRunText.figures(run), "1,00 km · 31:33", "too slow for a pace")
         XCTAssertEqual(JournalRunText.distance(42_195), "42,19 km"); XCTAssertEqual(JournalRunText.length(3_729), "1:02:09"); XCTAssertEqual(JournalRunText.length(9), "0:09")
