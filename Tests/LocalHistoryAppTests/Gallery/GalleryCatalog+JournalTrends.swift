@@ -41,7 +41,7 @@ extension GalleryCatalog {
                    prepare: { try GalleryTrendsFixtures.writeWeeks(); try GalleryTrendsFixtures.writeMonths() }),
             trends("journal/tendances-annee-travail", widths: [900, 1_240], choice: work(.application, .work, .year),
                    prepare: { try GalleryTrendsFixtures.writeWeeks(); try GalleryTrendsFixtures.writeMonths() }),
-            trends("journal/tendances-annee-mois-vide", choice: work(.task, .work, .year), weeksAgo: 5, note: "Le mois choisi n’a aucune mesure.",
+            trends("journal/tendances-annee-mois-vide", choice: work(.task, .work, .year), weeksAgo: 4, note: "Le mois choisi n’a aucune mesure.",
                    prepare: { try GalleryTrendsFixtures.writeWeeks(); try GalleryTrendsFixtures.writeMonths() }),
             body("corps", widths: [900, 1_240, 1_720], .init(), note: "Travail, sommeil, pas et réponses du soir : six lignes."),
             body("corps-annee", .init(range: .year), days: 230, year: true),

@@ -123,8 +123,10 @@ public struct GoalongTrendWeek: Identifiable, Equatable, Sendable {
         case .other: return .seconds(parts.other)
         }
     }
-    /// A finished whole week, the only kind a habit is made of.
-    public var isWhole: Bool { !isCurrent && journalStart == nil }
+    /// A month measured on fewer days says nothing against another: 5 days are not « 54 h de moins ».
+    public static let fewestDaysOfAMonth = 10
+    /// A finished whole week, or a finished month measured on enough days: the only kinds a habit is made of.
+    public var isWhole: Bool { !isCurrent && journalStart == nil && (days.count <= 7 || measuredDays >= Self.fewestDaysOfAMonth) }
 }
 
 /// Some weeks in a row, the last one being the current one.

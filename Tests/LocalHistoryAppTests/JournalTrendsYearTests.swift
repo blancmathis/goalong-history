@@ -171,6 +171,16 @@ import LocalHistoryQueryCLI
         XCTAssertFalse(material.isPresent(.sleep), "Known, but not in these weeks"); XCTAssertTrue(material.isPresent(.steps))
     }
 
+    func testTheHourBeforeMidnightOfAnotherNightIsNotANight() {
+        var material = JournalTrendsMaterial(trends: GoalongTrends(weeks: Array(repeating: nil, count: 12)), starts: weeks, period: .week, now: now, calendar: calendar)
+        material.health = [JournalHealthDay(date: date(-16), sleep: 25_000), JournalHealthDay(date: date(-9), sleep: 3_300), JournalHealthDay(date: date(-2), sleep: 25_200)]
+        let sleep = material.series(.sleep)
+        XCTAssertEqual(sleep.columns.compactMap(\.value), [25_000, 25_200], "No week at 55 min")
+        XCTAssertEqual(material.rows(.sleep, column: nil).map(\.sleep), [25_200, 3_300, 25_000], "The day still shows what was imported")
+        XCTAssertNil(JournalTrendData.sleep.difference(120), "Two minutes are not a change")
+        XCTAssertNotNil(JournalTrendData.sleep.difference(-600))
+    }
+
     // MARK: Apple Santé
 
     private func importHealth() throws {

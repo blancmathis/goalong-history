@@ -112,6 +112,8 @@ enum JournalTrendsText {
             }
             if short { return nil }
             if let start = week.journalStart { return "depuis le \(day(start, calendar: calendar))" }
+            // A month hardly measured is not compared: « 5 jours mesurés sur 31 » is said beside it.
+            guard week.isWhole else { return nil }
             return usual.map { gap(seconds, usual: $0) }
         }
     }

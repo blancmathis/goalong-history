@@ -32,8 +32,8 @@ enum SourceKind: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .calendar: return "Tes réunions, lues sur ce Mac"
-        case .health: return "Sommeil, cœur et séances, depuis le fichier que tu exportes"
-        case .conversations: return "Ce que tu fais avec Claude Code, Codex et les autres"
+        case .health: return "Sommeil, cœur et séances, du fichier exporté"
+        case .conversations: return "Tes échanges avec Claude Code, Codex et autres"
         case .screenTime: return "Tes apps sur ce Mac et tes appareils Apple"
         case .projects: return "Commits et fichiers modifiés, sans lire le code"
         }

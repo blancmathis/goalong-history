@@ -66,7 +66,9 @@ enum JournalTrendData: String, CaseIterable, Identifiable {
     func difference(_ value: Double) -> String? {
         let size = abs(value)
         switch self {
-        case .work, .longest, .other, .sleep: return (size / 60).rounded() >= 1 ? figure(size) : nil
+        case .work, .longest, .other: return (size / 60).rounded() >= 1 ? figure(size) : nil
+        // A mean of nights moves by a few minutes on its own.
+        case .sleep: return (size / 60).rounded() >= 5 ? figure(size) : nil
         case .steps, .training, .workouts, .pulse: return size.rounded() >= 1 ? figure(size) : nil
         case .energy, .evening: return (size * 10).rounded() >= 1 ? figure(size) : nil
         }
@@ -284,7 +286,7 @@ struct JournalTrendsMaterial {
     private func values(_ data: JournalTrendData) -> [(date: Date, value: Double)] {
         switch data {
         case .work, .longest, .other: return []
-        case .sleep: return health.compactMap { day in day.sleep.map { (date: day.date, value: $0) } }
+        case .sleep: return health.compactMap { day in day.sleep.flatMap { $0 >= JournalHealthDay.shortestNight ? (date: day.date, value: $0) : nil } }
         case .steps: return health.compactMap { day in day.steps.map { (date: day.date, value: $0) } }
         case .pulse: return health.compactMap { day in day.pulse.map { (date: day.date, value: $0) } }
         case .workouts: return health.compactMap { day in day.workouts > 0 ? (date: day.date, value: Double(day.workouts)) : nil }

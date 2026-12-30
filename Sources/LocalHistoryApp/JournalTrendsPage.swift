@@ -449,6 +449,9 @@ struct JournalTrendsPage: View {
                 if trends.partialDays > 0, state == .figures { Text(JournalTrendsText.partial(trends.partialDays)) }
                 if showsSleep(material) {
                     Text("Le sommeil est compté jour par jour, coupé à minuit : l’import d’Apple Santé ne garde pas l’heure du réveil.")
+                    if health.days.contains(where: { ($0.sleep ?? .infinity) < JournalHealthDay.shortestNight }) {
+                        Text("Un jour de moins de 2 h ne compte pas dans les moyennes : c’est un bout de nuit.")
+                    }
                 }
                 if health.unreadable > 0, choice.topic == .sleep || choice.topic == .health {
                     Text("\(GoalongUIFormat.count(health.unreadable, "jour")) d’Apple Santé \(FrenchCount.word(health.unreadable, "n’a pas pu être lu", "n’ont pas pu être lus")).")

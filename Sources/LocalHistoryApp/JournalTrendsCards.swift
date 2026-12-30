@@ -192,7 +192,7 @@ struct JournalTrendsSummaryCard: View {
     private var last: Int { max(0, starts.count - 1) }
     private var read: Int { min(hovered ?? last, last) }
     private var nameWidth: CGFloat { isNarrow ? 144 : 176 }
-    private var valueWidth: CGFloat { isNarrow ? 92 : 172 }
+    private var valueWidth: CGFloat { isNarrow ? 92 : 184 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

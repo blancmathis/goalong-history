@@ -56,6 +56,19 @@ final class GoalongTrendsTests: XCTestCase {
         XCTAssertFalse(day(monday, state: .incomplete).isMeasured, "Nothing could be read: an absence")
     }
 
+    func testAMonthMeasuredOnAFewDaysIsNotCompared() {
+        func month(_ month: Int, _ count: Int, _ measured: Int) -> GoalongTrendWeek {
+            let days = (1...count).map { $0 <= measured ? work(date(2026, month, $0), 60) : day(date(2026, month, $0), state: .noSource) }
+            return GoalongTrendWeek(start: date(2026, month, 1), days: days, isCurrent: false, firstDay: nil)
+        }
+        let few = month(4, 30, 5), enough = month(5, 31, 10), full = month(6, 30, 20)
+        XCTAssertFalse(few.isWhole); XCTAssertTrue(enough.isWhole)
+        XCTAssertEqual(few.value(.work), .seconds(18_000), "Its time is still shown")
+        let year = GoalongTrends(weeks: [few, enough, full])
+        XCTAssertEqual(year.usual(.work), 54_000, "Ten and twenty hours; not the five of April")
+        XCTAssertEqual(year.change(.work)?.seconds, 36_000); XCTAssertEqual(year.change(.work)?.weeksAgo, 2)
+    }
+
     func testTheHabitLeavesOutTheCurrentTheEmptyAndTheFirstWeek() {
         XCTAssertEqual(trends([60, nil, 120, 600]).usual(.work), 5_400)
         XCTAssertNil(trends([60, nil, 600]).usual(.work), "One whole week is not a habit")

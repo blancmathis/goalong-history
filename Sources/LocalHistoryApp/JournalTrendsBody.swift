@@ -100,7 +100,7 @@ struct JournalTrendsBodyCard: View {
             } else {
                 HStack(spacing: 12) {
                     title("Jour", nil).frame(width: Self.dayWidth, alignment: .leading)
-                    ForEach(columns) { column in cell(column) { title(column.title, column) } }
+                    ForEach(columns) { column in cell(column, columns) { title(column.title, column) } }
                 }
                 .frame(height: 30)
                 ForEach(shown) { HomeLine(); row($0, columns) }
@@ -117,9 +117,10 @@ struct JournalTrendsBodyCard: View {
     }
 
     private static let dayWidth: CGFloat = 106
-    /// What was written takes the room that is left.
-    private func cell(_ column: JournalTrendsBodyColumn, @ViewBuilder _ content: () -> some View) -> some View {
-        content().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).layoutPriority(column == .moved ? 1 : 0)
+    private static let figureWidth: CGFloat = 100
+    /// What was written takes the room the figures leave; without it, they share the row.
+    private func cell(_ column: JournalTrendsBodyColumn, _ columns: [JournalTrendsBodyColumn], @ViewBuilder _ content: () -> some View) -> some View {
+        content().frame(minWidth: 0, maxWidth: column != .moved && columns.contains(.moved) ? Self.figureWidth : .infinity, alignment: .leading)
     }
 
     /// A click sorts, a second one turns the order round.
@@ -144,7 +145,7 @@ struct JournalTrendsBodyCard: View {
         Button { onDay(row.date) } label: {
             HStack(spacing: 12) {
                 Text(HomeDate.text(row.date, "EEE d MMM")).homeText(13, HomeTheme.muted).lineLimit(1).frame(width: Self.dayWidth, alignment: .leading)
-                ForEach(columns) { column in cell(column) { value(row, column) } }
+                ForEach(columns) { column in cell(column, columns) { value(row, column) } }
             }
             .frame(height: 38)
         }

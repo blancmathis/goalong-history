@@ -9,6 +9,8 @@ struct JournalHealthDay: Equatable, Sendable {
     let date: Date
     /// The import counts sleep per civil day, cut at midnight, and keeps no hour: a night cannot be put on its morning.
     var sleep: TimeInterval?
+    /// Under it, the day only holds the hour before midnight of the next night: shown, but out of the means.
+    static let shortestNight: TimeInterval = 2 * 3_600
     var steps: Double?
     /// Resting heart rate, in beats per minute.
     var pulse: Double?

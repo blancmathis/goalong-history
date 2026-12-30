@@ -45,7 +45,7 @@ extension GalleryCatalog {
             review("etroit", .full, width: 700, note: "Une colonne : la page défile."),
             review("vide", .empty, note: "Rien n’est noté ni mesuré : dit en mots, jamais zéro."),
             review("sans-mesure", .gaps, note: "Trois jours sans mesure, un jour pas classé."),
-            review("long", .long, note: "Noms très longs, sept soirs, beaucoup d’objectifs."),
+            review("long", .long, height: 1_900, unfolded: Set(WeekReviewPage.Fold.allCases), note: "Noms très longs, sept soirs, beaucoup d’objectifs."),
             review("lecture", .reading),
             review("suspendu", .suspended),
             review("echec", .failed),
