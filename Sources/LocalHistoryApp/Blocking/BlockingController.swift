@@ -499,8 +499,11 @@ import LocalHistoryQueryCLI
             }
             return .allowed
         }
-        let passwordProtected = activeBlocks.contains { $0.lock == .password && $0.listIDs.contains(current.id) }
-        let prefix = passwordProtected ? "Pendant un blocage par mot de passe, " : "Pendant un verrou, "
+        let holding = Set(activeBlocks.filter { $0.listIDs.contains(current.id) }.map(\.lock))
+        // « Strict » is not a lock without a way out: its refusal does not speak of one.
+        let strictOnly = holding.contains(.typing) && !holding.contains(.locked) && !current.program.isLocked(at: clock())
+        let prefix = holding.contains(.password) ? "Pendant un blocage par mot de passe, "
+            : strictOnly ? "Tant que cette règle protégée est en cours, " : "Pendant un verrou, "
         if let reason = Self.contentWeakening(current, next, prefix: prefix) { return .refused(reason) }
         if current.program.isLocked(at: clock()), (next.program.lockedUntil ?? .distantPast) < (current.program.lockedUntil ?? .distantPast) {
             return .refused("Le verrou du programme ne peut pas être raccourci.")
@@ -648,11 +651,11 @@ import LocalHistoryQueryCLI
     }
     nonisolated static func programWeakening(_ current: BlockProgram, _ next: BlockProgram,
                                              rangeLock: (BlockProgramRange) -> BlockLock) -> String? {
-        if !programCoverage(current).isSubset(of: programCoverage(next)) { return "le programme peut seulement s’allonger." }
+        if !programCoverage(current).isSubset(of: programCoverage(next)) { return "on peut ajouter des heures, pas en retirer." }
         for lock in BlockLock.allCases where lock != .free {
             let old = programCoverage(BlockProgram(ranges: current.ranges.filter { rangeLock($0).strength >= lock.strength }))
             let new = programCoverage(BlockProgram(ranges: next.ranges.filter { rangeLock($0).strength >= lock.strength }))
-            if !old.isSubset(of: new) { return "le verrou d’une plage peut seulement monter." }
+            if !old.isSubset(of: new) { return "l’arrêt peut devenir plus dur, pas plus facile." }
         }
         // T-060 L2: a password's minutes keep the same password (or « Verrouillé »).
         if !passwordKeysLost(current.ranges, next.ranges, rangeLock: rangeLock).isEmpty {
@@ -1993,6 +1996,20 @@ import LocalHistoryQueryCLI
         guard runs(todayUsage().breakEnds[listID]) || over().contains(where: { runs($0.breakEnds[listID]) }) else { return opened ? true : nil }
         endBreak(listID: listID)
         return !runs(todayUsage().breakEnds[listID]) && !over().contains { runs($0.breakEnds[listID]) }
+    }
+
+    /// « Reprendre » on a rule the member stopped: these ranges (or rules « tant que ») block again now. It only closes, so it
+    /// asks no proof. Narrower than `closeAgain`: what else opened the same lists stays as it is. Nil = done.
+    func resumeStopped(_ ids: Set<UUID>) -> String? {
+        let failed = "Le fichier de blocage est indisponible."
+        guard admitEdit() else { return error ?? failed }
+        let stopped = ids.intersection(stoppedProgramRanges)
+        guard !stopped.isEmpty else { return nil }
+        // A block stopped during the minutes of its password carries both.
+        let written = writeDocument { document in
+            for id in stopped { document.programSkips?[id] = nil; document.passwordPasses?[id] = nil }
+        }
+        return written ? nil : error ?? failed
     }
 
     /// Point 10, once: a list's `BlockBreaks` become the pauses of each of its ranges, same limits, same counter.

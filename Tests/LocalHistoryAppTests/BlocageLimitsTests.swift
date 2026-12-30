@@ -300,7 +300,11 @@ import XCTest
         XCTAssertNil(thing.join(value))
         XCTAssertFalse(BlocageAX.read(BlocagePageNew(blocking: value, braise: nil, focus: nil, now: now), width: 1_000).contains("blocage-join-0"))
         let new = BlocageAX.read(BlocageLimitsSheet(blocking: value, thing: nil, now: now) {}, width: 520)
-        XCTAssertTrue(new.contains("blocage-limits-what")); XCTAssertTrue(new.contains("Choisis une liste.")); XCTAssertTrue(new.contains("blocage-limits-other"))
+        XCTAssertTrue(new.contains("blocage-limits-what")); XCTAssertTrue(new.contains("blocage-limits-other"))
+        // The two lists are one thing: the only choice is made, and its limits show (parcours du 2026-12-30, D36).
+        XCTAssertFalse(new.contains("Choisis une liste.")); XCTAssertTrue(new.contains("blocage-limits-known"))
+        let several = blocking([list("Jeux", ["jeux.example"]), list("Vidéo", ["video.example"])])
+        XCTAssertTrue(BlocageAX.read(BlocageLimitsSheet(blocking: several, thing: nil, now: now) {}, width: 520).contains("Choisis une liste."))
     }
 }
 #endif

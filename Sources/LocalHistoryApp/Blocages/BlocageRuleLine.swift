@@ -125,6 +125,8 @@ struct BlocageRow: View {
     var running = false
     /// What « Arrêter… » stops: the row keeps the place of the button, which is not inside the row's own button.
     var stop: BlocageStop?
+    /// Stopped by the member: the row keeps the place of « Reprendre », as for « Arrêter… ».
+    var resumes = false
 
     var body: some View {
         HStack(alignment: .center, spacing: 18) {
@@ -141,10 +143,27 @@ struct BlocageRow: View {
                 if let stop {
                     Button {} label: { BlocageStopLabel(stop: stop) }.buttonStyle(HomeSecondaryButtonStyle())
                         .hidden().allowsHitTesting(false).accessibilityHidden(true)
+                } else if resumes {
+                    Button(BlocageResumeButton.title) {}.buttonStyle(HomeSecondaryButtonStyle())
+                        .hidden().allowsHitTesting(false).accessibilityHidden(true)
                 } else if let level { BlocageBadge(text: level, locked: locked) }
             }
         }
         .padding(.vertical, 15).multilineTextAlignment(.leading)
+    }
+}
+
+/// « Reprendre »: what the member stopped blocks again at once. It makes the rule stricter, so it asks nothing.
+struct BlocageResumeButton: View {
+    static let title = "Reprendre"
+    let name: String
+    let id: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(Self.title, action: action).buttonStyle(HomeSecondaryButtonStyle())
+            .help("Le blocage recommence tout de suite").accessibilityLabel("Reprendre le blocage de \(name)")
+            .accessibilityIdentifier(id)
     }
 }
 

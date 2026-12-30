@@ -8,6 +8,11 @@ import SwiftUI
     static func read(_ root: some View, width: CGFloat) -> Set<String> {
         let view = NSHostingView(rootView: root.frame(width: width).environment(\.goalongReduceMotion, true).goalongControls())
         view.frame = NSRect(x: 0, y: 0, width: width, height: 1_200)
+        return read(view)
+    }
+
+    /// The same view read again later: what it shows after a change.
+    static func read(_ view: NSView) -> Set<String> {
         view.layoutSubtreeIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         view.layoutSubtreeIfNeeded()

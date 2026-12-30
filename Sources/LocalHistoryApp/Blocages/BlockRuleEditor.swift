@@ -487,6 +487,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             sentence(now: now)
+                            hintLine(now: now)
                             footer(now: now)
                         }
                         }
@@ -1276,6 +1277,16 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         }
     }
 
+    /// On its own line: beside three buttons it cut « Enregistrer pour plus tard… ».
+    @ViewBuilder private func hintLine(now: Date) -> some View {
+        if let hint = footerHint(now: now) {
+            Text(hint).font(.system(size: 12)).foregroundStyle(LHTheme.tertiaryText).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 28).padding(.bottom, 10)
+                .accessibilityIdentifier("block-rule-hint")
+        }
+    }
+
     private func footer(now: Date) -> some View {
         GoalongSheetFooter(inset: 28) {
             if rule != nil || savedPrepared != nil {
@@ -1283,11 +1294,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                     .buttonStyle(LHQuietButtonStyle())
                     .accessibilityIdentifier("block-rule-delete")
             }
-            Spacer()
-            if let hint = footerHint(now: now) {
-                Text(hint).font(.system(size: 12)).foregroundStyle(LHTheme.tertiaryText).lineLimit(2)
-                    .accessibilityIdentifier("block-rule-hint")
-            }
+            Spacer(minLength: 0)
             Button("Annuler", action: close).buttonStyle(LHSecondaryButtonStyle()).keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("block-rule-cancel")
             if let saved = savedPrepared {
@@ -1297,7 +1304,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             } else if trigger == .session {
                 // A prepared session starts when it is launched by hand.
                 Button("Enregistrer pour plus tard…") { name = ""; naming = true }
-                    .buttonStyle(LHSecondaryButtonStyle())
+                    .buttonStyle(LHSecondaryButtonStyle()).fixedSize()
                     .disabled(primaryDisabled)
                     .accessibilityIdentifier("block-rule-session-keep")
             }
