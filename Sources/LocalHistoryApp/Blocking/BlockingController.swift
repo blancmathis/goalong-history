@@ -1255,8 +1255,10 @@ import LocalHistoryQueryCLI
             document.programSkips = document.programSkips ?? [:]
             document.programSkips?[id] = routineStopEnd(block)
         } else if let block, case .until = block.origin {
+            // Read first: it reads the document, and reading it inside its own write stops the app (exclusive access).
+            let end = untilDayEnd(block)
             document.programSkips = document.programSkips ?? [:]
-            document.programSkips?[id] = untilDayEnd(block)
+            document.programSkips?[id] = end
         } else {
             document.sessions.removeAll { $0.id == id }
         }
