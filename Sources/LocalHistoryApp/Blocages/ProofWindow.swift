@@ -141,8 +141,9 @@ import SwiftUI
             .padding(.top, 6)
         }
         .padding(24).frame(width: Self.width).fixedSize(horizontal: false, vertical: true).background(HomeTheme.card).foregroundStyle(HomeTheme.body)
-        // Asked during the first layout, the focus is dropped: one turn later (D5).
-        .onAppear { DispatchQueue.main.async { focused = first } }
+        // Asked during the first layout, the focus is dropped: one turn later (D5). By the run loop: a caller inside a
+        // main-queue block (a task, the SIGTERM source) keeps that queue still while this window is open.
+        .onAppear { AppDelegate.onMainRunLoop { MainActor.assumeIsolated { focused = first } } }
         .accessibilityElement(children: .contain).accessibilityIdentifier("proof-sheet")
     }
 

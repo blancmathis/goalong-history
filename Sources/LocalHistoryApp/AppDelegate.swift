@@ -809,7 +809,8 @@ import AppleScreenTime
                     }
                     guard honoured else {
                         Diagnostics.write("SIGTERM ignored during a severe block or a protected red-screen range")
-                        self.askQuitForInstall()
+                        // Out of this main-queue block: the window it opens needs the main queue (see `onMainRunLoop`).
+                        Self.onMainRunLoop { [weak self] in self?.askQuitForInstall() }
                         return
                     }
                     self.terminatingForSignal = true
