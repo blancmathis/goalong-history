@@ -34,7 +34,7 @@ struct OwnAnswerView: View {
     }
     private func line(_ placeholder: String) -> some View {
         BlocageField(label: question.text, placeholder: placeholder, text: text, size: 17, weight: .medium, height: 44, radius: 8)
-            .focused($focused).onSubmit(onSubmit).takesKeyboardWhenShown($focused).id(question.id)
+            .focused($focused).onSubmit(onSubmit).takesKeyboardWhenShown($focused, atEnd: question.kind == .text).id(question.id)
             .accessibilityIdentifier("checkin-text")
     }
     private func unit(_ field: some View, _ unit: String?) -> some View {
@@ -50,7 +50,7 @@ struct OwnAnswerView: View {
                 if text.wrappedValue.isEmpty { Text("Écris ce qui te vient…").homeText(14, HomeTheme.faint).allowsHitTesting(false).accessibilityHidden(true) }
             }
             .padding(12).background(shape.fill(HomeTheme.card)).overlay(shape.strokeBorder(HomeTheme.border, lineWidth: 1))
-            .focused($focused).takesKeyboardWhenShown($focused).id(question.id)
+            .focused($focused).takesKeyboardWhenShown($focused, atEnd: true).id(question.id)
             .accessibilityLabel(question.text).accessibilityIdentifier("checkin-long")
     }
 

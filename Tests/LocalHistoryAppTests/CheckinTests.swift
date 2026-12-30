@@ -71,6 +71,14 @@ import XCTest
         XCTAssertEqual(center.book.record(.morning, friday)?.answers, ["rest": .scale(2), "energy": .scale(1)])
         now = at(9, day: 1); XCTAssertNil(center.run(.morning).answer, "another day starts empty")
     }
+    func testTheCursorGoesAfterTheAnswerAlreadyThere() throws {
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 300, height: 80), styleMask: [.titled], backing: .buffered, defer: true); window.isReleasedWhenClosed = false
+        let field = NSTextField(string: "Bien avancé"); field.frame = .init(x: 10, y: 10, width: 200, height: 24); window.contentView?.addSubview(field)
+        XCTAssertFalse(FieldCursor.moveToTheEnd(in: window)); XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView); XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 11))
+        XCTAssertTrue(FieldCursor.moveToTheEnd(in: window)); XCTAssertEqual(editor.selectedRange(), NSRange(location: 11, length: 0))
+        editor.setSelectedRange(NSRange(location: 0, length: 4)); XCTAssertFalse(FieldCursor.moveToTheEnd(in: window)); XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: 4))
+    }
     func testTheFirstThingIsPlannedOnce() {
         now = at(23); let center = center(); XCTAssertTrue(center.setFirst("Relire le contrat", evening: friday))
         var run = center.run(.evening); while !run.isOver { run.skip() }

@@ -179,7 +179,7 @@ struct CheckinAnswerView: View {
         case .text:
             VStack(alignment: .leading, spacing: 0) {
                 BlocageField(label: run.question.title, placeholder: placeholder, text: text, size: 17, weight: .medium, height: 44, radius: 8)
-                    .focused($focused).onSubmit(onSubmit).takesKeyboardWhenShown($focused).id(run.question.id)
+                    .focused($focused).onSubmit(onSubmit).takesKeyboardWhenShown($focused, atEnd: true).id(run.question.id)
                     .accessibilityIdentifier("checkin-text")
                 if CheckinTonight.isShown(run.question, in: run) { CheckinTonight(run: $run) }
             }
