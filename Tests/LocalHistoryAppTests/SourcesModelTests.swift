@@ -25,13 +25,16 @@ import XCTest
 
     func testTheCountIsInGoodFrench() {
         var facts = SourceFacts(recordsMac: false)
-        XCTAssertEqual(facts.count, "Aucune connectée")
+        XCTAssertEqual(facts.count(), "Aucune connectée")
+        XCTAssertEqual(facts.count(macIsStopped: true), "Aucune connectée", "Switched off is a choice, not a stop")
         facts.recordsMac = true
-        XCTAssertEqual(facts.count, "1 connectée")
+        XCTAssertEqual(facts.count(), "1 connectée")
+        XCTAssertEqual(facts.count(macIsStopped: true), "1 connectée · 1 à l’arrêt")
         facts.devices = 1; facts.enabled = [.calendar, .conversations]; facts.lastHealthDay = "2026-10-20"
-        XCTAssertEqual(facts.count, "5 connectées")
+        XCTAssertEqual(facts.count(), "5 connectées")
         facts.calendar = .permissionDenied
-        XCTAssertEqual(facts.count, "5 connectées · 1 à l’arrêt")
+        XCTAssertEqual(facts.count(), "5 connectées · 1 à l’arrêt")
+        XCTAssertEqual(facts.count(macIsStopped: true), "5 connectées · 2 à l’arrêt", "The Mac without its access counts too")
     }
 
     func testEachSourceIsReadyConnectedOrStopped() {

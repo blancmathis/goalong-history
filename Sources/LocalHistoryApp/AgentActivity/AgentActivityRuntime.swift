@@ -247,10 +247,21 @@
             }
         }
 
+        /// Runs each time the window loses the keyboard, so each time a sheet opens. Every store shares one lock, held for
+        /// up to seconds by a scan or an index read: the main thread never waits for it here (it froze 0.35 to 0.9 s).
         func dashboardDidBecomeHidden() {
             updateScanSnapshot(dashboardIsVisible: false)
-            store.discardTransientSummaries()
-            overview = store.overview(for: selectedDay)
+            let day = selectedDay
+            workQueue.async { [weak self] in
+                // Shown again meanwhile: these summaries are the page's.
+                guard let self, !self.currentScanSnapshot().dashboardIsVisible else { return }
+                self.store.discardTransientSummaries()
+                let light = self.store.overview(for: day)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.selectedDay == day, !self.currentScanSnapshot().dashboardIsVisible else { return }
+                    self.overview = light
+                }
+            }
         }
 
         func dashboardDidBecomeVisible() {

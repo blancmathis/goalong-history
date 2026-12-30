@@ -427,6 +427,8 @@
             RunLoop.main.run(until: Date().addingTimeInterval(0.1))
             XCTAssertEqual(runtime.tokenUsageSnapshot?.observedTotal, 110)
             runtime.dashboardDidBecomeHidden()
+            runtime.waitForPendingScansForTesting()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
             XCTAssertTrue(runtime.overview.captures.allSatisfy { $0.summary.tokenUsage.events.isEmpty })
             XCTAssertEqual(runtime.tokenUsageSnapshot?.observedTotal, 110)
             XCTAssertNotNil(runtime.tokenUsageAnalyzedAt)

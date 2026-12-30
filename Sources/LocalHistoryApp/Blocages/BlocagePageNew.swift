@@ -175,7 +175,7 @@ import SwiftUI
         let narrow = width <= 840
         let rules = rules(blocking, braise, now: now)
         return VStack(alignment: .leading, spacing: 0) {
-            Text(GoalongPageName.blocking).homeText(26, .medium, tracking: -0.6, HomeTheme.ink).frame(height: 31)
+            Text(GoalongPageName.blocking).homeText(26, .medium, tracking: -0.6, HomeTheme.ink).frame(height: HomeLayout.titleHeight)
                 .accessibilityAddTraits(.isHeader)
             let notices = notices(blocking: blocking, focus: focus)
             if !notices.isEmpty {

@@ -119,7 +119,7 @@ extension BraiseRuntime {
             card(width: width, stacked: Self.stacks(page), now: now, braise: braise)
             rulesSection(now: now, braise: braise, blocking: blocking).padding(.top, 8)
         }
-        .frame(width: width, alignment: .leading).padding(.top, 32).padding(.bottom, 56).frame(maxWidth: .infinity)
+        .frame(width: width, alignment: .leading).padding(.top, HomeLayout(width: page).top).padding(.bottom, 56).frame(maxWidth: .infinity)
     }
 
     private func header(_ braise: BraiseController?, now: Date) -> some View {

@@ -30,6 +30,9 @@ import AppleScreenTime
 
         private var reading = false
         private var generation = 0
+        /// The one Settings shows. Its rows come and go with each letter typed in the search: a manager per appearance asked
+        /// macOS for the login state each time, on the main thread (measured: two thirds of the typing lag, 2026-12-30).
+        static let shared = LaunchAtLoginManager()
         /// Gallery only: a fixed state instead of the system's, never read again by `refresh()`.
         nonisolated(unsafe) static var galleryState: State?
 
@@ -99,7 +102,8 @@ import AppleScreenTime
         /// `SMAppService.status` is a synchronous XPC round trip: read it off the main thread,
         /// one read at a time, and drop a result older than a change made meanwhile.
         func refresh() {
-            guard !reading, Self.galleryState == nil else { return }
+            if let fixed = Self.galleryState { if state != fixed { state = fixed }; return }
+            guard !reading else { return }
             reading = true
             let started = generation
             DispatchQueue.global(qos: .utility).async { [weak self] in

@@ -116,7 +116,9 @@ struct SourceFacts: Equatable {
     var ready: [SourceKind] { SourceKind.allCases.filter { !state($0).isLinked } }
     var stopped: Int { linked.filter { if case .stopped = state($0) { return true }; return false }.count }
     /// « 5 connectées · 1 à l’arrêt »: the Mac, the devices and the sources.
-    var count: String {
+    /// `macIsStopped`: this Mac records nothing (no access, or switched off); only « En pause » is not a stop.
+    func count(macIsStopped: Bool = false) -> String {
+        let stopped = self.stopped + (macIsStopped && recordsMac ? 1 : 0)
         let all = (recordsMac ? 1 : 0) + devices + linked.count
         let first = all == 0 ? "Aucune connectée" : FrenchCount.count(all, "connectée", "connectées")
         return stopped == 0 ? first : "\(first) · \(stopped) à l’arrêt"

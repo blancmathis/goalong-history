@@ -165,6 +165,7 @@ import AppleScreenTime
         private var ruleQuitAuthorized = false
         /// An installer's SIGTERM was refused by a protection the member can pass: its prompt is open (Mathis, 2026-11-21).
         private var quitForInstall = false
+        private var launchedAsLoginItem = false
         private var quitAction: String { quitForInstall ? "Quitter Goalong pour l’installation" : "Quitter Goalong" }
         private var protectedSurveillanceObserver: NSObjectProtocol?
         private let continuityPreferences = BackgroundContinuityPreferences()
@@ -183,6 +184,7 @@ import AppleScreenTime
         }
 
         func applicationDidFinishLaunching(_ notification: Notification) {
+            launchedAsLoginItem = Self.isLoginItemLaunch(NSAppleEventManager.shared().currentAppleEvent)
             PermissionRecovery.launchWhenParentHasExited { [weak self] in self?.startApplication() }
         }
 
@@ -581,7 +583,7 @@ import AppleScreenTime
                 let previousSection = GoalongDefaults.standard.string(forKey: "goalong.restoreVisibleSection")
                     .flatMap(DashboardSection.init(rawValue:)) ?? dashboardViewModel.navigationStore.selectedSection
                 dashboardWindowController?.show(section: previousSection)
-            }
+            } else { showDashboardWhenOpenedByTheMember() }
             // A URL can arrive before the dashboard exists on a cold launch.
             Task { @MainActor in presentWebsitePairingIfReady() }
             // Launch complete: a perso relauncher may now keep this build (installation-03).
@@ -597,6 +599,9 @@ import AppleScreenTime
             userQuitConfirmed = true
             NSApplication.shared.terminate(nil)
         }
+
+        /// Every window of a quit: in front with the keyboard when the member asks, without it when a program does (D34).
+        private func show(_ alert: NSAlert) -> NSApplication.ModalResponse { MainActor.assumeIsolated { ProofWindow.show(alert) } }
 
         private func confirmUserQuitIfNeeded() -> Bool {
             var approved = false
@@ -620,8 +625,7 @@ import AppleScreenTime
             alert.informativeText = "Vos sources activées s’arrêteront jusqu’à la prochaine ouverture de Goalong. Pour continuer l’enregistrement, fermez plutôt la fenêtre : Goalong reste actif en arrière-plan. L’activité pendant la fermeture ne pourra pas être récupérée."
             alert.addButton(withTitle: "Continuer en arrière-plan")
             alert.addButton(withTitle: "Quitter et arrêter")
-            NSApplication.shared.activate(ignoringOtherApps: true)
-            approved = alert.runModal() == .alertSecondButtonReturn
+            approved = show(alert) == .alertSecondButtonReturn
             return approved
         }
 
@@ -657,13 +661,12 @@ import AppleScreenTime
                 let missing = BlockingRuntime.shared.protectedRuleKeys().subtracting(given)
                 guard Self.ruleQuitNeedsStop(lock, passwordGiven: passwordGiven) || (lock == .password && !missing.isEmpty) else { return true }
                 if lock == .locked {
-                    NSApplication.shared.activate(ignoringOtherApps: true)
                     let alert = NSAlert()
                     alert.messageText = "Une règle est verrouillée"
                     alert.informativeText = RuleStopGrant.lockedText + " Goalong reste ouvert. Vous pouvez fermer la fenêtre."
                     alert.addButton(withTitle: "Fermer la fenêtre")
                     alert.addButton(withTitle: "Annuler")
-                    if alert.runModal() == .alertFirstButtonReturn { dashboardWindowController?.window?.close() }
+                    if show(alert) == .alertFirstButtonReturn { dashboardWindowController?.window?.close() }
                     return false
                 }
                 guard !quitAlertIsVisible else { return false }
@@ -689,13 +692,12 @@ import AppleScreenTime
                 let step = JevStopGate.quitStep(JevStopGate.protectedStep(), passwordGiven: passwordGiven)
                 guard JevStopGate.needsAsking(step) else { return true }
                 if case .refused(let reason) = step {
-                    NSApplication.shared.activate(ignoringOtherApps: true)
                     let alert = NSAlert()
                     alert.messageText = "Une surveillance est verrouillée"
                     alert.informativeText = reason
                     alert.addButton(withTitle: "Fermer la fenêtre")
                     alert.addButton(withTitle: "Annuler")
-                    if alert.runModal() == .alertFirstButtonReturn { dashboardWindowController?.window?.close() }
+                    if show(alert) == .alertFirstButtonReturn { dashboardWindowController?.window?.close() }
                     return false
                 }
                 guard !quitAlertIsVisible else { return false }
@@ -713,22 +715,20 @@ import AppleScreenTime
             switch Self.quitPrompt(runtime: BlockingRuntime.shared) {
             case .quit: return true
             case .locked(let redScreen):
-                NSApplication.shared.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
                 alert.messageText = redScreen ? "Une plage d’écran rouge ou le verrou de luminosité est verrouillé" : "Un blocage est verrouillé"
                 alert.informativeText = "Goalong reste ouvert jusqu’à la fin du verrou. Vous pouvez fermer la fenêtre."
                 alert.addButton(withTitle: "Fermer la fenêtre")
                 alert.addButton(withTitle: "Annuler")
-                if alert.runModal() == .alertFirstButtonReturn { dashboardWindowController?.window?.close() }
+                if show(alert) == .alertFirstButtonReturn { dashboardWindowController?.window?.close() }
                 return false
             case .redScreenPage:
-                NSApplication.shared.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
                 alert.messageText = "Une plage d’écran rouge ou le verrou de luminosité est protégé"
                 alert.informativeText = "Pour quitter Goalong, arrêtez d’abord la plage ou le verrou de luminosité dans \(GoalongPageName.blocking), « En cours »."
                 alert.addButton(withTitle: "Ouvrir \(GoalongPageName.screen)")
                 alert.addButton(withTitle: "Annuler")
-                if alert.runModal() == .alertFirstButtonReturn { BraiseRuntime.shared.onOpen?() }
+                if show(alert) == .alertFirstButtonReturn { BraiseRuntime.shared.onOpen?() }
                 return false
             case .password: break
             }
@@ -755,15 +755,14 @@ import AppleScreenTime
             let offersEnd = PasswordDisengagement.hasSomething(blocking: controller, braise: braise)
             if offersEnd { alert.addButton(withTitle: "Arrêter le blocage") }
             alert.window.initialFirstResponder = field
-            NSApplication.shared.activate(ignoringOtherApps: true)
-            let answer = alert.runModal()
+            let answer = show(alert)
             if offersEnd, answer == .alertThirdButtonReturn {
                 let refusal = PasswordDisengagement.end(password: field.stringValue, key: key, blocking: controller, braise: braise)
                 field.stringValue = ""
                 let done = NSAlert()
                 done.messageText = refusal == nil ? "Blocage arrêté" : "Le blocage continue"
                 done.informativeText = refusal ?? "Les blocages protégés par mot de passe sont arrêtés. Goalong reste ouvert."
-                done.addButton(withTitle: "OK"); NSApplication.shared.activate(ignoringOtherApps: true); done.runModal()
+                done.addButton(withTitle: "OK"); _ = show(done)
                 return false
             }
             guard answer == .alertFirstButtonReturn else { field.stringValue = ""; return false }
@@ -777,7 +776,7 @@ import AppleScreenTime
                 case .refused(let reason): failure.informativeText = reason
                 case .ok: break
                 }
-                failure.addButton(withTitle: "OK"); NSApplication.shared.activate(ignoringOtherApps: true); failure.runModal(); return false
+                failure.addButton(withTitle: "OK"); _ = show(failure); return false
             }
             if !controller.quitPasswordKeysMissing.isEmpty { continue }
             passwordGiven = true
@@ -833,7 +832,8 @@ import AppleScreenTime
             }
             guard asks, !quitForInstall, !quitAlertIsVisible else { return }
             quitForInstall = true
-            defer { quitForInstall = false }
+            MainActor.assumeIsolated { ProofWindow.askedByAnotherProgram = true }
+            defer { quitForInstall = false; MainActor.assumeIsolated { ProofWindow.askedByAnotherProgram = false } }
             guard confirmBlockingQuitIfNeeded(consumeAuthorization: false) else {
                 jevQuitAuthorized = false; ruleQuitAuthorized = false
                 MainActor.assumeIsolated { BlockingRuntime.shared.controller?.revokeQuitAuthorization() }
@@ -919,11 +919,21 @@ import AppleScreenTime
             return sessionEnd ? GuardRelease.sessionEnd : (userQuit || blockingQuitApproved) ? GuardRelease.userQuit : nil
         }
 
+        /// A script or an installer asks to quit, not the member: Goalong's own menus send no event or their own, and the
+        /// Dock sends its menu's and the app switcher's. Pure.
+        static func quitComesFromAnotherProgram(senderPID: Int32?, senderID: String?,
+                                                ownPID: Int32 = ProcessInfo.processInfo.processIdentifier) -> Bool {
+            guard let senderPID else { return false }
+            return senderPID != ownPID && senderID != "com.apple.dock"
+        }
+
         func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
             let event = NSAppleEventManager.shared().currentAppleEvent
             let senderPID = event?.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value
             let senderID = senderPID.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
             let systemQuit = ["com.apple.loginwindow", "com.apple.systempreferences", "com.apple.SystemSettings"].contains(senderID ?? "")
+            MainActor.assumeIsolated { ProofWindow.askedByAnotherProgram = Self.quitComesFromAnotherProgram(senderPID: senderPID, senderID: senderID) }
+            defer { MainActor.assumeIsolated { ProofWindow.askedByAnotherProgram = false } }
             // Our menu and Command-Q use requestUserQuit(). Cover a direct Dock Quit
             // as well, but never intercept logout/shutdown, installers, or a restart.
             if senderID == "com.apple.dock", !userQuitConfirmed, !PermissionRecovery.isRestarting,
@@ -965,6 +975,9 @@ import AppleScreenTime
             if dashboardWindowController?.window?.isVisible == true {
                 GoalongDefaults.standard.set(Date().addingTimeInterval(90).timeIntervalSince1970, forKey: "goalong.restoreVisibleUntil")
                 GoalongDefaults.standard.set(dashboardViewModel.navigationStore.selectedSection.rawValue, forKey: "goalong.restoreVisibleSection")
+            } else if !userQuitConfirmed {
+                // Closed by an update or an installer: it comes back as it was, without its window.
+                GoalongDefaults.standard.set(Date().addingTimeInterval(90).timeIntervalSince1970, forKey: Self.quietRelaunchKey)
             }
             MainActor.assumeIsolated {
                 ConcentrationRuntime.shared.flushForTermination(); BraiseRuntime.shared.shutdown(); KeyboardBacklightLimiter.shared.stop()
@@ -1485,6 +1498,35 @@ import AppleScreenTime
                     self.permissions.openInputMonitoringSettings()
                 }
             }
+        }
+
+        /// D1: the member opened Goalong (Dock, Finder, Spotlight): its window shows. A start at login, by the guard, by an
+        /// update or with `open -g` never brings Goalong to the front, so it stays in the menu bar.
+        private func showDashboardWhenOpenedByTheMember() {
+            let quietUntil = GoalongDefaults.standard.double(forKey: Self.quietRelaunchKey)
+            GoalongDefaults.standard.removeObject(forKey: Self.quietRelaunchKey)
+            guard Self.mayShowWindowAtLaunch(loginItem: launchedAsLoginItem, guardRelaunch: GoalongGuardFiles.isGuardRelaunch,
+                                             quietUntil: quietUntil, now: Date().timeIntervalSince1970) else { return } // wall: a date kept across two runs
+            let show = { [weak self] in
+                guard let self, self.dashboardWindowController?.window?.isVisible != true else { return }
+                self.dashboardWindowController?.show(section: nil)
+            }
+            if NSApplication.shared.isActive { show(); return }
+            // macOS activates the app just after its launch.
+            var observer: NSObjectProtocol?
+            let forget = { if let known = observer { NotificationCenter.default.removeObserver(known); observer = nil } }
+            observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+                forget(); show()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { forget() }
+        }
+        static let quietRelaunchKey = "goalong.quietRelaunchUntil"
+        static func mayShowWindowAtLaunch(loginItem: Bool, guardRelaunch: Bool, quietUntil: TimeInterval, now: TimeInterval) -> Bool {
+            !loginItem && !guardRelaunch && quietUntil <= now
+        }
+        static func isLoginItemLaunch(_ event: NSAppleEventDescriptor?) -> Bool {
+            guard let event, event.eventClass == AEEventClass(kCoreEventClass), event.eventID == AEEventID(kAEOpenApplication) else { return false }
+            return event.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
         }
 
         private func showDashboardOnFirstConsentLaunch() {

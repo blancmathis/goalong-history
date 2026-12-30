@@ -136,6 +136,15 @@
             modifier(KeptPageAppear(action: action))
         }
 
+        /// Gives a field the keyboard when its view is shown. Asked in the same turn as `onAppear`, SwiftUI drops it: the
+        /// field is not in the window yet, and the keys go to the first field of the page (measured, 2026-12-30).
+        func takesKeyboardWhenShown(_ focused: FocusState<Bool>.Binding, if allowed: Bool = true) -> some View {
+            onAppearWhenShown {
+                guard allowed else { return }
+                DispatchQueue.main.async { focused.wrappedValue = true }
+            }
+        }
+
         /// `.task` under the rule of kept pages (`KeptPageGate`).
         func taskWhenShown(priority: TaskPriority = .userInitiated,
                            _ action: @escaping @MainActor @Sendable () async -> Void) -> some View {

@@ -105,13 +105,13 @@ struct CalendarPage: View {
             .calendarAnchor(true, CalendarAnchors.add).accessibilityLabel("Ajouter").accessibilityIdentifier("calendar-add")
         let typical = Group { if calendar.hasTypical || calendar.showsTypical { CalendarTypicalSwitch(calendar: calendar) } }
         let twoLines = VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) { title; Spacer(minLength: 0); typical; picker }.frame(height: 31)
+            HStack(spacing: 14) { title; Spacer(minLength: 0); typical; picker }.frame(height: HomeLayout.titleHeight)
             HStack(spacing: 12) { dates; Spacer(minLength: 0); add }.frame(height: 30)
         }
         if layout.isNarrow { twoLines } else {
             // The longest dates (« 28 décembre – 3 janvier 2027 ») leave no place for the switch: two lines then.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { title; dates; Spacer(minLength: 8); typical.padding(.trailing, 4); add; picker }.frame(height: 35)
+                HStack(spacing: 12) { title; dates; Spacer(minLength: 8); typical.padding(.trailing, 4); add; picker }.frame(height: HomeLayout.titleHeight)
                 twoLines
             }
         }

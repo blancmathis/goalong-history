@@ -157,8 +157,8 @@ struct HomePage: View {
             HomeActivityCard(period: home.summary?.period ?? period, usage: home.paused ? [] : home.summary?.usage ?? [],
                              message: activityMessage, onOpen: openActivity)
         }
-        .frame(maxWidth: 1_280)
-        .padding(.horizontal, layout.margin).padding(.top, layout.isNarrow ? 24 : 32).padding(.bottom, layout.isNarrow ? 36 : 48)
+        .frame(maxWidth: HomeLayout.column)
+        .padding(.horizontal, layout.margin).padding(.top, layout.top).padding(.bottom, layout.isNarrow ? 36 : 48)
         .frame(maxWidth: .infinity)
     }
 
@@ -181,7 +181,7 @@ struct HomePage: View {
             Text(HomeDate.text(day.start(), "EEE d MMM")).homeText(13, HomeTheme.muted).lineLimit(1)
                 .accessibilityLabel(HomeDate.text(day.start(), "EEEE d MMMM"))
             HomePeriodPicker(period: $period)
-        }.frame(height: 31)
+        }.frame(height: HomeLayout.titleHeight)
     }
 
     @ViewBuilder private func timeRow(_ layout: HomeLayout) -> some View {
@@ -250,7 +250,11 @@ struct HomeLayout: Equatable {
     var isNarrow: Bool { width <= 840 }
     /// Window from 1 240 pt: tall chart, commitments at its right.
     var isWide: Bool { width >= 1_000 }
-    var margin: CGFloat { isNarrow ? 28 : 48 }
+    var margin: CGFloat { isNarrow ? 24 : 48 }
+    var top: CGFloat { isNarrow ? 24 : 32 }
+    /// The same column and the same title row on every page: nothing jumps from one page to the next (D35, D40, D43).
+    static let column: CGFloat = 1_024
+    static let titleHeight: CGFloat = 34
     var limitColumns: Int { isNarrow ? 1 : 3 }
 }
 #endif

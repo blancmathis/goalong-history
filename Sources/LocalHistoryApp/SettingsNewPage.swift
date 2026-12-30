@@ -99,14 +99,14 @@ import SwiftUI
 
     var body: some View {
         GeometryReader { area in
-            let narrow = area.size.width < 900
+            let layout = HomeLayout(width: area.size.width), narrow = layout.isNarrow
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         head.padding(.bottom, narrow ? 18 : 20)
                         content
                     }
-                    .frame(maxWidth: 1024).padding(.horizontal, narrow ? 24 : 48).padding(.top, narrow ? 24 : 35).padding(.bottom, 40)
+                    .frame(maxWidth: HomeLayout.column).padding(.horizontal, layout.margin).padding(.top, layout.top).padding(.bottom, 40)
                     .frame(maxWidth: .infinity)
                 }
                 .onChange(of: target) { fold in

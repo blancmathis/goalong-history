@@ -72,7 +72,7 @@ struct JournalHeader<Leading: View, Trailing: View>: View {
     var body: some View {
         if isNarrow {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) { title; Spacer(minLength: 0); JournalTabs(tab: tab, onSelect: onSelect) }.frame(height: 31)
+                HStack(spacing: 12) { title; Spacer(minLength: 0); JournalTabs(tab: tab, onSelect: onSelect) }.frame(height: HomeLayout.titleHeight)
                 HStack(spacing: 8) { leading; Spacer(minLength: 0); trailing }.frame(minHeight: 30)
             }
         } else {
@@ -83,7 +83,7 @@ struct JournalHeader<Leading: View, Trailing: View>: View {
                 HStack(spacing: 2) { trailing }
                 JournalTabs(tab: tab, onSelect: onSelect)
             }
-            .frame(height: 31)
+            .frame(height: HomeLayout.titleHeight)
         }
     }
 

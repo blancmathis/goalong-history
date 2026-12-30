@@ -119,49 +119,27 @@ import LocalHistoryCore
         paused && step != .allow && wasProtected == false
     }
 
-    /// Asks for the stop of what runs now in a modal alert. True = Jev may be cut.
+    /// Asks for the stop of what runs now in its window. True = Jev may be cut.
     @MainActor static func confirm(action: String, monitor: JevMonitor = .shared,
                                    verify: ((String) -> BlockingPasswordResult)? = nil) -> Bool {
         confirm(action: action, step: currentStep(monitor: monitor), verify: verify)
     }
 
-    /// Asks for this stop in a modal alert. True = the action may go on.
+    /// Asks for this stop in its window. True = the action may go on.
     @MainActor static func confirm(action: String, step: Step, verify: ((String) -> BlockingPasswordResult)? = nil) -> Bool {
         guard needsAsking(step) else { return true }
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = action
-        var field: NSTextField?
+        let proof: ProofWindow.Proof, words: String
         switch step {
         case .allow: return true
-        case .refused(let reason):
-            alert.informativeText = reason
-            alert.addButton(withTitle: "Fermer")
-            alert.runModal()
-            return false
-        case .typing(let text):
-            alert.informativeText = tu("Une surveillance « \(BlockLock.typing.title) » est en cours. Recopiez ce texte pour continuer :") + "\n\n\(text)"
-            field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
+        case .refused(let reason): (proof, words) = (.none, reason)
+        case .typing(let text): (proof, words) = (.text(text), "Une surveillance « \(BlockLock.typing.title) » est en cours.")
         case .password:
-            alert.informativeText = tu("Une surveillance « \(BlockLock.password.title) » est en cours. Entrez le mot de passe de blocage pour continuer.")
-            field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
+            (proof, words) = (.passwords([nil]), tu("Une surveillance « \(BlockLock.password.title) » est en cours. Entrez le mot de passe de blocage pour continuer."))
         }
-        // « Mot de passe »: « Verr. Maj activé » under the field while Caps Lock is on.
-        if step == .password, let field { alert.accessoryView = BlockingPasswordHelp.accessory(field) } else { alert.accessoryView = field }
-        alert.addButton(withTitle: "Continuer")
-        // NSAlert gives Esc only to a button titled « Cancel »: set it (T-063).
-        alert.addButton(withTitle: "Annuler").keyEquivalent = "\u{1b}"
-        // T-063: the field takes the keys at once; Enter = « Continuer », Esc = « Annuler ».
-        alert.window.initialFirstResponder = field
-        alert.layout()
-        guard alert.runModal() == .alertFirstButtonReturn else { return false }
         let password = verify ?? BlockingRuntime.shared.controller.map { controller in { controller.verifyRedScreenPassword($0) } }
-        if let reason = refusal(step, typed: field?.stringValue ?? "", verify: password) {
-            let failure = NSAlert(); failure.messageText = action; failure.informativeText = reason
-            failure.runModal()
-            return false
+        return ProofWindow.ask(title: action, words: words, proof: proof) { answer in
+            refusal(step, typed: step == .password ? answer.passwords[nil] ?? "" : answer.typed, verify: password)
         }
-        return true
     }
 }
 #endif

@@ -80,6 +80,18 @@ extension GalleryCatalog {
             sheet("arreter-refus", width: BlocageStopSheet.width) {
                 AnyView(BlocageStopSheet(stop: try stop($0, "YouTube"), blocking: $0, onClose: { _ in }, capsLock: true, initialRefusal: "Mot de passe incorrect."))
             },
+            // The window of a protected rule when Goalong quits, pauses or weakens it (D33, D34).
+            sheet("preuve-texte", width: ProofSheet.width) { _ in
+                AnyView(ProofSheet(title: "Quitter Goalong", words: "Une règle est protégée (« Strict »).", proof: .text(String(repeating: "aB3kZ", count: 24)),
+                                   check: { _ in nil }, onDone: { _ in }))
+            },
+            sheet("preuve-mots-de-passe", width: ProofSheet.width) { _ in
+                AnyView(ProofSheet(title: "Quitter Goalong", words: "Une règle est protégée (« Mot de passe »). Entre son mot de passe pour continuer.",
+                                   proof: .passwords([nil]), capsLock: true, check: { _ in nil }, onDone: { _ in }))
+            },
+            sheet("preuve-verrouillee", width: ProofSheet.width) { _ in
+                AnyView(ProofSheet(title: "Affaiblir la règle", words: RuleStopGrant.lockedText, proof: .none, check: { _ in nil }, onDone: { _ in }))
+            },
             sheet("limites", width: BlockRuleEditor.sheetWidth) {
                 AnyView(BlocageLimitsSheet(blocking: $0, thing: try thing($0, "YouTube"), now: now, maxHeight: 4_000) {})
             },

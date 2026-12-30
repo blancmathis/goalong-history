@@ -1131,26 +1131,41 @@
         }
     }
 
-    /// The scrolling body of a sheet with a footer. A sheet opens at the content's height, at most `cap`;
-    /// given a taller frame, the body takes it all, so the footer stays at the bottom and nothing is cut early.
+    /// The scrolling body of a sheet with a footer: exactly the content's height, at most `cap`, from the first layout on
+    /// and each time the content changes. A height read after the first layout came too late (the sheet kept its cap: half
+    /// of it was empty), and a body with no limit upwards kept the sheet from following its content.
     struct GoalongSheetScroll<Content: View>: View {
         let cap: CGFloat
         private let content: Content
-        @State private var contentHeight: CGFloat?
         init(cap: CGFloat, @ViewBuilder content: () -> Content) {
             self.cap = cap
             self.content = content()
         }
 
         var body: some View {
-            ScrollView {
-                content.background(GeometryReader { proxy in
-                    Color.clear
-                        .onAppear { contentHeight = proxy.size.height }  // own layout
-                        .onChange(of: proxy.size.height) { contentHeight = $0 }
-                })
-            }
-            .frame(minHeight: min(cap, 120), idealHeight: min(contentHeight ?? cap, cap), maxHeight: .infinity)
+            GoalongSheetScrollLayout(cap: cap) { ScrollView { content } }
+        }
+    }
+
+    struct GoalongSheetScrollLayout: Layout {
+        let cap: CGFloat
+        /// Below this height the body no longer shrinks: a few lines stay readable.
+        static let floor: CGFloat = 120
+
+        static func height(content: CGFloat, cap: CGFloat, offered: CGFloat?) -> CGFloat {
+            let full = min(content, cap)
+            guard let offered else { return full }
+            return min(full, max(offered, floor))
+        }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let body = subviews.first else { return .zero }
+            let fit = body.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+            return CGSize(width: fit.width, height: Self.height(content: fit.height, cap: cap, offered: proposal.height))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
         }
     }
 #endif

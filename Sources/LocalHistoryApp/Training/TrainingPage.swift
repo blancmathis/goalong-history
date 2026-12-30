@@ -37,12 +37,12 @@ import SwiftUI
     }
 
     private func content(width: CGFloat, now: Date) -> some View {
-        let column = max(0, min(1_024, width - 96))
+        let layout = HomeLayout(width: width), column = max(0, min(HomeLayout.column, width - 2 * layout.margin))
         let day = chosen.flatMap { store.workout(weekday: $0) == nil ? nil : $0 } ?? store.firstDay(now: now)
         return VStack(alignment: .leading, spacing: 28) {
             VStack(alignment: .leading, spacing: 20) {
                 Text(GoalongPageName.of(.training)).homeText(26, .medium, tracking: -0.6, HomeTheme.ink)
-                    .frame(height: 34, alignment: .bottom).accessibilityAddTraits(.isHeader)
+                    .frame(height: HomeLayout.titleHeight).accessibilityAddTraits(.isHeader)
                 if let notice = store.notice {
                     BlocageNoticeCard(notice: .init(id: "training-notice", text: notice, onClose: { store.notice = nil }))
                 }
@@ -55,7 +55,7 @@ import SwiftUI
             if !store.isBlank { workouts }
         }
         .frame(width: column, alignment: .leading)
-        .padding(.top, 32).padding(.bottom, 56).frame(maxWidth: .infinity)
+        .padding(.top, layout.top).padding(.bottom, 56).frame(maxWidth: .infinity)
     }
 
     private var blank: some View {

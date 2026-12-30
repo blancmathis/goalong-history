@@ -61,10 +61,10 @@ import SwiftUI
 
     private func content(width: CGFloat) -> some View {
         // Three cards only beside the full menu: a window of 900 has 836 points here, and one column.
-        let columns = width <= 836 ? 1 : 3
+        let columns = width <= 836 ? 1 : 3, layout = HomeLayout(width: width)
         return VStack(alignment: .leading, spacing: 20) {
             Text(GoalongPageName.of(.practices)).homeText(26, .medium, tracking: -0.6, HomeTheme.ink)
-                .frame(height: 34, alignment: .bottom).accessibilityAddTraits(.isHeader)
+                .frame(height: HomeLayout.titleHeight).accessibilityAddTraits(.isHeader)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 20) { PracticeTabs(tab: $tab); Spacer(minLength: 0); PracticeKey() }
                 VStack(alignment: .leading, spacing: 12) { PracticeTabs(tab: $tab); PracticeKey() }
@@ -83,8 +83,8 @@ import SwiftUI
             Text("Observé : les personnes qui le font vont mieux, sans preuve que ce soit la cause.").homeText(12, HomeTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(width: max(0, min(1_024, width - 96)), alignment: .leading)
-        .padding(.top, 32).padding(.bottom, 56).frame(maxWidth: .infinity)
+        .frame(width: max(0, min(HomeLayout.column, width - 2 * layout.margin)), alignment: .leading)
+        .padding(.top, layout.top).padding(.bottom, 56).frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func cards(columns: Int) -> some View {

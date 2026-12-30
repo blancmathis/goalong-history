@@ -306,6 +306,13 @@ public final class AgentActivityStore: @unchecked Sendable {
 
     private var lock: NSRecursiveLock { Self.processLock }
 
+    /// Tests only: runs `body` as a long scan or index read would, holding the lock every store shares.
+    static func holdingSharedLockForTesting(_ body: () -> Void) {
+        processLock.lock()
+        defer { processLock.unlock() }
+        body()
+    }
+
     public convenience init(rootDirectory: URL, fileManager: FileManager = .default) throws {
         try self.init(
             rootDirectory: rootDirectory,
@@ -327,11 +334,23 @@ public final class AgentActivityStore: @unchecked Sendable {
         )
     }
 
+    /// The stored choices alone. An access check needs only the folders; opening a store reads the whole index, a second
+    /// of work under the lock every store shares.
+    public static func storedConfiguration(
+        rootDirectory: URL, fileManager: FileManager = .default
+    ) throws -> AgentActivityConfiguration {
+        try AgentActivityStore(
+            rootDirectory: rootDirectory, fileManager: fileManager, currentDate: Date.init, readsIndex: false
+        ).loadConfiguration()
+    }
+
+    /// `readsIndex: false` is for `storedConfiguration` alone: such a store must never write.
     init(
         rootDirectory: URL,
         fileManager: FileManager = .default,
         currentDate: @escaping () -> Date,
-        readOnly: Bool = false
+        readOnly: Bool = false,
+        readsIndex: Bool = true
     ) throws {
         self.rootDirectory = rootDirectory.standardizedFileURL
         self.fileManager = fileManager
@@ -355,7 +374,7 @@ public final class AgentActivityStore: @unchecked Sendable {
         } else {
             try createSecureDirectory(self.rootDirectory)
             try createSecureDirectory(signalsDirectory)
-            try loadIndex()
+            if readsIndex { try loadIndex() }
         }
     }
 

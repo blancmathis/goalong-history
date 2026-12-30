@@ -88,99 +88,42 @@ import LocalHistoryCore
 
     func revoke() { granted = nil; grantedKeys = []; challenge = nil }
 
-    /// The name shown for a profile in the stop alert (T-060 L2).
+    /// The name shown for a profile in the stop window (T-060 L2).
     static var profileName: @MainActor (UUID) -> String? = { BlockingRuntime.shared.controller?.passwordProfileName($0) }
 
     /// Asks the blocking password to end a running « Mot de passe » range first (Mathis, 2026-11-21). Nil = cancelled.
-    /// `key`: the range's password profile (T-060 L2; nil = the blocking password), named in the alert.
+    /// `key`: the range's password profile (T-060 L2; nil = the blocking password), named over the field.
     static func askPassword(action: String, key: UUID? = nil) -> String? {
-        if NSClassFromString("XCTestCase") != nil { return nil }
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = action
-        alert.informativeText = tu(passwordWords(key)) { "Une plage « \(BlockLock.password.title) » de cette règle est en cours. Entrez \($0) pour l’arrêter, puis la règle change." }
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
-        alert.accessoryView = BlockingPasswordHelp.accessory(field)
-        alert.addButton(withTitle: "Continuer")
-        alert.addButton(withTitle: "Annuler").keyEquivalent = "\u{1b}"
-        alert.window.initialFirstResponder = field
-        alert.layout()
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-        return field.stringValue
+        var given: String?
+        let words = tu("Une plage « \(BlockLock.password.title) » de cette règle est en cours. Entrez son mot de passe pour l’arrêter, puis la règle change.")
+        guard ProofWindow.ask(title: action, words: words, proof: .passwords([key]), check: { given = $0.passwords[key]; return nil }) else { return nil }
+        return given
     }
 
-    /// Asks the stop of `lock` in a modal alert and passes it. True = the grant covers `lock`.
+    /// Asks the stop of `lock` in its window and passes it. True = the grant covers `lock`. A refusal shows in the window,
+    /// where the member tries again. T-060 L2: one field per password the change needs, the blocking password first.
     static func confirm(_ lock: BlockLock, keys: Set<UUID?> = [nil], action: String = "Affaiblir la règle", grant: RuleStopGrant = .shared) -> Bool {
         if grant.covers(lock, keys: keys) { return true }
-        // T-060 L2: one password step per profile the change needs, global first.
-        if lock == .password, keys != [nil], !keys.isEmpty {
-            if NSClassFromString("XCTestCase") != nil { return false }
-            let ordered = keys.sorted { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") }
-            for key in ordered where !grant.covers(.password, keys: [key]) {
-                guard confirmPassword(key: key, action: action, grant: grant) else { return false }
-            }
-            return grant.covers(lock, keys: keys)
-        }
-        // Tests never show a modal alert (nor take focus): no proof = refused.
-        if NSClassFromString("XCTestCase") != nil { return false }
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = action
-        var field: NSTextField?
-        var text = ""
         switch lock {
         case .free: return true
-        case .locked:
-            alert.informativeText = lockedText
-            alert.addButton(withTitle: "Fermer")
-            alert.runModal()
-            return false
+        case .locked: return ProofWindow.ask(title: action, words: tu(lockedText), proof: .none)
         case .typing:
-            text = grant.newChallenge()
-            alert.informativeText = tu("Cette règle est « \(BlockLock.typing.title) ». Recopiez ce texte pour l’affaiblir :") + "\n\n\(text)"
-            field = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
+            let text = grant.newChallenge()
+            return ProofWindow.ask(title: action, words: "Une règle est protégée (« \(lock.title) »).", proof: .text(text)) {
+                grant.pass(.typing, proof: .typed($0.typed, challenge: text))
+            }
         case .password:
-            alert.informativeText = tu("Cette règle est « \(BlockLock.password.title) ». Entrez le mot de passe de blocage pour l’affaiblir.")
-            field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
+            let missing = (keys.isEmpty ? [nil] : keys).filter { !grant.covers(.password, keys: [$0]) }
+                .sorted { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") }
+            let words = missing.count > 1 ? tu("Des règles sont protégées (« \(lock.title) »). Entrez leurs mots de passe pour continuer.")
+                : tu("Une règle est protégée (« \(lock.title) »). Entrez son mot de passe pour continuer.")
+            return ProofWindow.ask(title: action, words: words, proof: .passwords(missing)) { answer in
+                for key in missing where !grant.covers(.password, keys: [key]) {
+                    if let refusal = grant.pass(.password, proof: .password(answer.passwords[key] ?? ""), key: key) { return refusal }
+                }
+                return nil
+            } && grant.covers(lock, keys: keys)
         }
-        // « Mot de passe »: « Verr. Maj activé » under the field while Caps Lock is on.
-        if lock == .password, let field { alert.accessoryView = BlockingPasswordHelp.accessory(field) } else { alert.accessoryView = field }
-        alert.addButton(withTitle: "Continuer")
-        // NSAlert gives Esc only to a button titled « Cancel »: set it (T-063).
-        alert.addButton(withTitle: "Annuler").keyEquivalent = "\u{1b}"
-        // T-063: the field takes the keys at once; Enter = « Continuer », Esc = « Annuler ».
-        alert.window.initialFirstResponder = field
-        alert.layout()
-        guard alert.runModal() == .alertFirstButtonReturn else { return false }
-        let typed = field?.stringValue ?? ""
-        let proof: BlockRuleStopProof = lock == .typing ? .typed(typed, challenge: text) : .password(typed)
-        if let reason = grant.pass(lock, proof: proof) {
-            let failure = NSAlert(); failure.messageText = action; failure.informativeText = reason
-            failure.runModal()
-            return false
-        }
-        return true
-    }
-
-    /// One password of a « Mot de passe » need (T-060 L2). True = passed.
-    private static func confirmPassword(key: UUID?, action: String, grant: RuleStopGrant) -> Bool {
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = action
-        alert.informativeText = tu(passwordWords(key)) { "Cette règle est « \(BlockLock.password.title) ». Entrez \($0) pour l’affaiblir." }
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 24))
-        alert.accessoryView = BlockingPasswordHelp.accessory(field)
-        alert.addButton(withTitle: "Continuer")
-        alert.addButton(withTitle: "Annuler").keyEquivalent = "\u{1b}"
-        alert.window.initialFirstResponder = field
-        alert.layout()
-        guard alert.runModal() == .alertFirstButtonReturn else { return false }
-        if let reason = grant.pass(.password, proof: .password(field.stringValue), key: key) {
-            let failure = NSAlert(); failure.messageText = action; failure.informativeText = reason
-            failure.runModal()
-            return false
-        }
-        return true
     }
 
     /// « le mot de passe de blocage » or « le mot de passe « Travail » ».

@@ -39,6 +39,9 @@ struct HomeSidebar: View {
     /// Why the new interface stays on, after a click that was refused.
     @State private var oldInterfaceRefusal: String?
     @State private var globalPause = GoalongGlobalPause.load()
+    /// Entries wait under the bottom of a low window.
+    @State private var hasMoreBelow = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(model: DashboardViewModel) {
         self.model = model
@@ -56,10 +59,28 @@ struct HomeSidebar: View {
             VStack(alignment: .leading, spacing: 0) {
                 // A low window scrolls the entries alone; the bottom stays. One copy of the entries: `ViewThatFits` built
                 // them twice at each click. The scroll view goes to the edges, so it does not cut the shadow of the lit entry.
-                ScrollView(.vertical, showsIndicators: false) { entries(compact: compact).padding(.horizontal, 14) }
-                    .homeMenuBounce()
-                    .padding(.horizontal, -14)
-                    .padding(.bottom, 12)
+                GeometryReader { area in
+                    ScrollViewReader { scroll in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            entries(compact: compact).padding(.horizontal, 14)
+                                .background(GeometryReader { list in
+                                    Color.clear.preference(key: HomeMenuBottom.self, value: list.frame(in: .named("home-menu")).maxY)
+                                })
+                        }
+                        .homeMenuBounce()
+                        .coordinateSpace(name: "home-menu")
+                        .onPreferenceChange(HomeMenuBottom.self) { bottom in
+                            // Half an entry at least: the rounding of the layout is not « more below ».
+                            let more = bottom > area.size.height + 12
+                            if more != hasMoreBelow { hasMoreBelow = more }
+                        }
+                        .onAppear { scroll.scrollTo(selection) }
+                        .onChange(of: selection) { value in withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { scroll.scrollTo(value) } }
+                    }
+                }
+                .overlay(alignment: .bottom) { if hasMoreBelow { moreBelow } }
+                .padding(.horizontal, -14)
+                .padding(.bottom, 12)
                 if let now = sounds.now, modules.isEnabled(.ambiance), selection != .ambiance {
                     SoundsMiniPlayer(now: now, compact: compact, toggle: { sounds.toggle() }, open: { model.selectSection(.ambiance) })
                         .padding(.bottom, 12)
@@ -77,6 +98,15 @@ struct HomeSidebar: View {
         .accessibilityIdentifier("home-menu")
     }
 
+    /// The entries fade out and a small arrow says that the menu goes on (D41).
+    private var moreBelow: some View {
+        LinearGradient(colors: [HomeTheme.sidebar.opacity(0), HomeTheme.sidebar], startPoint: .top, endPoint: .bottom).frame(height: 40)
+            .overlay(alignment: .bottom) {
+                HomeIcon(path: HomeIcons.chevron, size: 12, stroke: 2).rotationEffect(.degrees(90)).foregroundStyle(HomeTheme.muted)
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
     private func entries(compact: Bool) -> some View {
         let groups = DashboardSection.homeMenuGroups(modules: modules.enabled, choices: pages.choices, showing: navigationStore.selectedSection)
         return VStack(alignment: .leading, spacing: 0) {
@@ -86,7 +116,7 @@ struct HomeSidebar: View {
                     Rectangle().fill(HomeTheme.border).frame(height: 1)
                         .padding(.vertical, 14).padding(.horizontal, compact ? 0 : 8)
                 }
-                VStack(spacing: 4) { ForEach(group) { entry($0, compact: compact) } }
+                VStack(spacing: 4) { ForEach(group) { entry($0, compact: compact).id($0) } }
             }
         }
     }
@@ -225,6 +255,11 @@ struct HomeSidebar: View {
         .help("Installer la version \(version)")
         .accessibilityLabel("Mise à jour disponible : installer la version \(version)")
     }
+}
+
+private struct HomeMenuBottom: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 private extension View {

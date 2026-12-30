@@ -154,7 +154,7 @@ struct SourcesPage: View {
             SourcesSoon()
         }
         .frame(maxWidth: 1_024)
-        .padding(.horizontal, layout.isNarrow ? 24 : 48).padding(.top, 35).padding(.bottom, 56)
+        .padding(.horizontal, layout.margin).padding(.top, layout.top).padding(.bottom, 56)
         .frame(maxWidth: .infinity)
     }
 
@@ -162,7 +162,7 @@ struct SourcesPage: View {
         HStack(spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text("Sources").homeText(26, .medium, tracking: -0.6, HomeTheme.strong).accessibilityAddTraits(.isHeader)
-                Text(facts.count).homeText(13, HomeTheme.muted).accessibilityIdentifier("sources-count")
+                Text(facts.count(macIsStopped: macState.short != nil && !macState.isPaused)).homeText(13, HomeTheme.muted).accessibilityIdentifier("sources-count")
             }
             Spacer(minLength: 8)
             if !facts.ready.isEmpty {
@@ -172,7 +172,7 @@ struct SourcesPage: View {
                 .buttonStyle(HomeSecondaryButtonStyle()).accessibilityLabel("Ajouter une source").accessibilityIdentifier("sources-add")
             }
         }
-        .frame(minHeight: 31)
+        .frame(height: HomeLayout.titleHeight)
     }
 
     private var idea: some View {

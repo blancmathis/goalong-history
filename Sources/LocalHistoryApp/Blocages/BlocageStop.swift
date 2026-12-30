@@ -251,7 +251,7 @@ struct BlocageStopButton: View {
     static let width: CGFloat = 460
 
     private var ready: Bool {
-        !busy && (!stop.asksText || typed == text) && stop.profiles.allSatisfy { !(passwords[$0] ?? "").isEmpty }
+        !busy && (!stop.asksText || StrictRetype.isDone(typed, of: text)) && stop.profiles.allSatisfy { !(passwords[$0] ?? "").isEmpty }
     }
 
     var body: some View {
@@ -264,7 +264,10 @@ struct BlocageStopButton: View {
                 if let reason = stop.reason { BlocageHelp("Ta raison : \(reason)").accessibilityIdentifier("blocage-stop-reason") }
             }
             .padding(.bottom, 18)
-            if stop.asksText { retype.padding(.bottom, 16) }
+            if stop.asksText {
+                StrictRetypeField(text: text, words: "Recopie ce texte pour arrêter. Le collage est refusé.", typed: $typed, focus: $focused, field: Field.text)
+                    .padding(.bottom, 16)
+            }
             ForEach(stop.profiles, id: \.self) { profile in
                 field(profile).padding(.bottom, 12)
             }
@@ -291,7 +294,8 @@ struct BlocageStopButton: View {
         .padding(24).frame(width: Self.width).background(HomeTheme.card).foregroundStyle(HomeTheme.body)
         .onAppearWhenShown {
             if text.isEmpty, stop.asksText { text = stop.challenge(blocking) }
-            focused = stop.asksText ? .text : stop.profiles.first.map(Field.password)
+            // Asked during the first layout, the focus is dropped: one turn later (D5).
+            DispatchQueue.main.async { focused = stop.asksText ? .text : stop.profiles.first.map(Field.password) }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("blocage-stop-sheet")
     }
@@ -307,38 +311,6 @@ struct BlocageStopButton: View {
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(focused == .password(profile) ? HomeTheme.lineStrong : HomeTheme.border, lineWidth: 1))
                 .accessibilityLabel(name).accessibilityIdentifier("blocking-password-prompt-field")
         }
-    }
-
-    // MARK: « Strict »
-
-    private var retype: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            BlocageHelp("Recopie ce texte pour arrêter. Le collage est refusé.")
-            Text(Self.groups(text, matched: zip(text, typed).prefix { $0 == $1 }.count))
-                .font(.system(size: 14, design: .monospaced)).lineSpacing(5)
-                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.chip)).textSelection(.disabled)
-            TextField("", text: Binding(get: { typed }, set: { value in
-                // One character at a time: a jump of several characters is a paste.
-                if value.count <= typed.count + 1 { typed = value }
-            }))
-            .textFieldStyle(.plain).font(.system(size: 14, design: .monospaced)).foregroundStyle(HomeTheme.ink).focused($focused, equals: .text)
-            .padding(.horizontal, 12).frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.card))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(focused == .text ? HomeTheme.lineStrong : HomeTheme.border, lineWidth: 1))
-            .accessibilityLabel("Recopie ici").accessibilityIdentifier("blocking-typing-field")
-        }
-    }
-
-    static func groups(_ value: String, matched: Int) -> AttributedString {
-        var result = AttributedString()
-        for (index, character) in value.enumerated() {
-            if index > 0, index % 5 == 0 { result.append(AttributedString(index % 30 == 0 ? "\n" : " ")) }
-            var part = AttributedString(String(character))
-            part.foregroundColor = index < matched ? HomeTheme.faint : HomeTheme.ink
-            result.append(part)
-        }
-        return result
     }
 
     // MARK: Send

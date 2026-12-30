@@ -1299,7 +1299,9 @@ struct BlockingTypingChallengeSheet: View {
     var onCancel: () -> Void
     @State private var typed = ""
 
-    private var matched: Int { zip(text, typed).prefix { $0 == $1 }.count }
+    private var matched: Int { StrictRetype.matched(typed, in: text) }
+    private var isWrong: Bool { typed.count > matched }
+    @FocusState private var focused: Bool
 
     var body: some View {
         // UI-63: the shared sheet body and footer (GoalongControls), as the other sheets.
@@ -1312,15 +1314,14 @@ struct BlockingTypingChallengeSheet: View {
                              : "La pause commence quand le texte est identique. Le collage est refusé.")
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     }
-                    Text(groups(text, matched: matched))
+                    Text(StrictRetype.groups(text, matched: matched, done: LHTheme.tertiaryText, left: LHTheme.text))
                         .font(.system(size: 15, design: .monospaced)).lineSpacing(6)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                         .background(LHTheme.insetBackground, in: RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous))
                         .textSelection(.disabled)
-                    TextField("", text: Binding(get: { typed }, set: { value in
-                        // One character at a time: a jump of several characters is a paste.
-                        if value.count <= typed.count + 1 { typed = value }
-                    }))
+                    TextField("", text: Binding(get: { typed }, set: { if let next = StrictRetype.accept($0, over: typed) { typed = next } }))
+                        .focused($focused)
                         // 14 pt monospaced text is 17 pt high: 8 + 17 + 9 fills the 34 pt field.
                         .textFieldStyle(GoalongFieldStyle(textFont: .monospaced14))
                         // The hint is not text to copy: system font, not the monospaced font of the field.
@@ -1329,8 +1330,8 @@ struct BlockingTypingChallengeSheet: View {
                         .accessibilityIdentifier("blocking-typing-field")
                     HStack(spacing: 10) {
                         BlockingMeter(fraction: Double(matched) / Double(max(1, text.count))).frame(width: 160)
-                        Text("\(matched) / \(text.count) caractères recopiés")
-                            .font(.system(size: 12).monospacedDigit()).foregroundStyle(LHTheme.secondaryText)
+                        Text(StrictRetype.status(typed, of: text))
+                            .font(.system(size: 12).monospacedDigit()).foregroundStyle(isWrong ? LHTheme.danger : LHTheme.secondaryText)
                     }
                 }
                 .padding(28)
@@ -1340,11 +1341,12 @@ struct BlockingTypingChallengeSheet: View {
                 Button("Continuer le blocage", action: onCancel).keyboardShortcut(.cancelAction)
                 Button(purpose == .stop ? "Arrêter" : "Prendre la pause") { onSubmit(typed) }
                     .buttonStyle(LHPrimaryButtonStyle())
-                    .disabled(typed != text)
+                    .disabled(!StrictRetype.isDone(typed, of: text))
             }
         }
         .frame(width: 560)
         .background(LHTheme.pageBackground)
+        .takesKeyboardWhenShown($focused)
     }
 
     @ViewBuilder private var placeholder: some View {
@@ -1352,17 +1354,6 @@ struct BlockingTypingChallengeSheet: View {
             Text(tu("Recopiez ici")).font(.system(size: 14)).foregroundStyle(LHTheme.tertiaryText)
                 .padding(.leading, 11).allowsHitTesting(false).accessibilityHidden(true)
         }
-    }
-
-    private func groups(_ value: String, matched: Int) -> AttributedString {
-        var result = AttributedString()
-        for (index, character) in value.enumerated() {
-            if index > 0, index % 5 == 0 { result.append(AttributedString(index % 30 == 0 ? "\n" : " ")) }
-            var part = AttributedString(String(character))
-            part.foregroundColor = index < matched ? LHTheme.tertiaryText : LHTheme.text
-            result.append(part)
-        }
-        return result
     }
 }
 #endif

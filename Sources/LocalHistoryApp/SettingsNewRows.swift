@@ -651,7 +651,7 @@ struct SettingsSoundFiles: View {
 @MainActor private struct SettingsStartRows: View {
     let filter: SettingsFilter
     @AppStorage(BackgroundContinuityPreferences.keepRunningKey) private var keepRunning = true
-    @StateObject private var login = LaunchAtLoginManager()
+    @ObservedObject private var login = LaunchAtLoginManager.shared
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @ObservedObject private var blocking = BlockingRuntime.shared
 

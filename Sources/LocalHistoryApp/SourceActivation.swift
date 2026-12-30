@@ -127,10 +127,10 @@ import LocalHistoryCore
                 }
             case .aiConversations:
                 // Only validate folders the person has already selected; do not discover or scan transcripts.
-                guard let store = try? AgentActivityStore(rootDirectory: AppPaths.agentActivityDirectory) else {
+                guard let stored = try? AgentActivityStore.storedConfiguration(rootDirectory: AppPaths.agentActivityDirectory) else {
                     return .unavailable(tu("Les réglages des conversations n’ont pas pu être ouverts. Réessayez avant d’activer cette source."))
                 }
-                for folder in store.loadConfiguration().watchedFolders where folder.isEnabled {
+                for folder in stored.watchedFolders where folder.isEnabled {
                     let descriptor = folder.path.withCString { Darwin.open($0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) }
                     if descriptor >= 0 { Darwin.close(descriptor) }
                     else if errno == EPERM || errno == EACCES { return .fullDiskAccess }
@@ -427,6 +427,9 @@ import LocalHistoryCore
                 // A ready check must reach the memory too, or a second identical loss stays filtered.
                 guard SourceAccessAlertMemory.shared.shouldAlert(capability, status) else { return }
                 activationStatus = status
+                // The new interface says it on its pages, with the button that repairs it: opening a part of Réglages
+                // must not raise an alert (D37).
+                guard !GoalongNewInterface.current else { return }
                 accessIssue = status.message + tu(" Votre choix de source est inchangé. Aucune nouvelle donnée tant que l’accès ne fonctionne pas.")
             }
         }
