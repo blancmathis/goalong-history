@@ -12,6 +12,7 @@ struct RoutineSheetView: View {
         switch sheet {
         case .new: RoutineEditor(routine: nil, center: center, onClose: onClose)
         case .edit(let routine): RoutineEditor(routine: routine, center: center, onClose: onClose)
+        case .resume(let parked): RoutineEditor(routine: parked.isNew ? nil : center.rules.routine(parked.draft.id), parked: parked, center: center, onClose: onClose)
         case .step(let id, let step): RoutineStepEditor(routineID: id, step: step, center: center, onClose: onClose)
         case .addStep(let id): RoutineStepAdder(routineID: id, center: center, onClose: onClose)
         }
@@ -60,13 +61,21 @@ struct RoutineEditor: View {
     @State private var limitIsRight = true
     @State private var tried = false
     @State private var refused = false
+    @ObservedObject private var notices: MomentNoticeCenter
+    /// « Me prévenir à l’heure », kept beside the routines.
+    @State private var notifies: Bool
 
-    init(routine: Routine?, center: RoutinesCenter, onClose: @escaping () -> Void) {
+    init(routine: Routine?, parked: ParkedRoutine? = nil, center: RoutinesCenter, onClose: @escaping () -> Void) {
         existing = routine; self.center = center; self.onClose = onClose
-        first = routine.map { RoutineBlockSection.current($0, lists: RoutineBlockLinks.current.lists()) } ?? Routine(name: "", minute: 18 * 60 + 30, days: Habit.everyDay, steps: [], created: center.rules.today)
-        _draft = State(initialValue: first)
+        let notices = MomentNoticeCenter.current
+        self.notices = notices
+        _notifies = State(initialValue: parked?.notifies ?? routine.map { notices.notifies($0.id.uuidString) } ?? true)
+        let lists = RoutineBlockLinks.current.lists()
+        first = routine.map { RoutineBlockSection.current($0, lists: lists) } ?? parked?.first ?? Routine(name: "", minute: 18 * 60 + 30, days: Habit.everyDay, steps: [], created: center.rules.today)
+        _draft = State(initialValue: parked.map { RoutineBlockSection.current($0.draft, lists: lists) } ?? first)
     }
 
+    private var wasNotifying: Bool { existing.map { notices.notifies($0.id.uuidString) } ?? true }
     private var name: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var problem: String? {
         if name.isEmpty { return "Donne un nom à ta routine." }
@@ -76,7 +85,7 @@ struct RoutineEditor: View {
     }
 
     var body: some View {
-        RoutineSheetFrame(title: existing.map { RoutineText.title($0) } ?? "Nouvelle routine", id: "routine-editor", isDirty: draft != first, onClose: onClose) {
+        RoutineSheetFrame(title: existing.map { RoutineText.title($0) } ?? "Nouvelle routine", id: "routine-editor", isDirty: draft != first || notifies != wasNotifying, onClose: onClose) {
             if existing == nil, !center.templates.isEmpty {
                 RoutineLabelled(title: "Prêt à l’emploi") {
                     HStack(spacing: 8) {
@@ -106,12 +115,24 @@ struct RoutineEditor: View {
             RoutineLabelled(title: "Entre deux étapes") {
                 HStack(spacing: 8) { cue(.chime, "Son doux"); cue(.voice, "Voix"); cue(.none, "Rien") }
             }
-            RoutineBlockSection(draft: $draft, center: center, hourIsRight: $limitIsRight, onClose: onClose)
-            if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
+            if !notices.isReadOnly { MomentNoticeSwitch(isOn: $notifies, help: MomentNoticeSwitch.help(draft)) }
+            RoutineBlockSection(draft: $draft, center: center, hourIsRight: $limitIsRight, onClose: {
+                // Only « Ouvrir Blocage → » closes from there: the sheet comes back with the page.
+                center.parked = ParkedRoutine(isNew: existing == nil, first: first, draft: draft, notifies: notifies)
+                onClose()
+            })
+            if let existing {
+                let isDirty = draft != first || notifies != wasNotifying
+                UntilRuleLinks(kind: .routine, id: existing.id, onClose: {
+                    if isDirty { center.parked = ParkedRoutine(isNew: false, first: first, draft: draft, notifies: notifies) }
+                    onClose()
+                })
+            }
+            if refused { BlocageHelp(center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true).accessibilityIdentifier("routine-refused") }
             if tried, let problem { BlocageHelp(problem, error: true).accessibilityIdentifier("routine-problem") }
         } foot: {
             if let existing {
-                Button("Supprimer") { center.delete(existing.id); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("routine-delete")
+                Button("Supprimer") { if center.delete(existing.id) { onClose() } else { refused = true } }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("routine-delete")
             }
             Spacer(minLength: 0)
             Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
@@ -149,7 +170,8 @@ struct RoutineEditor: View {
         guard problem == nil else { return }
         var value = draft
         value.name = name
-        refused = !center.save(value)
+        // The setting first: refused, the routine is not saved, and the sheet stays.
+        refused = !(notifies == wasNotifying || notices.set(value.id.uuidString, notifies: notifies)) || !center.save(value)
         guard !refused else { return }
         if existing == nil { center.unfolded = value.id }
         onClose()
@@ -179,6 +201,13 @@ private struct RoutineStepEditor: View {
                 BlocageField(label: "Nom", placeholder: "Une étape", text: $draft.name).accessibilityIdentifier("routine-step-name")
                     .onChange(of: draft.name) { if $0.count > Routine.stepNameLimit { draft.name = String($0.prefix(Routine.stepNameLimit)) } }
             }
+            if first.kind == .own {
+                RoutineLabelled(title: "Phrase d’aide") {
+                    BlocageField(label: "Phrase d’aide", placeholder: "Facultatif", text: Binding { draft.help ?? "" } set: { text in
+                        draft.help = text.isEmpty ? nil : String(text.prefix(Routine.helpLimit))
+                    }).accessibilityIdentifier("routine-step-help")
+                }
+            }
             if first.seconds > 0 {
                 RoutineLabelled(title: "Durée") {
                     BlockingFlow(spacing: 8) {
@@ -199,15 +228,17 @@ private struct RoutineStepEditor: View {
                 Button("Descendre") { center.move(first.id, in: routineID, by: 1) }.disabled((index ?? 0) >= steps.count - 1).accessibilityIdentifier("routine-step-down")
                 if let index { Text("Étape \(index + 1) sur \(steps.count)").homeText(12, HomeTheme.muted).monospacedDigit() }
             }.buttonStyle(HomeSecondaryButtonStyle())
-            if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
+            if refused { BlocageHelp(center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
         } foot: {
-            Button("Retirer") { center.remove(first.id, from: routineID); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après")
+            Button("Retirer") { if center.remove(first.id, from: routineID) { onClose() } else { refused = true } }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après")
                 .accessibilityIdentifier("routine-step-remove")
             Spacer(minLength: 0)
             Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
             Button("Enregistrer") {
                 var value = draft
                 value.name = value.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let help = value.help?.trimmingCharacters(in: .whitespacesAndNewlines)
+                value.help = help?.isEmpty == false ? help : nil
                 refused = value.name.isEmpty || !center.save(value, in: routineID)
                 if !refused { onClose() }
             }

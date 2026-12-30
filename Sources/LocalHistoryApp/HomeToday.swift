@@ -80,6 +80,12 @@ struct HomeToday: Equatable {
         end > now ? left(end.timeIntervalSince(now)) : "Fin prévue à " + hour
     }
 
+    /// A Pomodoro without an end still has one for its part.
+    private static func pause(_ phase: FocusPhase?, now: Date) -> String? {
+        guard let phase, phase.isWork, let end = phase.endsAt, end > now else { return nil }
+        return "Pause dans " + GoalongUIFormat.timerLength(end.timeIntervalSince(now))
+    }
+
     private static func slot(_ slot: FocusAgendaSlot, plan: FocusPlan, now date: Date) -> Now? {
         guard !slot.state.isFinished, let zone = plan.agenda?.timeZoneID,
               let start = FocusDayPlanner.date(day: plan.day, minute: slot.startMinute, timeZoneID: zone),
@@ -105,7 +111,7 @@ struct HomeToday: Equatable {
                    time: end.map { "\(GoalongUIFormat.time(start)) – \(GoalongUIFormat.time($0))" } ?? "Depuis \(GoalongUIFormat.time(start))",
                    title: session.intent, project: FocusDayUI.clean(project), note: nil,
                    fraction: length > 0 ? min(1, max(0, done / length)) : nil,
-                   remaining: end.map { remaining(until: $0, GoalongUIFormat.time($0), now: frozen ?? date) } ?? "Sans fin prévue",
+                   remaining: end.map { remaining(until: $0, GoalongUIFormat.time($0), now: frozen ?? date) } ?? pause(phase, now: frozen ?? date) ?? "Sans fin prévue",
                    action: .stop, finishes: nil,
                    lock: lockedUntil.map { "Verrouillée " + BlockingFormat.until($0, now: date, calendar: calendar) })
     }

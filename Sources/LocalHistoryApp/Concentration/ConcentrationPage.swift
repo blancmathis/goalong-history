@@ -1176,9 +1176,9 @@ struct FocusThreadModel: Equatable {
                     labels("Jokers par mois", "Un joker garde la série et lève l’enjeu d’une période non tenue.")
                     Spacer(minLength: 12)
                     Stepper(value: joker(\.day), in: 0...5) { Text("Jour : \(controller.settings.jokerSettings.day)").monospacedDigit() }
-                        .fixedSize()
+                        .fixedSize().accessibilityLabel("Jokers par mois, engagements du jour")
                     Stepper(value: joker(\.week), in: 0...2) { Text("Semaine : \(controller.settings.jokerSettings.week)").monospacedDigit() }
-                        .fixedSize()
+                        .fixedSize().accessibilityLabel("Jokers par mois, engagements de la semaine")
                 }
                 .padding(.horizontal, LHTheme.cardInset).padding(.vertical, 10).frame(minHeight: 52)
             }

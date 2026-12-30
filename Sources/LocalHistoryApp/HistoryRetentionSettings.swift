@@ -102,7 +102,7 @@ extension HistoryRetentionPolicy {
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Durée de conservation locale").font(LHTheme.sheetTitleFont)
+                    Text("Durée de conservation locale").font(LHTheme.sheetTitleFont).accessibilityAddTraits(.isHeader)
                     Text(tu("Choisissez combien de temps chaque type de donnée reste sur ce Mac.")).font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 }
                 Spacer()

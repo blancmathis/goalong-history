@@ -110,6 +110,12 @@ Files are atomic, 0600, capped at 2 MiB and 20 000 intervals; the directory is 0
 Summary retention is indefinite by default and separately configurable. Day/interval/entry
 deletions invalidate affected summaries; clearing local history removes them. Before raw
 events expire, retention validates their summary or preserves the original journal.
+
+Computer memories (`memories/`, `computer-history/` and its optional Codex copy) stay until the
+person deletes them, but the text seen on screen that they quote leaves them when the original
+visible text expires (30 days by default). Sentences, counts, durations, titles of windows and
+source proofs stay. This applies to memories written since this rule; earlier ones are not changed.
+
 An automatic unclear work verdict may be re-asked at most three times on different observed
 days with five minutes of evidence. The most recent visible-context excerpt stays transient,
 is redacted and name-masked, and requires reviewed permission to share visible text for

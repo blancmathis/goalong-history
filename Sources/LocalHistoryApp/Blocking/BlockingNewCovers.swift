@@ -163,25 +163,57 @@ extension BlockedSiteVeil {
         case .unsupportedBrowser(let name):
             title = words.hidden(browser: name, end: end, now: now); line = words.browserReason; note = words.browsers
         }
-        let routine = presentation.screen.routine
-        if let routine { if case .unsupportedBrowser = presentation.reason {} else { line = routine.line } }
-        return BlockingCoverColumn(item: newIcon, title: title, line: line, reason: presentation.feedback?.reasonLine, note: note) {
-            BlockingCoverMark(mood: used ? .tired : .stop, block: self.now == nil ? BlockingCoverMark.block(presentation.listName, end: end) : nil)
-        } actions: {
-            if case .site = presentation.reason { small(detail) }
-            if let routine { BlockingRoutineButton(offer: routine, now: now, onRoutine: onRoutine) }
-            if let counts = Self.countsLine(presentation.feedback) { small(counts).accessibilityIdentifier("blocking-veil-attempts") }
-            grace
-            pauses
-            BlockingOpenActionsRow(actions: presentation.screen.openActions, onOpen: onOpen)
-            if let onNote { Button(BlockingCoverNote.open, action: onNote).buttonStyle(BlockingCoverLinkStyle()).accessibilityIdentifier("blocking-veil-note") }
-            if presentation.screen.codeRelease {
-                Button(BlockingCodeReleaseView.openLabel, action: onCode).buttonStyle(BlockingCoverLinkStyle())
-                    .accessibilityIdentifier("blocking-veil-code")
+        let answer = BlockScreenAnswer.shown(self.answer, over: presentation.screen), screen = answer.screen, routine = screen.routine, until = screen.until
+        // An unknown browser keeps its reason: what to do first is said under it.
+        var first: String?
+        if let words = routine?.line ?? until.map(BlockingUntilWords.line) {
+            if case .unsupportedBrowser = presentation.reason { first = routine == nil ? words : nil } else { line = words }
+        }
+        let others = BlockScreenWay.others(screen, app: false), pass = BlockingUntilWords.pass(screen), counts = Self.countsLine(presentation.feedback)
+        let opens = pass != nil || presentation.graceMinutes != nil || offersPause || presentation.screen.codeRelease
+        let hasOthers = opens || !others.isEmpty || !presentation.screen.openActions.isEmpty || onNote != nil || counts != nil
+        return BlockingCoverScroll {
+            BlockingCoverColumn(item: newIcon, title: title, line: line, reason: presentation.feedback?.reasonLine, note: note) {
+                BlockingCoverMark(mood: used ? .tired : .stop, block: self.now == nil ? BlockingCoverMark.block(presentation.listName, end: end) : nil)
+            } actions: {
+                if case .site = presentation.reason { small(detail) }
+                if let first { Text(first).homeText(15, .medium, HomeTheme.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
+                if let until { BlockingUntilSteps(offer: until) }
+                if let routine { BlockingRoutineButton(offer: routine, now: now, onRoutine: onRoutine) }
+                else if let way = BlockScreenWay.main(screen, app: false) { BlockingCoverWayButton(way: way, onAct: act, onRoutine: onRoutine) }
+                if let until { BlockingUntilOpens(offer: until, now: now) }
+                BlockingCoverSaid(text: answer.said)
+                state
+                if hasOthers {
+                    BlockingCoverOthers(isOpen: othersShown) {
+                        ForEach(others) { way in BlockingCoverChoice(title: way.title, note: way.note, id: way.id) { way.run(act, onRoutine) } }
+                        ForEach(presentation.screen.openActions) { action in BlockingCoverChoice(title: action.title, id: "blocking-open-action") { onOpen(action) } }
+                        if let onNote { BlockingCoverChoice(title: BlockingCoverNote.open, id: "blocking-veil-note", act: onNote) }
+                        BlockingPassRow(pass: pass, asks: $asksPass, onAct: act)
+                        grace
+                        pauses
+                        if presentation.screen.codeRelease {
+                            BlockingCoverChoice(title: BlockingCodeReleaseView.openLabel, id: "blocking-veil-code", act: onCode)
+                        }
+                        if let counts { BlockingCoverChoiceBox { small(counts).accessibilityIdentifier("blocking-veil-attempts") } }
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(HomeTheme.canvas)
         .accessibilityElement(children: .contain).accessibilityIdentifier("blocking-site-veil")
+    }
+
+    /// A question that is asked stays in sight; folding the choices takes it back.
+    private var othersShown: Binding<Bool> {
+        Binding(get: { othersOpen || asksPass }, set: { othersOpen = $0; if !$0 { asksPass = false } })
+    }
+    /// Another rule holds the page during a pause: the offer waits.
+    private var offersPause: Bool { presentation.heldBy == nil && presentation.breakMinutes != nil }
+
+    private func act(_ value: BlockScreenAct) {
+        asksPass = false
+        BlockScreenAnswer.ask(value, over: presentation.screen, onAct) { answer = $0 }
     }
 
     private var newIcon: BlockingItem {
@@ -196,37 +228,33 @@ extension BlockedSiteVeil {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Why the page is still covered, during a pause or a grace.
+    @ViewBuilder private var state: some View {
+        if presentation.graceMinutes == nil, presentation.graceSitesOnly {
+            small("Sursis en cours : seuls certains sites restent ouverts.").accessibilityIdentifier("blocking-veil-grace-sites")
+        }
+        if let held = presentation.heldBy {
+            Text(held).homeText(13, .medium, HomeTheme.ink).multilineTextAlignment(.center).frame(maxWidth: 420)
+                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("blocking-veil-held")
+        }
+    }
+
     @ViewBuilder private var grace: some View {
         if let minutes = presentation.graceMinutes {
-            VStack(spacing: 6) {
-                Button("Finir ça (+\(minutes) min)", action: onGrace).buttonStyle(BlockingCoverButtonStyle())
-                    .accessibilityIdentifier("blocking-veil-grace")
-                small("Une seule fois par jour.")
-            }
-        } else if presentation.graceSitesOnly {
-            small("Sursis en cours : seuls certains sites restent ouverts.").accessibilityIdentifier("blocking-veil-grace-sites")
+            BlockingCoverChoice(title: "Finir ça (+\(minutes) min)", note: "Une seule fois par jour.", id: "blocking-veil-grace", act: onGrace)
         }
     }
 
     /// Same cases and same order as the screen before it.
     @ViewBuilder private var pauses: some View {
-        if let held = presentation.heldBy {
-            Text(held).homeText(13, .medium, HomeTheme.ink).multilineTextAlignment(.center).frame(maxWidth: 420)
-                .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("blocking-veil-held")
-        } else if let minutes = presentation.breakMinutes, presentation.breaksLeft > 0 {
-            VStack(spacing: 6) {
-                Button("Pause · \(minutes) min", action: onBreak).buttonStyle(BlockingCoverButtonStyle())
-                    .accessibilityIdentifier("blocking-veil-break")
-                small(Self.breakNote(presentation)).accessibilityIdentifier("blocking-veil-budget")
+        if offersPause, let minutes = presentation.breakMinutes {
+            if presentation.breaksLeft > 0 {
+                BlockingCoverChoice(title: "Pause · \(minutes) min", note: Self.breakNote(presentation), id: "blocking-veil-break", act: onBreak)
+            } else if presentation.extraBreak {
+                BlockingCoverChoice(title: "Pause supplémentaire…", note: Self.breakNote(presentation), id: "blocking-veil-extra-break", act: onBreak)
+            } else {
+                BlockingCoverChoiceBox { small(Self.breakNote(presentation)).accessibilityIdentifier("blocking-veil-no-break") }
             }
-        } else if presentation.breakMinutes != nil, presentation.extraBreak {
-            VStack(spacing: 6) {
-                Button("Pause supplémentaire…", action: onBreak).buttonStyle(BlockingCoverButtonStyle())
-                    .accessibilityIdentifier("blocking-veil-extra-break")
-                small(Self.breakNote(presentation))
-            }
-        } else if presentation.breakMinutes != nil {
-            small(Self.breakNote(presentation)).accessibilityIdentifier("blocking-veil-no-break")
         }
     }
 }
@@ -239,39 +267,70 @@ extension CoveredAppShield {
     }
 
     private func face(at now: Date) -> some View {
-        let value = presentation, code = value.screen.codeRelease && release != nil, routine = value.screen.routine
-        let isDefault = !(showsCode || note == .typing)
-        return BlockingCoverColumn(item: .app(BlockAppRule(bundleIdentifier: value.bundleIdentifier, name: value.appName)),
-                                   title: BlockingCoverWords.wait(value.appName),
-                                   line: routine?.line ?? BlockingCoverWords.when(end: value.end, lock: value.lock, app: true, exits: code, now: now),
-                                   note: BlockingCoverWords.keptApp) {
-            BlockingCoverMark(mood: .stop, block: BlockingCoverMark.block(value.listName, end: value.end))
-        } actions: {
-            Text("Bloquée par la liste « \(value.listName) ».").homeText(12, HomeTheme.muted)
-            if let routine { BlockingRoutineButton(offer: routine, now: now, isDefault: isDefault, onRoutine: onRoutine) }
-            // « Masquer » first (after the routine to finish); an app quits on its own button only.
-            Button(Self.hideLabel(value)) { onHide() }.buttonStyle(BlockingCoverButtonStyle(main: routine == nil))
-                .keyboardShortcut(isDefault && routine == nil ? .defaultAction : nil).accessibilityIdentifier("blocking-cover-hide")
-            HStack(spacing: 8) {
-                if let name = value.returnName {
-                    Button("Revenir à \(name)") { onReturn() }.buttonStyle(BlockingCoverButtonStyle()).accessibilityIdentifier("blocking-cover-return")
+        let value = presentation, code = value.screen.codeRelease && release != nil
+        let answer = BlockScreenAnswer.shown(self.answer, over: value.screen), screen = answer.screen, routine = screen.routine, until = screen.until
+        // A routine to finish leads; « C’est fait » does not: Return stays on « Masquer ».
+        let leads = BlockScreenMain.of(screen, app: true) != .hide, isDefault = !(showsCode || note == .typing || asksPass)
+        return BlockingCoverScroll {
+            BlockingCoverColumn(item: .app(BlockAppRule(bundleIdentifier: value.bundleIdentifier, name: value.appName)),
+                                title: BlockingCoverWords.wait(value.appName),
+                                line: routine?.line ?? until.map(BlockingUntilWords.line) ?? BlockingCoverWords.when(end: value.end, lock: value.lock, app: true, exits: code, now: now),
+                                note: BlockingCoverWords.keptApp) {
+                BlockingCoverMark(mood: .stop, block: BlockingCoverMark.block(value.listName, end: value.end))
+            } actions: {
+                Text("Bloquée par la liste « \(value.listName) ».").homeText(12, HomeTheme.muted)
+                if let until { BlockingUntilSteps(offer: until) }
+                if let routine { BlockingRoutineButton(offer: routine, now: now, isDefault: isDefault, onRoutine: onRoutine) }
+                else if let way = BlockScreenWay.main(screen, app: true) { BlockingCoverWayButton(way: way, isDefault: isDefault, onAct: act, onRoutine: onRoutine) }
+                else {
+                    Button(Self.hideLabel(value)) { onHide() }.buttonStyle(BlockingCoverButtonStyle(main: true))
+                        .keyboardShortcut(isDefault ? .defaultAction : nil).accessibilityIdentifier("blocking-cover-hide")
                 }
-                Button(Self.quitLabel(value)) { onQuit() }.buttonStyle(BlockingCoverLinkStyle()).accessibilityIdentifier("blocking-cover-quit")
-            }
-            if value.returnName == nil { Text(Self.switchLine).homeText(13, HomeTheme.soft) }
-            BlockingOpenActionsRow(actions: value.screen.openActions, onOpen: onOpen)
-            BlockingCoverNote(notes: .current, step: $note)
-            if value.screen.codeRelease, let release {
-                if showsCode {
-                    BlockingCodeReleaseView(release: release, onCancel: { codeOpen = false })
-                } else {
-                    Button(BlockingCodeReleaseView.openLabel) { codeOpen = true }.buttonStyle(BlockingCoverLinkStyle())
-                        .accessibilityIdentifier("blocking-cover-code")
-                }
+                if let until { BlockingUntilOpens(offer: until, now: now) }
+                BlockingCoverSaid(text: answer.said)
+                BlockingCoverOthers(isOpen: othersShown) { choices(screen, leads: leads) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(HomeTheme.canvas.ignoresSafeArea())
         .accessibilityElement(children: .contain)
+    }
+
+    /// What leaves the app closed first; then what opens it, each with its condition; an app quits on its own row only.
+    @ViewBuilder private func choices(_ screen: BlockScreenOffer, leads: Bool) -> some View {
+        let value = presentation
+        if leads { BlockingCoverChoice(title: Self.hideLabel(value), id: "blocking-cover-hide", act: onHide) }
+        ForEach(BlockScreenWay.others(screen, app: true)) { way in
+            BlockingCoverChoice(title: way.title, note: way.note, id: way.id) { way.run(act, onRoutine) }
+        }
+        if let name = value.returnName { BlockingCoverChoice(title: "Revenir à \(name)", id: "blocking-cover-return", act: onReturn) }
+        ForEach(value.screen.openActions) { action in BlockingCoverChoice(title: action.title, id: "blocking-open-action") { onOpen(action) } }
+        if note == .closed {
+            BlockingCoverChoice(title: BlockingCoverNote.open, id: "blocking-cover-note") { note = .typing }
+        } else {
+            BlockingCoverChoiceBox { BlockingCoverNote(notes: .current, step: $note) }
+        }
+        BlockingPassRow(pass: BlockingUntilWords.pass(screen), asks: $asksPass, onAct: act)
+        if value.screen.codeRelease, let release {
+            if showsCode {
+                BlockingCoverChoiceBox { BlockingCodeReleaseView(release: release, onCancel: { codeOpen = false }) }
+            } else {
+                BlockingCoverChoice(title: BlockingCodeReleaseView.openLabel, id: "blocking-cover-code") { codeOpen = true }
+            }
+        }
+        BlockingCoverChoice(title: Self.quitLabel(value), note: value.returnName == nil ? Self.switchLine : nil, id: "blocking-cover-quit", act: onQuit)
+    }
+
+    /// A question or a field stays in sight; folding the choices takes the question and the code back, never a note being typed.
+    private var othersShown: Binding<Bool> {
+        Binding(get: { othersOpen || asksPass || showsCode || note != .closed }, set: {
+            othersOpen = $0
+            if !$0 { asksPass = false; codeOpen = false; if note == .kept { note = .closed } }
+        })
+    }
+
+    private func act(_ value: BlockScreenAct) {
+        asksPass = false
+        BlockScreenAnswer.ask(value, over: presentation.screen, onAct) { answer = $0 }
     }
 }
 

@@ -392,7 +392,8 @@ struct SupportReport: Codable {
         values[.automaticChecks] = .flag(updates.automaticallyChecksForUpdates)
         values[.updateResult] = .state(updates.lastCheckResult)
         if let available = updates.availableVersion { values[.availableVersion] = .symbol(available) }
-        if let free = StorageHealth.availableBytes() { values[.freeSpaceMB] = .count(Int(free / 1_048_576)) }
+        // The last value of the heartbeat, one minute old at most; read here only for a report asked before it.
+        if let free = freeSpace ?? (timer == nil ? readFreeSpace() : nil) { values[.freeSpaceMB] = .count(Int(free / 1_048_576)) }
         values[.monitoringEnabled] = .flag(GoalongCapabilityConsentStore.shared.isEnabled(.jevMonitoring))
         values[.websiteAutoSend] = .flag(GoalongWebsiteAutoSender.shared.enabled)
         let defaults = GoalongDefaults.standard
@@ -412,7 +413,28 @@ struct SupportReport: Codable {
             SupportDiagnostics.shared.recordIfChanged(.heartbeat, component: .app, values: values)
         }
         SupportDiagnostics.shared.flushRepeatSummaries()
-        checkDiskSpace(values[.freeSpaceMB])
+        updateFreeSpace()
+    }
+
+    /// T-portage V1: macOS can take two seconds to give the free space, so the main thread never waits for it.
+    private(set) var freeSpace: Int64?
+    private var readingFreeSpace = false
+    var readFreeSpace: @Sendable () -> Int64? = { StorageHealth.availableBytes() }
+    func updateFreeSpace() {
+        guard !readingFreeSpace else { return }
+        readingFreeSpace = true
+        let read = readFreeSpace
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let free = read()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.readingFreeSpace = false
+                    self.freeSpace = free
+                    if self.timer != nil, let free { self.checkDiskSpace(.count(Int(free / 1_048_576))) } // nothing recorded after stop()
+                }
+            }
+        }
     }
 
     private var lowSpaceReported = false

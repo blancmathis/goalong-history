@@ -8,5 +8,10 @@ import Foundation
         GoalsCenter.current.open(id)
         select(.goals)
     }
+    /// From the page of a goal: this programme, unfolded in Habitudes.
+    static func showRound(_ id: UUID, _ select: (DashboardSection) -> Void) {
+        RoundsCenter.current.unfolded = id
+        select(.habits)
+    }
 }
 #endif

@@ -299,6 +299,20 @@
         }
     }
 
+    extension View {
+        /// Tab and Shift-Tab leave a long text, as they leave a field. Before macOS 14: Control-Tab, the system's own way.
+        @ViewBuilder func goalongTabLeaves() -> some View {
+            if #available(macOS 14, *) {
+                onKeyPress(phases: .down) { press in
+                    let back = press.key.character == "\u{19}" || (press.key == .tab && press.modifiers.contains(.shift))
+                    guard back || press.key == .tab, press.modifiers.isSubset(of: .shift), let window = NSApp.currentEvent?.window ?? NSApp.keyWindow else { return .ignored }
+                    if back { window.selectPreviousKeyView(nil) } else { window.selectNextKeyView(nil) }
+                    return .handled
+                }
+            } else { self }
+        }
+    }
+
     /// TextEditor with the same chrome and an in-field placeholder.
     struct GoalongTextArea: View {
         @Binding var text: String
@@ -307,7 +321,7 @@
 
         var body: some View {
             GoalongFieldChrome {
-                TextEditor(text: $text)
+                TextEditor(text: $text).goalongTabLeaves()
                     .scrollContentBackground(.hidden)
                     .padding(.horizontal, -5)
                     .padding(.vertical, -1)

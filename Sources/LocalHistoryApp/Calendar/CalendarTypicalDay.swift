@@ -112,7 +112,7 @@ enum CalendarTypicalDay {
                       model.startMinute <= slot.startMinute, slot.endMinute <= model.endMinute else { continue }
                 if slot.startMinute == gone.endMinute { slot.startMinute = model.startMinute }
                 if slot.endMinute == gone.startMinute { slot.endMinute = model.endMinute }
-            } else if left(of: model, beside: gone) != nil { continue } // it was not this block that took its place
+            } else if agenda.removed?.contains(model.id) == true || left(of: model, beside: gone) != nil { continue } // taken out on purpose, or not by this block
             let now = agenda
             let blocks = now.slots.filter { $0.id != model.id && takesTime($0) && !isTypical($0, in: now, template: template, hasBegun: hasBegun) }
             guard let rest = blocks.reduce(Optional(slot), { rest, block in rest.flatMap { left(of: $0, beside: block) } }) else { continue }
@@ -138,6 +138,7 @@ enum CalendarTypicalDay {
         let before = Dictionary(uniqueKeysWithValues: opened.slots.map { ($0.id, $0) })
         let kept = Dictionary(uniqueKeysWithValues: template.slots.map { ($0.id, $0) })
         var result = edited
+        result.removed = nil
         result.slots = edited.slots.compactMap { slot in
             if before[slot.id] == slot { return kept[slot.id] }
             guard slot.itemID == nil else { return nil }

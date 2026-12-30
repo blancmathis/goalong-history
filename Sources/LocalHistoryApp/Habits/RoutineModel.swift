@@ -20,15 +20,17 @@ struct Routine: Codable, Equatable, Identifiable {
         var seconds: Int
         var kind = Kind.own
         var check = Check.tap
+        /// « Pose ton téléphone dans l’entrée. »: one sentence under the step while it plays. Nil: nothing is shown.
+        var help: String?
 
         var questions: CheckinKind? { kind == .morning ? .morning : kind == .evening ? .evening : nil }
         var isValid: Bool {
             !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= Routine.stepNameLimit && (0...7_200).contains(seconds)
-                && (kind != .own || seconds > 0)
+                && (kind != .own || seconds > 0) && (help?.count ?? 0) <= Routine.helpLimit
         }
     }
 
-    static let nameLimit = 24, stepNameLimit = 60, stepLimit = 30
+    static let nameLimit = 24, stepNameLimit = 60, stepLimit = 30, helpLimit = 120
     var id = UUID()
     var name: String
     /// The hour it is expected at, in minutes; the order of the day for « J’ouvre mon Mac ».
@@ -139,9 +141,9 @@ struct RoutineBook: Codable, Equatable, PageBook {
     func runs(_ id: UUID) -> [RoutineRun] { runs[id.uuidString] ?? [] }
     func run(_ id: UUID, _ day: HabitDay) -> RoutineRun? { runs(id).last { $0.day == day } }
 
-    /// The last one of a day replaces the one before.
+    /// The last one of a day replaces the one before; begun again and left on the way, a routine already done stays done.
     mutating func record(_ run: RoutineRun, of id: UUID) {
-        guard run.isValid, run.done > 0 else { return }
+        guard run.isValid, run.done > 0, run.isWhole || self.run(id, run.day)?.isWhole != true else { return }
         var values = runs(id).filter { $0.day != run.day }
         values.append(run)
         values.sort { $0.day < $1.day }

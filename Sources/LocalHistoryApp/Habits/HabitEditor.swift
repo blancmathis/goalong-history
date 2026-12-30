@@ -18,6 +18,8 @@ struct HabitDraft: Identifiable {
     var goalIDs: [UUID] = []
     /// The sessions of a programme, Monday first.
     var week = HabitProgram.rest
+    /// « Proposer une semaine », while it is open.
+    var proposal: ProgramProposal?
     /// After the habit was added.
     var onAdded: () -> Void = {}
 
@@ -60,6 +62,7 @@ struct HabitDraft: Identifiable {
         if cleanName.isEmpty { return "Donne un nom à ton habitude." }
         if kind == .time, minutes == nil { return "Écris une durée, par exemple 4 ou 4 h 30." }
         if kind == .count, count == nil { return "Écris un nombre entre 1 et 999." }
+        if kind == .plan, proposal != nil { return "Termine d’abord la semaine proposée : accepte-la ou refuse-la." }
         if kind == .plan, week.allSatisfy({ HabitProgram.clean($0).isEmpty }) { return "Écris au moins une séance dans la semaine." }
         if kind == .simple || kind == .time, weekdays.isEmpty { return "Choisis au moins un jour." }
         return nil
@@ -98,7 +101,7 @@ struct HabitEditor: View {
     private var isDirty: Bool {
         draft.name != first.name || draft.anchor != first.anchor || draft.mini != first.mini || draft.weekdays != first.weekdays
             || draft.hours != first.hours || draft.times != first.times || draft.per != first.per || draft.goalIDs != first.goalIDs || draft.kind != first.kind
-            || draft.week != first.week
+            || draft.week != first.week || draft.proposal != nil
     }
 
     var body: some View {
@@ -122,7 +125,8 @@ struct HabitEditor: View {
                         }
                     }
                     if draft.kind == .count { BlocageHelp("Une séance compte à partir de 15 min de travail.") }
-                    if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
+                    if let habit = draft.existing { UntilRuleLinks(kind: .habit, id: habit.id, waits: isDirty, onClose: onClose) }
+                    if refused { BlocageHelp(center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true).accessibilityIdentifier("habit-refused") }
                     if tried, let problem = draft.problem { BlocageHelp(problem, error: true).accessibilityIdentifier("habit-problem") }
                 }
                 .padding(.horizontal, 24).padding(.bottom, 20)
@@ -246,7 +250,7 @@ struct HabitEditor: View {
                     }
                 }
             }
-        case .plan: ProgramWeekFields(week: $draft.week, today: center.rules.today)
+        case .plan: ProgramWeekFields(week: $draft.week, proposal: $draft.proposal, today: center.rules.today)
         }
         if draft.existing != nil, let habit = draft.habit(today: center.rules.today), !habit.target.sameAim(as: first.existing?.target ?? habit.target) {
             BlocageHelp("\(draft.kind == .plan ? "Le nouveau programme" : "Le nouveau but") compte à partir d’aujourd’hui. Les jours passés gardent l’ancien.")
@@ -308,7 +312,7 @@ struct HabitEditor: View {
     private var footer: some View {
         HStack(spacing: 8) {
             if let habit = draft.existing {
-                Button("Supprimer") { center.delete(habit.id); onClose() }.buttonStyle(HomeLinkButtonStyle())
+                Button("Supprimer") { if center.delete(habit.id) { onClose() } else { refused = true } }.buttonStyle(HomeLinkButtonStyle())
                     .help("Tu peux annuler juste après").accessibilityIdentifier("habit-delete")
             }
             Spacer(minLength: 0)

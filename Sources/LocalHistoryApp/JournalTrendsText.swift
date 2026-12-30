@@ -5,17 +5,47 @@ import SwiftUI
 
 /// The subjects of the page. Only those this Mac has figures for: sleep, training and health wait for their source.
 enum JournalTrendsTopic: String, CaseIterable, Identifiable {
-    case summary, training, work
+    case summary, training, sleep, work, health
     var id: String { rawValue }
-    var title: String { self == .summary ? "Vue d’ensemble" : self == .training ? "Entraînement" : "Travail" }
+    var title: String {
+        switch self {
+        case .summary: return "Vue d’ensemble"
+        case .training: return "Entraînement"
+        case .sleep: return "Sommeil"
+        case .work: return "Travail"
+        case .health: return "Santé"
+        }
+    }
 }
 
 /// How far back the page looks. The year comes with its own read.
 enum JournalTrendsRange: Int, CaseIterable, Identifiable {
-    case four = 4, twelve = 12
+    case four = 4, twelve = 12, year = 365
     var id: Int { rawValue }
-    var title: String { "\(rawValue) semaines" }
-    var caption: String { "\(rawValue) dernières semaines" }
+    var columns: Int { self == .four ? 4 : 12 }
+    var period: JournalTrendPeriod { self == .year ? .month : .week }
+    var title: String { self == .year ? "Année" : "\(rawValue) semaines" }
+    var caption: String { self == .year ? "12 derniers mois" : "\(rawValue) dernières semaines" }
+}
+
+/// What one column stands for.
+enum JournalTrendPeriod {
+    case week, month
+    var per: String { self == .week ? "par semaine" : "par mois" }
+    var current: String { self == .week ? "cette semaine" : "ce mois-ci" }
+    var all: String { self == .week ? "toutes les semaines" : "tous les mois" }
+    func count(_ value: Int) -> String { self == .week ? FrenchCount.count(value, "semaine", "semaines") : FrenchCount.count(value, "mois", "mois") }
+    /// « Semaine du 26 mai », « Mai 2026 »
+    func name(_ start: Date, calendar: Calendar = .current) -> String {
+        guard self == .month else { return JournalTrendsText.week(start, calendar: calendar) }
+        let text = HomeDate.text(start, "MMMM yyyy", calendar)
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+    /// « qu’il y a 12 semaines », « qu’en août 2025 »
+    func since(_ ago: Int, start: Date?, calendar: Calendar = .current) -> String {
+        guard self == .month, let start else { return "qu’il y a " + count(ago) }
+        return "qu’en " + HomeDate.text(start, "MMMM yyyy", calendar)
+    }
 }
 
 extension GoalongTrendMetric {
@@ -26,7 +56,6 @@ extension GoalongTrendMetric {
         case .other: return "Hors travail"
         }
     }
-    var caption: String { self == .longest ? "sans pause" : "par semaine" }
     var color: Color { self == .other ? HomeTheme.rest : HomeTheme.lime }
 }
 
@@ -50,7 +79,9 @@ enum JournalTrendsText {
     static func day(_ date: Date, calendar: Calendar = .current) -> String {
         calendar.component(.day, from: date) == 1 ? "1er " + HomeDate.text(date, "MMMM", calendar) : HomeDate.text(date, "d MMMM", calendar)
     }
-    static func axis(_ start: Date, calendar: Calendar = .current) -> String { HomeDate.text(start, "d MMM", calendar) }
+    static func axis(_ start: Date, period: JournalTrendPeriod = .week, calendar: Calendar = .current) -> String {
+        HomeDate.text(start, period == .week ? "d MMM" : "MMM", calendar)
+    }
     static func week(_ start: Date, calendar: Calendar = .current) -> String { "Semaine du \(day(start, calendar: calendar))" }
 
     /// Nil while the week is read.
@@ -81,34 +112,46 @@ enum JournalTrendsText {
             }
             if short { return nil }
             if let start = week.journalStart { return "depuis le \(day(start, calendar: calendar))" }
+            // A month hardly measured is not compared: « 5 jours mesurés sur 31 » is said beside it.
+            guard week.isWhole else { return nil }
             return usual.map { gap(seconds, usual: $0) }
         }
     }
 
     /// Under the large figure of a subject: the same words, with the week they speak of.
-    static func detail(_ week: GoalongTrendWeek?, _ metric: GoalongTrendMetric, usual: TimeInterval?, calendar: Calendar = .current) -> String {
+    static func detail(_ week: GoalongTrendWeek?, _ metric: GoalongTrendMetric, usual: TimeInterval?, period: JournalTrendPeriod = .week,
+                       calendar: Calendar = .current) -> String {
         guard let week else { return " " }
         let note = note(week, metric, usual: usual, calendar: calendar)
         if week.isCurrent {
-            if case .seconds = week.value(metric) { return "cette semaine " + (note ?? "") }
-            return ["Cette semaine", note].compactMap { $0 }.joined(separator: " · ")
+            if case .seconds = week.value(metric) { return soFar(note ?? "", period) }
+            return [period == .week ? "Cette semaine" : "Ce mois-ci", note].compactMap { $0 }.joined(separator: " · ")
         }
-        return [self.week(week.start, calendar: calendar), note].compactMap { $0 }.joined(separator: " · ")
+        return [period.name(week.start, calendar: calendar), note].compactMap { $0 }.joined(separator: " · ")
+    }
+    /// « cette semaine jusqu’ici · … », « ce mois-ci pour l’instant · … »
+    static func soFar(_ note: String, _ period: JournalTrendPeriod) -> String {
+        period.current + " " + (period == .week ? note : note.replacingOccurrences(of: "jusqu’ici", with: "pour l’instant"))
     }
 
     /// « Tu travailles **7 h 08** de plus par semaine qu’il y a 12 semaines. » Nil while weeks are read.
-    static func change(_ trends: GoalongTrends, _ metric: GoalongTrendMetric) -> (before: String, figure: String, after: String)? {
+    static func change(_ trends: GoalongTrends, _ metric: GoalongTrendMetric, period: JournalTrendPeriod = .week,
+                       calendar: Calendar = .current) -> (before: String, figure: String, after: String)? {
         guard trends.isRead else { return nil }
-        guard let change = trends.change(metric) else { return ("Pas encore assez de semaines pour comparer.", "", "") }
-        guard isReal(change.seconds) else { return ("Aucun vrai changement en \(change.weeksAgo) semaines.", "", "") }
-        let way = change.seconds > 0 ? "plus" : "moins", since = "qu’il y a \(change.weeksAgo) semaines."
+        guard let change = trends.change(metric) else { return (tooFew(period), "", "") }
+        guard isReal(change.seconds) else { return (noChange(change.weeksAgo, period), "", "") }
+        let index = trends.weeks.count - change.weeksAgo
+        let start = trends.weeks.indices.contains(index) ? trends.weeks[index]?.start : nil
+        let way = change.seconds > 0 ? "plus" : "moins", since = period.since(change.weeksAgo, start: start, calendar: calendar) + "."
         let figure = duration(abs(change.seconds))
         switch metric {
-        case .work: return ("Tu travailles ", figure, " de \(way) par semaine \(since)")
+        case .work: return ("Tu travailles ", figure, " de \(way) \(period.per) \(since)")
         case .longest: return ("Tu te concentres ", figure, " de \(way) sans pause \(since)")
-        case .other: return ("Tu passes ", figure, " de \(way) par semaine hors travail \(since)")
+        case .other: return ("Tu passes ", figure, " de \(way) \(period.per) hors travail \(since)")
         }
     }
+    static func tooFew(_ period: JournalTrendPeriod) -> String { "Pas encore assez de \(period == .week ? "semaines" : "mois") pour comparer." }
+    static func noChange(_ ago: Int, _ period: JournalTrendPeriod) -> String { "Aucun vrai changement en \(period.count(ago))." }
 
     /// « 4 jours mesurés sur 7 »; nil when every day of the week was.
     static func measured(_ week: GoalongTrendWeek?) -> String? {
@@ -120,7 +163,7 @@ enum JournalTrendsText {
         "\(GoalongUIFormat.count(days, "jour")) \(days == 1 ? "n’a pas pu être lu" : "n’ont pas pu être lus") entièrement : il peut en manquer."
     }
 
-    static func spoken(_ week: GoalongTrendWeek?, _ metric: GoalongTrendMetric, calendar: Calendar = .current) -> String {
+    static func spoken(_ week: GoalongTrendWeek?, _ metric: GoalongTrendMetric, period: JournalTrendPeriod = .week, calendar: Calendar = .current) -> String {
         guard let week else { return "Lecture en cours" }
         let figure: String
         switch week.value(metric) {
@@ -128,7 +171,7 @@ enum JournalTrendsText {
         case .unclassified(let seconds): figure = "\(duration(seconds)) à classer"
         case .seconds(let seconds): figure = duration(seconds)
         }
-        return [self.week(week.start, calendar: calendar) + " : " + figure, measured(week)].compactMap { $0 }.joined(separator: ", ")
+        return [period.name(week.start, calendar: calendar) + " : " + figure, measured(week)].compactMap { $0 }.joined(separator: ", ")
     }
 
     // MARK: Where the time went

@@ -150,11 +150,16 @@ struct BlockingFloor: Codable, Equatable {
     var passwordProfiles: [BlockPasswordProfile]?
     var pauses: [UUID: PauseUsage]?
     var programSkips: [UUID: Date]?
+    /// T-deblocage D1b: the protected rules « tant que », and the counters of the passes. Nil in a copy of an older build.
+    var untilRules: [BlockUntilRule]?
+    var passUses: [UUID: BlockPassUse]?
+    /// D2: what the protected rules hold as done. A mark that is not here was not written by Goalong.
+    var untilMarks: [BlockUntilMark]?
     /// T-057 L4 (blocage-04): the document's trusted-clock sample at this save. With both files lost, the load still
     /// measures « now » in the frame the ends were written in. Nil in a copy of an older build.
     var clock: BlockingClockState?
 
-    var isEmpty: Bool { lists.isEmpty && sessions.isEmpty && freeze == nil && password == nil && (passwordProfiles ?? []).isEmpty }
+    var isEmpty: Bool { lists.isEmpty && sessions.isEmpty && freeze == nil && password == nil && (passwordProfiles ?? []).isEmpty && (untilRules ?? []).isEmpty }
 
     static func isProtected(_ list: BlockList, now: Date) -> Bool {
         list.program.ranges.contains { $0.effectiveLock != .free } || (list.program.lockedUntil ?? .distantPast) > now
@@ -164,7 +169,9 @@ struct BlockingFloor: Codable, Equatable {
         var floor = BlockingFloor()
         floor.sessions = document.sessions.filter { $0.lock != .free && $0.end > now }
         // F2 (lot 3): the lists a protected session blocks are kept too, whatever their own program.
-        let used = Set(floor.sessions.flatMap(\.listIDs))
+        let until = (document.untilRules ?? []).compactMap(\.rule).filter { $0.lock != .free }
+        floor.untilRules = until.isEmpty ? nil : until
+        let used = Set(floor.sessions.flatMap(\.listIDs) + until.flatMap(\.listIDs))
         floor.lists = document.lists.filter { isProtected($0, now: now) || used.contains($0.id) }
         floor.freeze = document.freeze.flatMap { $0.end > now ? $0 : nil }
         floor.password = document.passwordLock
@@ -172,6 +179,8 @@ struct BlockingFloor: Codable, Equatable {
         guard !floor.isEmpty else { return nil }
         floor.pauses = document.pauses
         floor.programSkips = document.programSkips
+        floor.passUses = document.passUses
+        if !until.isEmpty { floor.untilMarks = (document.untilMarks ?? []).filter { mark in until.contains { $0.id == mark.rule } } }
         floor.clock = document.clock
         return floor
     }
@@ -182,7 +191,7 @@ struct BlockingFloor: Codable, Equatable {
         // T-057 L4 (blocage-04): a file without a clock sample (lost, reset) takes the copy's, so the ends put back
         // stay in the trusted frame they were written in.
         if next.clock == nil { next.clock = floor.clock }
-        let used = Set(floor.sessions.filter { $0.end > now }.flatMap(\.listIDs))
+        let used = Set(floor.sessions.filter { $0.end > now }.flatMap(\.listIDs) + (floor.untilRules ?? []).flatMap(\.listIDs))
         for old in floor.lists where isProtected(old, now: now) || used.contains(old.id) {
             guard let index = next.lists.firstIndex(where: { $0.id == old.id }) else { next.lists.append(old); count += 1; continue }
             let new = next.lists[index]
@@ -204,6 +213,23 @@ struct BlockingFloor: Codable, Equatable {
                 next.sessions[index] = old; count += 1
             }
         }
+        for old in floor.untilRules ?? [] {
+            guard let index = next.untilRules?.firstIndex(where: { $0.rule?.id == old.id }) else {
+                next.untilRules = (next.untilRules ?? []) + [.rule(old)]; count += 1; continue
+            }
+            // A later `since` would free the window in progress, as a weaker setting would.
+            if let new = next.untilRules?[index].rule, BlockUntilRule.weakening(old, new) != nil
+                || (new.since ?? .distantPast) > (old.since ?? .distantPast).addingTimeInterval(1) {
+                next.untilRules?[index] = .rule(old); count += 1
+            }
+        }
+        // Nil: a copy of a build before D1b, or no pass ever taken.
+        if let uses = floor.passUses, next.passUses != uses { next.passUses = uses; count += 1 }
+        // Nil: a copy of a build before D2.
+        if let marks = floor.untilMarks, let written = next.untilMarks {
+            let held = Set((floor.untilRules ?? []).map(\.id)), kept = written.filter { !held.contains($0.rule) || marks.contains($0) }
+            if kept.count < written.count { next.untilMarks = kept.isEmpty ? nil : kept; count += 1 }
+        }
         if let freeze = floor.freeze, freeze.end > now, (next.freeze?.end ?? .distantPast) < freeze.end {
             next.freeze = freeze; count += 1
         }
@@ -220,7 +246,7 @@ struct BlockingFloor: Codable, Equatable {
             }
         }
         // Pauses used and skipped windows only change through the app's saves: a difference was written outside it.
-        if !floor.lists.isEmpty || !floor.sessions.isEmpty {
+        if !floor.lists.isEmpty || !floor.sessions.isEmpty || !(floor.untilRules ?? []).isEmpty {
             if next.pauses != floor.pauses { next.pauses = floor.pauses; count += 1 }
             if next.programSkips != floor.programSkips { next.programSkips = floor.programSkips; count += 1 }
         }

@@ -52,6 +52,11 @@ enum GoalongNewInterface {
         }
     }
 
+    /// Why the new interface cannot be switched off now: a protected rule « tant que je n’ai pas fait… » waits for a habit or
+    /// a routine, which live there. Nil: it can. Every switch asks before `follow(false)`; a preference changed by another
+    /// way opens nothing (`BlockingController.untilFactsWhenOff`).
+    @MainActor static var offRefusal: String? { UntilLinks.interfaceRefusal?() }
+
     /// The switch exists in the owner's build only. Someone who already chose keeps it: never on without a way back.
     static func isOffered(stored: Bool?, perso: Bool = PersoBuildInfo.current != nil) -> Bool { perso || stored != nil }
     static func isOffered(in defaults: UserDefaults = GoalongDefaults.standard, perso: Bool = PersoBuildInfo.current != nil) -> Bool {
@@ -144,6 +149,8 @@ struct GoalongLookFollower: ViewModifier {
 /// The switch itself, in the group « Affichage » of the Réglages home (GoalongMotionSettings).
 struct GoalongNewInterfaceSettings: View {
     @AppStorage(GoalongNewInterface.key) private var stored: Bool?
+    /// Why it stays on, after a click that was refused.
+    @State private var refusal: String?
 
     static func matches(_ raw: String, offered: Bool = GoalongNewInterface.isOffered()) -> Bool {
         let query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -154,13 +161,21 @@ struct GoalongNewInterfaceSettings: View {
 
     var body: some View {
         Group {
-            Toggle("Nouvelle interface", isOn: Binding(get: { GoalongNewInterface.isOn(stored: stored) }, set: { GoalongNewInterface.follow($0); stored = $0 }))
+            Toggle("Nouvelle interface", isOn: Binding(get: { GoalongNewInterface.isOn(stored: stored) }, set: { turn($0) }))
                 .toggleStyle(.goalongSwitch)
                 .accessibilityIdentifier("settings-new-interface")
-            Text("Une page Accueil, un nouveau menu et de nouvelles couleurs. Vos données ne changent pas.")
+            Text(refusal ?? "Une page Accueil, un nouveau menu et de nouvelles couleurs. Vos données ne changent pas.")
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    @MainActor private func turn(_ on: Bool) {
+        let why = on ? nil : GoalongNewInterface.offRefusal
+        refusal = why
+        guard why == nil else { return }
+        GoalongNewInterface.follow(on)
+        stored = on
     }
 }
 #endif

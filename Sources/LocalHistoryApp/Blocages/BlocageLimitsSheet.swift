@@ -350,7 +350,7 @@ import SwiftUI
             Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
                 .accessibilityIdentifier("blocage-limits-cancel")
             Button("Enregistrer la règle") { save(draft) }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
-                .disabled(problem != nil).opacity(problem == nil ? 1 : 0.4).accessibilityIdentifier("blocage-limits-save")
+                .disabled(problem != nil).accessibilityIdentifier("blocage-limits-save")
         }
         .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 18)
     }

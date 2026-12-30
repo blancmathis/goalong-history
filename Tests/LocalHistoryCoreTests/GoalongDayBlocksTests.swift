@@ -69,7 +69,7 @@ final class GoalongDayBlocksTests: XCTestCase {
         XCTAssertEqual(built.blocks.map(\.task), ["Atlas", "Lancement"])
         let atlas = try XCTUnwrap(built.blocks.first)
         XCTAssertEqual(atlas.places.map(\.application), ["Figma", "Safari"], "Longest first")
-        XCTAssertEqual(atlas.places.map(\.seconds), [45 * 60, 30 * 60])
+        XCTAssertEqual(atlas.places.map(\.seconds), [2_700, 1_800])
         XCTAssertEqual(atlas.mainContextKey, "b")
         XCTAssertEqual(atlas.kind, .work)
     }

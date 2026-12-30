@@ -16,6 +16,13 @@ extension PracticesLinks {
         links.openBreathing = { select(.breathe) }
         return links
     }
+    /// With the window: the reviews of the week and of the month open in Journal › Tendances.
+    static func pages(_ model: DashboardViewModel) -> PracticesLinks {
+        var links = pages { [weak model] (section: DashboardSection) in model?.selectSection(section) }
+        links.openWeekReview = { [weak model] in model?.selectSection(.overview); WeekReviewRoute.shared.show() }
+        links.openMonthReview = { [weak model] in model?.selectSection(.overview); WeekReviewRoute.shared.showMonth() }
+        return links
+    }
 }
 
 extension CalendarLinks {
@@ -30,6 +37,7 @@ extension TrainingLinks {
         var links = TrainingLinks.shared
         links.openPast = { TrainingPast.shared.request = .all; select(.overview) }
         links.openResult = { TrainingPast.shared.request = .day($0); select(.overview) }
+        links.openGoal = { GoalsLinks.show($0, select) }
         return links
     }
 }

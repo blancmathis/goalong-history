@@ -32,8 +32,8 @@ enum SourceKind: String, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .calendar: return "Tes réunions, lues sur ce Mac"
-        case .health: return "Sommeil, cœur et séances, depuis le fichier que tu exportes"
-        case .conversations: return "Ce que tu fais avec Claude Code, Codex et les autres"
+        case .health: return "Sommeil, cœur et séances, du fichier exporté"
+        case .conversations: return "Tes échanges avec Claude Code, Codex et autres"
         case .screenTime: return "Tes apps sur ce Mac et tes appareils Apple"
         case .projects: return "Commits et fichiers modifiés, sans lire le code"
         }
@@ -131,8 +131,15 @@ struct SourceWeek: Equatable {
     var sleep: [TimeInterval] = []
     var conversations: [AgentProvider: Int]?
     var projects: Int?
+    /// The hours behind `meetings` and `slots`.
+    var meetingSeconds: TimeInterval = 0
+    var slotTimes: [SourceSlot] = []
 
-    static func meetings(_ events: [GoalongCalendarEvent]) -> Int { events.filter { !$0.allDay && $0.attendeeCount > 0 }.count }
+    private static func isMeeting(_ event: GoalongCalendarEvent) -> Bool { !event.allDay && event.attendeeCount > 0 }
+    static func meetings(_ events: [GoalongCalendarEvent]) -> Int { events.filter(isMeeting).count }
+    static func meetingSeconds(_ events: [GoalongCalendarEvent]) -> TimeInterval {
+        events.filter(isMeeting).reduce(0) { $0 + max(0, $1.end.timeIntervalSince($1.start)) }
+    }
 
     func text(_ kind: SourceKind, lastHealthDay: Date? = nil, calendar: Calendar = .current) -> String? {
         switch kind {
@@ -162,13 +169,15 @@ struct SourceWeek: Equatable {
 @MainActor final class SourcesModel: ObservableObject {
     @Published private(set) var facts = SourceFacts()
     @Published private(set) var week = SourceWeek()
+    /// The time of the week that counts for a goal, for the sources where it is known.
+    @Published private(set) var uses: [SourceKind: SourceUse] = [:]
     /// Git projects were seen by the agents and the source is off.
     @Published private(set) var suggestsProjects = false
     /// Reads under way (the gallery waits for them).
     private(set) static var inFlight = 0
     #if DEBUG
     /// Test gallery only: what the readers would have said.
-    struct Gallery { var facts: SourceFacts; var week: SourceWeek; var suggestsProjects = false }
+    struct Gallery { var facts: SourceFacts; var week: SourceWeek; var suggestsProjects = false; var uses: [SourceKind: SourceUse] = [:] }
     static var gallery: Gallery?
     #endif
 
@@ -178,6 +187,7 @@ struct SourceWeek: Equatable {
     private let calendar: Calendar
     private var pass = 0
     private var checks = 0
+    private var usesPass = 0
 
     init(consents: GoalongCapabilityConsentStore = .shared, root: URL = AppPaths.applicationSupportDirectory,
          clock: @escaping () -> Date = { GoalongToday.now }, calendar: Calendar = .current) {
@@ -222,7 +232,7 @@ struct SourceWeek: Equatable {
         pass += 1
         let id = pass
         #if DEBUG
-        if let gallery = Self.gallery { week = gallery.week; suggestsProjects = gallery.suggestsProjects; return }
+        if let gallery = Self.gallery { week = gallery.week; suggestsProjects = gallery.suggestsProjects; uses = gallery.uses; return }
         #endif
         Self.inFlight += 1; defer { Self.inFlight -= 1 }
         let now = clock(), today = calendar.startOfDay(for: now)
@@ -231,16 +241,23 @@ struct SourceWeek: Equatable {
         var next = SourceWeek()
         if enabled.contains(.calendar), let first = days.first {
             let span = await GoalongCalendarSource.shared.read(from: first, to: CalendarLayout.add(1, to: today, calendar), enabled: true, calendar: calendar)
-            if span.status == .ready || span.status == .partial || span.status == .noData { next.meetings = SourceWeek.meetings(span.events) }
+            if span.status == .ready || span.status == .partial || span.status == .noData {
+                next.meetings = SourceWeek.meetings(span.events); next.meetingSeconds = SourceWeek.meetingSeconds(span.events)
+            }
         }
         let root = root, calendar = calendar, plans = FocusStore.standard.directory
         let read = await Task.detached(priority: .userInitiated) { () -> (SourceWeek, String?) in
             var value = SourceWeek()
             if enabled.contains(.calendar) {
                 let store = FocusStore(directory: plans)
-                value.slots = days.reduce(0) { count, day in
-                    count + (((try? store.plan(FocusCalendar.dayKey(day, calendar: calendar))) ?? nil)?.agenda?.slots.filter { $0.state != .skipped && $0.state != .unscheduled }.count ?? 0)
+                for day in days {
+                    let plan = (try? store.plan(FocusCalendar.dayKey(day, calendar: calendar))) ?? nil
+                    for slot in plan?.agenda?.slots ?? [] where slot.state != .skipped && slot.state != .unscheduled {
+                        value.slotTimes.append(SourceSlot(title: slot.title, start: day.addingTimeInterval(TimeInterval(slot.startMinute) * 60),
+                                                          end: day.addingTimeInterval(TimeInterval(slot.endMinute) * 60)))
+                    }
                 }
+                value.slots = value.slotTimes.count
             }
             let dates = (try? GoalongHealthArchive.dates(root: root)) ?? []
             for day in days where dates.contains(GoalongSystemSourceFiles.dayKey(day)) {
@@ -254,9 +271,34 @@ struct SourceWeek: Equatable {
             return (value, dates.max())
         }.value
         guard id == pass, !Task.isCancelled else { return }
-        next.slots = read.0.slots; next.sleep = read.0.sleep; next.conversations = read.0.conversations; next.projects = read.0.projects
+        next.slots = read.0.slots; next.slotTimes = read.0.slotTimes; next.sleep = read.0.sleep; next.conversations = read.0.conversations; next.projects = read.0.projects
         if week != next { week = next }
         if facts.lastHealthDay != read.1 { facts.lastHealthDay = read.1 }
+    }
+
+    /// After `load`: which goals this time serves. The journal of the Mac is read only when a goal has an answer.
+    func loadUses(_ reader: GoalTimeReader, goals: GoalRules, time: GoalTimeRules, verdicts: GoalongWorkVerdicts) async {
+        usesPass += 1
+        let id = usesPass
+        #if DEBUG
+        if let gallery = Self.gallery { uses = gallery.uses; return }
+        #endif
+        Self.inFlight += 1; defer { Self.inFlight -= 1 }
+        var next: [SourceKind: SourceUse] = [:]
+        if !facts.isPaused {
+            if facts.state(.calendar) == .connected {
+                next[.calendar] = SourceUse.calendar(week.slotTimes, meetings: week.meetingSeconds, time: time, goals: goals)
+            }
+            let identifiers = SourceUse.identifiers(week.tools.map(\.provider))
+            if facts.state(.conversations) == .connected, !identifiers.isEmpty, !time.goals.isEmpty {
+                do {
+                    let days = try await reader.read(goals.lastSevenDays, verdicts: verdicts) { day, _ in SourceUse.applications(identifiers, day, time: time) }
+                    next[.conversations] = days.reduce(into: SourceUse()) { $0.add($1) }
+                } catch is CancellationError { return } catch { /* Not read: no bar, never a wrong one. */ }
+            }
+        }
+        guard id == usesPass, !Task.isCancelled else { return }
+        if uses != next { uses = next }
     }
 
     /// « Si tu connectes tes projets Git… »: only when the agents really worked in one.

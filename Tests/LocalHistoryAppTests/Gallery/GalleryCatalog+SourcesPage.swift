@@ -20,15 +20,22 @@ extension GalleryCatalog {
                 PhoneLinkDevice(id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", name: platform == "web" ? "iPhone (Safari)" : "Pixel 11", platform: platform, appVersion: "0.1.0", tokenHash: "",
                                 pairedAt: now.addingTimeInterval(-86_400), lastSeen: now.addingTimeInterval(-300), sharing: shares ? PhoneLinkSharing(allowedAt: now) : nil),
             ] : [])
-            PhoneLinkRuntime.shared.showForGallery(address: "100.111.37.125", service: service)
+            PhoneLinkRuntime.shared.showForGallery(address: "100.101.102.103", service: service)
             ctx.cleanups.append { PhoneLinkRuntime.shared.resetAfterGallery() }
         }
         func page(_ id: String, _ facts: SourceFacts, week: SourceWeek = SourceWeek(), linked: Bool = true, idea: Bool = false, sizes: [GallerySize] = [.full(1_240)],
-                  themes: [GalleryTheme] = GalleryTheme.standard, note: String? = nil) -> GalleryEntry {
+                  themes: [GalleryTheme] = GalleryTheme.standard, note: String? = nil, serves: (calendar: String, conversations: String)? = nil) -> GalleryEntry {
             dashboard("sources/" + id, section: .sources, sizes: sizes, themes: themes, fixture: .recordingOn, note: note, reached: { SourcesModel.inFlight == 0 }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
                 SourcesModel.gallery = .init(facts: facts, week: week, suggestsProjects: idea)
+                if let serves {
+                    let goals = try GalleryGoals.show(ctx)
+                    if let first = GalleryGoals.id(serves.calendar, in: goals), let second = GalleryGoals.id(serves.conversations, in: goals) {
+                        SourcesModel.gallery?.uses = [.calendar: SourceUse(goals: [first: 5.4 * 3_600], total: 10 * 3_600),
+                                                      .conversations: SourceUse(goals: [second: 6 * 3_600, first: 2 * 3_600], total: 9.3 * 3_600)]
+                    }
+                }
                 if linked { phones(ctx, linked: true) }
                 ctx.cleanups.append { SourcesModel.gallery = nil; GoalongNewInterface.currentOverride = nil }
             })
@@ -56,6 +63,10 @@ extension GalleryCatalog {
         return [
             page("page", full, week: week, idea: true, sizes: [.window, .full(1_240)]),
             page("page-900", full, week: week, idea: true, sizes: [.full(900)]), page("page-1720", full, week: week, idea: true, sizes: [.full(1_720)]),
+            page("objectifs", full, week: week, note: "L’objectif servi, la barre et sa légende ; Santé et Temps d’écran n’ont pas de lien, donc pas de barre",
+                 serves: ("Lancer la plateforme", "Retrouver la forme")),
+            page("objectifs-900", full, week: week, sizes: [.full(900)], note: "Étroit : la barre sans l’étiquette", serves: ("Lancer la plateforme", "Retrouver la forme")),
+            page("objectifs-long", full, week: week, serves: ("Lancer la plateforme", GalleryGoals.longTitle)),
             page("premier-jour", first, linked: false, sizes: [.full(1_240), .full(900)]),
             page("arretee", stopped, week: week, note: "macOS refuse l’agenda : la ligne et le compte le disent"),
             page("rappels-refuses", reminders, week: week, note: "L’agenda est lu, macOS refuse les rappels : la ligne le dit, le compte ne change pas"),

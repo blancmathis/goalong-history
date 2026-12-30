@@ -311,6 +311,8 @@ case "$mode" in
     for slow in "${SLOW_TESTS[@]}"; do args+=(--skip "$slow"); done
     budget_out=()
     while IFS= read -r cls; do [[ -n "$cls" ]] && { args+=(--skip "$cls"); budget_out+=("$cls"); }; done < <(budget_skips)
+    # A Mac short of memory (creneau.py, make perso) limits the compilers of the tests too, not only of the app.
+    [[ "${LOCALHISTORY_BUILD_JOBS:-}" =~ ^[1-9][0-9]?$ ]] && args+=(--jobs "$LOCALHISTORY_BUILD_JOBS")
     echo "Left out (run by make test): ${#SLOW_TESTS[@]} slow tests; time budgets: ${budget_out[*]-none}"
     report_screen
     echo "Full log: $check_log"
@@ -359,6 +361,7 @@ case "$mode" in
           mkdir -p "$out/${pair#*:}"; export "GOALONG_${pair%%:*}_SNAPSHOTS=$out/${pair#*:}"
         done
         mkdir -p "$out/brand" "$out/design-audit" "$out/sharing" "$out/focus-ui"
+        export GOALONG_KEYBOARD_UI_TESTS="$out/keyboard"
         export GOALONG_FOCUS_UI_TESTS=1 GOALONG_FOCUS_UI_SNAPSHOT="$out/focus-ui/disclosures-expanded.png" GOALONG_BLOCKING_UI_TESTS=1
         guarded xcrun swift test --disable-keychain --filter "$classes" 2>&1 | tee -a "$log" "$group_log"; exit "${PIPESTATUS[0]}"
       ) || status=$?
@@ -375,7 +378,7 @@ case "$mode" in
     }
     run_group brand goalong-brand 'GoalongBrandRenderingTests|GoalongTrustRenderingTests|GoalongDesignAuditRenderingTests|GoalongControlsInteractionTests'
     run_group sharing goalong-sharing-home 'GoalongWebsiteSharingRenderingTests'
-    run_group other goalong-test 'BraisePageRenderingTests|AmbiancePageRenderingTests|ConcentrationHubRenderingTests|BlockingPageRenderingTests|GoalongAnalyticsRenderingTests|JevProcrastinationRenderingTests|JevEffectsRenderingTests|GoalongDisclosureInteractionTests|MenuBarPanelRenderingTests|BlockingActivationRegressionTests|ConcentrationRenderingTests|BlockingTimerTests|PersoUpdateStatusTests|SettingsSearchAndSessionChoiceTests|T057M1MockupTests'
+    run_group other goalong-test 'BraisePageRenderingTests|AmbiancePageRenderingTests|ConcentrationHubRenderingTests|BlockingPageRenderingTests|GoalongAnalyticsRenderingTests|JevProcrastinationRenderingTests|JevEffectsRenderingTests|GoalongDisclosureInteractionTests|MenuBarPanelRenderingTests|BlockingActivationRegressionTests|ConcentrationRenderingTests|BlockingTimerTests|PersoUpdateStatusTests|SettingsSearchAndSessionChoiceTests|T057M1MockupTests|NewInterfaceKeyboardTests'
     echo "----"
     skips="$(grep -c "' skipped (" "$log" || true)"
     echo "Render output: $out"

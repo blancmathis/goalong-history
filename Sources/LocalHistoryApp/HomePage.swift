@@ -18,7 +18,9 @@ struct HomePage: View {
     @ObservedObject private var routines = RoutinesCenter.current
     @ObservedObject private var rounds = RoundsCenter.current
     @ObservedObject private var checkin = CheckinCenter.current
+    @ObservedObject private var questionSets = QuestionSetCenter.current
     @State private var scoreIsOpen = false
+    @State private var focusing: HomeFocusSheet.Reason?
     @StateObject private var home: HomeModel
     @StateObject private var workStates = GoalongWorkStateModel()
     @State private var period: HomePeriod
@@ -61,6 +63,12 @@ struct HomePage: View {
         .sheet(isPresented: $classifying) { GoalongWorkClarifySheet(states: workStates).goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
         .sheet(isPresented: $notes.sheetIsOpen) { QuickNotesSheet(notes: notes, plan: home.plan) { notes.sheetIsOpen = false }.goalongControls() }
+        .sheet(item: $focusing) { reason in
+            HomeFocusSheet(reason: reason, slots: HomeFocusSheet.slots(home.today), ready: home.ready,
+                           onSlot: { focusing = nil; home.perform(.focus($0)) }, onReady: { focusing = nil; home.launch($0) },
+                           onNew: { focusing = nil; model.selectSection(.concentration) }, onClose: { focusing = nil })
+                .goalongControls().taskWhenShown { await home.readReady() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
         .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh() }
         .taskWhenShown(id: request) {
@@ -74,7 +82,7 @@ struct HomePage: View {
                 await home.analytics.preloadOtherPeriods(day: request.day, count: request.count, verdicts: work.verdicts)
             }
         }
-        .taskWhenShown(id: "\(day)|\(isPausedByHand)") { await home.readPause(isPausedByHand) }
+        .taskWhenShown(id: "\(day)|\(isPausedByHand)|\(runtimeStore.runtime.manualPause)") { await home.readPause(isPausedByHand, window: runtimeStore.runtime.manualPause) }
         .taskWhenShown(id: "\(day)|\(home.today?.sessionRuns == true)|\(runtimeStore.dashboardIsVisible)|\(checkin.book.records.count)") { await home.readTomorrow() }
         .taskWhenShown(id: "\(day)|\(period.rawValue)|\(home.summary?.toClassify != nil)|\(work.revision)") {
             if home.summary?.toClassify != nil { workStates.load(day: day.start(), period: period.rawValue) }
@@ -101,7 +109,7 @@ struct HomePage: View {
             revision += 1
         }
         .onChange(of: notes.document) { _ in home.tick() }
-        .onDisappear { classifying = false; scoreIsOpen = false; notes.sheetIsOpen = false }
+        .onDisappear { classifying = false; scoreIsOpen = false; focusing = nil; notes.sheetIsOpen = false }
     }
 
     private func refresh() { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh(); revision += 1 }
@@ -132,7 +140,8 @@ struct HomePage: View {
                               onTomorrow: { model.openWorkFold(.plan) },
                               onBlocks: { model.selectSection(.blocking) },
                               controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
-                              onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession, notes: notes,
+                              onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
+                              onReturn: { model.selectSection(.concentration) }, onFocus: { focusing = $0 }, notes: notes,
                               pills: habitPills(layout), moment: moment)
             } else {
                 if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
@@ -193,12 +202,12 @@ struct HomePage: View {
         if hasCard {
             if layout.isWide {
                 HStack(alignment: .top, spacing: 20) {
-                    time
+                    time.focusSection() // Tab reads this card to its end before the next one
                     HomeHabitsCard(center: habits, routines: routines, rounds: rounds) { model.selectSection(.habits) }.frame(width: 264)
                 }.fixedSize(horizontal: false, vertical: true)
             } else { time.fixedSize(horizontal: false, vertical: true) }
         } else if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
-            HStack(alignment: .top, spacing: 20) { time; commitments.frame(width: 264) }.fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 20) { time.focusSection(); commitments.frame(width: 264) }.fixedSize(horizontal: false, vertical: true)
         } else {
             time.fixedSize(horizontal: false, vertical: true)
             HomeCommitmentsCard(values: home.commitments, spread: true) { model.openWorkFold(.commitments) }
@@ -208,11 +217,12 @@ struct HomePage: View {
 
     /// The questions, or the routine that asks them, when it is their time.
     private var moment: HomeMomentLine? {
-        HomeMoment.now(checkin: checkin, routines: routines.rules, today: home.today).map { HomeMomentLine(moment: $0, onOpen: open) }
+        HomeMoment.now(checkin: checkin, routines: routines.rules, today: home.today, sets: questionSets).map { HomeMomentLine(moment: $0, onOpen: open) }
     }
     private func open(_ moment: HomeMoment) {
         switch moment {
         case .questions(let kind): MomentStage.shared.ask(kind, go: model.openPage)
+        case .set(let set): MomentStage.shared.ask(set.id, go: model.openPage)
         case .routine(let routine, _): MomentStage.shared.play(routine.id, go: model.openPage)
         }
     }

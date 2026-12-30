@@ -29,6 +29,8 @@ struct JournalBand: View {
     let end: Date
     /// « 17:12 » in ink: the day is still going.
     let isToday: Bool
+    /// What the person said of a gap, by its start.
+    var names: [Date: String] = [:]
     @State private var pointed: CGFloat?
     private static let height: CGFloat = 22
 
@@ -147,7 +149,7 @@ struct JournalBand: View {
         guard let row = rows.first(where: { $0.start <= date && date < $0.end }) else { return nil }
         let name: String, from: Date, seconds: TimeInterval
         switch row {
-        case let .gap(gap): (name, from, seconds) = (JournalText.gap(gap.kind), gap.start, gap.seconds)
+        case let .gap(gap): (name, from, seconds) = (names[gap.start] ?? JournalText.gap(gap.kind), gap.start, gap.seconds)
         case let .block(block):
             guard let visit = block.visits.first(where: { $0.start <= date && date < $0.end }) else { return nil }
             (name, from, seconds) = (JournalText.name(application: visit.application, host: visit.host), visit.start, visit.seconds)
@@ -173,10 +175,13 @@ struct JournalTable: View {
     let titles: [String: String]
     let ongoing: JournalOngoing?
     let columns: JournalColumns
+    let goals: JournalGoals
     @Binding var expanded: Set<Date>
     /// The pill whose menu is open, and the row the header points at.
     var counting: String?
     var pointed: Date?
+    /// Nil: the names of the times away cannot be written.
+    var away: JournalAwayRows?
     var focus: FocusState<String?>.Binding
     let onCount: (GoalongDayBlocks.Block, GoalongDayBlocks.Visit?) -> Void
 
@@ -194,13 +199,17 @@ struct JournalTable: View {
                 HomeLine()
                 switch row {
                 case let .block(block):
-                    JournalBlockRow(block: block, titles: titles, columns: columns, isOpen: expanded.contains(block.id), counting: counting,
+                    JournalBlockRow(block: block, titles: titles, columns: columns, goals: goals, isOpen: expanded.contains(block.id), counting: counting,
                                     isPointed: pointed == block.id && block.kind == .unclassified, focus: focus, onCount: { onCount(block, $0) }) {
                         if expanded.contains(block.id) { expanded.remove(block.id) } else { expanded.insert(block.id) }
                     }
                 case let .gap(gap):
-                    JournalGapRow(hours: JournalText.range(gap.start, gap.end), text: JournalText.gap(gap.kind),
-                                  duration: DashboardFormatters.duration(seconds: gap.seconds), columns: columns)
+                    if gap.kind == .away, let away {
+                        JournalAwayRow(gap: gap, rows: away, columns: columns, focus: focus)
+                    } else {
+                        JournalGapRow(hours: JournalText.range(gap.start, gap.end), text: JournalText.gap(gap.kind),
+                                      duration: DashboardFormatters.duration(seconds: gap.seconds), columns: columns)
+                    }
                 }
             }
             if let ongoing {
@@ -229,10 +238,12 @@ struct JournalPlaceIcon: View {
 
 struct JournalKindLabel: View {
     let kind: GoalongLocalAnalytics.Kind
+    /// Work given to a goal says its name.
+    var goal: String?
     var body: some View {
         HStack(spacing: 7) {
             Circle().fill(JournalTone.color(kind)).frame(width: 8, height: 8)
-            Text(JournalText.kind(kind)).homeText(12, kind == .work ? HomeTheme.ink : HomeTheme.muted).lineLimit(1)
+            Text(goal ?? JournalText.kind(kind)).homeText(12, kind == .work ? HomeTheme.ink : HomeTheme.muted).lineLimit(1)
         }
     }
 }
@@ -258,6 +269,7 @@ private struct JournalBlockRow: View {
     let block: GoalongDayBlocks.Block
     let titles: [String: String]
     let columns: JournalColumns
+    let goals: JournalGoals
     let isOpen: Bool
     let counting: String?
     let isPointed: Bool
@@ -280,7 +292,7 @@ private struct JournalBlockRow: View {
                 } else { row }
             }
             .overlay(alignment: .topTrailing) {
-                pill(JournalCount.id(block), block.kind, block.task, block.visits) { onCount(nil) }.padding(.top, 13)
+                pill(JournalCount.id(block), block.kind, block.task, goals.name(block), block.visits) { onCount(nil) }.padding(.top, 13)
             }
             if isOpen, opens { detail }
         }
@@ -311,11 +323,15 @@ private struct JournalBlockRow: View {
     }
 
     /// What cannot be changed (an old day without its windows) is only said.
-    @ViewBuilder private func pill(_ id: String, _ kind: GoalongLocalAnalytics.Kind, _ task: String?, _ visits: [GoalongDayBlocks.Visit],
-                                   onOpen: @escaping () -> Void) -> some View {
-        if JournalCount.canChange(visits) {
-            JournalCountPill(id: id, kind: kind, task: task, isOpen: counting == id, focus: focus, onOpen: onOpen)
-        } else { JournalKindLabel(kind: kind).frame(height: 28).padding(.trailing, columns.edge) }
+    @ViewBuilder private func pill(_ id: String, _ kind: GoalongLocalAnalytics.Kind, _ task: String?, _ goal: String?,
+                                   _ visits: [GoalongDayBlocks.Visit], onOpen: @escaping () -> Void) -> some View {
+        Group {
+            if JournalCount.canChange(visits) {
+                JournalCountPill(id: id, kind: kind, task: task, goal: goal, isOpen: counting == id, focus: focus, onOpen: onOpen)
+            } else { JournalKindLabel(kind: kind, goal: goal).frame(height: 28).padding(.trailing, columns.edge) }
+        }
+        // A long name stops before the duration.
+        .frame(maxWidth: columns.counts + columns.edge - 12, alignment: .trailing)
     }
 
     private var activity: some View {
@@ -393,7 +409,7 @@ private struct JournalBlockRow: View {
                     Color.clear.frame(width: columns.counts + columns.edge, height: 1)
                 }
                 .monospacedDigit().frame(height: 34).accessibilityElement(children: .combine)
-                .overlay(alignment: .trailing) { pill(JournalCount.id(visit), visit.kind, visit.task, [visit]) { onCount(visit) } }
+                .overlay(alignment: .trailing) { pill(JournalCount.id(visit), visit.kind, visit.task, goals.name(visit), [visit]) { onCount(visit) } }
             }
             if block.visits.count > Self.detailLimit {
                 Text("et \(GoalongUIFormat.count(block.visits.count - Self.detailLimit, "autre fenêtre", plural: "autres fenêtres"))")

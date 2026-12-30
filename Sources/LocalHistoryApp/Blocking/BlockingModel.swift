@@ -173,6 +173,10 @@ struct BlockScreenOffer: Hashable {
     var openActions: [BlockOpenAction] = []
     /// The routine that blocks this list alone, and the way to it.
     var routine: BlockRoutineOffer?
+    /// The rule « tant que » that closes this list alone (T-deblocage D1b).
+    var until: BlockUntilOffer?
+    /// « Passer cette fois », for a rule with fixed hours.
+    var pass: BlockPassOffer?
 }
 
 /// A normalized `host[/path]` or explicit loopback `host:port[/path]`. Domain rules include
@@ -223,6 +227,10 @@ struct BlockProgramRange: Codable, Hashable, Identifiable {
     var pause: PausePolicy?
     /// T-060 L2: the password profile of « Mot de passe » and of a password pause. Nil = the global password.
     var passwordProfileID: UUID?
+    /// T-portage T1: « Prévenir avant », in minutes. Absent = no banner. Only `ClosingNotices` reads it, the engine never does.
+    var warnMinutes: Int?
+    /// T-deblocage D1b: the rule's passes. Every range of one rule carries the same id. Absent = none.
+    var passes: BlockPasses?
 
     var effectiveLock: BlockLock { lock ?? .free }
 
@@ -258,8 +266,8 @@ enum BlockLock: String, Codable, CaseIterable {
 }
 
 struct BlockSession: Codable, Identifiable, Hashable {
-    /// `routine` is only ever computed (`BlockingController.routineBlocks`): a document that holds one is refused.
-    enum Origin: Codable, Hashable { case manual, program(UUID), commitment(UUID), trigger(UUID), focus, routine(UUID) }
+    /// `routine` and `until` are only ever computed (`routineBlocks`, `untilBlocks`): a document that holds one is refused.
+    enum Origin: Codable, Hashable { case manual, program(UUID), commitment(UUID), trigger(UUID), focus, routine(UUID), until(UUID) }
     var id: UUID = UUID()
     var listIDs: [UUID]
     var start: Date
@@ -335,6 +343,13 @@ struct BlockingDocument: Codable, Equatable {
     /// T-portage E1: the pauses that stop the timer of the running focus session, saved with the pause and with the
     /// longer block. An older build keeps them unread (`unknownKeys`). Nil when no pause ever stopped a timer.
     var timerPauses: [FocusTimerPause]?
+    /// T-deblocage D1b: the rules « tant que je n’ai pas fait… », the counters of the passes by `BlockPasses.id`, and the
+    /// windows held across a time-zone change. An older build blocks nothing with them and keeps them (`unknownKeys`).
+    var untilRules: [BlockUntilEntry]?
+    var passUses: [UUID: BlockPassUse]?
+    var untilHeld: [UUID: BlockUntilHold]?
+    /// T-deblocage D2: the measured things reached or declared in a period in progress. An older build keeps them unread.
+    var untilMarks: [BlockUntilMark]?
     /// Top-level keys this build does not know (a newer build wrote them), written back unchanged (T-057
     /// bugs-donnees-04): after a rollback to an older build, the next build still finds its pauses used and its migrations
     /// done. Nil when there is none.
@@ -343,6 +358,7 @@ struct BlockingDocument: Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case version, lists, sessions, usage, freeze, clock, programSkips, heldPrograms, usageHistory, passwordLock
         case pauses, pauseMigration, usageDayCarry, passwordProfiles, passwordPasses, timerPauses
+        case untilRules, passUses, untilHeld, untilMarks
     }
     init(version: Int = currentVersion, lists: [BlockList] = [], sessions: [BlockSession] = [],
          usage: BlockDayUsage? = nil, freeze: BlockFreeze? = nil, clock: BlockingClockState? = nil,
@@ -375,6 +391,17 @@ struct BlockingDocument: Codable, Equatable {
         passwordPasses = (try? c.decodeIfPresent([UUID: Date].self, forKey: .passwordPasses)) ?? nil
         // Unreadable, the blocks keep the ends they were saved with.
         timerPauses = (try? c.decodeIfPresent([FocusTimerPause].self, forKey: .timerPauses)) ?? nil
+        // Never a reason to set the whole file aside: what cannot be read is kept as it is.
+        if c.contains(.untilRules) {
+            var seen = Set<UUID>()
+            let entries = try (try? c.decode([BlockUntilEntry].self, forKey: .untilRules)) ?? [.unreadable(c.decode(BlockingJSONValue.self, forKey: .untilRules))]
+            untilRules = entries.filter { $0.rule.map { seen.insert($0.id).inserted } ?? ($0 != .unreadable(.null)) }
+        }
+        passUses = (try? c.decodeIfPresent([UUID: BlockPassUse].self, forKey: .passUses)) ?? nil
+        untilHeld = (try? c.decodeIfPresent([UUID: BlockUntilHold].self, forKey: .untilHeld)) ?? nil
+        // Mark by mark: an unreadable one is dropped (its rule closes again), the others stay.
+        untilMarks = (try? c.decodeIfPresent([BlockingLenient<BlockUntilMark>].self, forKey: .untilMarks))
+            .flatMap { $0 }.map { $0.compactMap(\.value) }
         let all = try decoder.container(keyedBy: BlockingJSONKey.self)
         var unknown: [String: BlockingJSONValue] = [:]
         for key in all.allKeys where CodingKeys(stringValue: key.stringValue) == nil {
@@ -401,6 +428,10 @@ struct BlockingDocument: Codable, Equatable {
         try c.encodeIfPresent(usageDayCarry, forKey: key(.usageDayCarry))
         try c.encodeIfPresent(passwordPasses, forKey: key(.passwordPasses))
         try c.encodeIfPresent(timerPauses, forKey: key(.timerPauses))
+        try c.encodeIfPresent(untilRules, forKey: key(.untilRules))
+        try c.encodeIfPresent(passUses, forKey: key(.passUses))
+        try c.encodeIfPresent(untilHeld, forKey: key(.untilHeld))
+        try c.encodeIfPresent(untilMarks, forKey: key(.untilMarks))
         // A known key always wins: an unknown value never replaces what this build writes.
         for (name, value) in unknownKeys ?? [:] where CodingKeys(stringValue: name) == nil {
             try c.encode(value, forKey: BlockingJSONKey(name))
@@ -417,7 +448,7 @@ struct BlockingJSONKey: CodingKey {
 }
 
 /// Any JSON value, kept as read (`BlockingDocument.unknownKeys`).
-indirect enum BlockingJSONValue: Codable, Equatable {
+indirect enum BlockingJSONValue: Codable, Hashable {
     case null, bool(Bool), int(Int64), double(Double), string(String), array([BlockingJSONValue]), object([String: BlockingJSONValue])
 
     init(from decoder: Decoder) throws {

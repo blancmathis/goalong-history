@@ -232,7 +232,7 @@ private struct MenuBarMainRoom: View {
                     MenuBarProposal(face: face, model: model, hasPrepared: hasPrepared)
                 }
             }
-            if let calm = model.calm { MenuBarCalmRow(calm: calm, perform: model.perform) }
+            if let calm = model.calm { MenuBarCalmRow(calm: calm, now: model.now, perform: model.perform, pause: model.pause) }
             if let question = model.question { MenuBarAskedRow(question: question) { model.show(.ask) } }
             if let line = model.inboxLine { MenuBarDoor(title: "En parallèle", detail: line, id: "menubar-process-inbox", action: model.openDayPlan) }
             if let item = model.runningPrepared { MenuBarDoor(title: item.title, detail: item.detail, id: "menubar-running-session") { model.show(.today) } }
@@ -271,6 +271,8 @@ private struct MenuBarMainRoom: View {
         if model.focusRun != nil {
             values.append(.init(id: "today", title: "Aujourd’hui") { model.show(.today) })
             if model.hasLight { values.append(.init(id: "light", title: "Lumière") { model.show(.light) }) }
+            // « Fait » ticks the action; this one only stops, and asks how it went.
+            if model.focusRun?.lockedLine == nil { values.append(.init(id: "stop", title: "Arrêter sans finir") { model.menuOpen = false; model.stopFocus() }) }
         }
         if hasPrepared, model.focusRun != nil || model.dayAction?.isRoutine == true || !model.concentrationEnabled || model.face.act == .recap {
             values.append(.init(id: "prepared", title: "Séances préparées") { model.show(.session) })
@@ -278,13 +280,20 @@ private struct MenuBarMainRoom: View {
         if !values.isEmpty { values.append(.line("line-room")) }
         values.append(.init(id: "open", title: "Ouvrir Goalong", hint: "⌘O") { close(model.openApp) })
         values.append(.init(id: "settings", title: "Réglages") { close(model.openSettings) })
-        values.append(.init(id: "pause", title: pauseTitle) { close(model.togglePause) })
+        if canPause { values.append(.init(id: "pause", title: pauseTitle, hint: "1 h") { model.menuOpen = false; model.pause(.hour) }) }
+        else { values.append(.init(id: "pause", title: pauseTitle) { close(model.togglePause) }) }
         if !model.ambianceEnabled { values.append(.init(id: "sounds", title: "Activer les sons…") { close(model.enableAmbiance) }) }
         values.append(.init(id: "report", title: "Signaler un problème…") { close(model.onReport) })
         values.append(.init(id: "options", title: "Plus d’options…") { close(model.showClassicMenu) })
         values.append(.line("line-quit"))
         values.append(.init(id: "quit", title: "Quitter Goalong") { close(model.onQuit) })
         return values
+    }
+    /// Recording: one click suspends for an hour, and the line under the button gives the other lengths.
+    private var canPause: Bool {
+        if model.globalPaused || model.consentOff { return false }
+        if case .paused = model.tracking { return false }
+        return true
     }
     private var pauseTitle: String {
         if model.globalPaused || model.consentOff { return model.headerActionLabel }
@@ -474,7 +483,8 @@ private struct MenuBarRunning: View {
         }
     }
     private var stop: some View {
-        Button("Terminer", action: model.stopFocus).buttonStyle(MenuBarBigButtonStyle(soft: true)).accessibilityIdentifier("menubar-stop")
+        Button("Fait", action: model.finishFocus).buttonStyle(MenuBarBigButtonStyle(soft: true)).help("Termine la séance et coche son action")
+            .accessibilityHint("Termine la séance et coche son action").accessibilityIdentifier("menubar-done")
     }
     private var more: some View {
         Button("+ 15 min", action: model.extendFocus).help("La séance finit 15 minutes plus tard").accessibilityLabel("Prolonger de 15 minutes")
@@ -484,12 +494,30 @@ private struct MenuBarRunning: View {
 
 private struct MenuBarCalmRow: View {
     let calm: MenuBarCalm
+    let now: Date
     let perform: (MenuBarCalm.Act) -> Void
+    let pause: (RecordingPauseLength) -> Void
 
     var body: some View {
         MenuBarBlock(gap: 22) {
-            if calm.kind == .access { access } else { line }
+            if calm.kind == .access { access } else {
+                VStack(alignment: .leading, spacing: 10) {
+                    line
+                    if !calm.lengths.isEmpty { lengths }
+                }
+            }
         }
+    }
+
+    /// « Ce soir », « Demain matin »: the pause already on takes this end.
+    private var lengths: some View {
+        HStack(spacing: 2) {
+            ForEach(calm.lengths) { length in
+                Button(length.short(now: now)) { pause(length) }.buttonStyle(MenuBarHushButtonStyle())
+                    .accessibilityLabel(length.title(now: now)).accessibilityIdentifier("menubar-pause-\(length.rawValue)")
+            }
+        }
+        .fixedSize().padding(.leading, 42)
     }
 
     /// What stops the recording takes a step more: a sign, the cause, then its repair.
@@ -595,7 +623,7 @@ struct MenuBarSoundError: View {
     }
 }
 
-/// Lumière and Aujourd’hui: a round button and its name.
+/// Lumière, the next routine, Entraînement and Aujourd’hui: a round button and its name.
 private struct MenuBarDials: View {
     @ObservedObject var model: MenuBarPanelModel
     @ObservedObject private var routines = RoutinesCenter.current
@@ -606,6 +634,7 @@ private struct MenuBarDials: View {
             if let next = routines.rules.next {
                 dial(next.routine.name, MenuBarRoutine.icon(next.routine), lit: next.isLive, value: next.isLive ? "En cours" : "", id: "menubar-routine") { model.show(.routine) }
             }
+            if RoutinesCenter.hasTraining { dial("Entraînement", HomeIcons.training, lit: false, value: "", id: "menubar-training") { model.openTraining() } }
             dial("Aujourd’hui", MenuBarIcons.today, lit: false, id: "menubar-today") { model.show(.today) }
         }
         .padding(.top, 28)

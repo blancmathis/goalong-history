@@ -2,12 +2,13 @@
 import SwiftUI
 
 enum GoalSheet: Identifiable {
-    case move(UUID), edit(UUID), habit(HabitDraft)
+    case move(UUID), edit(UUID), habit(HabitDraft), less(LessDraft)
     var id: String {
         switch self {
         case .move(let id): return "move-\(id)"
         case .edit(let id): return "edit-\(id)"
         case .habit(let draft): return "habit-\(draft.id)"
+        case .less(let draft): return "less-\(draft.id)"
         }
     }
 }
@@ -15,12 +16,15 @@ enum GoalSheet: Identifiable {
 struct GoalSheetView: View {
     let sheet: GoalSheet
     let center: GoalsCenter
+    var onBlocage: () -> Void = {}
     let onClose: () -> Void
     var body: some View {
         switch sheet {
         case .move(let id): if let goal = center.book.goal(id) { GoalMoveSheet(goal: goal, center: center, onClose: onClose) }
         case .edit(let id): if let goal = center.book.goal(id) { GoalEditSheet(goal: goal, center: center, onClose: onClose) }
         case .habit(let draft): HabitEditor(draft: draft, center: .current, onClose: onClose)
+        case .less(let draft):
+            LessSheet(draft: draft, less: .current, blocking: GoalsLimits.live, onUndo: { center.undo = $0 }, onBlocage: onBlocage, onClose: onClose)
         }
     }
 }

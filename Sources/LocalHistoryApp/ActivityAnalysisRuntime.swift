@@ -611,9 +611,6 @@ import AppleScreenTime
                         capture: capture,
                         context: snapshot,
                         timestamp: admittedAt,
-                        deduplicationScope: additionalMetadata[
-                            ComputerHistoryMetadata.interactionID
-                        ],
                         validateBeforeAppend: valid
                     )
                     #if DEBUG
@@ -2397,8 +2394,21 @@ import AppleScreenTime
 
         private static func hasSameMemoryJSON(existingAt URL: URL, as candidate: Data) -> Bool {
             guard let existing = safeData(at: URL) else { return false }
-            return normalizedJSONDigest(existing, kind: .memory)
-                == normalizedJSONDigest(candidate, kind: .memory)
+            let found = normalizedJSONDigest(existing, kind: .memory)
+            var wanted = normalizedJSONDigest(candidate, kind: .memory)
+            if found == wanted { return true }
+            // A file that lists every source and comes from the same events says the same thing: it stays as it is.
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            guard let former = try? decoder.decode(ActivityMemory.self, from: existing) else { return false }
+            if former.accessibleTextExpiry == nil {
+                // An older file has no expiry record. The record alone is no reason to write that file again.
+                wanted = normalizedJSONDigest(candidate, kind: .memory, ignoringTextExpiry: true)
+                if found == wanted { return true }
+            }
+            let summarized = former.summarizingSources()
+            guard summarized != former, let encoded = try? encode(summarized) else { return false }
+            return normalizedJSONDigest(encoded, kind: .memory) == wanted
         }
 
         private enum JSONKind {
@@ -2406,11 +2416,12 @@ import AppleScreenTime
             case memory
         }
 
-        private static func normalizedJSONDigest(_ data: Data, kind: JSONKind) -> String? {
+        private static func normalizedJSONDigest(_ data: Data, kind: JSONKind, ignoringTextExpiry: Bool = false) -> String? {
             guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
                 return nil
             }
             object.removeValue(forKey: "generatedAt")
+            if ignoringTextExpiry { object.removeValue(forKey: ScreenTextExpiry.recordKey) }
             if kind == .memory {
                 object.removeValue(forKey: "id")
                 for key in [
@@ -2987,7 +2998,8 @@ import AppleScreenTime
                     suggestions: existing.suggestions,
                     coverage: coverage,
                     markdown: "",
-                    securityNotice: existing.securityNotice
+                    securityNotice: existing.securityNotice,
+                    accessibleTextExpiry: existing.accessibleTextExpiry
                 )
                 let updated = ComputerHistoryDayMemory(
                     schemaVersion: base.schemaVersion,
@@ -3003,7 +3015,8 @@ import AppleScreenTime
                     suggestions: base.suggestions,
                     coverage: base.coverage,
                     markdown: ComputerHistoryMarkdownRenderer.render(base),
-                    securityNotice: base.securityNotice
+                    securityNotice: base.securityNotice,
+                    accessibleTextExpiry: base.accessibleTextExpiry
                 )
                 let before = Self.fileStampIfRegular(at: computerHistoryJSONURL(dayKey: dayKey))
                 _ = try computerHistoryStore.write(updated, for: day)

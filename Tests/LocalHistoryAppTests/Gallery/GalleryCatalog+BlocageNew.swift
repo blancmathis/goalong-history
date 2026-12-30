@@ -139,6 +139,10 @@ extension GalleryCatalog {
             rule("toujours") { _ in fresh(F.blockingIdle(), trigger: .always, fold: .stop) },
             rule("pourquoi") { _ in fresh(F.blockingIdle(), draft: draft(.free), fold: .reason) },
             rule("pauses") { _ in fresh(F.blockingIdle(), draft: draft(.free), fold: .pauses) },
+            rule("prevenir") { _ in
+                var value = draft(.free); value.startMinute = 0; value.endMinute = 420; value.warnMinutes = 60
+                return fresh(F.blockingIdle(), draft: value, fold: .warning)
+            },
             rule("arret-libre") { _ in fresh(F.blockingIdle(), draft: draft(.free), fold: .stop) },
             rule("arret-strict") { _ in fresh(F.blockingIdle(), draft: draft(.typing), fold: .stop) },
             rule("arret-mot-de-passe") { _ in fresh(F.blockingNamedPasswords(), draft: draft(.password), fold: .stop) },

@@ -165,12 +165,14 @@ struct FocusAgenda: Codable, Equatable {
     var guided = false
     var autoAdjust = true
     var slots: [FocusAgendaSlot] = []
+    /// The slots of the repeated day the person took out of this day: they do not take their time back.
+    var removed: [UUID]?
     static let maximumSlots = 64
     var valid: Bool {
         TimeZone(identifier: timeZoneID) != nil
             && (0..<1440).contains(startMinute) && (1...1440).contains(endMinute) && startMinute < endMinute
             && (0...60).contains(bufferMinutes) && (1...32).contains(reminderLimit)
-            && slots.count <= Self.maximumSlots && Set(slots.map(\.id)).count == slots.count
+            && slots.count <= Self.maximumSlots && (removed?.count ?? 0) <= Self.maximumSlots && Set(slots.map(\.id)).count == slots.count
             && slots.allSatisfy(\.valid)
             && slots.filter { $0.state == .active }.count <= 1
     }
@@ -179,6 +181,7 @@ struct FocusAgenda: Codable, Equatable {
     /// The dated plan keeps its real states; the repeated template must satisfy `validTemplate`.
     var repeatableTemplate: FocusAgenda {
         var copy = self
+        copy.removed = nil
         copy.slots = slots.filter { $0.itemID == nil }.map { slot in
             var anchor = slot; anchor.state = .planned; return anchor
         }
@@ -193,7 +196,7 @@ struct FocusAgenda: Codable, Equatable {
                 && FocusDayPlanner.date(day: day, minute: slot.endMinute, timeZoneID: timeZoneID) != nil
         }
     }
-    enum CodingKeys: String, CodingKey { case timeZoneID, startMinute, endMinute, bufferMinutes, reminderLimit, guided, autoAdjust, slots }
+    enum CodingKeys: String, CodingKey { case timeZoneID, startMinute, endMinute, bufferMinutes, reminderLimit, guided, autoAdjust, slots, removed }
     init(timeZoneID: String, startMinute: Int = 0, endMinute: Int = 1440,
          bufferMinutes: Int = 10, reminderLimit: Int = 8, guided: Bool = false, autoAdjust: Bool = true, slots: [FocusAgendaSlot] = []) {
         self.timeZoneID = timeZoneID; self.startMinute = startMinute; self.endMinute = endMinute
@@ -210,6 +213,7 @@ struct FocusAgenda: Codable, Equatable {
         guided = try c.decodeIfPresent(Bool.self, forKey: .guided) ?? false
         autoAdjust = try c.decodeIfPresent(Bool.self, forKey: .autoAdjust) ?? true
         slots = try c.decodeIfPresent([FocusAgendaSlot].self, forKey: .slots) ?? []
+        removed = try c.decodeIfPresent([UUID].self, forKey: .removed)
     }
 }
 
@@ -295,6 +299,14 @@ enum FocusDayPlanner {
     /// Missing wall-clock times on a spring DST transition are invalid, never silently shifted.
     /// Repeated wall-clock times use their first occurrence; durations here are wall-clock slots.
     static func date(day: String, minute: Int, timeZoneID: String) -> Date? {
+        known.value(for: Moment(day: day, minute: minute, zone: timeZoneID)) { compute(day: day, minute: minute, timeZoneID: timeZoneID) }
+    }
+    /// T-portage V1: each slot of the agenda asks for its two moments at each observation, about every second.
+    private struct Moment: Hashable { var day: String; var minute: Int; var zone: String }
+    private static let known = BoundedMemo<Moment, Date?>(limit: 1_024)
+    /// Real computations (tests).
+    static var computed: Int { known.computed }
+    private static func compute(day: String, minute: Int, timeZoneID: String) -> Date? {
         guard FocusValidation.day(day), (0...1440).contains(minute), let c = calendar(timeZoneID: timeZoneID) else { return nil }
         let parts = day.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3, let start = c.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) else { return nil }

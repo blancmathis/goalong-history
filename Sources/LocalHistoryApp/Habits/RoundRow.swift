@@ -4,12 +4,13 @@ import SwiftUI
 
 /// What a click on a round opens over the page.
 enum RoundSheet: Identifiable {
-    case new(name: String, goalID: UUID?), edit(Round), step(UUID, UUID)
+    case new(name: String, goalID: UUID?), edit(Round), step(UUID, UUID), ready(UUID)
     var id: String {
         switch self {
         case .new: return "new"
         case .edit(let round): return "edit-\(round.id)"
         case .step(_, let step): return "step-\(step)"
+        case .ready(let id): return "ready-\(id)"
         }
     }
 }
@@ -151,6 +152,8 @@ private struct RoundBody: View {
     let tone: Color
     let onSheet: (RoundSheet) -> Void
     @State private var step = ""
+    /// Why the session of this step did not start.
+    @State private var focus: (step: UUID, answer: RoundFocus.Answer)?
 
     var body: some View {
         let rules = center.rules, state = rules.look(round)
@@ -159,12 +162,16 @@ private struct RoundBody: View {
             if !state.isSimple {
                 HomeLine()
                 ForEach(state.items) { item in
-                    row(item, rules, isNow: round.closed == nil && state.todo.first?.id == item.id)
+                    let isNow = round.closed == nil && state.todo.first?.id == item.id
+                    row(item, rules, isNow: isNow)
+                    if isNow, let focus, focus.step == item.id {
+                        RoundFocusStrip(answer: focus.answer, step: item.step.name) { answered($0, item.id) }.padding(.bottom, 12)
+                    }
                     HomeLine()
                 }
             }
             add(isFirst: state.isSimple).padding(.top, state.isSimple ? 0 : 16)
-            if let late = rules.late(round) { strip(late).padding(.top, 14) }
+            if let list = RoundReadyList.offered(round) { ready(list).padding(.top, 14) } else if let late = rules.late(round) { strip(late).padding(.top, 14) }
             if !round.past.isEmpty, !round.steps.isEmpty { past.padding(.top, 20) }
         }
         .accessibilityElement(children: .contain)
@@ -216,8 +223,10 @@ private struct RoundBody: View {
                 .homeText(12, item.isSkipped ? HomeTheme.faint : HomeTheme.muted).monospacedDigit().padding(.vertical, 10).frame(minHeight: 46)
             }
             .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityHint("Modifie l’étape").accessibilityIdentifier("round-step-\(item.step.name)")
+            if isNow { RoundFocusButton(step: item.step.name) { answered($0, item.id) } }
         }
     }
+    private func answered(_ answer: RoundFocus.Answer?, _ step: UUID) { focus = answer.map { (step, $0) } }
 
     private func add(isFirst: Bool) -> some View {
         HStack(spacing: 8) {
@@ -240,17 +249,15 @@ private struct RoundBody: View {
     }
 
     private func strip(_ late: RoundRules.Late) -> some View {
-        HStack(spacing: 12) {
-            Text("« \(late.item.step.name) » a pris du retard \(late.times) fois.").homeText(13, HomeTheme.body).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        RoundStrip(text: "« \(late.item.step.name) » a pris du retard \(late.times) fois.", close: "La laisser", id: "round-leave", onClose: { center.leave(late, in: round.id) }) {
             Button("La mettre au jour \(late.item.at - 1)") { center.earlier(late, in: round.id) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("round-earlier")
-            Button { center.leave(late, in: round.id) } label: { HomeIcon(path: HomeIcons.close, size: 12, stroke: 2) }
-                .buttonStyle(HomeIconButtonStyle()).help("La laisser").accessibilityLabel("La laisser").accessibilityIdentifier("round-leave")
         }
-        .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(HomeTheme.canvas))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(HomeTheme.border, lineWidth: 1))
-        .accessibilityElement(children: .contain)
+    }
+    /// One idea at a time: a first list while there is no step.
+    private func ready(_ list: RoundReadyList) -> some View {
+        RoundStrip(text: list.title, detail: list.steps.joined(separator: " · "), close: "Pas de liste", id: "round-ready-refuse", onClose: { center.refuseList(round.id) }) {
+            Button("Voir et modifier") { onSheet(.ready(round.id)) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("round-ready-open")
+        }
     }
 
     private var past: some View {

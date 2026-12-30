@@ -23,6 +23,10 @@ LocalHistoryAppTests.BlockingPageRenderingTests/testRenderBlockingSurfaces  # ot
 LocalHistoryAppTests.BlockingRuntimeCostTests/testSampleCost  # other: Opt-in measurement on this Mac
 LocalHistoryAppTests.BlockingTimerTests/testRenderCapsules  # other: Opt-in native rendering with fixed data only
 LocalHistoryAppTests.BraisePageRenderingTests/testRenderPanelAndEditor  # other: Opt-in Braise render
+LocalHistoryAppTests.NewInterfaceKeyboardTests/testEveryScreenIsNamedAndReachedWithTab  # other: Opt-in keyboard and VoiceOver audit
+LocalHistoryAppTests.NewInterfaceKeyboardTripTests/testReturnExportsOnce  # other: Opt-in keyboard and VoiceOver audit
+LocalHistoryAppTests.NewInterfaceKeyboardTripTests/testReturnInTheGuidanceStartsALineAndSavesNothing  # other: Opt-in keyboard and VoiceOver audit
+LocalHistoryAppTests.NewInterfaceKeyboardTripTests/testWhatOpensClosesWithEscapeAndGivesTheFocusBack  # other: Opt-in keyboard and VoiceOver audit
 LocalHistoryAppTests.PersoUpdateStatusTests/testRenderStatusLineAndHistory  # other: Opt-in perso status render
 LocalHistoryAppTests.PhoneLinkMeasuresTests/testTimeOfAFirstRead  # GOALONG_PHONE_LINK_TIMING
 LocalHistoryAppTests.PhoneLinkWebTests/testServeThePageForABrowser  # GOALONG_PHONE_LINK_WEB_PREVIEW

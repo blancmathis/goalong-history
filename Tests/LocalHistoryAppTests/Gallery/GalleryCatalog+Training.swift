@@ -54,6 +54,16 @@ extension GalleryCatalog {
                 return AnyView(make(store).goalongControls())
             }
         }
+        /// The workout of today, with these goals.
+        func serve(_ ctx: GalleryContext, _ titles: [String]) throws {
+            let goals = try GalleryGoals.show(ctx)
+            let folder = AppPaths.applicationSupportDirectory.appendingPathComponent("Training", isDirectory: true)
+            let chosen = WorkoutGoalBook(goals: [all[4].id.uuidString: titles.compactMap { GalleryGoals.id($0, in: goals) }])
+            try KeptJSONFile<WorkoutGoalBook>(url: folder.appendingPathComponent("workout-goals.json")).save(chosen)
+        }
+        func served(_ id: String, width: CGFloat = 1_240, _ titles: [String]) -> GalleryEntry {
+            dashboard("entrainement/" + id, section: .training, sizes: [.full(width)], prepare: { ctx in new(ctx); try install(done: true); try serve(ctx, titles) })
+        }
         /// The live view alone, in the size of a window.
         func live(_ id: String, _ index: Int, width: CGFloat = 1_240, height: CGFloat = 900, _ move: @escaping (inout WorkoutPlayer) -> Double) -> GalleryEntry {
             panel("entrainement/direct-" + id, width: width, height: height, clock: .injected) { ctx in
@@ -88,6 +98,12 @@ extension GalleryCatalog {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 try Data("{ illisible".utf8).write(to: folder.appendingPathComponent("workouts.json"))
             }),
+            served("objectifs", ["Retrouver la forme", "Lancer la plateforme"]), served("objectifs-long-900", width: 900, [GalleryGoals.longTitle, "Retrouver la forme", "Lancer la plateforme"]),
+            panel("entrainement/feuille-objectifs", width: 620, clock: .injected) { ctx in
+                new(ctx); try install(done: false); try serve(ctx, ["Retrouver la forme"])
+                let store = TrainingStore(); store.reload()
+                return AnyView(WorkoutEditorSheet(workout: all[4], store: store, showsGoals: true) {}.goalongControls())
+            },
             sheet("nouvelle") { WorkoutEditorSheet(workout: nil, store: $0) {} },
             sheet("lue") { WorkoutEditorSheet(workout: nil, store: $0, name: "Boxe technique", words: "5 min d’échauffement, 4 x 3 min de sac de frappe avec 1 min de repos, 3 x 12 pompes") {} },
             sheet("nom-pris") { WorkoutEditorSheet(workout: nil, store: $0, name: "course 8 km", words: "Footing 5 km") {} },

@@ -463,7 +463,7 @@ struct FocusLimitPanelView: View {
                     .accessibilityIdentifier("concentration-tomorrow-first")
             }
             GoalongFormField(title: "Note", detail: ConcentrationReviewSheet.noteHelp) {
-                GoalongTextArea(text: $note, placeholder: tu("Ce que vous voulez garder de la journée"), minHeight: 64)
+                GoalongTextArea(text: $note, placeholder: tu("Ce que vous voulez garder de la journée"), minHeight: 64).accessibilityLabel("Note")
             }
             if let error {
                 Text(error).font(.system(size: 12)).foregroundStyle(LHTheme.warning)

@@ -135,7 +135,9 @@ import LocalHistoryQueryCLI
             guard let seconds = BlockingRules.effectiveQuotaSeconds(list, usage: usage) else { return NSNull() }
             let used = BlockingRules.quotaSecondsUsedTotal(list.id, usage: usage)
             var quota: [String: Any] = ["minutesPerDay": Int((seconds / 60).rounded()), "usedMinutes": Int((used / 60).rounded(.down)),
-                    "leftMinutes": Int((max(0, seconds - used) / 60).rounded(.down)), "exhausted": used >= seconds]
+                    "leftMinutes": Int((max(0, seconds - used) / 60).rounded(.down)), "exhausted": used >= seconds,
+                    // False too when a rule « tant que » closes the list, whatever is left (T-deblocage D1b).
+                    "allows": BlockingRules.quotaAllows(observation, list: list, usage: usage, at: at, blocks: blocks)]
             if let warn = list.softLimit?.warnMinutes { quota["warnMinutes"] = warn; quota["warnedToday"] = usage.softWarned?.contains(list.id) == true }
             if let grace = graceJSON(list) { quota["grace"] = grace }
             return quota
@@ -143,10 +145,12 @@ import LocalHistoryQueryCLI
         /// T-060 L3: the day's grace of `list` at `at`: available, running (with its end) or used.
         func graceJSON(_ list: BlockList) -> [String: Any]? {
             guard let soft = list.softLimit, let minutes = soft.graceMinutes else { return nil }
-            let running = BlockingRules.graceRunning(list, usage: usage, at: at)
+            // A rule « tant que » closes the list: its grace opens nothing.
+            let closed = BlockingRules.untilCloses(list.id, in: blocks, at: at)
+            let running = !closed && BlockingRules.graceRunning(list, usage: usage, at: at)
             var grace: [String: Any] = ["minutes": minutes, "sites": soft.graceSites.map(\.pattern),
                                         "usedToday": usage.graceStarts?[list.id] != nil, "running": running,
-                                        "available": BlockingRules.graceAvailable(list, usage: usage)]
+                                        "available": !closed && BlockingRules.graceAvailable(list, usage: usage)]
             if running, let end = BlockingRules.graceEnd(list, usage: usage) {
                 grace["end"] = ISO8601DateFormatter().string(from: controller.wallFrame(end))
             }
@@ -179,6 +183,7 @@ import LocalHistoryQueryCLI
                 result["reason"] = reasonJSON(BlockingRules.explain(observation, list: list, title: observation.isBrowser ? nil : target.title))
             } else if !decision.titlePending, let list = controller.lists.first(where: { list in
                 BlockingController.ruling(for: list.id, in: blocks) != nil && BlockingRules.graceRunning(list, usage: usage, at: at)
+                    && !BlockingRules.untilCloses(list.id, in: blocks, at: at)
                     && BlockingRules.wouldBlock(observation, list: list)
                     && BlockingController.pauseEnd(of: list.id, blocks: blocks, at: at) == nil }) {
                 // T-060 L3: the quota is used, but the day's grace lets this target through until it ends.
@@ -237,6 +242,7 @@ import LocalHistoryQueryCLI
         case .trigger: return "trigger"
         case .focus: return "focus"
         case .routine: return "routine"
+        case .until: return "until"
         }
     }
 }

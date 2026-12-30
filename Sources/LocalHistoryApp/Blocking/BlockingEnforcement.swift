@@ -12,6 +12,8 @@ import SwiftUI
     var siteActionStillRequired: ((BlockingObservation) -> Bool)? { get set }
     /// T-063 point 3: the block screen's code (list id, then what to lift). Set by the controller.
     var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)? { get set }
+    /// « C’est fait » and « Passer » on the screen of a blocked app or site. Set by the controller.
+    var screenAct: ((BlockScreenAct, BlockScreenOffer, BlockingObservation) -> BlockScreenAnswer?)? { get set }
     var siteActionDeadline: ((BlockingObservation) -> Date?)? { get set }
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get set }
     func observeBrowser(_ target: BlockingObservation)
@@ -25,6 +27,8 @@ import SwiftUI
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?)
     func clearCover()
     var coveredTarget: BlockingObservation? { get }
+    /// A screen of Blocage is up: a cover, a veil, a pause to wait, or the whole Mac.
+    var showsScreen: Bool { get }
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void)
     /// T-060 L3: the same veil, with « Finir en cours » when the presentation offers the day's grace.
     func blockSite(_ target: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void,
@@ -47,6 +51,7 @@ import SwiftUI
 extension BlockingEnforcementBackend {
     var siteActionStillRequired: ((BlockingObservation) -> Bool)? { get { nil } set {} }
     var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)? { get { nil } set {} }
+    var screenAct: ((BlockScreenAct, BlockScreenOffer, BlockingObservation) -> BlockScreenAnswer?)? { get { nil } set {} }
     var siteActionDeadline: ((BlockingObservation) -> Date?)? { get { nil } set {} }
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)? { get { nil } set {} }
     func invalidateSiteActions() {}
@@ -63,6 +68,7 @@ extension BlockingEnforcementBackend {
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {}
     func clearCover() {}
     var coveredTarget: BlockingObservation? { nil }
+    var showsScreen: Bool { coveredTarget != nil }
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void) {}
     func clearSlowDown() {}
     func renounceSlowDown(_ target: BlockingObservation) {}
@@ -126,11 +132,21 @@ enum BlockingAppQuit {
     var appStillBlocked: ((BlockingObservation) -> Bool)?
     var siteActionStillRequired: ((BlockingObservation) -> Bool)?
     var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)?
+    var screenAct: ((BlockScreenAct, BlockScreenOffer, BlockingObservation) -> BlockScreenAnswer?)?
     private var codePanel: NSPanel?
     /// The password window over a blocked site or app is open (tests).
     var codePanelIsOpen: Bool { codePanel?.isVisible == true }
     /// « Noter pour ce soir » over a blocked site.
     private var notePanel: NSPanel?
+    /// The page of a blocked site is covered (tests).
+    var veilIsShown: Bool { veil != nil }
+    /// The member types in this small window. A test answers in place of the window server.
+    var typesIn: @MainActor (NSPanel) -> Bool = { NSApp.isActive && $0.isKeyWindow }
+    /// The password or the note is being typed over a page that is still blocked.
+    private var typesOverVeil: Bool {
+        guard let end = veilPresentation?.end, end > Date() else { return false } // wall: the controller sends the veil in the wall frame
+        return [codePanel, notePanel].contains { panel in panel.map { $0.isVisible && typesIn($0) } == true }
+    }
     var siteActionDeadline: ((BlockingObservation) -> Date?)?
     var onBlockPresented: ((BlockingObservation, UUID) -> BlockingListFeedback?)?
     private(set) var appNoticeFeedback: BlockingListFeedback?
@@ -304,6 +320,7 @@ enum BlockingAppQuit {
     private var coverTokens: [NSObjectProtocol] = []
     private var coverInputs: (app: BlockAppRule, block: BlockingActiveBlock, listName: String)?
     var coveredTarget: BlockingObservation? { coverTarget }
+    var showsScreen: Bool { coverTarget != nil || veil != nil || frictionPanel != nil || !shields.isEmpty }
 
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
         guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
@@ -349,7 +366,8 @@ enum BlockingAppQuit {
                                                          onQuit: { [weak self] in self?.quitFromCover() },
                                                          onOpen: { [weak self] in self?.openFromBlockScreen($0) },
                                                          release: codeReleaseAction(presentation.screen),
-                                                         onRoutine: { [weak self] in self?.openRoutineFromCover($0) }), frame: screen.frame)
+                                                         onRoutine: { [weak self] in self?.openRoutineFromCover($0) },
+                                                         onAct: { [weak self] in self?.actFromCover($0) }), frame: screen.frame)
             panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless(); coverPanels.append(panel)
         }
     }
@@ -385,8 +403,8 @@ enum BlockingAppQuit {
         let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         configure(panel); panel.hasShadow = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
-        let card = BlockingCodeReleaseView(release: release, onCancel: { [weak self] in self?.closeCodePanel() },
-                                           onDone: { [weak self] in self?.closeCodePanel() })
+        let card = BlockingCodeReleaseView(release: release, onCancel: { [weak self] in self?.endTyping { $0.closeCodePanel() } },
+                                           onDone: { [weak self] in self?.endTyping { $0.closeCodePanel() } })
             .padding(24).frame(width: size.width, height: size.height)
             .background(LHTheme.pageBackground).foregroundStyle(LHTheme.text)
         panel.contentView = host(card, frame: frame)
@@ -404,12 +422,21 @@ enum BlockingAppQuit {
         let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         configure(panel); panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
-        panel.contentView = host(BlockingNotePanelView(notes: .current) { [weak self] in self?.closeNotePanel() }, frame: frame)
+        panel.contentView = host(BlockingNotePanelView(notes: .current) { [weak self] in self?.endTyping { $0.closeNotePanel() } }, frame: frame)
         panel.setFrame(frame, display: true)
         notePanel = panel
         NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
     }
     private func closeNotePanel() { notePanel?.close(); notePanel = nil }
+    /// The small window is done: the browser comes back in front (activation only, never a launch), and the next reading of its
+    /// page covers it again or opens it. A member who already went elsewhere is not called back.
+    private func endTyping(_ close: (StandardBlockingBackend) -> Void) {
+        let back = typesOverVeil ? veilTarget : nil
+        close(self)
+        guard let back, let running = NSRunningApplication(processIdentifier: back.pid), running.bundleIdentifier == back.bundleIdentifier,
+              !running.isTerminated else { return }
+        running.activate(options: [.activateIgnoringOtherApps])
+    }
     private func returnFromCover() {
         guard let back = coverReturn else { return }
         // Activation only, never a launch (privacy audit: one reviewed launcher in this file).
@@ -434,6 +461,14 @@ enum BlockingAppQuit {
            running.bundleIdentifier == target.bundleIdentifier, !running.isTerminated { _ = running.hide() }
         clearCover()
         BlockingRuntime.shared.onRoutine?(id)
+    }
+    /// « C’est fait » or « Passer ». The engine lifts the cover when nothing closes the app any more: it then comes back in
+    /// front (activation only, never a launch).
+    private func actFromCover(_ act: BlockScreenAct) -> BlockScreenAnswer? {
+        guard let target = coverTarget, let asked = coverPresentation?.screen, let answer = screenAct?(act, asked, target) else { return nil }
+        if coverTarget == nil, let running = NSRunningApplication(processIdentifier: target.pid), running.bundleIdentifier == target.bundleIdentifier,
+           !running.isTerminated { running.activate(options: [.activateIgnoringOtherApps]) }
+        return answer
     }
     /// « Quitter » : a polite quit request, only on this click. An app that stays (a save dialog) is hidden, never killed.
     private func quitFromCover() {
@@ -480,7 +515,8 @@ enum BlockingAppQuit {
                                                   onOpen: { [weak self] in self?.openFromBlockScreen($0) },
                                                   onCode: { [weak self] in self?.showCodePanel(offer) },
                                                   onNote: { [weak self] in self?.showNotePanel() },
-                                                  onRoutine: { BlockingRuntime.shared.onRoutine?($0) })
+                                                  onRoutine: { BlockingRuntime.shared.onRoutine?($0) },
+                                                  onAct: { [weak self] in self?.screenAct?($0, offer, self?.veilTarget ?? target) })
                 .tint(LHTheme.accent).goalongControls())
             if let veilHost { veilHost.rootView = content } else {
                 let host = NSHostingView(rootView: content)
@@ -504,13 +540,15 @@ enum BlockingAppQuit {
         guard veil != nil, veilClear == nil else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
+            // The password or the note being typed puts Goalong in front: the page behind stays covered until that is done.
+            if self.typesOverVeil { self.veilClear = nil; self.clearSite(); return }
             let panel = self.veil
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = GoalongMotionPreference.reduced() ? 0 : 0.2; panel?.animator().alphaValue = 0
             } completionHandler: { panel?.close() }
             self.veil = nil; self.veilHost = nil; self.veilPresentation = nil; self.veilTarget = nil; self.veilClear = nil
-            // The note and the password window stay: typing in them puts Goalong in front, and that alone lifts the
-            // veil. Neither opens anything: the password is still asked.
+            // The note and the password window stay when the member goes to another app and comes back. Neither opens
+            // anything: the password is still asked.
         }
         veilClear = work; DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
     }

@@ -10,15 +10,16 @@ extension GalleryCatalog {
         func use(_ state: GalleryHabits.State, _ ctx: GalleryContext) throws {
             HabitsCenter.gallery = try GalleryHabits.center(state)
             RoundsCenter.gallery = try GalleryRounds.center(.none)
+            try GalleryRoutines.useNone(ctx)
             ctx.defaults.set(true, forKey: GoalongNewInterface.key)
             GoalongNewInterface.currentOverride = true
-            ctx.cleanups.append { HabitsCenter.gallery = nil; RoundsCenter.gallery = nil; HabitsPage.galleryAdding = false; GoalongNewInterface.currentOverride = nil }
+            ctx.cleanups.append { HabitsCenter.gallery = nil; RoundsCenter.gallery = nil; HabitsPage.galleryAdding = false; HabitsPage.gallerySentence = ""; GoalongNewInterface.currentOverride = nil }
         }
         func page(_ id: String, _ state: GalleryHabits.State, sizes: [GallerySize] = [.full(1_240)], themes: [GalleryTheme] = GalleryTheme.standard,
-                  adding: Bool = false, note: String? = nil) -> GalleryEntry {
+                  adding: Bool = false, sentence: String = "", note: String? = nil) -> GalleryEntry {
             dashboard(id, section: .habits, sizes: sizes, themes: themes, note: note, prepare: { ctx in
                 try use(state, ctx)
-                HabitsPage.galleryAdding = adding
+                HabitsPage.galleryAdding = adding; HabitsPage.gallerySentence = sentence
             })
         }
         func home(_ id: String, _ state: GalleryHabits.State, sizes: [GallerySize], period: HomePeriod = .week, note: String? = nil) -> GalleryEntry {
@@ -35,6 +36,13 @@ extension GalleryCatalog {
                 let center = HabitsCenter.current
                 return AnyView(HabitEditor(draft: draft(center), center: center) {})
             }
+        }
+        func proposed(_ sessions: [String], shown: Bool = false) -> HabitDraft {
+            var draft = HabitDraft(new: "Entraînement"), value = ProgramProposal(week: [])
+            value.sessions = sessions.map { .init($0) }
+            if shown { value.plan = value.spread() }
+            draft.kind = .plan; draft.proposal = value
+            return draft
         }
         return [
             page("habitudes/semaine-900", .full, sizes: [.full(900)]),
@@ -59,6 +67,13 @@ extension GalleryCatalog {
             page("habitudes/programme-deplace", .programMoved, note: "La séance ratée est passée à samedi."),
             sheet("habitudes/fiche-programme", state: .program) { HabitDraft($0.habits[2]) },
             sheet("habitudes/fiche-programme-nouveau") { _ in var draft = HabitDraft(new: ""); draft.kind = .plan; return draft },
+            sheet("habitudes/semaine-proposee-vide") { _ in proposed([]) },
+            sheet("habitudes/semaine-proposee-saisie") { _ in proposed(ProgramProposal.examples[2].sessions) },
+            sheet("habitudes/semaine-proposee-apercu", note: "Rien n’est écrit avant « Accepter », puis « Ajouter une habitude ».") { _ in proposed(ProgramProposal.examples[0].sessions, shown: true) },
+            sheet("habitudes/semaine-proposee-long", note: "Trop de séances pour les jours : les autres sont dites.") { _ in
+                proposed((1...7).map { "Séance \($0) longue, avec un échauffement et des étirements" }, shown: true)
+            },
+            page("habitudes/phrase-tous-les-12-jours", .full, adding: true, sentence: "sortir une app tous les 12 jours", note: "Le début de la phrase suit le rythme écrit."),
             home("habitudes/programme-accueil", .program, sizes: [.full(1_240)]),
             home("habitudes/programme-accueil-900", .program, sizes: [.full(900)]),
             panel("habitudes/programme-score", width: 520, clock: .injected) { ctx in

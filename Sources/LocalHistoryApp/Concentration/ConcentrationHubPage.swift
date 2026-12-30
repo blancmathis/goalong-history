@@ -140,7 +140,7 @@ struct ConcentrationHubHeader: View {
                        subtitle: "Des exemples clairs. Jev s’en sert pour reconnaître une distraction qu’aucune liste ne contient.") {
             VStack(alignment: .leading, spacing: 12) {
                 if editing {
-                    TextEditor(text: $text)
+                    TextEditor(text: $text).goalongTabLeaves()
                         .font(.system(size: 13)).frame(minHeight: 72)
                         .padding(6)
                         .background(LHTheme.controlBackground, in: RoundedRectangle(cornerRadius: LHTheme.controlRadius, style: .continuous))

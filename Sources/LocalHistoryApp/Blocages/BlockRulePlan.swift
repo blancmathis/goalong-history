@@ -12,11 +12,15 @@ struct BlockRuleDraft: Equatable {
     var intensity = 0.6
     /// Nil = the brightness stays free.
     var brightness: Double?
+    /// « Petit à petit »: `intensity` and `brightness` are the levels at the end. Nil = at once.
+    var ramp: ScreenRamp?
     var lock: BlockLock = .free
     /// T-060 L2b: the password of a « Mot de passe » rule, nil = the global one. Ignored for another lock.
     var passwordProfileID: UUID?
     /// A rule with the red screen only can be switched off without being removed.
     var paused = false
+    /// « Prévenir avant » the hours of a rule that blocks, in minutes. Nil = no banner.
+    var warnMinutes: Int?
     /// « Surveillance » checked, with its settings (T-050 B1). Nil = unchecked.
     var surveillance: JevInterventionSettings?
     /// « Pauses » of the rule or session (T-050 D1). Nil = no pause. Change it with `setPause`.
@@ -25,22 +29,29 @@ struct BlockRuleDraft: Equatable {
     private(set) var originalPause: PausePolicy?
     /// The original pause is a list's former pauses (its id is the list's): a change gets its own pool.
     private var originalLegacy = false
+    /// « Passages » of the rule (T-deblocage D1b). Nil = none.
+    var passes: BlockPasses?
+    /// The rule's passes when the editor opened: unchanged ones are not written again.
+    private(set) var originalPasses: BlockPasses?
 
     init() {}
 
     init(_ rule: BlockRule) {
         weekdays = rule.key.weekdays; startMinute = rule.key.start; endMinute = rule.key.end
         listIDs = Set(rule.lists.map(\.id))
+        warnMinutes = rule.lists.lazy.compactMap(\.warnMinutes).first
         lock = rule.key.lock; passwordProfileID = rule.key.passwordProfileID
         if let part = rule.red {
             red = part.intensity > 0 || part.brightness == nil
             if red { intensity = part.intensity }
             brightness = part.brightness
+            ramp = part.ramp
             paused = !part.enabled
         }
         surveillance = rule.jev?.settings
         pause = rule.pause; originalPause = rule.pause
         originalLegacy = rule.lists.contains { $0.id == rule.pause?.id }
+        passes = rule.passes; originalPasses = rule.passes
     }
 
     /// A new pause for the rule. Back to the opening values = unchanged. A change of a list's former pauses gets a new
@@ -60,6 +71,11 @@ struct BlockRuleDraft: Equatable {
     /// For a prepared session or a preset: the pause it was saved with, as the opening value.
     mutating func loadPause(_ value: PausePolicy?) { pause = value; originalPause = value; originalLegacy = false }
 
+    var passesChanged: Bool { passes != originalPasses }
+    /// The counter that passes chosen now would use: the rule's, else its first range. Passes removed then added again
+    /// are not full again.
+    func passCounter(of rule: BlockRule?) -> UUID { passes?.id ?? originalPasses?.id ?? rule?.lists.first?.rangeIDs.first ?? UUID() }
+
     var pauseChanged: Bool { pause != originalPause }
     /// Only « Pendant une pause, le minuteur » changed: each list keeps its own pauses.
     var pauseTimerOnly: Bool {
@@ -69,6 +85,8 @@ struct BlockRuleDraft: Equatable {
     }
 
     var hasRedPart: Bool { red || brightness != nil }
+    /// A rule « tout le temps » never begins.
+    var warning: Int? { key.isAlways ? nil : warnMinutes }
     /// The password profile the ranges get: only for « Mot de passe ».
     var profile: UUID? { lock == .password ? passwordProfileID : nil }
     /// The key of the rule's ranges.
@@ -121,6 +139,10 @@ enum BlockRulePlan {
             if timerOnly { own?.timerStops = draft.pause?.timerStops == true }
             return own
         }
+        // « Verrouillé » has no pass: a new rule is written without any; a saved one keeps its setting.
+        let passes = rule == nil && draft?.lock == .locked ? nil : draft?.passes
+        /// The first range of a new rule takes the counter's id: the same counter is found again later (`passCounter`).
+        var firstID = rule == nil ? passes?.id : nil
         for list in lists {
             let own = carried[list.id] ?? []
             var next = list
@@ -128,14 +150,19 @@ enum BlockRulePlan {
                 if own.isEmpty {
                     if !next.program.ranges.contains(where: { BlockRule.Key($0) == draft.key }) {
                         var range = draft.newRange
-                        range.pause = newPause(list, draft)
+                        range.pause = newPause(list, draft); range.warnMinutes = draft.warning
+                        // A list added to a rule joins its passes, changed or not.
+                        range.passes = passes
+                        if let id = firstID { range.id = id; firstID = nil }
                         next.program.ranges.append(range)
                     }
                 } else {
                     next.program.ranges = next.program.ranges.map { range in
                         guard own.contains(range.id) else { return range }
                         var value = edited(range, draft)
+                        value.warnMinutes = draft.warning
                         if timerOnly { value.pause?.timerStops = draft.pause?.timerStops == true } else if changed { value.pause = draft.pause }
+                        if draft.passesChanged { value.passes = passes }
                         return value
                     }
                 }
@@ -162,11 +189,13 @@ enum BlockRulePlan {
                 ?? draft.newRange
             let intensity = draft.red ? draft.intensity : 0
             let enabled = draft.listIDs.isEmpty ? !draft.paused : true
-            let same = existing == range && program.intensity(of: range.id) == intensity
+            // A whole day has no evening to go down.
+            let ramp = draft.key.isAlways ? nil : draft.ramp?.fitted(range.durationMinutes)
+            let same = existing == range && program.ramp(of: range.id) == ramp && program.intensity(of: range.id) == intensity
                 && program.brightness(of: range.id) == draft.brightness && program.disabled.contains(range.id) != enabled
             if !same {
                 result.red = [BraiseController.RangeWrite(range: range, intensity: intensity, enabled: enabled,
-                                                          brightness: .some(draft.brightness))]
+                                                          brightness: .some(draft.brightness), ramp: .some(ramp))]
             }
         } else if let existing {
             result.deleting = [existing.id]

@@ -331,7 +331,7 @@ public enum GoalongFocusCLI {
         }
         if let raw = list["program"] {
             guard let program = raw as? [String: Any], Set(program.keys).isSubset(of: ["ranges", "lockedUntil"]) else { throw GoalongFocusError.invalidArgument }
-            try rows(program["ranges"], keys: ["id", "weekdays", "startMinute", "endMinute", "lock", "pause", "passwordProfileID"], maximum: 128)
+            try rows(program["ranges"], keys: ["id", "weekdays", "startMinute", "endMinute", "lock", "pause", "passwordProfileID", "warnMinutes", "passes"], maximum: 128)
             if let ranges = program["ranges"] as? [[String: Any]] {
                 for range in ranges {
                     guard (range["id"] as? String).flatMap(UUID.init(uuidString:)) != nil,
@@ -342,6 +342,17 @@ public enum GoalongFocusCLI {
                     // T-060 L2: a range may name a password profile by ID (never a password).
                     if let profile = range["passwordProfileID"], !(profile is NSNull) {
                         guard (profile as? String).flatMap(UUID.init(uuidString:)) != nil else { throw GoalongFocusError.invalidArgument }
+                    }
+                    // T-portage T1: « Prévenir avant », as `block-list get` gives it. A banner only, never a protection.
+                    if let warn = range["warnMinutes"], !(warn is NSNull), ![15, 30, 60].contains(warn as? Int) { throw GoalongFocusError.invalidArgument }
+                    // T-deblocage D1b: what `block-list get` gives can be put back. The app asks the stop of the rule for more passes.
+                    if let rawPasses = range["passes"], !(rawPasses is NSNull) {
+                        guard let passes = rawPasses as? [String: Any], Set(passes.keys).isSubset(of: ["id", "count", "per", "keep"]),
+                              (passes["id"] as? String).flatMap(UUID.init(uuidString:)) != nil, let per = passes["per"] as? String,
+                              per == "week" || per == "month" || (per.hasPrefix("days:") && Int(per.dropFirst(5)).map { (2...90).contains($0) } == true)
+                        else { throw GoalongFocusError.invalidArgument }
+                        try bounded(passes, "count", 1...10, required: true)
+                        try bounded(passes, "keep", 1...10)
                     }
                     if let rawPause = range["pause"], !(rawPause is NSNull) {
                         guard let pause = rawPause as? [String: Any],

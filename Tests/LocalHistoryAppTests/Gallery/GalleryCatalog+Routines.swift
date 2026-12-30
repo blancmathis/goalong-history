@@ -13,11 +13,13 @@ extension GalleryCatalog {
             RoutinePlayer.gallery = RoutinePlayer(uptime: { 0 }, flashes: 0, sound: { _, _ in })
             HabitsCenter.gallery = try GalleryHabits.center(state == .empty ? .empty : .full)
             RoundsCenter.gallery = try GalleryRounds.center(.none)
+            MomentNoticeCenter.gallery = try GalleryRoutines.notices(now: now)
+            QuestionSetCenter.gallery = try GalleryRoutines.sets([], now: now)
             ctx.defaults.set(true, forKey: GoalongNewInterface.key)
             GoalongNewInterface.currentOverride = true
             ctx.cleanups.append {
                 MomentStage.shared.close()
-                RoutinesCenter.gallery = nil; CheckinCenter.gallery = nil; RoutinePlayer.gallery = nil; HabitsCenter.gallery = nil; RoundsCenter.gallery = nil
+                RoutinesCenter.gallery = nil; CheckinCenter.gallery = nil; RoutinePlayer.gallery = nil; HabitsCenter.gallery = nil; RoundsCenter.gallery = nil; MomentNoticeCenter.gallery = nil; QuestionSetCenter.gallery = nil
                 GoalongNewInterface.currentOverride = nil
             }
         }
@@ -51,9 +53,11 @@ extension GalleryCatalog {
         }
         /// `index`: the step shown.
         func play(_ id: String, _ template: Routine.Template, _ index: Int, left: Int? = nil, width: CGFloat = 1_240, height: CGFloat = 900, compact: Bool = false,
-                  themes: [GalleryTheme] = GalleryTheme.standard, lines: [String] = [], flash: RoutineRun.By? = nil, ends: Bool = false) -> GalleryEntry {
+                  themes: [GalleryTheme] = GalleryTheme.standard, lines: [String] = [], flash: RoutineRun.By? = nil, ends: Bool = false, help: String? = nil) -> GalleryEntry {
             func show() -> AnyView {
-                let routine = RoutinesCenter.current.routines.first { $0.name == template.name }!, player = RoutinePlayer.current
+                var routine = RoutinesCenter.current.routines.first { $0.name == template.name }!
+                let player = RoutinePlayer.current
+                if routine.steps.indices.contains(index) { routine.steps[index].help = help }
                 let today = RoutinesCenter.current.rules.today
                 let results = routine.steps.prefix(index).map { RoutineRun.Step(id: $0.id, name: $0.name, by: $0.kind == .own ? .you : .goalong) }
                 let ending = ends ? RoutinePlayer.Ending(routine: routine, run: .init(day: today, minute: 1_320, seconds: 960, steps: results, total: routine.steps.count), isTomorrowReady: true) : nil
@@ -83,8 +87,55 @@ extension GalleryCatalog {
                 return AnyView(RoutineSheetView(sheet: kind(.current), center: .current) {})
             }
         }
+        func banner(_ id: String, _ title: String, _ detail: String, canWait: Bool = true, themes: [GalleryTheme] = GalleryTheme.standard) -> GalleryEntry {
+            panel("routines/" + id, width: MomentNoticeBanner.size.width + 40, themes: themes, clock: .injected) { ctx in
+                try use(.full, ctx)
+                let notice = MomentNotice(what: .questions(.morning), day: RoutinesCenter.current.rules.today, due: GalleryClock.now, title: title, detail: detail)
+                return AnyView(MomentNoticeBanner(notice: notice, canWait: canWait) { _ in }.padding(20).background(HomeTheme.canvas))
+            }
+        }
+        /// « Prévenir avant » a block.
+        func closing(_ id: String, _ title: String, _ detail: String) -> GalleryEntry {
+            panel("routines/" + id, width: MomentNoticeBanner.size.width + 40, themes: GalleryTheme.withContrast, clock: .injected) { ctx in
+                try use(.full, ctx)
+                let notice = MomentNotice(what: .closing(minute: 0, warn: 60), day: RoutinesCenter.current.rules.today, due: GalleryClock.now, title: title, detail: detail)
+                return AnyView(MomentNoticeBanner(notice: notice, canWait: false) { _ in }.padding(20).background(HomeTheme.canvas))
+            }
+        }
+        /// With the questions the person wrote.
+        func owned(_ id: String, _ section: DashboardSection = .habits, size: CGFloat = 1_240) -> GalleryEntry {
+            dashboard("routines/" + id, section: section, sizes: [.full(size)], prepare: { ctx in
+                try use(.full, ctx); QuestionSetCenter.gallery = try GalleryRoutines.sets(GalleryRoutines.owned, now: GalleryClock.now)
+            })
+        }
+        func ownSheet(_ id: String, open: Int? = nil, _ sheet: @escaping @MainActor () -> QuestionSheet) -> GalleryEntry {
+            panel("routines/" + id, width: 480, clock: .injected) { ctx in
+                try use(.full, ctx); QuestionSetCenter.gallery = try GalleryRoutines.sets(GalleryRoutines.owned, now: GalleryClock.now)
+                let value = sheet()
+                var question: UUID?
+                if let open, case .edit(let set) = value { question = set.questions[open].id }
+                return AnyView(QuestionSetEditor(sheet: value, center: .current, open: question) {})
+            }
+        }
+        /// One kind of answer, over the window.
+        func own(_ id: String, _ question: OwnQuestion, _ answer: CheckinAnswer? = nil, width: CGFloat = 1_240) -> GalleryEntry {
+            full("a-soi-" + id, width: width, height: 700) {
+                let set = QuestionSet(name: "Bilan de lecture", questions: [question, .init(text: "Et après ?")], created: RoutinesCenter.current.rules.today)
+                var run = CheckinRun(set, day: set.created)
+                if let answer { run.give(answer) }
+                return AnyView(CheckinPage(set: set, run: run, onHome: {}, onJournal: { _ in }))
+            }
+        }
         var calendar: CalendarModel?
         return [
+            owned("a-soi-page"), owned("a-soi-page-900", size: 900),
+            ownSheet("a-soi-fiche") { .new }, ownSheet("a-soi-fiche-nombre", open: 1) { .edit(GalleryRoutines.owned[0]) }, ownSheet("a-soi-fiche-choix", open: 0) { .edit(GalleryRoutines.owned[1]) },
+            own("echelle", .init(text: "À quel point étais-tu concentré ?", kind: .scale, steps: 10, numbers: true, low: "Dispersé", high: "Concentré"), .scale(7)),
+            own("choix", .init(text: "Qu’est-ce qui t’a aidé ?", kind: .choice, options: ["Un plan clair", "Le calme", "Des pauses"], other: true), .text("Le calme")),
+            own("autre", .init(text: "Qu’est-ce qui t’a aidé ?", kind: .choice, options: ["Un plan clair", "Le calme", "Des pauses"], other: true), .text("Un café")),
+            own("multiple", .init(text: "Qu’est-ce qui t’a gêné ?", kind: .multi, theme: .neutral, options: ["Le bruit", "Les réunions", "Les messages", "La fatigue"]), .picks(["Le bruit", "La fatigue"]), width: 900),
+            own("nombre", .init(text: "Tu as dormi combien ?", kind: .number, theme: .health, unit: "heures", min: 0, max: 24, step: 0.5), .text("7,5")),
+            own("long", .init(text: "Que ferais-tu autrement demain ?", kind: .long, why: "Pour relire tes idées à la fin de la semaine.")),
             page("page", .full), page("page-900", .full, sizes: [.full(900)]), page("page-1720", .full, sizes: [.full(1_720)]),
             page("page-contraste", .full, themes: GalleryTheme.withContrast) { $0.unfolded = $0.routines.last?.id },
             page("ouverte", .full) { $0.unfolded = $0.routines.last?.id },
@@ -97,10 +148,13 @@ extension GalleryCatalog {
             questions("questions-soir", .evening) { $0.give(.scale(3)); $0.next() },
             questions("questions-texte", .evening) { $0.skip(); $0.skip(); $0.skip(); $0.give(.text("Relire le contrat")) },
             play("joue-matin", .morning, 0, left: 48, themes: GalleryTheme.withContrast), play("joue-matin-900", .morning, 0, left: 48, width: 900, height: 700),
+            play("joue-aide", .morning, 0, left: 48, help: "Ouvre grand, puis reste une minute près de la fenêtre."),
             play("joue-coche", .morning, 1, flash: .you),
             play("joue-notes", .evening, 0, left: 262, lines: ["Appeler Léa", "Payer la facture du train"]),
             play("joue-demain", .evening, 1), play("joue-questions", .evening, 2), play("joue-respirer", .evening, 4, left: 160),
             play("joue-premiere", .morning, 6), play("joue-fin", .evening, 6, ends: true),
+            banner("banniere", "Routine du matin", "7 étapes · 13 min", themes: GalleryTheme.withContrast), banner("banniere-fin", "Questions du matin", "3 questions", canWait: false),
+            closing("banniere-blocage", "Dans 1 h, le Mac se ferme", "De 00:00 à 07:00"), closing("banniere-blocage-liste", "Dans 15 min, « Réseaux sociaux et vidéos courtes » se ferme", "De 21:00 à 07:00"),
             home("accueil-matin", at: GalleryClock.now), home("accueil-soir", at: GalleryClock.at(21, 30)), home("accueil-soir-900", at: GalleryClock.at(21, 30), size: 900),
             bar("barre-matin", at: GalleryClock.at(7, 20)), bar("barre-soir", at: GalleryClock.now), bar("barre-soir-etapes", at: GalleryClock.now, room: .routine),
             bar("barre-matin-etapes", at: GalleryClock.at(7, 20), room: .routine),
@@ -122,6 +176,10 @@ extension GalleryCatalog {
                 try use(.full, at: GalleryClock.at(23, 0), ctx)
                 return AnyView(CheckinDayCard(day: HabitDay(GalleryClock.now) - 1, center: .current, routines: .current).padding(20).background(HomeTheme.canvas))
             },
+            panel("routines/a-soi-journal", width: 700, clock: .injected) { ctx in
+                try use(.full, at: GalleryClock.at(23, 0), ctx); QuestionSetCenter.gallery = try GalleryRoutines.sets(GalleryRoutines.owned, now: GalleryClock.at(23, 0))
+                return AnyView(CheckinDayCard(day: HabitDay(GalleryClock.now) - 1, center: .current, routines: .current).padding(20).background(HomeTheme.canvas))
+            },
         ]
     }
 }
@@ -140,6 +198,14 @@ extension GalleryCatalog {
     private static let today = HabitDay(GalleryClock.now, calendar: GalleryClock.calendar)
 
     /// `block`: what the morning blocks, set long before.
+    /// No routine, no answer, no question set yet: without them the page says it could not read files that are not there
+    /// (the gallery HOME is behind the link `/tmp`, and the stores follow no link).
+    static func useNone(_ ctx: GalleryContext) throws {
+        RoutinesCenter.gallery = try routines(.empty, now: GalleryClock.now)
+        CheckinCenter.gallery = try checkin(.empty, now: GalleryClock.now)
+        QuestionSetCenter.gallery = try sets([], now: GalleryClock.now)
+        ctx.cleanups.append { RoutinesCenter.gallery = nil; CheckinCenter.gallery = nil; QuestionSetCenter.gallery = nil }
+    }
     static func routines(_ state: State, now: Date, block: RoutineBlock? = nil) throws -> RoutinesCenter {
         let store = PageFileStore<RoutineBook>(directory: try folder("gallery-routines"), name: "routines")
         if state == .full {
@@ -159,6 +225,27 @@ extension GalleryCatalog {
             try store.save(book)
         }
         return RoutinesCenter(store: store, clock: { now })
+    }
+    static func notices(now: Date) throws -> MomentNoticeCenter {
+        let center = MomentNoticeCenter(store: .init(directory: try folder("gallery-notices"), name: "notices"), clock: { now }, isOn: { true })
+        center.set(CheckinKind.evening.rawValue, notifies: false)
+        return center
+    }
+    static let owned: [QuestionSet] = [
+        .init(name: "Bilan de lecture", when: .daily, minute: 21 * 60, questions: [
+            .init(text: "Qu’est-ce que tu as lu ?"), .init(text: "Combien de pages ?", kind: .number, unit: "pages", min: 0, max: 500, step: 1), .init(text: "Ça t’a plu ?", kind: .yesno, maybe: true),
+        ], created: today - 10),
+        .init(name: "Après une séance", when: .focus, questions: [.init(text: "Qu’est-ce qui t’a aidé ?", kind: .choice, options: ["Un plan clair", "Le calme"], other: true)], created: today - 10),
+        .init(name: "Fin de semaine", when: .weekdays, minute: 17 * 60, paused: true, questions: [.init(text: "Une chose à garder ?", kind: .long)], created: today - 10),
+    ]
+    static func sets(_ values: [QuestionSet], now: Date) throws -> QuestionSetCenter {
+        let store = PageFileStore<QuestionSetBook>(directory: try folder("gallery-sets"), name: "sets")
+        if let first = values.first {
+            var book = QuestionSetBook(sets: values.map(\.clean))
+            book.keep(.init(set: first.id, name: first.name, day: today - 1, minute: 1_265, entries: zip(first.questions, [CheckinAnswer.text("Le Comte de Monte-Cristo"), .text("40"), .text("Oui")]).compactMap { $0.clean.entry($1) }))
+            try store.save(book)
+        }
+        return QuestionSetCenter(store: store, clock: { now }, session: { nil })
     }
     static func checkin(_ state: State, now: Date) throws -> CheckinCenter {
         let store = PageFileStore<CheckinBook>(directory: try folder("gallery-checkin"), name: "checkin")

@@ -15,6 +15,7 @@ import SwiftUI
         entries += settingsNewEntries + screenEntries + soundEntries
         entries += habitsEntries
         entries += roundsEntries
+        entries += weekReviewEntries
         entries += routinesEntries + routineBlockingEntries
         entries += goalsEntries
         entries += calendarEntries
@@ -23,7 +24,7 @@ import SwiftUI
         entries += trainingEntries
         entries += breatheEntries + foodEntries
         entries += menuBarNewEntries + blockingNewEntries + notesOttoEntries
-        entries += pauseTimerEntries
+        entries += pauseTimerEntries + blocageUntilEntries + untilScreenEntries
         return entries + newLookEntries(of: entries)
     }
 

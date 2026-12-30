@@ -97,6 +97,7 @@ struct GoalRow: View {
     let onOpen: () -> Void
     let menu: GoalMenu
     @State private var hovered = false
+    @FocusState private var menuFocused: Bool
 
     var body: some View {
         let state = rules.state(goal), rest = GoalText.rest(goal, today: rules.today)
@@ -127,7 +128,7 @@ struct GoalRow: View {
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton)
             .accessibilityLabel(goal.title).accessibilityValue(spoken(state, rest)).accessibilityHint("Ouvre l’objectif")
             .accessibilityIdentifier("goal-row-\(goal.id.uuidString)")
-            GoalMenuButton(menu: menu).opacity(hovered ? 1 : 0.001)
+            GoalMenuButton(menu: menu).focused($menuFocused).opacity(hovered || menuFocused ? 1 : 0.001)
         }
         .onHover { hovered = $0 }
         .contextMenu { menu }
@@ -216,7 +217,7 @@ struct GoalAsk: View {
                             ForEach([3, 6, 12], id: \.self) { count in Button(Self.title(count)) { months = count } }
                         }
                     }
-                    Text("Où en es-tu aujourd’hui ?").homeText(13, HomeTheme.body)
+                    Text("Où en es-tu aujourd’hui ?").homeText(13, HomeTheme.body).accessibilityHidden(true)
                 }.frame(height: 34)
                 HStack(spacing: 8) {
                     BlocageField(label: "Où en es-tu aujourd’hui ?", placeholder: placeholder, text: $text)
@@ -266,14 +267,20 @@ struct GoalAdd: View {
     /// Set on the page of a goal: the new one goes under it.
     var parent: UUID?
     var takesFocus = false
+    /// « moins de YouTube » opens a maximum instead of a goal. Nil: every sentence is a goal.
+    var onLess: ((LessDraft) -> Void)?
     let onAdded: () -> Void
     @State private var sentence: String
+    @State private var apps: [BlockAppRule] = []
+    /// « Ajouter comme objectif »: this sentence stays a goal.
+    @State private var isGoal = false
     @State private var kind: Goal.Kind?
     @State private var side: GoalSide = .time
     @State private var chosen: UUID?
 
-    init(center: GoalsCenter, parent: UUID? = nil, takesFocus: Bool = false, sentence: String = "", onAdded: @escaping () -> Void) {
-        self.center = center; self.parent = parent; self.takesFocus = takesFocus; self.onAdded = onAdded
+    init(center: GoalsCenter, parent: UUID? = nil, takesFocus: Bool = false, sentence: String = "", onLess: ((LessDraft) -> Void)? = nil,
+         onAdded: @escaping () -> Void) {
+        self.center = center; self.parent = parent; self.takesFocus = takesFocus; self.onLess = onLess; self.onAdded = onAdded
         _sentence = State(initialValue: sentence)
     }
 
@@ -283,18 +290,40 @@ struct GoalAdd: View {
         return phrase
     }
 
+    /// The app or the site of a sentence « moins de … »; nil, the sentence is a goal.
+    private var less: LessDraft? {
+        guard onLess != nil, !isGoal, let found = LessPhrase.read(sentence), case .thing(let thing)? = LessPhrase.find(found.name, apps: apps) else { return nil }
+        return LessDraft(thing: thing, minutes: found.minutes)
+    }
+
     var body: some View {
-        let isRead = !sentence.trimmingCharacters(in: .whitespaces).isEmpty, phrase = isRead ? phrase : GoalPhrase()
+        let isRead = !sentence.trimmingCharacters(in: .whitespaces).isEmpty, phrase = isRead ? phrase : GoalPhrase(), less = less
         VStack(alignment: .leading, spacing: 14) {
-            PageSentenceField(lead: "Je veux", placeholder: "écris un objectif avec tes mots…", button: "Ajouter", text: $sentence,
-                              limit: Goal.nameLimit, id: "goals-add", takesFocus: takesFocus) { add(phrase) }
-            if isRead {
+            PageSentenceField(lead: "Je veux", placeholder: "écris un objectif avec tes mots…", button: less == nil ? "Ajouter" : "Continuer", text: $sentence,
+                              limit: Goal.nameLimit, id: "goals-add", takesFocus: takesFocus) {
+                if let less { onLess?(less); sentence = ""; onAdded() } else { add(phrase) }
+            }
+            if let less, let thing = less.thing {
+                HomeLine()
+                HStack(spacing: 10) {
+                    BlockingIconStack(items: [thing.item], size: 20)
+                    Text(less.minutes.map { "\(thing.name), au maximum \(LessText.minutes($0)) par jour" } ?? "\(thing.name), avec un maximum par jour")
+                        .homeText(13, HomeTheme.body).lineLimit(1).truncationMode(.middle).accessibilityIdentifier("goal-less")
+                    Spacer(minLength: 0)
+                    Button("Garder comme objectif") { isGoal = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("goal-less-no")
+                }.frame(minHeight: 31)
+            } else if isRead {
                 HomeLine()
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) { type(phrase); Spacer(minLength: 14); place(phrase) }
                     VStack(alignment: .leading, spacing: 10) { HStack(spacing: 14) { type(phrase) }; HStack(spacing: 14) { place(phrase) } }
                 }
             }
+        }
+        .onChange(of: sentence) { if $0.isEmpty { isGoal = false } }
+        .taskWhenShown(id: LessPhrase.read(sentence) != nil) {
+            // The apps of this Mac are read once, and only for a sentence « moins de … ».
+            if onLess != nil, apps.isEmpty, LessPhrase.read(sentence) != nil { apps = await BlockingController.installedApps() }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("goal-add")
     }
@@ -373,6 +402,7 @@ struct GoalActionRow: View {
     let onToggle: () -> Void
     let onDelete: () -> Void
     @State private var hovered = false
+    @FocusState private var deleteFocused: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -388,7 +418,7 @@ struct GoalActionRow: View {
             .accessibilityElement(children: .ignore).accessibilityLabel(action.title).accessibilityAddTraits(.isButton)
             .accessibilityValue(action.done == nil ? "À faire" : "Fait").accessibilityIdentifier("goal-action-\(action.id.uuidString)")
             Button(action: onDelete) { HomeIcon(path: HomeIcons.close, size: 12, stroke: 2) }
-                .buttonStyle(HomeIconButtonStyle()).opacity(hovered ? 1 : 0.001).help("Supprimer l’action").accessibilityLabel("Supprimer « \(action.title) »")
+                .buttonStyle(HomeIconButtonStyle()).focused($deleteFocused).opacity(hovered || deleteFocused ? 1 : 0.001).help("Supprimer l’action").accessibilityLabel("Supprimer « \(action.title) »")
         }.onHover { hovered = $0 }
     }
 }

@@ -5,6 +5,7 @@
     final class CaptureState {
         private let lock = NSLock()
         private var manualPaused = false
+        private var pauseWindow = RecordingPauseWindow()
         private var userSessionActive = true
         private var systemAwake = true
         private var displaysAwake = true
@@ -23,11 +24,15 @@
             lock.withLock { manualPaused }
         }
 
+        /// When the pause made by hand began and ends, as far as it is known.
+        var manualPause: RecordingPauseWindow { lock.withLock { pauseWindow } }
+
         @discardableResult
-        func setManualPaused(_ paused: Bool) -> Bool {
+        func setManualPaused(_ paused: Bool, window: RecordingPauseWindow = RecordingPauseWindow()) -> Bool {
             lock.withLock {
                 let changed = manualPaused != paused
                 manualPaused = paused
+                pauseWindow = paused ? window : RecordingPauseWindow()
                 return changed
             }
         }

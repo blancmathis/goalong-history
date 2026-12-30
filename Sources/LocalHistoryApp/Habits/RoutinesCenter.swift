@@ -2,6 +2,14 @@
 import Foundation
 import LocalHistoryCore
 
+/// The sheet of a routine left for « Blocage », with what was typed.
+struct ParkedRoutine: Equatable {
+    let isNew: Bool
+    let first: Routine
+    let draft: Routine
+    let notifies: Bool
+}
+
 /// The routines of the person and the days they followed them. One for the whole app.
 @MainActor final class RoutinesCenter: ObservableObject {
     static let shared = RoutinesCenter(store: .standard(folder: "Habits", name: "routines"))
@@ -18,15 +26,21 @@ import LocalHistoryCore
 
     @Published private(set) var rules: RoutineRules
     @Published private(set) var notice: String?
+    /// Why the last change was refused: a protected rule of « Blocage » waits for this routine. Said by the sheet.
+    @Published private(set) var refusal: String?
     @Published var undo: PageUndo?
     /// The one open in the page Habitudes.
     @Published var unfolded: UUID?
+    /// Kept until the page is back. Nothing of it is written.
+    var parked: ParkedRoutine?
     private(set) var isReadOnly = false
 
     var book: RoutineBook { rules.book }
     var routines: [Routine] { rules.book.routines }
     /// The routines that block lists, as the engine reads them.
     private(set) var blockRules: [BlockRoutineRule] = []
+    /// What the engine was told of each routine, until something changes.
+    private var untilKnown: [UUID: BlockUntilProgress] = [:]
     private let store: PageFileStore<RoutineBook>
     private let clock: () -> Date
 
@@ -60,9 +74,38 @@ import LocalHistoryCore
     private func publish(_ book: RoutineBook) {
         let now = Self.moment(clock()), next = RoutineRules(book: book, today: now.day, minute: now.minute)
         guard next != rules else { return }
+        let moved = next.book != rules.book
         rules = next
+        if moved { untilKnown = [:] }
         let blocks = book.routines.compactMap { BlockRoutineRule($0, book: book) }
         if blocks != blockRules { blockRules = blocks; Self.onBlockChange?() }
+        if moved { UntilLinks.onChange?() }
+    }
+
+    // MARK: The rules « tant que » of Blocage
+
+    /// What the engine is told of a routine: the days it was brought to its last step, its days, and its place. Without a
+    /// step it can never be done: as if it were not there.
+    func untilFact(_ id: String) -> BlockUntilFact {
+        if isReadOnly { return .unreadable }
+        guard let routine = routines.first(where: { $0.id.uuidString == id }), !routine.steps.isEmpty else { return .missing }
+        if let known = untilKnown[routine.id] { return .known(known) }
+        let place = book.place.flatMap { $0.routineID == routine.id ? $0 : nil }
+        let done = book.runs(routine.id).suffix(62).filter(\.isWhole).map { routine.untilDay($0.day, minute: $0.minute).key }
+        let value = BlockUntilProgress(title: RoutineText.title(routine), doneDays: Set(done), weekdays: Set(routine.days), steps: routine.steps.count,
+                                       place: place.map { .init(day: routine.untilDay($0.day, minute: $0.minute).key, step: min(routine.steps.count, $0.results.count + 1)) })
+        untilKnown[routine.id] = value
+        return .known(value)
+    }
+    /// A protected rule that blocks now waits for this routine: it is not deleted, and loses no step and no day.
+    private static func held(_ was: RoutineBook, _ next: RoutineBook) -> String? {
+        guard was.routines != next.routines, let refusal = UntilLinks.holdRefusal else { return nil }
+        for old in was.routines {
+            if let new = next.routines.first(where: { $0.id == old.id }), Set(old.days).isSubset(of: new.days),
+               Set(old.steps.map(\.id)).isSubset(of: new.steps.map(\.id)) { continue }
+            if let why = refusal(.routine, old.id.uuidString) { return why }
+        }
+        return nil
     }
     /// The day and the minute move; a place left yesterday becomes its run.
     func refresh() {
@@ -76,14 +119,23 @@ import LocalHistoryCore
         publish(book)
     }
 
+    /// The sheet to open again, once. Deleted meanwhile, a routine does not come back by itself.
+    func takeParked() -> ParkedRoutine? {
+        guard let value = parked else { return nil }
+        parked = nil
+        return !isReadOnly && (value.isNew || rules.routine(value.draft.id) != nil) ? value : nil
+    }
+
     // MARK: Writing
 
     /// False: nothing was saved, and the page says it.
     @discardableResult func change(_ edit: (inout RoutineBook) -> Void) -> Bool {
+        if refusal != nil { refusal = nil }
         guard !isReadOnly else { return false }
         var next = book
         edit(&next)
         guard next != book else { return true }
+        if let why = Self.held(book, next) { refusal = why; return false }
         RoutineBlocking.stamp(&next, was: book, now: clock())
         do { try store.save(next) } catch {
             notice = "Goalong n’a pas pu enregistrer ce changement. Rien n’a été perdu ; réessaie."
@@ -116,13 +168,14 @@ import LocalHistoryCore
         Routine.Template.allCases.filter { template in !routines.contains { $0.name.compare(template.name, options: .caseInsensitive) == .orderedSame } }
     }
 
-    func delete(_ id: UUID) {
-        guard let index = routines.firstIndex(where: { $0.id == id }) else { return }
+    /// False: it is still there, and `refusal` or `notice` says why.
+    @discardableResult func delete(_ id: UUID) -> Bool {
+        guard let index = routines.firstIndex(where: { $0.id == id }) else { return true }
         let routine = routines[index], runs = book.runs[id.uuidString]
         guard change({ book in
             book.routines.remove(at: index); book.runs[id.uuidString] = nil
             if book.place?.routineID == id { book.place = nil }
-        }) else { return }
+        }) else { return false }
         if unfolded == id { unfolded = nil }
         undo = PageUndo(text: "« \(RoutineText.title(routine)) » : supprimée.") { [weak self] in
             self?.change { book in
@@ -130,6 +183,7 @@ import LocalHistoryCore
                 book.routines.insert(routine, at: min(index, book.routines.count)); book.runs[id.uuidString] = runs
             }
         }
+        return true
     }
 
     // MARK: Steps
@@ -159,16 +213,18 @@ import LocalHistoryCore
             routine.steps.swapAt(index, index + offset)
         }
     }
-    func remove(_ step: UUID, from id: UUID) {
-        guard let routine = rules.routine(id), let index = routine.steps.firstIndex(where: { $0.id == step }) else { return }
+    /// False: it is still there, and `refusal` or `notice` says why.
+    @discardableResult func remove(_ step: UUID, from id: UUID) -> Bool {
+        guard let routine = rules.routine(id), let index = routine.steps.firstIndex(where: { $0.id == step }) else { return true }
         let value = routine.steps[index]
-        guard edit(id, { $0.steps.remove(at: index) }) else { return }
+        guard edit(id, { $0.steps.remove(at: index) }) else { return false }
         undo = PageUndo(text: "« \(value.name) » : retirée.") { [weak self] in
             _ = self?.edit(id) { routine in
                 guard !routine.steps.contains(where: { $0.id == step }) else { return }
                 routine.steps.insert(value, at: min(index, routine.steps.count))
             }
         }
+        return true
     }
 
     // MARK: Following

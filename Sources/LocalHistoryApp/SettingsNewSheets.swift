@@ -172,6 +172,7 @@ struct SettingsSheetCross: ViewModifier {
     @ObservedObject var pause: SettingsPause
     @ObservedObject var runtimeStore: DashboardRuntimeState
     let onClose: () -> Void
+    private let now = GoalongToday.now
 
     init(pause: SettingsPause, model: DashboardViewModel, onClose: @escaping () -> Void) {
         _pause = ObservedObject(wrappedValue: pause)
@@ -179,17 +180,29 @@ struct SettingsSheetCross: ViewModifier {
         self.onClose = onClose
     }
 
+    private func choice(_ length: RecordingPauseLength) -> some View {
+        Button { if pause.pause(length, recordingWasPaused: runtimeStore.runtime.state == .paused) { onClose() } } label: {
+            HStack(spacing: 12) {
+                Text(length.title(now: now)).homeText(14, .medium, HomeTheme.ink)
+                Spacer(minLength: 0)
+                if let hint = length.hint(now: now) { Text(hint).homeText(13, HomeTheme.soft).monospacedDigit() }
+            }
+            .padding(.horizontal, 17).frame(maxWidth: .infinity).frame(height: 50)
+        }
+        .buttonStyle(HomeRowButtonStyle(radius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(HomeTheme.border, lineWidth: 1).allowsHitTesting(false))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(length == .open ? "settings-pause-until-resumed" : "settings-pause-\(length.rawValue)")
+    }
+
     var body: some View {
         SettingsSheetFrame(title: "Suspendre l’enregistrement", onClose: onClose) {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Rien n’est gardé pendant la pause. Les analyses, les envois et la surveillance s’arrêtent aussi. Tes règles restent actives.")
                     .homeText(13, HomeTheme.soft).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                Button { if pause.pause(recordingWasPaused: runtimeStore.runtime.state == .paused) { onClose() } } label: {
-                    Text("Jusqu’à ce que je le réactive").homeText(14, .medium, HomeTheme.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 17).frame(height: 50)
+                VStack(spacing: 8) {
+                    ForEach(RecordingPauseLength.choices(now: now)) { choice($0) }
                 }
-                .buttonStyle(HomeRowButtonStyle(radius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(HomeTheme.border, lineWidth: 1).allowsHitTesting(false))
-                .accessibilityIdentifier("settings-pause-until-resumed")
                 BlocageHelp("Pour arrêter seulement les rappels, décoche « Surveillance » dans la règle ou la séance : l’historique continue.")
                 BlocageHelp("Apple et les autres apps gardent leur propre historique, que Goalong peut relire après la reprise. Un envoi déjà commencé peut aboutir.")
             }
@@ -287,7 +300,7 @@ struct SettingsSheetCross: ViewModifier {
         } footer: {
             Button("Annuler", action: onClose).buttonStyle(HomeLinkButtonStyle()).keyboardShortcut(.cancelAction)
             Spacer(minLength: 0)
-            Button("Enregistrer") { save() }.buttonStyle(HomeMainButtonStyle()).disabled(text == saved).accessibilityIdentifier("settings-guidance-save")
+            Button("Enregistrer") { save() }.buttonStyle(HomeMainButtonStyle()).disabled(text == saved).keyboardShortcut(.defaultAction).accessibilityIdentifier("settings-guidance-save")
         }
     }
 
@@ -331,7 +344,7 @@ struct SettingsSheetCross: ViewModifier {
         } footer: {
             Button("Annuler", action: onClose).buttonStyle(HomeLinkButtonStyle()).keyboardShortcut(.cancelAction)
             Spacer(minLength: 0)
-            Button(working ? "Lecture…" : "Exporter…") { export() }.buttonStyle(HomeMainButtonStyle()).disabled(working).accessibilityIdentifier("settings-export-save")
+            Button(working ? "Lecture…" : "Exporter…") { export() }.buttonStyle(HomeMainButtonStyle()).disabled(working).keyboardShortcut(.defaultAction).accessibilityIdentifier("settings-export-save")
         }
     }
 

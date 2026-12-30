@@ -63,7 +63,7 @@ struct RoutineBlockLinks {
             }
         }
         HStack(spacing: 10) {
-            Text("Au plus tard à").homeText(13, HomeTheme.body)
+            Text("Au plus tard à").homeText(13, HomeTheme.body).accessibilityHidden(true)
             BlocageHourField(title: "Au plus tard à", minute: limit) { hourIsRight = $0 }.accessibilityIdentifier("routine-block-limit")
         }
         if let line = Self.effectLine(draft, center: center) {

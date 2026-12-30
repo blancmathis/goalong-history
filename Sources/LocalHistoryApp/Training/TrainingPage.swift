@@ -6,6 +6,8 @@ import SwiftUI
     var links: TrainingLinks
     let live: TrainingLive
     @ObservedObject var store: TrainingStore
+    @ObservedObject private var habits = HabitsCenter.current
+    @ObservedObject private var goals = GoalsCenter.current
     /// The gallery only: the day chosen first.
     static var startDay: Int?
     @State private var chosen = TrainingPage.startDay
@@ -83,11 +85,19 @@ import SwiftUI
         let today = TrainingStore.weekday(now), state = day.map { store.state(weekday: $0, now: now) } ?? .none
         let when = day.map { $0 == today ? "Aujourd’hui" : TrainingText.longDays[$0 - 1] } ?? "Séance"
         let line: [String?] = [when, workout.measure, state == .done ? "Fait" : nil]
+        let served = WorkoutGoal.shown(chosen: store.chosenGoals(workout.id), habit: habits.goals(ofHabit: workout.name), rules: goals.rules)
         return VStack(alignment: .leading, spacing: 20) {
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(line.compactMap { $0 }.joined(separator: " · ")).homeText(12, .medium, HomeTheme.muted)
                     Text(workout.name).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    if !served.isEmpty {
+                        BlockingFlow(spacing: 6) {
+                            ForEach(served) { goal in
+                                GoalTag(name: goal.name, side: goal.side, open: links.openGoal.map { open in { open(goal.id) } }).accessibilityIdentifier("training-goal")
+                            }
+                        }.padding(.top, 2)
+                    }
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 8) { actions(workout, day: day, isToday: day == today, done: state == .done, now: now) }

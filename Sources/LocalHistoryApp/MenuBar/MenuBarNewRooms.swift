@@ -226,7 +226,7 @@ struct MenuBarLightRoom: View {
             }
             if model.redScreen.on {
                 HStack(spacing: 12) {
-                    Text("Luminosité du filtre").homeText(13, HomeTheme.soft).lineLimit(1).fixedSize()
+                    Text("Luminosité du filtre").homeText(13, HomeTheme.soft).lineLimit(1).fixedSize().accessibilityHidden(true)
                     HomeSlider(value: Binding(get: { model.redScreen.filterBrightness }, set: { model.setRedScreenFilterBrightness($0) }),
                                range: RedScreenState.filterBrightnessRange, label: "Luminosité du filtre",
                                spoken: GoalongUIFormat.percent(model.redScreen.filterBrightness * 100), id: "menubar-red-screen-brightness")
@@ -293,16 +293,11 @@ private struct MenuBarLampView: View {
                 @unknown default: break
                 }
             }
-            .accessibilityElement().accessibilityLabel(spoken).accessibilityValue(lamp.shown)
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: move(0.05)
-                case .decrement: move(-0.05)
-                @unknown default: break
-                }
+            .accessibilityRepresentation {
+                Slider(value: Binding(get: { level }, set: { if lamp.enabled { set(($0 * 20).rounded() / 20) } }), in: 0...1, step: 0.05) { Text(spoken) }
+                    .accessibilityValue(lamp.shown).accessibilityIdentifier(id).disabled(!lamp.enabled)
             }
-            .accessibilityIdentifier(id)
-            Text(name).homeText(14, .semibold, HomeTheme.ink).lineLimit(1).minimumScaleFactor(0.85).padding(.top, 12)
+            Text(name).homeText(14, .semibold, HomeTheme.ink).lineLimit(1).minimumScaleFactor(0.85).padding(.top, 12).accessibilityHidden(true)
             Text(lamp.shown).homeText(13, HomeTheme.soft).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).padding(.top, 2).accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity)

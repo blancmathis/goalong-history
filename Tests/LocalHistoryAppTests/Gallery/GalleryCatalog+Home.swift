@@ -10,7 +10,7 @@ extension GalleryCatalog {
     static var homeEntries: [GalleryEntry] {
         func home(_ id: String, _ state: GalleryHomeFixtures.State, sizes: [GallerySize] = [.window], themes: [GalleryTheme] = GalleryTheme.standard,
                   fixture: GalleryFixtureHome.Kind = .classified, period: HomePeriod = .week, paused: Bool = false, manuallyPaused: Bool = false, note: String? = nil,
-                  damage: Bool = false) -> GalleryEntry {
+                  damage: Bool = false, workouts: [HomeSummary.Workout]? = nil) -> GalleryEntry {
             dashboard(id, section: .home, sizes: sizes, themes: themes, paused: paused, manuallyPaused: manuallyPaused, fixture: fixture, note: note,
                       reached: { HomeModel.inFlight == 0 }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
@@ -26,6 +26,7 @@ extension GalleryCatalog {
                 SoundsWithSessions.gallery = false
                 ctx.cleanups.append { SoundsWithSessions.gallery = nil }
                 HomeModel.gallery = try GalleryHomeFixtures.make(state)
+                HomeModel.gallery?.workouts = workouts ?? []
                 HomePage.galleryPeriod = period
                 ctx.cleanups.append { HomeModel.gallery = nil; HomePage.galleryPeriod = nil; GoalongNewInterface.currentOverride = nil }
             })
@@ -42,7 +43,29 @@ extension GalleryCatalog {
                 model.ambianceModule = AmbianceModule(settings: AmbianceSettings(defaults: ctx.defaults), supportDirectory: { FileManager.default.temporaryDirectory })
             })
         }
+        /// The sheet « Se concentrer », alone.
+        func sheet(_ id: String, _ reason: HomeFocusSheet.Reason, slots: [String] = [], ready: [(String, String)]) -> GalleryEntry {
+            panel(id, width: 520, clock: .injected) { ctx in
+                ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                GoalongNewInterface.currentOverride = true
+                ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
+                return AnyView(HomeFocusSheet(reason: reason, slots: slots.enumerated().map { index, title in
+                    HomeToday.Slot(id: UUID(), time: HomeToday.range(660 + index * 60, 705 + index * 60), title: title, state: .planned)
+                }, ready: ready.map { HomeReadySession(session: PreparedSession(name: $0.0), title: $0.0, detail: $0.1) },
+                    onSlot: { _ in }, onReady: { _ in }, onNew: {}, onClose: {}))
+            }
+        }
+        let workouts = [HomeSummary.Workout(start: GalleryClock.at(7, 20), seconds: 2_100),
+                        HomeSummary.Workout(start: GalleryClock.at(18, 0, dayOffset: -2), seconds: 3_000)]
         return [
+            sheet("accueil/feuille-autre-chose", .instead, slots: ["Point avec l’équipe", "Relire la documentation"],
+                  ready: [("Écriture", "50 min · Réseaux sociaux · Libre"), ("Relire", "25 min · rien à bloquer · Libre"), ("Mails", "Pomodoro 25 / 5, 4 cycles · Vidéo · Libre")]),
+            sheet("accueil/feuille-se-concentrer", .start, ready: [("Écriture", "50 min · Réseaux sociaux · Libre")]),
+            sheet("accueil/feuille-vide", .start, ready: []),
+            sheet("accueil/feuille-longue", .instead, slots: ["Préparer la présentation du trimestre pour toute l’équipe et les partenaires"],
+                  ready: [("Écrire le guide complet de prise en main, du premier lancement aux réglages", "1 h 30 · Réseaux sociaux, Vidéo, Actualités, Jeux, Forums · Libre")]),
+            home("accueil/sante", .full, sizes: [.full(1_240)], note: "Deux entraînements : la part bleue, jamais dans le total.", workouts: workouts),
+            home("accueil/sante-aujourdhui", .full, sizes: [.full(1_240)], period: .today, workouts: workouts),
             page("accueil/page-activite", .overview), page("accueil/page-journal", .history),
             page("accueil/page-blocage", .blocking), page("accueil/page-ecran", .braise), page("accueil/page-sons", .ambiance),
             home("accueil/semaine", .full, sizes: [.window, .minimum, .large]),

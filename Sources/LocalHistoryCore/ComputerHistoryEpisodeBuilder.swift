@@ -746,6 +746,22 @@ enum ComputerHistoryEpisodeBuilder {
         return nil
     }
 
+    /// The title and the summary this episode has when nothing quotes the screen.
+    static func textWithoutScreen(
+        of episode: ComputerHistoryEpisode,
+        resources: [String: ComputerHistoryResourceReference]
+    ) -> (title: String, summary: String) {
+        let episodeResources = episode.resourceIDs.compactMap { resources[$0] }
+        let title = episodeTitle(
+            requests: [], outcomes: [], resources: episodeResources, interactions: [], applications: episode.applications
+        )
+        let summary = episodeSummary(
+            title: title, interactions: episode.interactions, resources: episodeResources,
+            requests: [], outcomes: [], status: episode.status
+        )
+        return (title, summary)
+    }
+
     private static func episodeTitle(
         requests: [String],
         outcomes: [String],

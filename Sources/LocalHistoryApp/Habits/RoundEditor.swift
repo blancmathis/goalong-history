@@ -17,6 +17,10 @@ struct RoundSheetView: View {
             if let round = center.rules.round(id), let item = center.rules.look(round).items.first(where: { $0.id == step }) {
                 RoundStepEditor(round: round, item: item, center: center, onClose: onClose)
             }
+        case .ready(let id):
+            if let round = center.rules.round(id), let list = RoundReadyList.matching(round.name) {
+                RoundReadySheet(round: round, list: list, center: center, onClose: onClose)
+            }
         }
     }
 }
@@ -32,17 +36,21 @@ struct RoundEditor: View {
     @State private var goalID: UUID?
     @State private var tried = false
     @State private var refused = false
+    /// The rhythm last read in the sentence: one typed by hand in its own field stays.
+    @State private var understood: Int?
     private let first: Round
 
     init(round: Round?, name: String, goalID: UUID?, center: RoundsCenter, habits: HabitsCenter, onClose: @escaping () -> Void) {
         existing = round; self.center = center; self.habits = habits; self.onClose = onClose
-        first = round ?? Round(name: name, goalID: goalID, start: center.rules.today)
+        // « Sortir une app tous les 12 jours », written on the page: each part goes to its field.
+        let found = round == nil ? RoundPhrase.read(name) : nil
+        first = round ?? Round(name: found?.name ?? name, every: found?.every ?? 14, goalID: goalID, start: center.rules.today)
         _name = State(initialValue: first.name); _every = State(initialValue: "\(first.every)")
         _start = State(initialValue: first.start); _goalID = State(initialValue: first.goalID)
     }
 
-    private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var rhythm: Int? { Int(every.trimmingCharacters(in: .whitespaces)).flatMap { Round.rhythms.contains($0) ? $0 : nil } }
+    private var clean: String { (existing == nil ? RoundPhrase.read(name)?.name : nil) ?? name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var rhythm: Int? { RoundPhrase.days(every).flatMap { Round.rhythms.contains($0) ? $0 : nil } }
     /// What is done keeps its day: the round cannot begin after it.
     private var firstDone: HabitDay? { (first.done.values.map(\.day) + [first.closed].compactMap { $0 }).min() }
     private var problem: String? {
@@ -57,7 +65,11 @@ struct RoundEditor: View {
         RoutineSheetFrame(title: existing?.name ?? "Sur plusieurs jours", id: "round-editor", isDirty: isDirty, onClose: onClose) {
             RoutineLabelled(title: "Je veux") {
                 BlocageField(label: "Je veux", placeholder: "Sortir une app", text: $name).accessibilityIdentifier("round-name")
-                    .onChange(of: name) { if $0.count > Round.nameLimit { name = String($0.prefix(Round.nameLimit)) } }
+                    .onChange(of: name) { text in
+                        if text.count > Round.nameLimit { name = String(text.prefix(Round.nameLimit)) }
+                        guard existing == nil, let found = RoundPhrase.read(text)?.every, found != understood else { return }
+                        understood = found; every = "\(found)"
+                    }
             }
             HStack(alignment: .top, spacing: 28) {
                 RoutineLabelled(title: "Tous les") {

@@ -135,8 +135,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     @State var hardening = false
     @State var otherQuota = false
     @State var otherPause = false
-    @State var creatingPassword = false
-    @State var knownPasswords: Set<UUID> = []
+    /// « tant que je n’ai pas fait… » was chosen: `BlocageUntilForm` takes the sheet, from this value.
+    @State var until: BlockUntilRule?
     @State var stopRequest: BlocageRuleStops.Request?
     @State private var name = ""
     /// The window as it opened: a click outside asks first once it differs.
@@ -174,6 +174,8 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
         var first = Trigger.schedule, composer = sessionDraft, rule = BlockRuleDraft()
         switch subject {
         case .new:
+            // The level chosen in Réglages. A session keeps its own.
+            if (trigger ?? first) != .session { rule.lock = BlockDefaultLock.current() }
             // The sheet of the new interface opens on 9:00–18:00 and the first list, like the mock-up. Nothing is written before « Enregistrer ».
             if GoalongNewInterface.current {
                 rule.endMinute = 18 * 60
@@ -501,7 +503,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
             if rule == nil, next == .session, draft.surveillance == nil { draft.surveillance = Self.sessionSurveillance }
         }
         .onDisappear { braise?.endPreview() }
-        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) || edits != .init() || creatingList || screen != initialScreen }, onCancel: close)
+        .goalongDismissOnOutsideClick(isDirty: { Self.isDirty(initial: initial, now: snapshot) || edits != .init() || creatingList || until != nil || screen != initialScreen }, onCancel: close)
         .alert(savedPrepared == nil ? "Supprimer cette règle ?" : "Supprimer cette séance ?", isPresented: $confirmingDelete) {
             Button("Supprimer", role: .destructive) { delete() }
             Button("Annuler", role: .cancel) {}
@@ -1160,7 +1162,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                 Text("\(pause.budgetMinutes) min").monospacedDigit()
             }
             .fixedSize()
-            .accessibilityIdentifier("block-rule-pause-budget")
+            .accessibilityLabel("Minutes de pause").accessibilityIdentifier("block-rule-pause-budget")
             GoalongMenuPicker("Période", selection: pauseBinding(\.period, fallback: .day),
                               options: PausePolicy.Period.allCases.filter { period in
                                   pauseAllows(pauseChange { $0.period = period })
@@ -1195,13 +1197,13 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                     Text(BlockingFormat.duration(minutes: minutes)).monospacedDigit()
                 }
                 .fixedSize()
-                .accessibilityIdentifier("block-rule-pause-wait")
+                .accessibilityLabel("Attente avant une pause").accessibilityIdentifier("block-rule-pause-wait")
             }
         }
         if stopLevel == .locked {
             Stepper(value: .constant(0), in: 0...0) { Text("Pauses en plus : 0").monospacedDigit() }
                 .fixedSize().disabled(true)
-                .accessibilityIdentifier("block-rule-pause-extra")
+                .accessibilityLabel("Pauses en plus").accessibilityIdentifier("block-rule-pause-extra")
             greyed(PausePolicy.lockedExtraReason, id: "pause-extra")
         } else {
             let extra = pause.extraPerPeriod ?? PausePolicy.extraRange.upperBound
@@ -1212,7 +1214,7 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
                 Text("Pauses en plus : \(extra) par \(pause.period.title)").monospacedDigit()
             }
             .fixedSize()
-            .accessibilityIdentifier("block-rule-pause-extra")
+            .accessibilityLabel("Pauses en plus").accessibilityIdentifier("block-rule-pause-extra")
             help(PausePolicy.extraHelp(passwordName: chosenPasswordName))
         }
     }

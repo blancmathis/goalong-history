@@ -376,7 +376,8 @@ import SwiftUI
                 if !stricterOnly {
                     Button("Supprimer", role: .destructive) {
                         // Lot 2b (A7): nothing protected goes at once, with « Annuler » for 5 s; the rest keeps its confirmation.
-                        if controller.deleteWithUndo(list.id) { onDone() } else { confirmingDelete = true }
+                        // One of several limits: the question is the rule, even when this one holds nothing.
+                        if joined.isEmpty, controller.deleteWithUndo(list.id) { onDone() } else { confirmingDelete = true }
                     }
                         .buttonStyle(LHQuietButtonStyle())
                 }
@@ -389,8 +390,20 @@ import SwiftUI
         .onChange(of: hasPending) { hasPendingEntry?.wrappedValue = $0 }
         .alert("Supprimer « \(list.name) » ?", isPresented: $confirmingDelete) {
             Button("Annuler", role: .cancel) {}
-            Button("Supprimer", role: .destructive) { controller.delete(list.id); onDone() }
-        } message: { Text("Son programme s’arrête aussi.") }
+            if joined.isEmpty {
+                Button("Supprimer", role: .destructive) { controller.delete(list.id); onDone() }
+            } else {
+                Button("Supprimer toute la règle", role: .destructive) { controller.deleteRule(of: list.id); onDone() }
+                Button("Supprimer cette liste seulement", role: .destructive) { controller.delete(list.id); onDone() }
+            }
+        } message: { Text(joined.isEmpty ? "Son programme s’arrête aussi." : Self.joinedText(joined)) }
+    }
+
+    /// The other lists of the same rule.
+    private var joined: [BlockList] { Array(controller.ruleLists(list.id).dropFirst()) }
+    static func joinedText(_ others: [BlockList]) -> String {
+        "Elle fait partie d’une règle, avec \(BlockRule.joined(others.map { "« \($0.name) »" })). "
+            + (others.count > 1 ? "Supprimée seule, elle laisse les autres bloquer." : "Supprimée seule, elle laisse l’autre bloquer.")
     }
 
     private var programLine: String {

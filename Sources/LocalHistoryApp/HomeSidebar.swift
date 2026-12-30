@@ -36,6 +36,8 @@ struct HomeSidebar: View {
     @ObservedObject private var sounds = SoundsDeck.shared
     @ObservedObject private var pages = ExtraPageStore.shared
     @AppStorage(GoalongNewInterface.key) private var stored: Bool?
+    /// Why the new interface stays on, after a click that was refused.
+    @State private var oldInterfaceRefusal: String?
     @State private var globalPause = GoalongGlobalPause.load()
 
     init(model: DashboardViewModel) {
@@ -136,6 +138,8 @@ struct HomeSidebar: View {
             Rectangle().fill(HomeTheme.border).frame(height: 1).padding(.top, 4).padding(.bottom, 8)
             entry(.settings, compact: compact)
             Button {
+                oldInterfaceRefusal = GoalongNewInterface.offRefusal
+                guard oldInterfaceRefusal == nil else { return }
                 GoalongNewInterface.follow(false)
                 stored = false
                 // Accueil exists only in the new interface: its place is Activité.
@@ -154,6 +158,11 @@ struct HomeSidebar: View {
             .help("Revenir à l’ancienne interface (Réglages › Agent et confort)")
             .accessibilityLabel("Revenir à l’ancienne interface")
             .accessibilityIdentifier("home-menu-old-interface")
+            .alert("La nouvelle interface reste allumée", isPresented: Binding(get: { oldInterfaceRefusal != nil }, set: { if !$0 { oldInterfaceRefusal = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(oldInterfaceRefusal ?? "")
+            }
         }
     }
 

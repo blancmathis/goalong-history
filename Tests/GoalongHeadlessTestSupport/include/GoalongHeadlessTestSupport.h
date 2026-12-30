@@ -35,3 +35,7 @@ FOUNDATION_EXPORT BOOL GoalongHeadlessWindowInfoIsVisible(NSDictionary * _Nonnul
 FOUNDATION_EXPORT NSArray<NSValue *> * _Nonnull GoalongHeadlessDisplayBounds(void);
 // Windows of this process the watchdog found really visible so far (any > 0 fails the run at exit).
 FOUNDATION_EXPORT NSInteger GoalongHeadlessVisibleWindowCount(void);
+
+// Makes this process alone behave as if « Navigation au clavier » (Tab reaches every control) were on, or as before.
+// The Mac's setting is only read, never written. NO when this macOS does not let the process do it: skip the test.
+FOUNDATION_EXPORT BOOL GoalongHeadlessSetKeyboardNavigation(BOOL on);

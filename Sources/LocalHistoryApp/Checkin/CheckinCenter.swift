@@ -80,14 +80,15 @@ import LocalHistoryCore
     /// False: nothing was saved. Without an answer there is nothing to save.
     /// `plans`: false for an answer that comes late, when the next day has begun.
     @discardableResult func finish(_ run: CheckinRun, on day: HabitDay? = nil, plans: Bool = true) -> Bool {
-        let day = day ?? self.day(run.kind), answers = run.answers.compactMapValues(\.clean)
+        guard let kind = run.kind else { return false }
+        let day = day ?? self.day(kind), answers = run.answers.compactMapValues(\.clean)
         guard !answers.isEmpty else { return true }
-        var record = CheckinRecord(kind: run.kind, day: day, minute: now.minute, answers: answers)
+        var record = CheckinRecord(kind: kind, day: day, minute: now.minute, answers: answers)
         // A question that was not asked this time keeps its answer (« Préparer demain » already gave the first thing).
         let asked = Set(run.questions.map(\.id))
-        for (id, value) in book.record(run.kind, day)?.answers ?? [:] where !asked.contains(id) { record.answers[id] = value }
+        for (id, value) in book.record(kind, day)?.answers ?? [:] where !asked.contains(id) { record.answers[id] = value }
         guard change({ $0.keep(record) }) else { return false }
-        if plans, run.kind == .evening, let first = run.text(CheckinQuestion.first) { plan(first, day + 1) }
+        if plans, kind == .evening, let first = run.text(CheckinQuestion.first) { plan(first, day + 1) }
         return true
     }
     /// « Préparer demain » of a routine.

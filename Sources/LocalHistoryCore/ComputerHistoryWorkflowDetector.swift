@@ -264,7 +264,6 @@ enum ComputerHistoryWorkflowDetector {
         let kind: ComputerHistorySuggestionKind =
             pattern.occurrenceCount >= 3
                 && crossApplication ? .automation : .skill
-        let prefix = kind == .automation ? "Automate" : "Create a skill for"
         let sequence = pattern.actionSequence.prefix(8).joined(separator: " → ")
         let rationale =
             "Observed \(pattern.occurrenceCount) similar workflow occurrences"
@@ -282,16 +281,18 @@ enum ComputerHistoryWorkflowDetector {
                 "suggestion|\(kind.rawValue)|\(pattern.id)"
             ),
             kind: kind,
-            title: ComputerHistorySupport.sentenceTitle(
-                "\(prefix) \(pattern.title.lowercased())",
-                maximum: 120
-            ),
+            title: suggestionTitle(kind: kind, workflowTitle: pattern.title),
             rationale: rationale,
             suggestedPrompt: prompt,
             workflowID: pattern.id,
             episodeIDs: pattern.episodeIDs,
             confidence: pattern.confidence
         )
+    }
+
+    static func suggestionTitle(kind: ComputerHistorySuggestionKind, workflowTitle: String) -> String {
+        let prefix = kind == .automation ? "Automate" : "Create a skill for"
+        return ComputerHistorySupport.sentenceTitle("\(prefix) \(workflowTitle.lowercased())", maximum: 120)
     }
 
     private static func similarity(

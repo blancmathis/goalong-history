@@ -135,7 +135,15 @@ public enum ComputerHistoryEngine {
             workflowPatterns: projection.workflowPatterns,
             suggestions: projection.suggestions,
             coverage: coverage,
-            markdown: ""
+            markdown: "",
+            accessibleTextExpiry: ComputerHistoryTextExpiry.make(
+                episodes: episodes,
+                resources: resolution.resources,
+                workflowPatterns: workflows.patterns,
+                suggestions: workflows.suggestions,
+                retainedEpisodes: projection.episodes,
+                isCompact: projection.isCompact
+            )
         )
         return ComputerHistoryDayMemory(
             schemaVersion: base.schemaVersion,
@@ -151,7 +159,8 @@ public enum ComputerHistoryEngine {
             suggestions: base.suggestions,
             coverage: base.coverage,
             markdown: ComputerHistoryMarkdownRenderer.render(base),
-            securityNotice: base.securityNotice
+            securityNotice: base.securityNotice,
+            accessibleTextExpiry: base.accessibleTextExpiry
         )
     }
 
@@ -392,7 +401,8 @@ public enum ComputerHistoryEngine {
             suggestions: projection.suggestions,
             coverage: coverage,
             markdown: "",
-            securityNotice: memory.securityNotice
+            securityNotice: memory.securityNotice,
+            accessibleTextExpiry: memory.accessibleTextExpiry
         )
         guard renderMarkdown else { return base }
         return ComputerHistoryDayMemory(
@@ -409,7 +419,8 @@ public enum ComputerHistoryEngine {
             suggestions: base.suggestions,
             coverage: base.coverage,
             markdown: ComputerHistoryMarkdownRenderer.render(base),
-            securityNotice: base.securityNotice
+            securityNotice: base.securityNotice,
+            accessibleTextExpiry: base.accessibleTextExpiry
         )
     }
 

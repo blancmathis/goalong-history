@@ -333,6 +333,26 @@ final class MenuBarPanelModelTests: XCTestCase {
         XCTAssertEqual(model.focusRun?.elapsed, 37)
     }
 
+    /// T-portage A1: « Fait » ends the session and ticks its action; nothing is asked after it.
+    @MainActor func testDoneEndsTheSessionAndItsAction() throws {
+        let f = fixture(); try f.startFocusController()
+        let controller = try XCTUnwrap(f.focus), item = FocusPlanItem(title: "Écrire")
+        var plan = controller.plan; plan.items = [item]
+        try controller.setPlan(plan)
+        try controller.startSession(intent: item.title, mode: FocusMode(minutes: 25), planItemId: item.id)
+        let model = f.model()
+        model.confirmSurveillanceStop = { false }
+        model.finishFocus()
+        XCTAssertNotNil(controller.currentSession, "the surveillance refused: nothing is stopped, nothing is ticked")
+        XCTAssertEqual(controller.plan.items.first?.status, .open)
+        model.confirmSurveillanceStop = { true }
+        model.finishFocus()
+        XCTAssertNil(controller.currentSession); XCTAssertNil(controller.panel)
+        XCTAssertEqual(controller.plan.items.first?.status, .done)
+        model.openTraining()
+        XCTAssertEqual(f.opened.last, .training)
+    }
+
     /// T-050 B1 correction 2: « Arrêter » in the panel asks the stop of the session's « Surveillance ».
     @MainActor func testPanelStopAsksTheSurveillanceStop() throws {
         let f = fixture(); try f.startFocusController()

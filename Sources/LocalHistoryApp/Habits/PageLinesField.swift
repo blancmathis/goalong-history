@@ -25,6 +25,8 @@ struct PageLinesField: NSViewRepresentable {
         field.delegate = context.coordinator
         field.setContentHuggingPriority(.defaultLow, for: .horizontal); field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.setAccessibilityLabel(label); field.setAccessibilityIdentifier(id)
+        // VoiceOver reads the cell, not the field around it.
+        field.cell?.setAccessibilityLabel(label); field.cell?.setAccessibilityIdentifier(id)
         field.editor.onLines = { [weak coordinator = context.coordinator] in coordinator?.parent.onLines($0) }
         return field
     }

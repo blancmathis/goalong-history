@@ -2,12 +2,14 @@
 import LocalHistoryCore
 import SwiftUI
 
-/// « Questions du matin », « Questions du soir »: one question at a time, over the window.
+/// « Questions du matin », « Questions du soir », and the ones the person wrote: one question at a time, over the window.
 struct CheckinPage: View {
-    let kind: CheckinKind
+    private let title: String
+    /// False: nothing was saved.
+    private let keep: @MainActor (CheckinRun) -> Bool
+    private let day: @MainActor () -> HabitDay
     let onHome: () -> Void
     let onJournal: (Date) -> Void
-    @ObservedObject private var center: CheckinCenter
     @State private var run: CheckinRun
     @State private var whyIsOpen = false
     @State private var refused = false
@@ -15,8 +17,16 @@ struct CheckinPage: View {
     @Environment(\.goalongReduceMotion) private var reduceMotion
 
     init(kind: CheckinKind, center: CheckinCenter? = nil, run: CheckinRun? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
-        self.kind = kind; self.center = center ?? .current; self.onHome = onHome; self.onJournal = onJournal
+        let center = center ?? .current
+        title = kind.title; keep = { center.finish($0) }; day = { center.day(kind) }
+        self.onHome = onHome; self.onJournal = onJournal
         _run = State(initialValue: run ?? CheckinRun(kind))
+    }
+    init(set: QuestionSet, center: QuestionSetCenter? = nil, run: CheckinRun? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
+        let center = center ?? .current
+        title = set.name; keep = { center.finish($0) }; day = { center.day(set) }
+        self.onHome = onHome; self.onJournal = onJournal
+        _run = State(initialValue: run ?? center.run(set))
     }
 
     var body: some View {
@@ -37,7 +47,7 @@ struct CheckinPage: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text(kind.title).homeText(13, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+            Text(title).homeText(13, .semibold, HomeTheme.ink).lineLimit(1).accessibilityAddTraits(.isHeader)
             if !run.isOver, run.questions.count > 1 { Text("\(run.index + 1) sur \(run.questions.count)").homeText(13, HomeTheme.soft).monospacedDigit() }
             Spacer(minLength: 0)
             if !run.isOver { Button("Retour à l’accueil", action: onHome).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-home") }
@@ -58,7 +68,7 @@ struct CheckinPage: View {
         if run.questions.count > 1 {
             HStack(spacing: 5) {
                 ForEach(run.questions.indices, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(index <= run.index ? question.side.tone : HomeTheme.track).frame(height: 5)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(index <= run.index ? question.tone : HomeTheme.track).frame(height: 5)
                 }
             }
             .padding(.bottom, 30).accessibilityHidden(true)
@@ -95,7 +105,7 @@ struct CheckinPage: View {
         edit(&value)
         whyIsOpen = false
         if value.isOver {
-            refused = !center.finish(value)
+            refused = !keep(value)
             guard !refused else { return }
             saved = !value.answers.isEmpty
         }
@@ -104,6 +114,7 @@ struct CheckinPage: View {
 
     static func ending(_ run: CheckinRun) -> String {
         if run.answers.isEmpty { return "Tout passé. Rien n’est enregistré." }
+        if run.set != nil { return "C’est noté. Tes réponses sont dans le Journal." }
         if run.kind == .evening, let first = run.text(CheckinQuestion.first) { return "Fini pour aujourd’hui. « \(first) » vient en premier demain." }
         return run.kind == .evening ? "Fini pour aujourd’hui. Tes réponses sont dans le Journal." : "C’est noté. Bonne journée."
     }
@@ -116,7 +127,7 @@ struct CheckinPage: View {
         HStack(spacing: 14) {
             Spacer(minLength: 0)
             if !run.answers.isEmpty {
-                Button("Journal du jour →") { onJournal(center.day(kind).start()) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-journal")
+                Button("Journal du jour →") { onJournal((run.day ?? day()).start()) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-journal")
             }
             Button("Retour à l’accueil", action: onHome).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("checkin-end")
         }
@@ -135,12 +146,8 @@ struct CheckinAnswerView: View {
 
     var body: some View {
         switch run.question.form {
-        case .scale(let low, let high):
-            VStack(spacing: 10) {
-                HStack(spacing: 10) { ForEach(1...5, id: \.self) { tile($0, low, high) } }
-                HStack { Text(low); Spacer(minLength: 0); Text(high) }.homeText(12, HomeTheme.soft).accessibilityHidden(true)
-            }
-            .accessibilityElement(children: .contain).accessibilityLabel(run.question.title)
+        case .scale(let low, let high): CheckinScale(run: $run, low: low, high: high, onChoose: onChoose)
+        case .own(let question): OwnAnswerView(run: $run, question: question, onSubmit: onSubmit)
         case .text:
             BlocageField(label: run.question.title, placeholder: placeholder, text: text, size: 17, weight: .medium, height: 44, radius: 8)
                 .focused($focused).onSubmit(onSubmit).id(run.question.id).onAppearWhenShown { focused = true }
@@ -152,20 +159,41 @@ struct CheckinAnswerView: View {
         Binding { if case .text(let value)? = run.answer { return value }; return "" } set: { run.give(.text(String($0.prefix(CheckinAnswer.limit)))) }
     }
 
-    private func tile(_ value: Int, _ low: String, _ high: String) -> some View {
-        let on = run.answer == .scale(value), tone = run.question.side.tone, shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+}
+
+/// The bars, or the numbers, from 1 to 5 or to 10.
+struct CheckinScale: View {
+    @Binding var run: CheckinRun
+    var count = 5
+    var numbers = false
+    let low: String
+    let high: String
+    var onChoose: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: count > 5 ? 6 : 10) { ForEach(1...count, id: \.self, content: tile) }
+            HStack { Text(low); Spacer(minLength: 0); Text(high) }.homeText(12, HomeTheme.soft).accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .contain).accessibilityLabel(run.question.title)
+    }
+
+    private func tile(_ value: Int) -> some View {
+        let on = run.answer == .scale(value), tone = run.question.tone, shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return Button { run.give(.scale(value)); onChoose?() } label: {
             VStack(spacing: 13) {
-                VStack(spacing: 0) { Spacer(minLength: 0); tone.frame(height: 42 * CGFloat(value) / 5) }
-                    .frame(width: 14, height: 42).background(HomeTheme.track).clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                if !numbers {
+                    VStack(spacing: 0) { Spacer(minLength: 0); tone.frame(height: 42 * CGFloat(value) / CGFloat(count)) }
+                        .frame(width: 14, height: 42).background(HomeTheme.track).clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
                 Text("\(value)").homeText(16, .semibold, HomeTheme.ink).monospacedDigit()
             }
-            .frame(maxWidth: .infinity).frame(height: 104)
+            .frame(maxWidth: .infinity).frame(height: numbers ? 54 : 104)
             .background(shape.fill(on ? tone.opacity(0.15) : HomeTheme.card))
             .overlay(shape.strokeBorder(on ? HomeTheme.ink : HomeTheme.border, lineWidth: on ? 1.5 : 1)).contentShape(shape)
         }
-        .buttonStyle(.plain).keyboardShortcut(KeyEquivalent(Character("\(value)")), modifiers: [])
-        .accessibilityLabel(value == 1 ? "1 sur 5, \(low)" : value == 5 ? "5 sur 5, \(high)" : "\(value) sur 5")
+        .buttonStyle(.plain).keyboardShortcut(KeyEquivalent(Character("\(value % 10)")), modifiers: [])
+        .accessibilityLabel("\(value) sur \(count)\(value == 1 ? ", \(low)" : value == count ? ", \(high)" : "")")
         .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("checkin-scale-\(value)")
     }
 }
@@ -175,9 +203,10 @@ struct CheckinDayCard: View {
     let day: HabitDay
     @ObservedObject var center: CheckinCenter
     @ObservedObject var routines: RoutinesCenter
+    @ObservedObject var sets = QuestionSetCenter.current
 
     static func hasContent(_ day: HabitDay, _ center: CheckinCenter, _ routines: RoutinesCenter) -> Bool {
-        !center.records(on: day).isEmpty || !center.lines(on: day).isEmpty || routines.routines.contains { routines.book.run($0.id, day) != nil }
+        !center.records(on: day).isEmpty || !QuestionSetCenter.current.records(on: day).isEmpty || !center.lines(on: day).isEmpty || routines.routines.contains { routines.book.run($0.id, day) != nil }
     }
     private struct Line: Identifiable { let id: String; let title: String; let hour: String?; let text: String }
 
@@ -189,6 +218,9 @@ struct CheckinDayCard: View {
             guard let run = routines.book.run(routine.id, day) else { continue }
             values.append(Line(id: routine.id.uuidString, title: RoutineText.title(routine), hour: GoalongUIFormat.time(minuteOfDay: run.minute),
                                text: ["\(run.done) sur \(run.total) \(FrenchCountWords.done(run.done))", RoutineText.skipped(run.steps)].compactMap { $0 }.joined(separator: " · ")))
+        }
+        for record in sets.records(on: day) {
+            values.append(Line(id: "\(record.set)-\(record.session?.uuidString ?? "")", title: record.name, hour: GoalongUIFormat.time(minuteOfDay: record.minute), text: record.words))
         }
         let kept = center.lines(on: day)
         if !kept.isEmpty { values.append(Line(id: "lines", title: "Dans ta tête", hour: nil, text: kept.joined(separator: "\n"))) }

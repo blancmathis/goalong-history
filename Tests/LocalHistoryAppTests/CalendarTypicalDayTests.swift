@@ -218,6 +218,60 @@ import XCTest
         XCTAssertEqual(CalendarTypicalDay.repeated(edited, opened: nil, template: nil), edited.repeatableTemplate)
     }
 
+    // MARK: Taken out on purpose (T-portage K1)
+
+    func testASlotTakenOutStaysOutOfThatDayOnly() throws {
+        let out = try writer.remove(lunch.id, on: tomorrow)
+        let dentist = try writer.add(fields("Dentiste", 660, 780), day: tomorrow)
+        _ = try writer.remove(slot("Dentiste", tomorrow).id, on: tomorrow)
+        XCTAssertEqual(try hours(tomorrow), ["Travail": [540, 720], "Lecture": [1_260, 1_305]], "the block gave the work back, not the lunch")
+        XCTAssertThrowsError(try writer.undo(dentist))
+        XCTAssertEqual(focus.settings.agendaTemplate?.slots, [work, lunch, reading])
+        _ = try writer.add(fields("Dentiste", 660, 780), day: "2026-10-25")
+        _ = try writer.remove(slot("Dentiste", "2026-10-25").id, on: "2026-10-25")
+        XCTAssertEqual(try hours("2026-10-25")["Déjeuner"], [720, 780], "another day keeps it")
+        XCTAssertThrowsError(try writer.undo(out))
+        // Taken back at once, it is as before: a block gives it its time back.
+        let day = "2026-10-26"
+        try writer.undo(writer.remove(lunch.id, on: day))
+        _ = try writer.add(fields("Dentiste", 720, 780), day: day); XCTAssertNil(try hours(day)["Déjeuner"])
+        _ = try writer.remove(slot("Dentiste", day).id, on: day); XCTAssertEqual(try hours(day)["Déjeuner"], [720, 780])
+    }
+
+    func testASlotMovedToAnotherDayDoesNotComeBackBehindItAndCanBePutBack() throws {
+        _ = try writer.update(lunch.id, on: tomorrow, to: "2026-10-25", fields: fields("Déjeuner", 960, 1_020))
+        _ = try writer.add(fields("Dentiste", 720, 780), day: tomorrow)
+        _ = try writer.remove(slot("Dentiste", tomorrow).id, on: tomorrow)
+        XCTAssertNil(try hours(tomorrow)["Déjeuner"])
+        var plan = try focus.plan(on: tomorrow), agenda = try XCTUnwrap(plan.agenda)
+        XCTAssertEqual(agenda.removed, [lunch.id])
+        XCTAssertNil(agenda.repeatableTemplate.removed); XCTAssertNil(CalendarTypicalDay.repeated(agenda, opened: agenda, template: focus.settings.agendaTemplate).removed)
+        // « Tout le plan du jour » puts it back by hand: it is a slot like the others again.
+        agenda.slots.append(lunch); plan.agenda = agenda
+        try focus.applyDayPlan(plan, expectedRevision: plan.effectiveRevision)
+        _ = try writer.update(lunch.id, on: tomorrow, to: tomorrow, fields: fields("Déjeuner", 780, 840))
+        XCTAssertNil(try focus.plan(on: tomorrow).agenda?.removed)
+    }
+
+    func testAnOldPlanReadsTheSameAndAnAgentKeepsWhatWasTakenOut() throws {
+        let old = try FocusJSON.encode(FocusAgenda(timeZoneID: "Europe/Paris", slots: [work]))
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("removed"), "nothing new is written for a day where nothing was taken out")
+        XCTAssertEqual(try FocusJSON.encode(FocusJSON.decode(FocusAgenda.self, from: old)), old)
+
+        _ = try writer.remove(lunch.id, on: tomorrow)
+        let kept = try XCTUnwrap(focus.plan(on: tomorrow).agenda)
+        for (id, sent) in [("same", kept), ("silent", { var value = kept; value.removed = nil; return value }())] {
+            let agenda = try JSONSerialization.jsonObject(with: FocusJSON.encode(sent)), body = try JSONSerialization.data(withJSONObject: ["agenda": agenda])
+            let next = try focus.patchPlan(day: tomorrow, expectedRevision: focus.plan(on: tomorrow).effectiveRevision, requestID: id, body: body)
+            XCTAssertEqual(next.agenda?.removed, [lunch.id], id)
+        }
+        // The last shift taken back does not bring it back either.
+        var plan = try focus.plan(on: tomorrow); plan.previousAgenda = FocusAgenda(timeZoneID: "Europe/Paris", slots: [work, lunch, reading])
+        try focus.applyDayPlan(plan, expectedRevision: plan.effectiveRevision)
+        let undone = try focus.undoPlan(on: tomorrow, expectedRevision: focus.plan(on: tomorrow).effectiveRevision, requestID: "undo")
+        XCTAssertEqual(undone.agenda?.slots.map(\.title), ["Travail", "Lecture"]); XCTAssertEqual(undone.agenda?.removed, [lunch.id])
+    }
+
     // MARK: macOS
 
     func testAnEventOfFiveDaysAWeekIsHiddenInEveryViewAndTakesNoTime() async throws {

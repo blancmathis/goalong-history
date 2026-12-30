@@ -46,6 +46,8 @@ protocol BraiseGammaDriving: AnyObject {
     var onError: ((String) -> Void)? { get set }
     var onDisplays: ((Int) -> Void)? { get set }
     func set(active: Bool, intensity: Double, brightness: Double, animated: Bool)
+    /// The same, in `seconds` (0 = at once). Nil = a step too small to be seen: at once, or inside the change that runs.
+    func set(active: Bool, intensity: Double, brightness: Double, over seconds: Double?)
     func restore()
     func checkAfterSystemChange()
     /// Restores the tables a crashed run left behind (its guardian died too). Called once per controller start.
@@ -54,6 +56,9 @@ protocol BraiseGammaDriving: AnyObject {
     func onlineDisplayCount() -> Int
 }
 extension BraiseGammaDriving {
+    func set(active: Bool, intensity: Double, brightness: Double, over seconds: Double?) {
+        set(active: active, intensity: intensity, brightness: brightness, animated: (seconds ?? 0) > 0)
+    }
     func recoverPending() {}
     func probe() -> [[String: Any]] { [] }
     func onlineDisplayCount() -> Int { 0 }
@@ -164,6 +169,7 @@ final class GammaController: BraiseGammaDriving {
     private var keys: [UInt32: String] = [:]
     private var guardian: BraiseGuardian?
     private var animation: Timer?
+    private var animationEnd = Date.distantPast
     private var gains = Gains.neutral
     private var target = Gains.neutral
     private var wantedActive = false
@@ -196,9 +202,13 @@ final class GammaController: BraiseGammaDriving {
         guardian?.disarm(); guardian = nil
     }
     func set(active: Bool, intensity: Double, brightness: Double, animated: Bool = true) {
+        set(active: active, intensity: intensity, brightness: brightness, over: animated ? 0.38 : 0)
+    }
+    func set(active: Bool, intensity: Double, brightness: Double, over seconds: Double?) {
         let channels = ChannelGains(intensity:intensity,brightness:brightness)
         let next = active ? Gains(r:channels.red,g:channels.green,b:channels.blue) : .neutral
         if wantedActive == active, next == target, (!active || !originals.isEmpty) { return }
+        let duration = seconds ?? (animation == nil ? 0 : max(0, animationEnd.timeIntervalSinceNow))
         animation?.invalidate(); animation = nil
         wantedActive = active; target = next
         if active && originals.isEmpty {
@@ -206,11 +216,12 @@ final class GammaController: BraiseGammaDriving {
             catch { originals = []; disarm(); wantedActive = false; target = .neutral; onError?(error.localizedDescription); return }
         }
         guard !originals.isEmpty else { return }
-        guard animated else { commit(next); finish(); return }
+        guard duration > 0 else { commit(next); finish(); return }
         let from = gains, begin = Date()
+        animationEnd = begin.addingTimeInterval(duration)
         animation = Timer(timeInterval:1.0/30, repeats:true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
-            let t = min(1, Date().timeIntervalSince(begin) / 0.38)
+            let t = min(1, Date().timeIntervalSince(begin) / duration)
             let smooth = t*t*(3-2*t)
             self.commit(Gains.blend(from,next,smooth))
             if t >= 1 { timer.invalidate(); self.animation = nil; self.finish() }

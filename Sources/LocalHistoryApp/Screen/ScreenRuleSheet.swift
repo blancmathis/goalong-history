@@ -4,37 +4,25 @@ import SwiftUI
 
 /// The rule sheet of « Écran »: the sentence without a list, then what is optional.
 extension BlockRuleEditor {
-    /// The rule had red and a brightness when it opened: both stay in the form.
-    private var holdsBoth: Bool { initial.draft.red && initial.draft.brightness != nil }
+    /// The rule had red and a brightness when it opened, or was gradual: both stay in the form.
+    private var holdsBoth: Bool { initial.draft.red && initial.draft.brightness != nil || draft.red && draft.brightness != nil }
 
     @ViewBuilder func screenForm(_ screen: ScreenRuleEdit) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             BlockingFlow(spacing: 8) {
-                BlocageMenu(title: screen.action.title, label: "Action") {
-                    ForEach(actions(screen), id: \.self) { action in
-                        Toggle(action.title, isOn: Binding(get: { screen.action == action }, set: { _ in setScreenAction(action) }))
-                            .disabled(action != screen.action && (action == .keyboard ? screen.keyboardTaken : action == .brightness && !brightnessWorks))
-                    }
-                }
-                .accessibilityIdentifier("block-rule-action")
-                HStack(spacing: 8) {
-                    Text("à").homeText(14, HomeTheme.muted)
-                    BlocageMenu(title: screen.action.percent(screenLevel(screen)), label: "Niveau") {
-                        ForEach(screen.action.levels, id: \.self) { level in Button(screen.action.percent(level)) { setScreenLevel(level) } }
-                    }
-                    .accessibilityIdentifier("block-rule-level")
-                }
-                .frame(height: 33)
+                if shownRamp != nil { Text("Adoucir l’écran").homeText(14, .medium, HomeTheme.ink).frame(height: 33) } else { atOncePart(screen) }
                 momentMenu
             }
             if trigger == .schedule { hoursRow }
+            if trigger == .schedule, screen.action != .keyboard { rampChoice }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(HomeTheme.well))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(HomeTheme.border, lineWidth: 1))
         .accessibilityElement(children: .contain).accessibilityIdentifier("block-rule-sentence")
+        if let ramp = shownRamp { rampCard(ramp) }
         BlocageFoldFrame {
-            if screen.action == .red, holdsBoth {
+            if shownRamp == nil, screen.action == .red, holdsBoth {
                 BlocageFoldRow(title: "Luminosité", value: draft.brightness.map { GoalongUIFormat.percent($0 * 100) } ?? "Non",
                                open: openFold == .screen, toggle: toggle(.screen), id: "screen") { brightnessPart }
                 HomeLine()
@@ -48,6 +36,25 @@ extension BlockRuleEditor {
         if rule != nil {
             Toggle("Désactiver la règle", isOn: $draft.paused).toggleStyle(.goalongSwitchInline).accessibilityIdentifier("block-rule-paused")
         }
+    }
+
+    /// « Passer l’écran en rouge » « à 80 % »: one action, applied at the rule's start.
+    @ViewBuilder private func atOncePart(_ screen: ScreenRuleEdit) -> some View {
+        BlocageMenu(title: screen.action.title, label: "Action") {
+            ForEach(actions(screen), id: \.self) { action in
+                Toggle(action.title, isOn: Binding(get: { screen.action == action }, set: { _ in setScreenAction(action) }))
+                    .disabled(action != screen.action && (action == .keyboard ? screen.keyboardTaken : action == .brightness && !brightnessWorks))
+            }
+        }
+        .accessibilityIdentifier("block-rule-action")
+        HStack(spacing: 8) {
+            Text("à").homeText(14, HomeTheme.muted)
+            BlocageMenu(title: screen.action.percent(screenLevel(screen)), label: "Niveau") {
+                ForEach(screen.action.levels, id: \.self) { level in Button(screen.action.percent(level)) { setScreenLevel(level) } }
+            }
+            .accessibilityIdentifier("block-rule-level")
+        }
+        .frame(height: 33)
     }
 
     private var brightnessWorks: Bool { braise?.canControlBrightness != false }

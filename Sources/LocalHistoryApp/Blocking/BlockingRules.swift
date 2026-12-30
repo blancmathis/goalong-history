@@ -152,16 +152,42 @@ enum BlockingRules {
     }
 
     static func matches(_ rule: BlockSiteRule, url: String) -> Bool {
-        guard let normalized = normalize(url), let pattern = normalize(rule.pattern) else { return false }
-        let candidate = normalized.split(separator: "/", maxSplits: 1).map(String.init)
-        let expected = pattern.split(separator: "/", maxSplits: 1).map(String.init)
-        // Only domain rules include subdomains. Loopback authorities contain a port and match
-        // exactly, so allowing one local service never allows a different host or port.
-        let exactAuthority = candidate[0].contains(":") || expected[0].contains(":")
-        guard candidate[0] == expected[0] || (!exactAuthority && candidate[0].hasSuffix("." + expected[0])) else { return false }
-        guard expected.count == 2 else { return true }
-        guard candidate.count == 2 else { return false }
-        return candidate[1] == expected[1] || candidate[1].hasPrefix(expected[1] + "/")
+        guard let address = SiteAddress(url) else { return false }
+        return matches(rule, address: address)
+    }
+    static func matches(_ rule: BlockSiteRule, address: SiteAddress) -> Bool {
+        SiteAddress.of(pattern: rule.pattern)?.covers(address) ?? false
+    }
+
+    /// A normalized address cut into authority and path: what `matches` compares.
+    struct SiteAddress {
+        let authority: String
+        let path: String?
+        /// Loopback authorities contain a port.
+        let exact: Bool
+
+        init?(_ raw: String) {
+            guard let normalized = BlockingRules.normalize(raw) else { return nil }
+            let parts = normalized.split(separator: "/", maxSplits: 1).map(String.init)
+            authority = parts[0]
+            path = parts.count == 2 ? parts[1] : nil
+            exact = parts[0].contains(":")
+        }
+
+        /// The patterns of the rules, parsed once each (T-portage V1): the engine and the pages read them all the time.
+        /// Only patterns: a visited address is never kept here.
+        static let patterns = BoundedMemo<String, SiteAddress?>(limit: 4_096)
+        static func of(pattern: String) -> SiteAddress? { patterns.value(for: pattern) { SiteAddress(pattern) } }
+
+        /// Whether a rule for this address holds for `other`.
+        func covers(_ other: SiteAddress) -> Bool {
+            // Only domain rules include subdomains. Loopback authorities contain a port and match
+            // exactly, so allowing one local service never allows a different host or port.
+            guard other.authority == authority || (!exact && !other.exact && other.authority.hasSuffix("." + authority)) else { return false }
+            guard let path else { return true }
+            guard let candidate = other.path else { return false }
+            return candidate == path || candidate.hasPrefix(path + "/")
+        }
     }
 
     static func normalizeKeyword(_ input: String) -> String? {
@@ -322,8 +348,9 @@ enum BlockingRules {
             if target.isInternalPage { return .init(blocked: false, reason: .internalPage) }
             let rawURL = target.url
             let url = rawURL.flatMap(normalize)
-            if list.mode == .block, let url,
-               let rule = list.exceptions?.first(where: { matches($0, url: url) }) {
+            let address = url.flatMap(SiteAddress.init) // read once for all the rules of the list
+            if list.mode == .block, let address,
+               let rule = list.exceptions?.first(where: { matches($0, address: address) }) {
                 return .init(blocked: false, reason: .exception(rule.pattern))
             }
             for keyword in list.keywords ?? [] {
@@ -334,7 +361,7 @@ enum BlockingRules {
             }
             guard rawURL != nil else { return .init(blocked: false, reason: .unreadableURL) }
             // Unsupported addresses match no rule: allowOnly still blocks them.
-            if let url, let rule = list.sites.first(where: { matches($0, url: url) }) {
+            if let address, let rule = list.sites.first(where: { matches($0, address: address) }) {
                 return .init(blocked: list.mode == .block, reason: .siteRule(rule.pattern))
             }
             return .init(blocked: list.mode == .allowOnly, reason: list.mode == .allowOnly ? .unlistedSite : .noMatch)
@@ -386,6 +413,7 @@ enum BlockingRules {
             if case .trigger(let id) = session.origin, (session.lock != .free || session.listIDs != [id]) { return false }
             if case .focus = session.origin { return false } // App Intents gate: no Focus support yet.
             if case .routine = session.origin { return false } // Computed from the routine, never written: an older build cannot read it.
+            if case .until = session.origin { return false } // The same: computed from `untilRules`.
             return session.start < session.end && !session.listIDs.isEmpty && Set(session.listIDs).isSubset(of: ids)
         }),
             document.usage?.quotaSecondsUsed.values.allSatisfy({ $0.isFinite && $0 >= 0 }) ?? true,
@@ -410,9 +438,31 @@ enum BlockingSchedule {
     /// occurrence (blocking) or its last (the red screen keeps the old Braise schedules, T-048 B2).
     static func windows(of program: BlockProgram, at now: Date, calendar: Calendar = .current,
                         endPolicy: Calendar.RepeatedTimePolicy = .first) -> [Window] {
+        guard !program.ranges.isEmpty else { return [] }
+        let today = calendar.startOfDay(for: now)
+        let key = Key(ranges: program.ranges.map { .init(id: $0.id, weekdays: $0.weekdays, start: $0.startMinute, end: $0.endMinute) },
+                      today: today, calendar: calendar.identifier, zone: calendar.timeZone.identifier, endPolicy: endPolicy)
+        return known.value(for: key) { compute(program, today: today, calendar: calendar, endPolicy: endPolicy) }
+    }
+
+    /// Everything the windows depend on. The hour is not in it: the same day gives the same ten days of windows.
+    private struct Key: Hashable {
+        struct Range: Hashable { var id: UUID; var weekdays: Set<Int>; var start: Int; var end: Int }
+        var ranges: [Range]
+        var today: Date
+        var calendar: Calendar.Identifier
+        var zone: String
+        var endPolicy: Calendar.RepeatedTimePolicy
+    }
+    /// T-portage V1: about 50 calendar searches per range, asked by each refresh of the engine, each second by the timer
+    /// capsule and by each line of the page « Blocage ». Computed once per program and per day. `computed`: tests.
+    private static let known = BoundedMemo<Key, [Window]>(limit: 512)
+    static var computed: Int { known.computed }
+
+    private static func compute(_ program: BlockProgram, today: Date, calendar: Calendar, endPolicy: Calendar.RepeatedTimePolicy) -> [Window] {
         var result: [Window] = []
         for offset in -1...8 {
-            guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)) else { continue }
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
             for range in program.ranges where range.weekdays.contains(isoWeekday(day, calendar: calendar)) {
                 guard let start = minute(range.startMinute, on: day, calendar: calendar),
                       let endDay = calendar.date(byAdding: .day, value: range.crossesMidnight ? 1 : 0, to: day),

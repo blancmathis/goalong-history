@@ -91,6 +91,7 @@ struct TrainingBoxes: View {
                 }
                 .buttonStyle(.plain).disabled(week == nil).onHover { onHover(index, $0) }
                 .help(TrainingHistoryText.spoken(week, start: starts[index], .sessions)).accessibilityLabel(TrainingHistoryText.spoken(week, start: starts[index], .sessions))
+                .accessibilityHidden(week == nil && index > 0)
                 .accessibilityAddTraits(chosen == index ? .isSelected : [])
             }
         }
@@ -129,6 +130,7 @@ private struct TrainingColumns: View {
                 }
                 .buttonStyle(.plain).disabled(week == nil).onHover { onHover(index, $0) }
                 .help(TrainingHistoryText.spoken(week, start: starts[index], metric)).accessibilityLabel(TrainingHistoryText.spoken(week, start: starts[index], metric))
+                .accessibilityHidden(week == nil && index > 0)
                 .accessibilityAddTraits(chosen == index ? .isSelected : [])
             }
         }

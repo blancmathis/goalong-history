@@ -35,11 +35,17 @@ struct CoveredAppShield: View {
     var release: BlockingCodeReleaseView.Release?
     /// Opens the routine that holds this list. The block stays.
     var onRoutine: (UUID) -> Void = { _ in }
+    /// « C’est fait » and « Passer ». Nil: nothing could be written. The renders may open with an answer or with the question.
+    var onAct: (BlockScreenAct) -> BlockScreenAnswer? = { _ in nil }
+    @State var answer: BlockScreenAnswer? = nil
+    @State var asksPass = false
     /// Renders only: the code field already open.
     var startsWithCode = false
     @State var codeOpen = false
     /// New interface: « Noter pour ce soir » (renders may open it).
     @State var note = BlockingCoverNote.Step.closed
+    /// New interface: « Autres choix » (renders may open it).
+    @State var othersOpen = false
 
     nonisolated static var keptLine: String { tu("L’app reste ouverte : rien n’est fermé, votre travail est gardé.") }
     nonisolated static var switchLine: String { tu("Passez à une autre app avec ⌘⇥.") }

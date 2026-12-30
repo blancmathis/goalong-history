@@ -258,7 +258,7 @@ if [[ "$PERSO" == 1 ]]; then
 fi
 
 # The installer re-verifies the bundle, refuses a different signing identity, a newer installed build
-# (read from the folder it will really replace), any active or scheduled block, quits Goalong cleanly
+# (read from the folder it will really replace), any active or scheduled block (unless the owner had already closed Goalong), quits Goalong cleanly
 # (never SIGKILL) and replaces it with rollback. The lock override is never passed through.
 unset GOALONG_INSTALL_DURING_LOCK
 started="$(date +%s)"

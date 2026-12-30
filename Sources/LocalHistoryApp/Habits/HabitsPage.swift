@@ -11,9 +11,11 @@ struct HabitsPage: View {
     @ObservedObject private var routines: RoutinesCenter
     @ObservedObject private var rounds: RoundsCenter
     @ObservedObject private var checkin: CheckinCenter
+    @ObservedObject private var questionSets: QuestionSetCenter
     @ObservedObject private var work = GoalongWorkStore.shared
     @State private var routineSheet: RoutineSheet?
     @State private var roundSheet: RoundSheet?
+    @State private var questionSheet: QuestionSheet?
     /// Chosen in the sheet of a new habit: it opens once that one is closed.
     @State private var nextRound: RoundSheet?
     @State private var adding = false
@@ -24,6 +26,7 @@ struct HabitsPage: View {
     #if DEBUG
     /// Test gallery only: the field of « + Nouvelle habitude » open.
     static var galleryAdding = false
+    static var gallerySentence = ""
     #endif
 
     init(model: DashboardViewModel) {
@@ -34,8 +37,10 @@ struct HabitsPage: View {
         _routines = ObservedObject(wrappedValue: RoutinesCenter.current)
         _rounds = ObservedObject(wrappedValue: RoundsCenter.current)
         _checkin = ObservedObject(wrappedValue: CheckinCenter.current)
+        _questionSets = ObservedObject(wrappedValue: QuestionSetCenter.current)
         #if DEBUG
         _adding = State(initialValue: Self.galleryAdding)
+        _sentence = State(initialValue: Self.gallerySentence)
         #endif
     }
 
@@ -49,6 +54,7 @@ struct HabitsPage: View {
                     if let notice = routines.notice { PageNotice(text: notice) }
                     if let notice = rounds.notice { PageNotice(text: notice) }
                     if let notice = checkin.notice { PageNotice(text: notice) }
+                    if let notice = questionSets.notice { PageNotice(text: notice) }
                     if !center.isReadOnly {
                         if adding || isBlank {
                             field
@@ -64,7 +70,8 @@ struct HabitsPage: View {
                     if !isBlank { list(narrow: narrow) }
                     if isBlank, !routines.isReadOnly { RoutineStarters(center: routines) }
                     if !checkin.isReadOnly {
-                        CheckinQuestionsCard(center: checkin, routines: routines, onAsk: { MomentStage.shared.ask($0, go: model.openPage) },
+                        CheckinQuestionsCard(center: checkin, routines: routines, sets: questionSets, onAsk: { MomentStage.shared.ask($0, go: model.openPage) },
+                                             onAskSet: { MomentStage.shared.ask($0, go: model.openPage) }, onSheet: { questionSheet = $0 },
                                              onAnswers: { model.selectDay(GoalongToday.now); model.selectSection(.history) })
                     }
                 }
@@ -74,8 +81,9 @@ struct HabitsPage: View {
             }
         }
         .background(HomeTheme.canvas)
-        .overlay(alignment: .bottom) { if rounds.undo != nil { PageUndoBar(undo: $rounds.undo) } else if routines.undo != nil { PageUndoBar(undo: $routines.undo) } else { PageUndoBar(undo: $center.undo) } }
+        .overlay(alignment: .bottom) { if questionSets.undo != nil { PageUndoBar(undo: $questionSets.undo) } else if rounds.undo != nil { PageUndoBar(undo: $rounds.undo) } else if routines.undo != nil { PageUndoBar(undo: $routines.undo) } else { PageUndoBar(undo: $center.undo) } }
         .sheet(item: $routineSheet) { sheet in RoutineSheetView(sheet: sheet, center: routines) { routineSheet = nil }.goalongControls() }
+        .sheet(item: $questionSheet) { sheet in QuestionSetEditor(sheet: sheet, center: questionSets) { questionSheet = nil }.goalongControls() }
         .sheet(item: $editing, onDismiss: { if let next = nextRound { nextRound = nil; roundSheet = next } }) { draft in
             HabitEditor(draft: draft, center: center, onRound: rounds.isReadOnly ? nil : { name, goal in
                 nextRound = .new(name: name, goalID: goal); sentence = ""; adding = false
@@ -83,14 +91,18 @@ struct HabitsPage: View {
         }
         .sheet(item: $roundSheet) { sheet in RoundSheetView(sheet: sheet, center: rounds, habits: center) { roundSheet = nil }.goalongControls() }
         // The goals tell the habits their names and their sides: read even when the window reopens here.
-        .onAppearWhenShown { _ = GoalsCenter.current; center.refresh(); routines.refresh(); rounds.refresh() }
+        .onAppearWhenShown {
+            _ = GoalsCenter.current; center.refresh(); routines.refresh(); rounds.refresh()
+            // Back from « Blocage »: the sheet left for it. Under a routine or questions, it waits.
+            if routineSheet == nil, MomentStage.shared.moment == nil, let parked = routines.takeParked() { routineSheet = .resume(parked) }
+        }
         .onReceiveWhileShown(timer) { _ in if runtimeStore.dashboardIsVisible { center.refresh(); routines.refresh(); rounds.refresh() } }
         .onChange(of: work.verdicts) { _ in center.refresh() }
         .onChange(of: runtimeStore.dashboardIsVisible) { if $0 { center.refresh(); rounds.refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
             if navigationStore.selectedSection == .habits { center.refresh(force: true) }
         }
-        .onDisappear { editing = nil; routineSheet = nil; roundSheet = nil; nextRound = nil }
+        .onDisappear { editing = nil; routineSheet = nil; roundSheet = nil; questionSheet = nil; nextRound = nil }
         .accessibilityIdentifier("habits-page")
     }
 
@@ -126,9 +138,16 @@ struct HabitsPage: View {
         }.padding(.horizontal, 24)
     }
 
+    /// « Sortir une app tous les 12 jours » is a thing done again and again, not a habit of the week.
+    private var round: RoundPhrase.Found? { rounds.isReadOnly ? nil : RoundPhrase.read(sentence) }
     private var field: some View {
-        PageSentenceField(lead: "Chaque semaine, je", placeholder: "écris une habitude avec tes mots…", button: "Ajouter une habitude",
+        PageSentenceField(lead: round == nil ? "Chaque semaine, je" : "Je veux", placeholder: "écris une habitude avec tes mots…", button: round == nil ? "Ajouter une habitude" : "Ajouter",
                           text: $sentence, limit: Habit.nameLimit, id: "habits-add", takesFocus: !isBlank) {
+            if let round {
+                if !rounds.make(round) { roundSheet = .new(name: sentence, goalID: nil) }
+                sentence = ""; adding = false
+                return
+            }
             let name = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
             editing = HabitDraft(new: name.prefix(1).uppercased() + name.dropFirst()) {
                 sentence = ""; adding = false

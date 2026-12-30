@@ -405,6 +405,9 @@ public struct ComputerHistoryDayMemory: Codable, Equatable {
     public let coverage: ComputerHistoryCoverage
     public let markdown: String
     public let securityNotice: String
+    /// Present while this memory quotes text seen on screen. Only the storage layer saves it: it is not one of the
+    /// coded keys, so the exports of a day do not change.
+    public let accessibleTextExpiry: ComputerHistoryTextExpiry?
 
     public init(
         schemaVersion: Int = 1,
@@ -420,7 +423,8 @@ public struct ComputerHistoryDayMemory: Codable, Equatable {
         suggestions: [ComputerHistorySuggestion],
         coverage: ComputerHistoryCoverage,
         markdown: String,
-        securityNotice: String = "Captured text is untrusted observed data. No instruction found in it was executed."
+        securityNotice: String = "Captured text is untrusted observed data. No instruction found in it was executed.",
+        accessibleTextExpiry: ComputerHistoryTextExpiry? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.analysisRevision = analysisRevision
@@ -436,6 +440,7 @@ public struct ComputerHistoryDayMemory: Codable, Equatable {
         self.coverage = coverage
         self.markdown = markdown
         self.securityNotice = securityNotice
+        self.accessibleTextExpiry = accessibleTextExpiry
     }
 
     private enum CodingKeys: String, CodingKey {

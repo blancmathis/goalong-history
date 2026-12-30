@@ -121,6 +121,7 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                     }
                     .menuStyle(.borderlessButton).fixedSize()
                     .foregroundStyle(LHTheme.secondaryText)
+                    .accessibilityLabel("Actions pour le mot de passe « \(summary.name) »")
                 }
                 .frame(minHeight: 32)
                 .accessibilityIdentifier("blocking-password-profile-row")

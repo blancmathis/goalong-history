@@ -255,6 +255,9 @@ def shard_command(run: Path, shard: int, shards: int, home: str, only: str | Non
     probe = os.environ.get("GOALONG_GALLERY_CLOCK_PROBE")
     if probe in ("1", "-1"):  # one day later or earlier
         environment.append(f"GOALONG_GALLERY_CLOCK_PROBE={probe}")
+    patience = os.environ.get("GALLERY_PATIENCE")
+    if patience and patience.isdigit():  # a slow hosted Mac: more seconds per image
+        environment.append(f"GOALONG_GALLERY_PATIENCE={patience}")
     xctest = CHECKOUT / ".build" / "debug" / "LocalHistoryPackageTests.xctest"
     if not xctest.exists():  # Xcode 27 build system: one bundle per test target, no package-wide bundle
         xctest = CHECKOUT / ".build" / "debug" / "LocalHistoryAppTests.xctest"

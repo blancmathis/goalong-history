@@ -839,6 +839,38 @@
             }
         }
 
+        /// Removes the text seen on screen from one new summary, and from its Codex mirror when there is one. The mirror
+        /// goes first: the record in the JSON stays until everything is done, so a failure is tried again.
+        /// The caller checks the age. A summary without the record is an older one and stays as it is.
+        @discardableResult
+        func eraseScreenText(for day: Date) throws -> Bool {
+            try Self.withStorageMutationLock {
+                let JSONURL = JSONFile(for: day)
+                guard let loaded = loadPersistedMemory(at: JSONURL) else {
+                    throw StorageError.unsafeStoragePath(JSONURL)
+                }
+                guard loaded.stored.accessibleTextExpiry != nil,
+                    (loaded.stored.storageFormatVersion ?? 1) <= Self.currentStorageFormatVersion
+                else { return false }
+                let erased = loaded.stored.rehydrated(renderMarkdown: false).erasingScreenText()
+                let mirror = CodexMarkdownFile(for: day)
+                var information = stat()
+                if lstat(mirror.path, &information) == 0 {
+                    try writeAtomicallyIfChanged(Data(erased.markdown.utf8), to: mirror)
+                }
+                try removeRedundantLocalMarkdown(for: day)
+                var stored = PersistedMemory(erased)
+                stored.storageFormatVersion = loaded.stored.storageFormatVersion
+                guard try writeAtomically(
+                    Self.encode(stored),
+                    to: JSONURL,
+                    ifCurrentContentsEqual: loaded.data,
+                    expectedDirectoryIdentity: loaded.directoryIdentity
+                ) else { throw StorageError.storedMemoryChangedDuringRead(JSONURL) }
+                return true
+            }
+        }
+
         private func loadPersistedMemory(
             at fileURL: URL,
             maximumBytes: Int = ComputerHistoryStore.maximumStoredMemoryBytes,
@@ -2075,6 +2107,8 @@
         /// deterministic projection of these fields. The optional format marker lets
         /// this decoder read the legacy full `ComputerHistoryDayMemory` JSON unchanged.
         private struct PersistedMemory: Codable, Equatable {
+            /// Sorts first in the file: `ScreenTextExpiry` recognizes a new summary by it.
+            let accessibleTextExpiry: ComputerHistoryTextExpiry?
             var storageFormatVersion: Int?
             let schemaVersion: Int
             let analysisRevision: String?
@@ -2091,6 +2125,7 @@
             let securityNotice: String
 
             init(_ memory: ComputerHistoryDayMemory) {
+                accessibleTextExpiry = memory.accessibleTextExpiry
                 storageFormatVersion = ComputerHistoryStore.currentStorageFormatVersion
                 schemaVersion = memory.schemaVersion
                 analysisRevision = memory.analysisRevision
@@ -2107,6 +2142,7 @@
                 securityNotice = memory.securityNotice
             }
 
+            /// The expiry record is left out: alone, it is no reason to write an older file again.
             func hasSameAnalysis(as memory: ComputerHistoryDayMemory) -> Bool {
                 schemaVersion == memory.schemaVersion
                     && analysisRevision == memory.analysisRevision
@@ -2137,7 +2173,8 @@
                     suggestions: suggestions,
                     coverage: coverage,
                     markdown: "",
-                    securityNotice: securityNotice
+                    securityNotice: securityNotice,
+                    accessibleTextExpiry: accessibleTextExpiry
                 )
                 let compacted = ComputerHistoryEngine.compactStoredMemory(
                     base,
@@ -2158,7 +2195,8 @@
                     suggestions: compacted.suggestions,
                     coverage: compacted.coverage,
                     markdown: ComputerHistoryMarkdownRenderer.render(compacted),
-                    securityNotice: compacted.securityNotice
+                    securityNotice: compacted.securityNotice,
+                    accessibleTextExpiry: compacted.accessibleTextExpiry
                 )
             }
         }

@@ -9,6 +9,8 @@ struct CalendarPage: View {
     var links = CalendarLinks()
     @ObservedObject private var runtimeStore: DashboardRuntimeState
     @ObservedObject private var navigationStore: DashboardNavigation
+    @ObservedObject private var goals = GoalsCenter.current
+    @ObservedObject private var training = TrainingStore.shared
     @StateObject private var calendar = CalendarModel()
     @State private var showsPlan = false
     @State private var shift: CGFloat = 0
@@ -35,6 +37,7 @@ struct CalendarPage: View {
             ScrollView { content(HomeLayout(width: area.size.width)) }
                 .overlayPreferenceValue(CalendarAnchors.self) { popover($0) }
         }
+        .environment(\.calendarSides, CalendarSides(goals: goals.rules, workouts: training.book.workouts.map(\.name)))
         .background(HomeTheme.canvas)
         .overlay(alignment: .bottom) {
             if let done = calendar.done {
@@ -84,6 +87,10 @@ struct CalendarPage: View {
                 } else { Color.clear.frame(height: 640).homeCard(shadow: true).accessibilityLabel("Lecture du calendrier") }
             }
             .offset(x: shift).opacity(veil)
+            if calendar.span == .day, let day = calendar.days?.first {
+                let deadlines = CalendarDeadline.make(goals.rules, from: HabitDay(day.date))
+                if !deadlines.isEmpty { CalendarDeadlinesCard(values: deadlines, onOpen: links.openGoal) }
+            }
             if !calendar.waiting.isEmpty { CalendarWaitingCard(calendar: calendar, isNarrow: layout.isNarrow) { showsPlan = true } }
         }
         .frame(maxWidth: 1_024)

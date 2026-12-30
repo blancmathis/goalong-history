@@ -272,7 +272,7 @@ struct GoalongSiteAnalysisSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
-                Text("Analyser une demande du site").font(LHTheme.sheetTitleFont)
+                Text("Analyser une demande du site").font(LHTheme.sheetTitleFont).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 StatusPill(title: model.accountLabel, kind: model.connected ? .ready : .notYet, symbol: model.connected ? "checkmark.circle.fill" : "circle.dashed",
                            tint: model.connected ? LHTheme.success : LHTheme.secondaryText)

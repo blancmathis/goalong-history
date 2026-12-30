@@ -404,6 +404,7 @@ import AppleScreenTime
                     onOpenMonitoring: { [weak self] in self?.dashboardWindowController.show(section: .monitoring) },
                     onOpenShare: { [weak self] in self?.dashboardWindowController.show(section: .share) },
                     onTogglePause: { [weak self] in self?.toggleManualPause() },
+                    onPause: { [weak self] in self?.pauseRecording($0) },
                     onRequestPermissions: { [weak self] in self?.requestPermissionsAndExplain() },
                     onReloadConfig: { [weak self] in self?.reloadConfiguration() ?? false },
                     onRetryKeychain: { [weak self] in self?.retryDeviceIdentity() },
@@ -447,6 +448,16 @@ import AppleScreenTime
                 PhoneLinkRuntime.shared.start()
                 KeyboardBacklightLimiter.shared.start()
                 BreatheRuntime.shared.start()
+                MomentNoticeCenter.shared.start(presenter: MomentNoticePanel()) { [weak self] what in
+                    guard let self else { return }
+                    let open = self.dashboardViewModel.openPage
+                    switch what {
+                    case .routine(let id): self.dashboardWindowController.show(section: .habits); MomentStage.shared.play(id, go: open)
+                    case .questions(let kind): self.dashboardWindowController.show(section: .home); MomentStage.shared.ask(kind, go: open)
+                    case .set(let id): self.dashboardWindowController.show(section: .home); MomentStage.shared.ask(id, go: open)
+                    case .closing, .less: break // Its banner only has « OK ».
+                    }
+                }
                 let panel = MenuBarPanelModel(
                     state: captureState, modules: .shared, concentration: { ConcentrationRuntime.shared.controller },
                     ambianceModule: dashboardViewModel.ambianceModule,
@@ -462,6 +473,7 @@ import AppleScreenTime
                         ).applying(verdicts)
                     },
                     onTogglePause: { [weak self] in self?.menuBarController.togglePauseFromPanel() },
+                    onPause: { [weak self] in self?.pauseRecording($0) },
                     onOpenSection: { [weak self] section in
                         self?.menuBarController.closePanel()
                         self?.dashboardWindowController.show(section: section)
@@ -546,6 +558,7 @@ import AppleScreenTime
 
             installWorkspaceObservers()
             installPermissionAttentionObservers()
+            endPausesThatAreOver()
             let resumedSetup = PermissionRecovery.consumeSetupReturn()
             if GoalongGuardFiles.isGuardRelaunch {
                 // Reopened by the blocking guard after a kill: quiet, no window (spec K §6).
@@ -1044,18 +1057,78 @@ import AppleScreenTime
             }
             if captureState.isManuallyPaused {
                 resumeManualPause(message: "Recording resumed from the Goalong History interface")
+                configureCallPresence()
+                menuBarController.updateStatus()
             } else {
-                // T-050 B1 correction 1: the menu, the menu bar panel, the dashboard and ⌘P all land here.
+                pauseRecording(.open)
+            }
+        }
+
+        /// T-050 B1 correction 1: the menu, the menu bar panel, the dashboard and ⌘P all land here. On a recording paused
+        /// already, only the end changes: nothing is measured in between.
+        private func pauseRecording(_ length: RecordingPauseLength) {
+            guard !localRecordingHalted, capabilityConsents.isEnabled(.localComputerHistory) else { return }
+            let now = Date(), wasPaused = captureState.isManuallyPaused
+            if !wasPaused {
                 guard MainActor.assumeIsolated({ JevStopGate.confirm(action: "Suspendre l’enregistrement") }) else { return }
                 recorder.record(kind: .recordingPaused, message: "Recording paused from the Goalong History interface")
                 recorder.flush()
-                continuityPreferences.manuallyPaused = true
-                captureState.setManualPaused(true)
+            }
+            let window = RecordingPauseWindow(start: wasPaused ? continuityPreferences.manualPause.start : now, end: length.end(from: now))
+            continuityPreferences.manuallyPaused = true
+            continuityPreferences.manualPause = window
+            captureState.setManualPaused(true, window: window)
+            if !wasPaused {
                 captureHealthStore.setPaused(true)
                 _ = minuteSealer.stopAndSeal()
             }
             configureCallPresence()
             menuBarController.updateStatus()
+            dashboardViewModel.recordingPauseDidChange()
+            endPausesThatAreOver()
+        }
+
+        private var pauseEndTimer: Timer?
+
+        /// Ends the pauses whose end has come, then waits for the next end. Asked at launch, on waking, when the clock
+        /// changes and by its own timer (a timer does not count the time asleep). A pause without an end stays.
+        private func endPausesThatAreOver(now: Date = Date()) {
+            pauseEndTimer?.invalidate(); pauseEndTimer = nil
+            let canResume = !localRecordingHalted && capabilityConsents.isEnabled(.localComputerHistory)
+            let byHand = continuityPreferences.manuallyPaused && canResume ? continuityPreferences.manualPause : nil
+            var next: Date?
+            switch RecordingPauseStep.next(global: .load(), byHand: byHand, now: now) {
+            case .endEverything:
+                // The observer of the pause applies the consents again, then asks again for the pause made by hand.
+                do { try GoalongGlobalPause.setPaused(false) }
+                catch {
+                    Diagnostics.write("The end of the pause could not be applied: \(error.localizedDescription)")
+                    // A full disk, for example: asked again, or nothing would record until the Mac wakes.
+                    next = now.addingTimeInterval(60)
+                }
+            case .moveEverything(let end):
+                do { try GoalongGlobalPause.setPaused(true, endsAt: end, now: now) }
+                catch {
+                    Diagnostics.write("The end of the pause could not follow the clock: \(error.localizedDescription)")
+                    next = now.addingTimeInterval(60)
+                }
+            case .endByHand:
+                resumeManualPause(message: "Recording resumed: the pause reached its end")
+                configureCallPresence()
+                menuBarController.updateStatus()
+                dashboardViewModel.recordingPauseDidChange()
+            case .wait(let moved, let end):
+                if let moved {
+                    continuityPreferences.manualPause = moved
+                    captureState.setManualPaused(true, window: moved)
+                }
+                next = end
+            }
+            guard let next else { return }
+            let timer = Timer(fire: max(next, now.addingTimeInterval(1)), interval: 0, repeats: false) { [weak self] _ in self?.endPausesThatAreOver() }
+            timer.tolerance = 1
+            RunLoop.main.add(timer, forMode: .common)
+            pauseEndTimer = timer
         }
 
         private func resumeManualPause(message: String) {
@@ -1113,6 +1186,7 @@ import AppleScreenTime
                 // Restore the runtime the user had (consents, manual pause), as at launch.
                 if developerActivityRuntime == nil { developerActivityRuntime = GoalongDeveloperRuntime() }
                 applyCapabilityConsents(recordTransition: false)
+                endPausesThatAreOver()
             }
             configureCallPresence()
             contextMonitor.resetAndSample()
@@ -1589,6 +1663,7 @@ import AppleScreenTime
                 if GoalongGlobalPause.isPaused() { self.screenTimeRepository?.waitForPendingCollection() }
                 self.resumingGlobalPause = false
                 self.menuBarController.updateStatus()
+                self.endPausesThatAreOver()
             }
             protectedSurveillanceObserver = NotificationCenter.default.addObserver(
                 forName: .goalongProtectedSurveillanceStarted, object: nil, queue: .main) { [weak self] _ in
@@ -1616,7 +1691,7 @@ import AppleScreenTime
                     continuityPreferences.manuallyPaused = false
                 }
                 let paused = continuityPreferences.manuallyPaused
-                captureState.setManualPaused(paused)
+                captureState.setManualPaused(paused, window: continuityPreferences.manualPause)
                 captureHealthStore.setPaused(paused)
                 if !paused { minuteSealer.start() }
                 contextMonitor.start()
@@ -1792,7 +1867,10 @@ import AppleScreenTime
             for name in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange, .NSSystemClockDidChange] {
                 screenTimeClockObservers.append(NotificationCenter.default.addObserver(
                     forName: name, object: nil, queue: .main
-                ) { [weak self] _ in self?.scheduleScreenTimeMidnightRefresh() })
+                ) { [weak self] _ in
+                    self?.scheduleScreenTimeMidnightRefresh()
+                    self?.endPausesThatAreOver()
+                })
             }
         }
 
@@ -1913,6 +1991,7 @@ import AppleScreenTime
                     guard let self else { return }
                     self.captureState.setSystemAwake(true)
                     self.recorder.record(kind: .systemWake, message: "Mac woke from sleep")
+                    self.endPausesThatAreOver()
                     self.contextMonitor.resetAndSample()
                     self.checkPermissionsAndStartTap(forceRefresh: true)
                     self.refreshCurrentScreenTimeDay()

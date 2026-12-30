@@ -210,7 +210,7 @@ import XCTest
         struct Host: View {
             @ObservedObject var box: Box
             let today: HabitDay
-            var body: some View { ProgramWeekFields(week: $box.week, today: today).frame(width: 432) }
+            var body: some View { ProgramWeekFields(week: $box.week, proposal: .constant(nil), today: today).frame(width: 432) }
         }
         let box = Box(), host = NSHostingView(rootView: Host(box: box, today: today))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 432, height: 320), styleMask: [.titled], backing: .buffered, defer: false)

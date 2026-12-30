@@ -264,7 +264,8 @@ import AppleScreenTime
         /// Clock, preferences and free-space reader: real ones in the app, fixed ones in tests and the gallery.
         let now: () -> Date
         private let defaults: UserDefaults
-        private let availableBytes: () -> Int64?
+        /// Nil = the real disk, read off the main thread.
+        private let availableBytes: (() -> Int64?)?
         /// Activité's reader: the shared one in the app, so reopening the window shows the days already read.
         let analyticsReader: GoalongAnalyticsReader
         private let dataQueue = DispatchQueue(label: "ai.goalong.localhistory.dashboard-data", qos: .userInitiated)
@@ -310,7 +311,7 @@ import AppleScreenTime
             dataReader: DashboardDataReader = DashboardDataReader(),
             now: @escaping () -> Date = Date.init,
             defaults: UserDefaults = GoalongDefaults.standard,
-            availableBytes: @escaping () -> Int64? = { StorageHealth.availableBytes() },
+            availableBytes: (() -> Int64?)? = nil,
             analyticsReader: GoalongAnalyticsReader = .shared,
             shareExportWriter: ShareExportWriter? = nil,
             revealExportedFile: @escaping (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
@@ -762,6 +763,8 @@ import AppleScreenTime
             refreshRuntime()
         }
 
+        func recordingPauseDidChange() { refreshRuntime() }
+
         func requestPermissions() {
             onRequestPermissions()
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
@@ -1172,8 +1175,15 @@ import AppleScreenTime
 
             if freeDiskCheckedAt.map({ now().throttleElapsed(since: $0) >= 60 }) ?? true {
                 freeDiskCheckedAt = now()
-                let free = availableBytes()
-                runtimeStore.setFreeDiskBytes(free)
+                if let availableBytes {
+                    runtimeStore.setFreeDiskBytes(availableBytes())
+                } else {
+                    // T-portage V1: macOS can take two seconds to answer; the window does not wait for it.
+                    DispatchQueue.global(qos: .utility).async { [weak runtimeStore = self.runtimeStore] in
+                        let free = StorageHealth.availableBytes()
+                        DispatchQueue.main.async { MainActor.assumeIsolated { runtimeStore?.setFreeDiskBytes(free) } }
+                    }
+                }
             }
 
             let next = RuntimePresentation(
@@ -1188,7 +1198,8 @@ import AppleScreenTime
                     : nil,
                 captureHealth: health,
                 storageInterruptedSince: health.state == .storageUnavailable ? healthSnapshot.storageInterruptedSince : nil,
-                storageLoss: health.state == .storageUnavailable ? healthSnapshot.storageLoss : nil
+                storageLoss: health.state == .storageUnavailable ? healthSnapshot.storageLoss : nil,
+                manualPause: state.manualPause
             )
             runtimeStore.setRuntime(next)
         }

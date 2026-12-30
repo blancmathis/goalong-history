@@ -496,7 +496,7 @@ struct ScreenFilterRow: View {
                 Text("Luminosité du filtre").homeText(13, .medium, HomeTheme.ink)
                 Spacer(minLength: 0)
                 Text(shown).homeText(12, HomeTheme.muted).monospacedDigit()
-            }
+            }.accessibilityHidden(true)
             HomeSlider(value: Binding(get: { controller.preferences.brightness }, set: { value in controller.update { $0.brightness = value } }),
                        range: 0.2...1, step: 0.05, snaps: false, label: "Luminosité du filtre", spoken: shown, id: "screen-filter-brightness")
             Text("Assombrit l’image quand l’écran est rouge. La luminosité du Mac ne change pas.").homeText(12, HomeTheme.muted)

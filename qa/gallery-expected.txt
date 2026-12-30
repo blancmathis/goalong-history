@@ -3302,7 +3302,6 @@ tours/   # T-portage H1 : nouveaux écrans, « Sur plusieurs jours »
 habitudes/nouvelle   # T-portage H1 : lien « + Une chose à refaire tous les quelques jours »
 habitudes/vide   # T-portage H1 : même lien
 routines/vide   # T-portage H1 : même lien
-
 # T-mobile D5 : droits du téléphone (« Autoriser l’app complète », interrupteurs, choix avant le code).
 telephone/   # T-mobile D5 : droits par appareil, choix avant le code
 sources/feuille-telephone   # T-mobile D5 : autoriser, interrupteurs, navigateur
@@ -3310,3 +3309,53 @@ sources/feuille-lier   # T-mobile D5 : ce qui partira, puis le code
 
 # T-mobile L3b-1 : les courses du téléphone dans Journal › Jour (aucune autre image du Journal ne change).
 journal/courses   # T-mobile L3b-1 : nouveaux rendus, lignes de course, détail ouvert, fichier abîmé
+
+journal/jour   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/fenetre   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/bloc-ouvert   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/compte-pour   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/a-verifier   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/calendrier   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/recherche   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/a-classer   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/permission-retiree   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/disque-plein   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/ecriture-refusee   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/en-pause   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/micro-camera   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+journal/sans-geste   # T-portage L1 : deux lignes sous la journée, « Micro ou caméra » et « Temps sans geste »
+habitudes/semaine-proposee   # T-portage L3 : nouveaux rendus, « Proposer une semaine »
+habitudes/phrase-   # T-portage L3 : nouveau rendu, « tous les 12 jours » compris à la saisie
+habitudes/fiche-programme   # T-portage L3 : lien « Proposer une semaine »
+tours/   # T-portage L3 : « Concentration » sur l’étape du jour, listes prêtes, phrases
+objectifs/   # T-portage L2 : « Moins de » (nouveaux écrans, ligne « + Moins de… » dans la liste) et programmes dans la fiche
+tant-que-ecran/   # T-portage B1 : une seule action, le reste derrière « Autres choix » ; nouveaux écrans « autres », « vide », petite fenêtre
+ecran-bloque/couverture-   # T-portage B1 : « Quitter », « Revenir à » et la note passent derrière « Autres choix »
+routine-bloque/site   # T-portage B1 : « Autres choix »
+routine-bloque/app   # T-portage B1 : « Masquer », « Quitter », « Revenir à » et la note derrière « Autres choix »
+seance-notes/ecran-   # T-portage B1 : la note se trouve dans « Autres choix »
+accueil/habit-blocking-surfaces-voile-   # T-portage B1 : pauses, sursis, code et boutons d’ouverture derrière « Autres choix »
+accueil/habit-blocking-surfaces-couverture-code-saisie   # T-portage B1 : le code se saisit dans « Autres choix »
+bilan-semaine/   # T-portage W1 : nouveaux écrans, bilan de la semaine et programmes du jour dans le Journal
+journal/   # T-portage W1 : ligne « Bilan de la semaine » sous le jour
+journal/   # T-portage : la galerie du Journal a ses propres objectifs vides ; plus de fausse alerte de lecture
+objectifs/fiche   # T-portage : la dernière date de l’axe reste dans le graphique
+journal/   # T-portage J2 : « + Nommer le temps hors écran » à la place de « Hors écran », noms notés par la personne, « N trous hors écran » en tête
+bilan-semaine/   # T-portage W2 : bilan de la semaine comme la maquette, dans le Journal ; bilan du mois
+journal/tendances   # T-portage W2 : lien « Bilan de la semaine → » sous la vue d’ensemble
+journal/tendances   # T-portage T2 : « Année », Sommeil et Santé, « Choisir les données », « Comparer avec » ; nouvelles scènes
+sources/objectifs   # T-portage A2 : objectif servi, barre verte ou bleue et légende ; nouvelles scènes
+objectifs/totaux   # T-portage A2 : total de chaque côté en 7 jours, jours sans mesure dits ; nouvelles scènes
+entrainement/objectifs   # T-portage A2 : objectifs liés sous la séance ; nouvelles scènes
+entrainement/feuille-objectifs   # T-portage A2 : « Utile pour » dans la fiche de séance ; nouvelle scène
+accueil/   # T-portage A1 : « Faire autre chose », « Se concentrer », « Revenir à la séance », part Santé en bleu ; nouvelles feuilles
+seance-notes/accueil-   # T-portage A1 : mêmes boutons sur la carte « Aujourd’hui »
+seance-notes/panneau-   # T-portage A1 : « Fait » à la place de « Terminer », rond Entraînement
+menubar-nouveau/   # T-portage A1 : rond Entraînement au repos, « Fait » pendant une séance, « Arrêter sans finir » dans le menu
+calendrier/   # T-portage A1 : points verts, bleus et gris ; « Échéances » sous le jour
+routines/questions-   # T-portage A1 : « Pourquoi je demande » le matin, la journée en bleu
+routines/calendrier   # T-portage A1 : points de couleur du Calendrier
+routines/barre-   # T-portage A1 : rond Entraînement
+routines/accueil   # T-portage A1 : boutons de la carte « Aujourd’hui »
+routines/joue-aide   # T-portage A1 : phrase d’aide sous l’étape
+routines/fiche-etape   # T-portage A1 : champ « Phrase d’aide »
