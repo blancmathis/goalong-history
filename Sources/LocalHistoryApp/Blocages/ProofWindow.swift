@@ -57,7 +57,7 @@ import SwiftUI
         panel.setContentSize(host.view.fittingSize)
         place(panel)
         panel.orderFrontRegardless()
-        _ = patiently { NSApplication.shared.runModal(for: panel) }
+        _ = inSight(panel) { NSApplication.shared.runModal(for: panel) }
         panel.orderOut(nil)
         return passed
     }
@@ -65,14 +65,44 @@ import SwiftUI
     /// A macOS alert of the quit paths, with the same manners: left alone, it answers neither button.
     static func show(_ alert: NSAlert) -> NSApplication.ModalResponse {
         comeForward()
-        return patiently { alert.runModal() }
+        return inSight(alert.window) { alert.runModal() }
     }
 
-    private static func patiently(_ run: () -> NSApplication.ModalResponse) -> NSApplication.ModalResponse {
-        guard !mayTakeKeyboard(askedByAnotherProgram: askedByAnotherProgram, isActive: NSApplication.shared.isActive) else { return run() }
-        let timer = Timer(timeInterval: patience, repeats: false) { _ in
-            // The member came to the window: it is theirs now.
-            MainActor.assumeIsolated { if !NSApplication.shared.isActive { NSApplication.shared.abortModal() } }
+    // MARK: In sight
+
+    /// A modal window takes every click of Goalong. Under the block screen (which is higher), or put aside with Goalong by
+    /// Stage Manager, nobody sees it and nothing answers any more, the password of the block included (2026-12-30, D68). So it
+    /// stays over the block screen, on every Space and beside every app, as long as it is asked.
+    static func keepInSight(_ window: NSWindow) {
+        window.hidesOnDeactivate = false
+        var behavior: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        if #available(macOS 13.0, *) { behavior.insert(.canJoinAllApplications) }
+        if window.collectionBehavior != behavior { window.collectionBehavior = behavior }
+        let over = NSApplication.shared.windows.filter { $0 !== window && $0.isVisible && hidesOthers($0.frame.size, screen: ($0.screen ?? NSScreen.main)?.frame.size) }
+        let level = NSWindow.Level(rawValue: level(over: over.map(\.level.rawValue)))
+        if window.level != level { window.level = level }
+        window.orderFrontRegardless()
+    }
+    /// Just over the highest block screen, never under the usual level of an alert. Pure.
+    static func level(over screens: [Int]) -> Int { max(NSWindow.Level.modalPanel.rawValue, (screens.max() ?? 0) + 1) }
+    /// Half of the screen or more each way: a block screen or the veil of a page, never a bubble or the menu bar. Pure.
+    static func hidesOthers(_ size: CGSize, screen: CGSize?) -> Bool {
+        guard let screen, screen.width > 0, screen.height > 0 else { return false }
+        return size.width >= screen.width / 2 && size.height >= screen.height / 2
+    }
+
+    /// Runs the modal window and looks at it twice a second. Left alone for `patience` with another app in front, it closes and
+    /// answers no button: Goalong never stays held by a question nobody reads.
+    private static func inSight(_ window: NSWindow, _ run: () -> NSApplication.ModalResponse) -> NSApplication.ModalResponse {
+        var aloneSince: TimeInterval?
+        let timer = Timer(timeInterval: 0.5, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard NSApplication.shared.modalWindow === window else { return }
+                keepInSight(window)
+                let now = ProcessInfo.processInfo.systemUptime
+                aloneSince = NSApplication.shared.isActive ? nil : aloneSince ?? now
+                if let since = aloneSince, now - since >= patience { NSApplication.shared.abortModal() }
+            }
         }
         RunLoop.main.add(timer, forMode: .common); RunLoop.main.add(timer, forMode: .modalPanel)
         defer { timer.invalidate() }
@@ -90,6 +120,11 @@ import SwiftUI
     private final class KeyPanel: NSPanel {
         override var canBecomeKey: Bool { true }
     }
+}
+
+extension NSAlert {
+    /// `runModal`, but the window never hides under a block screen (`ProofWindow.keepInSight`).
+    @discardableResult func runInSight() -> NSApplication.ModalResponse { MainActor.assumeIsolated { ProofWindow.show(self) } }
 }
 
 @MainActor struct ProofSheet: View {

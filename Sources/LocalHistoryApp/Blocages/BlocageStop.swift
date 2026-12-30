@@ -28,9 +28,11 @@ struct BlocageStop: Equatable, Identifiable {
     var reason: String?
     /// The engine lets the password open « 5 min » or « 15 min » (the same choice as on the block screen).
     var minutes = false
+    /// « Tout arrêter… »: the blocks of every rule at once.
+    var isAll = false
 
     var id: String { holds.map(\.id.uuidString).joined(separator: "+") }
-    var title: String { "Arrêter le blocage de \(name) ?" }
+    var title: String { isAll ? "Tout arrêter ?" : "Arrêter le blocage de \(name) ?" }
     /// Nothing is asked: the click stops at once.
     var isFree: Bool { holds.allSatisfy { $0.lock == .free } }
     var asksPassword: Bool { holds.contains { $0.lock == .password } }
@@ -57,6 +59,32 @@ extension BlocageStop {
         if case .commitment = block.origin { return nil }
         return make([block], listIDs: block.listIDs, names: block.listIDs.compactMap { blocking.list($0)?.name },
                     blocking: blocking, now: now, calendar: calendar)
+    }
+
+    /// Everything the member can stop with one gesture: the « Mot de passe » and free blocks in progress (D70). « Strict »,
+    /// « Verrouillé » and a commitment stay, and the window names them. Nil under two blocks: their row has its button.
+    @MainActor static func all(_ blocking: BlockingController?, now: Date) -> BlocageStop? {
+        guard let blocking else { return nil }
+        let at = blocking.trusted(now), live = blocking.activeBlocks.filter { $0.end > at }
+        func stops(_ block: BlockingActiveBlock) -> Bool {
+            if case .commitment = block.origin { return false }
+            return block.lock == .free || block.lock == .password
+        }
+        func names(_ blocks: [BlockingActiveBlock]) -> [String] {
+            blocks.flatMap(\.listIDs).reduce(into: [UUID]()) { if !$0.contains($1) { $0.append($1) } }.compactMap { blocking.list($0)?.name }
+        }
+        let held = live.filter(stops), kept = names(live.filter { !stops($0) && closes($0, lists: blocking.lists) })
+        guard held.count > 1 else { return nil }
+        var value = BlocageStop(name: "tout", holds: held.map { block in
+            var one = hold(block, lists: blocking.lists, wall: blocking.wallFrame)
+            let name = BlockRule.joined(names([block]))
+            if !name.isEmpty { one.words = "\(name) : \(one.words.prefix(1).lowercased())\(one.words.dropFirst())" }
+            return one
+        }, opens: kept.isEmpty ? "Tout s’ouvre. Chaque règle reprend à sa prochaine heure."
+            : "Tout s’ouvre, sauf \(BlockRule.joined(kept)). Chaque règle reprend à sa prochaine heure.")
+        value.isAll = true
+        value.minutes = value.profiles.count == 1 && held.allSatisfy { $0.lock == .password && $0.listIDs.allSatisfy(blocking.offersCodeRelease) }
+        return value
     }
 
     /// A limit with time left does not close its list.
@@ -249,6 +277,7 @@ struct BlocageStopButton: View {
 
     enum Field: Hashable { case text, password(UUID?) }
     static let width: CGFloat = 460
+    static let linesShown = 8
 
     private var ready: Bool {
         !busy && (!stop.asksText || StrictRetype.isDone(typed, of: text)) && stop.profiles.allSatisfy { !(passwords[$0] ?? "").isEmpty }
@@ -260,7 +289,8 @@ struct BlocageStopButton: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(stop.opens).homeText(14, .medium, HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("blocage-stop-opens")
-                ForEach(stop.holds) { hold in BlocageHelp(hold.words) }
+                ForEach(stop.holds.prefix(Self.linesShown)) { hold in BlocageHelp(hold.words) }
+                if stop.holds.count > Self.linesShown { BlocageHelp("Et \(stop.holds.count - Self.linesShown) de plus") }
                 if let reason = stop.reason { BlocageHelp("Ta raison : \(reason)").accessibilityIdentifier("blocage-stop-reason") }
             }
             .padding(.bottom, 18)

@@ -113,8 +113,10 @@ extension GalleryCatalog {
             screen.openActions = [BlockOpenAction(id: ruleID, title: "Ouvrir le plan de la semaine", url: "https://example.com")]
             return screen
         }
-        let everything = whole(steps([long, begun, paused], pass(), limit: limit)), plain = BlockScreenOffer(listID: F.socialID)
+        let everything = whole(steps([long, begun, paused], pass(), limit: limit)), plain = BlockScreenOffer(listID: F.socialID), coded = BlockScreenOffer(listID: F.socialID, codeRelease: true)
         let choices: [GalleryEntry] = [
+            // D70: the password is in sight on the closed screen.
+            app("code", coded), app("code-saisie", coded, code: true), site("code", coded),
             app("autres", steps([ran, hour, toRun], pass()), themes: GalleryTheme.withContrast, others: true), app("autres-tout", everything, others: true, returnName: nil),
             app("autres-routine", routine(begun: true), others: true), app("autres-code", whole(habit(pass())), code: true), app("autres-vide", plain, others: true),
             site("autres", steps([ran, hour, toRun], pass()), themes: GalleryTheme.withContrast, others: true), site("autres-tout", everything, others: true, pauses: true),

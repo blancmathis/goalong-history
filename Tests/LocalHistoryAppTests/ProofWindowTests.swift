@@ -110,6 +110,61 @@ import XCTest
         XCTAssertFalse(quit.contains(".runModal()"))
     }
 
+    // MARK: In sight (D68)
+
+    /// 2026-12-30: the password window was behind the block screen, whose own buttons were dead: the whole Mac was held.
+    func testAQuestionStandsOverTheBlockScreen() {
+        XCTAssertEqual(ProofWindow.level(over: []), NSWindow.Level.modalPanel.rawValue)
+        XCTAssertEqual(ProofWindow.level(over: [0, 3]), NSWindow.Level.modalPanel.rawValue)
+        XCTAssertEqual(ProofWindow.level(over: [23, 4]), 24)
+        let screen = CGSize(width: 1_512, height: 982)
+        XCTAssertTrue(ProofWindow.hidesOthers(screen, screen: screen))
+        XCTAssertFalse(ProofWindow.hidesOthers(CGSize(width: 1_512, height: 32), screen: screen), "the menu bar")
+        XCTAssertFalse(ProofWindow.hidesOthers(CGSize(width: 320, height: 200), screen: screen)); XCTAssertFalse(ProofWindow.hidesOthers(screen, screen: nil))
+        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        ProofWindow.keepInSight(window)
+        XCTAssertFalse(window.hidesOnDeactivate); XCTAssertTrue(window.collectionBehavior.contains(.canJoinAllSpaces))
+        XCTAssertGreaterThanOrEqual(window.level.rawValue, NSWindow.Level.modalPanel.rawValue)
+        window.orderOut(nil)
+    }
+
+    /// The real thing: a block screen covers the display, then an alert opens. It must come over it by itself.
+    func testAnAlertOpenedUnderABlockScreenComesOverIt() throws {
+        let screen = try XCTUnwrap(NSScreen.main).frame
+        let cover = BlockingFreezePanel(contentRect: screen, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        cover.isReleasedWhenClosed = false; cover.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
+        cover.orderFrontRegardless()
+        defer { cover.orderOut(nil) }
+        let alert = NSAlert(); alert.messageText = "Mot de passe de blocage exigé"; alert.addButton(withTitle: "Quitter")
+        var seen: (over: Bool, visible: Bool, coverAnswers: Bool)?
+        let look = Timer(timeInterval: 1.2, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                seen = (alert.window.level > cover.level, alert.window.isVisible, cover.worksWhenModal)
+                NSApplication.shared.abortModal()
+            }
+        }
+        RunLoop.main.add(look, forMode: .modalPanel)
+        _ = ProofWindow.show(alert)
+        alert.window.orderOut(nil)
+        XCTAssertEqual(seen?.over, true); XCTAssertEqual(seen?.visible, true); XCTAssertEqual(seen?.coverAnswers, true)
+    }
+
+    func testTheBlockScreenAnswersDuringAQuestion() {
+        for panel in [BlockingPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true),
+                      BlockingFreezePanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)] as [NSPanel] {
+            panel.isReleasedWhenClosed = false
+            XCTAssertTrue(panel.worksWhenModal)
+        }
+    }
+
+    /// An alert run alone can hide under the block screen and hold Goalong: only ProofWindow runs one.
+    func testNoAlertOfTheAppRunsByItself() throws {
+        for file in ["AppDelegate.swift", "MenuBarController.swift", "ApplicationMenuController.swift", "SoftwareUpdateManager.swift"] {
+            XCTAssertFalse(try source(file).contains(".runModal()"), file)
+        }
+    }
+
     // MARK: Launch
 
     func testOpeningGoalongShowsItsWindowAndAQuietStartDoesNot() {

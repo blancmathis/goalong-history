@@ -198,10 +198,15 @@ import SwiftUI
         .frame(maxWidth: .infinity)
     }
 
-    private func header(_ title: String, action: String, id: String, perform: @escaping () -> Void) -> some View {
+    /// `all`: the way out of a night with six rules, one password and not one by rule (D70).
+    private func header(_ title: String, action: String, id: String, all: BlocageStop? = nil, perform: @escaping () -> Void) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Text(title).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
+            if let all {
+                Button(all.isFree ? "Tout arrêter" : "Tout arrêter…") { stop = .stop(all) }.buttonStyle(HomeLinkButtonStyle())
+                    .accessibilityIdentifier("blocages-stop-all")
+            }
             Button(action, action: perform).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier(id)
         }
         .frame(height: 24)
@@ -217,7 +222,7 @@ import SwiftUI
         let lists = blocking?.lists ?? []
         let hasPreview = BlocageScreenPreview.presentation(rule: nil, lists: lists, now: now) != nil
         return VStack(alignment: .leading, spacing: 12) {
-            header("Règles", action: "+ Nouvelle règle", id: "blocages-new-rule") { open(.limits(nil)) }
+            header("Règles", action: "+ Nouvelle règle", id: "blocages-new-rule", all: BlocageStop.all(blocking, now: now)) { open(.limits(nil)) }
                 // ⌘N only opens the sheet: nothing is written before « Enregistrer la règle ».
                 .background(Button("") { open(.limits(nil)) }.keyboardShortcut("n", modifiers: .command)
                     .opacity(0).accessibilityHidden(true).allowsHitTesting(false))

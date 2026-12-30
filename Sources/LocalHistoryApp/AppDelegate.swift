@@ -211,7 +211,7 @@ import AppleScreenTime
                 let alert = NSAlert()
                 alert.messageText = GoalongDevDataGuard.refusalTitle
                 alert.informativeText = GoalongDevDataGuard.refusalMessage(found)
-                alert.runModal()
+                alert.runInSight()
                 NSApplication.shared.terminate(nil)
                 return
             }
@@ -2095,7 +2095,7 @@ import AppleScreenTime
                     alert.informativeText = GuardContinuityConsent.text
                     alert.addButton(withTitle: GuardContinuityConsent.accept)
                     alert.addButton(withTitle: GuardContinuityConsent.decline)
-                    GuardContinuityConsent.record(defaults, accepted: alert.runModal() == .alertFirstButtonReturn)
+                    GuardContinuityConsent.record(defaults, accepted: alert.runInSight() == .alertFirstButtonReturn)
                     BlockingRuntime.shared.syncContinuity()
                 }
             }
@@ -2114,7 +2114,7 @@ import AppleScreenTime
                 : "Votre historique n’a pas été modifié. Envoyez un rapport pour qu’on puisse corriger le problème, puis relancez Goalong."
             alert.addButton(withTitle: "Signaler le problème…")
             alert.addButton(withTitle: "Quitter")
-            if alert.runModal() == .alertFirstButtonReturn {
+            if alert.runInSight() == .alertFirstButtonReturn {
                 Task { @MainActor in
                     SupportRequestController.shared.present { NSApplication.shared.terminate(nil) }
                 }

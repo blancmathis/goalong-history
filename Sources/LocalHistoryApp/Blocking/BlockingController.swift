@@ -232,7 +232,7 @@ import LocalHistoryQueryCLI
         backend?.siteActionStillRequired = { [weak self] in self?.siteActionStillRequired($0) == true }
         backend?.codeRelease = { [weak self] typed, listID, what in
             guard let self else { return .refused(reason: "Goalong ne peut pas vérifier le code maintenant.") }
-            return await self.releaseWithPasswordPrepared(typed, listID: listID, what)
+            return await self.releaseWithPasswordPrepared(typed, listID: listID, what, over: self.screenTargets[listID])
         }
         backend?.screenAct = { [weak self] act, asked, target in self?.answer(act, asked: asked, target: target) }
         backend?.siteActionDeadline = { [weak self] target in self.flatMap { c in c.siteActionDeadline(target).map(c.wallFrame) } }
@@ -1433,12 +1433,29 @@ import LocalHistoryQueryCLI
     }
     func offersCodeRelease(listID: UUID) -> Bool { codeBlocks(listID: listID) != nil }
 
+    /// The lists that close `target` now, a limit with time left aside.
+    func listsClosing(_ target: BlockingObservation) -> [UUID] {
+        let now = clock(), usage = todayUsage()
+        return lists.filter { list in
+            list.effectiveAction != .slowDown && rulingBlock(for: list.id) != nil && pauseEnd(of: list.id, at: now) == nil
+                && BlockingRules.wouldBlock(target, list: list)
+                && (list.quotaMinutesPerDay == nil || !BlockingRules.quotaAllows(target, list: list, usage: usage, at: now, blocks: activeBlocks))
+        }.map(\.id)
+    }
+
     /// Same control as « Arrêter avec le mot de passe… » (same tries and waits). `.stop` ends these blocks this time;
     /// `.minutes` opens a pass over them until `min(block end, now + minutes)`.
     @discardableResult
-    func releaseWithPassword(_ password: String, listID: UUID, _ release: CodeRelease) -> BlockingPasswordResult {
+    func releaseWithPassword(_ password: String, listID: UUID, _ release: CodeRelease, over target: BlockingObservation? = nil) -> BlockingPasswordResult {
         guard admitEdit() else { return refusePassword(tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.")) }
-        guard let blocks = codeBlocks(listID: listID) else { return refusePassword("Ce blocage ne peut pas être levé par mot de passe.") }
+        guard var blocks = codeBlocks(listID: listID) else { return refusePassword("Ce blocage ne peut pas être levé par mot de passe.") }
+        // One password for one screen (D69): the other rules that close the same app or page with this password open with it.
+        // Before, a second screen came at once and asked it again.
+        for id in target.map(listsClosing) ?? [] where id != listID {
+            for block in codeBlocks(listID: id) ?? [] where block.passwordProfileID == blocks[0].passwordProfileID && !blocks.contains(where: { $0.id == block.id }) {
+                blocks.append(block)
+            }
+        }
         if case .minutes(let minutes) = release, !Self.codeReleaseMinutes.contains(minutes) { return refusePassword("Durée inconnue.") }
         let result = verifyPassword(password, profile: blocks[0].passwordProfileID)
         guard result == .ok else { return result }
@@ -1461,9 +1478,9 @@ import LocalHistoryQueryCLI
     }
 
     /// The block screen's entry: the key derivation runs off the main actor, then the unchanged check (T-057 C4).
-    func releaseWithPasswordPrepared(_ password: String, listID: UUID, _ release: CodeRelease) async -> BlockingPasswordResult {
+    func releaseWithPasswordPrepared(_ password: String, listID: UUID, _ release: CodeRelease, over target: BlockingObservation? = nil) async -> BlockingPasswordResult {
         let key = codeBlocks(listID: listID)?.first?.passwordProfileID
-        return await withPreparedPassword(password, profile: key) { releaseWithPassword(password, listID: listID, release) }
+        return await withPreparedPassword(password, profile: key) { releaseWithPassword(password, listID: listID, release, over: target) }
     }
 
     /// A pass written by `releaseWithPassword` counts as a running pause of the block, only while it is still
@@ -2613,8 +2630,12 @@ import LocalHistoryQueryCLI
         return decision
     }
 
+    /// What each list's block screen covered last: its password opens that app or page, not one rule of it (D69).
+    private var screenTargets: [UUID: BlockingObservation] = [:]
+
     /// T-063: what the block screen offers for `list` (code field, open buttons).
     private func screenOffer(_ list: BlockList, block: BlockingActiveBlock, target: BlockingObservation) -> BlockScreenOffer {
+        screenTargets[list.id] = target
         var offer = BlockScreenOffer(listID: list.id, codeRelease: offersCodeRelease(listID: list.id), openActions: list.openActions ?? [],
                                      routine: routineOffer(listID: list.id))
         offer.until = untilOffer(listID: list.id, target: target)

@@ -557,7 +557,7 @@
             } catch {
                 NSApplication.shared.activate(ignoringOtherApps: true)
                 let alert = NSAlert(); alert.messageText = GoalongGlobalPauseText.failureTitle; alert.informativeText = GoalongUserFacingError.message(error)
-                alert.runModal()
+                alert.runInSight()
             }
         }
 
@@ -568,14 +568,14 @@
             alert.informativeText = GoalongGlobalPauseText.repairMessage
             alert.addButton(withTitle: GoalongGlobalPauseText.repair)
             alert.addButton(withTitle: "Annuler")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard alert.runInSight() == .alertFirstButtonReturn else { return }
             do {
                 try GoalongGlobalPause.repairAndResume()
                 updateStatus()
             } catch {
                 let failure = NSAlert(); failure.messageText = GoalongGlobalPauseText.repairFailureTitle
                 failure.informativeText = GoalongUserFacingError.message(error)
-                failure.runModal()
+                failure.runInSight()
             }
         }
 
@@ -589,7 +589,7 @@
             return alert
         }
         private func confirmStoppingEverything() -> Bool {
-            stopAlert("Suspendre tout l’enregistrement ?", action: "Suspendre tout").runModal() == .alertSecondButtonReturn
+            stopAlert("Suspendre tout l’enregistrement ?", action: "Suspendre tout").runInSight() == .alertSecondButtonReturn
         }
         /// Nil = the recording goes on. One hour is proposed: a pause without an end is a choice, never a slip.
         private func askPauseLength() -> RecordingPauseLength? {
@@ -601,7 +601,7 @@
             list.setAccessibilityLabel("Durée de la pause")
             let alert = stopAlert("Suspendre l’enregistrement ?", action: "Suspendre")
             alert.accessoryView = list
-            guard alert.runModal() == .alertSecondButtonReturn else { return nil }
+            guard alert.runInSight() == .alertSecondButtonReturn else { return nil }
             return choices.indices.contains(list.indexOfSelectedItem) ? choices[list.indexOfSelectedItem] : nil
         }
         @objc private func retryKeychain() { onRetryKeychain() }
@@ -754,7 +754,7 @@
 
         private func confirmDestructiveAction(title: String, message: String) -> Bool {
             NSApplication.shared.activate(ignoringOtherApps: true)
-            return Self.destructiveConfirmationAlert(title: title, message: message).runModal() == .alertSecondButtonReturn
+            return Self.destructiveConfirmationAlert(title: title, message: message).runInSight() == .alertSecondButtonReturn
         }
 
         private func showInformation(title: String, message: String) {
@@ -763,7 +763,7 @@
             alert.alertStyle = .informational
             alert.messageText = title
             alert.informativeText = message
-            alert.runModal()
+            alert.runInSight()
         }
 
         private func showError(_ error: Error) {
@@ -773,7 +773,7 @@
             alert.messageText = "Échec de la suppression"
             alert.informativeText = GoalongUserFacingError.message(error)
             alert.addButton(withTitle: "OK")
-            alert.runModal()
+            alert.runInSight()
         }
     }
 #endif

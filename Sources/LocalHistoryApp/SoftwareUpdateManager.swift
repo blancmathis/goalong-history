@@ -423,7 +423,7 @@ import AppleScreenTime
                 alert.addButton(withTitle: "Voir les versions")
                 alert.addButton(withTitle: "Annuler")
                 NSApplication.shared.activate(ignoringOtherApps: true)
-                if alert.runModal() == .alertFirstButtonReturn { openRollingReleasePage() }
+                if alert.runInSight() == .alertFirstButtonReturn { openRollingReleasePage() }
                 return
             }
 
@@ -786,7 +786,7 @@ import AppleScreenTime
                         alert.addButton(withTitle: "Réessayer")
                         alert.addButton(withTitle: "Annuler")
                         NSApplication.shared.activate(ignoringOtherApps: true)
-                        if alert.runModal() == .alertFirstButtonReturn { self.checkForUpdates() }
+                        if alert.runInSight() == .alertFirstButtonReturn { self.checkForUpdates() }
                     }
                 }
                 return

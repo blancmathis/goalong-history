@@ -82,6 +82,30 @@ import XCTest
         XCTAssertFalse(try controller([mixed]).offersCodeRelease(listID: mixed.id))
     }
 
+    /// Six rules close the same site at night: one password opens it, not one screen after the other (D69).
+    func testOnePasswordOpensTheSiteClosedByTwoRules() throws {
+        let target = BlockingObservation(bundleIdentifier: "com.apple.Safari", pid: 42, isBrowser: true, url: "https://video.example/", privateWindow: false, at: clock.now)
+        for release in [BlockingController.CodeRelease.stop, .minutes(5)] {
+            let one = list([range(9, 12, .password)]), two = list([range(8, 13, .password)])
+            var other = list([range(9, 12, .password)]); other.sites = [.init(pattern: "news.example")]
+            let c = try controller([one, two, other])
+            XCTAssertEqual(Set(c.listsClosing(target)), [one.id, two.id])
+            XCTAssertEqual(c.releaseWithPassword("nope", listID: one.id, release, over: target), .wrong(remaining: 4))
+            XCTAssertEqual(c.listsClosing(target).count, 2, "a wrong password opens nothing")
+            XCTAssertEqual(c.releaseWithPassword("code", listID: one.id, release, over: target), .ok)
+            XCTAssertEqual(c.listsClosing(target), [])
+            XCTAssertNotNil(c.rulingBlock(for: other.id)); XCTAssertNil(c.pauseEnd(of: other.id, at: clock.now), "another site stays closed")
+        }
+    }
+
+    func testOnePasswordNeverOpensALockedOrAnotherPassword() throws {
+        let target = BlockingObservation(bundleIdentifier: "com.apple.Safari", pid: 42, isBrowser: true, url: "https://video.example/", privateWindow: false, at: clock.now)
+        let one = list([range(9, 12, .password)]), locked = list([range(8, 13, .locked)])
+        let c = try controller([one, locked])
+        XCTAssertEqual(c.releaseWithPassword("code", listID: one.id, .stop, over: target), .ok)
+        XCTAssertEqual(c.listsClosing(target), [locked.id])
+    }
+
     func testOnlyTheOfferedDurationsAreAccepted() throws {
         let night = list([range(9, 12, .password)])
         let c = try controller([night])

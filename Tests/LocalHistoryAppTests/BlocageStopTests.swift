@@ -82,6 +82,39 @@ import XCTest
         XCTAssertNil(one.submit(typed: one.challenge(value), blocking: value)); XCTAssertTrue(value.activeBlocks.isEmpty)
     }
 
+    // MARK: « Tout arrêter… »
+
+    func testOnePasswordStopsEverythingItProtects() throws {
+        let value = blocking([list("Jeux", [range(540, 1_080, .password)]), list("Nuit", [range(0, 1_440, .password)]), list("Actus", [range(540, 1_080)])])
+        let all = try XCTUnwrap(BlocageStop.all(value, now: now))
+        XCTAssertEqual(all.holds.count, 3); XCTAssertEqual(all.profiles, [nil]); XCTAssertFalse(all.isFree); XCTAssertEqual(all.title, "Tout arrêter ?")
+        XCTAssertTrue(all.holds.contains { $0.words == "Jeux : fermé 09:00–18:00" }, "\(all.holds.map(\.words))")
+        XCTAssertEqual(all.submit(passwords: [nil: "faux"], blocking: value), BlockingPasswordHelp.wrongMessage(remaining: 4))
+        XCTAssertEqual(value.activeBlocks.count, 3, "nothing stops without the password, the free one neither")
+        XCTAssertNil(all.submit(passwords: [nil: "essai-fixe"], blocking: value)); XCTAssertTrue(value.activeBlocks.isEmpty)
+    }
+
+    func testStoppingEverythingLeavesLockedAndStrictAndSaysIt() throws {
+        let value = blocking([list("Jeux", [range(540, 1_080, .password)]), list("Nuit", [range(0, 1_440, .password)]),
+                              list("Paris", [range(540, 1_080, .locked)]), list("Achats", [range(540, 1_080, .typing)])])
+        let all = try XCTUnwrap(BlocageStop.all(value, now: now))
+        XCTAssertEqual(all.holds.count, 2); XCTAssertTrue(all.minutes)
+        XCTAssertTrue(all.opens.hasPrefix("Tout s’ouvre, sauf ")); XCTAssertTrue(all.opens.contains("Paris") && all.opens.contains("Achats"), all.opens)
+        XCTAssertNil(all.submit(passwords: [nil: "essai-fixe"], blocking: value))
+        XCTAssertEqual(Set(value.activeBlocks.map(\.lock)), [.locked, .typing])
+        XCTAssertNil(BlocageStop.all(blocking([list("Jeux", [range(540, 1_080, .password)])]), now: now), "one block has its own button")
+        XCTAssertNil(BlocageStop.all(blocking([list("A", [range(540, 1_080, .locked)]), list("B", [range(540, 1_080, .locked)])]), now: now))
+    }
+
+    func testThePageOffersToStopEverything() {
+        GoalongNewInterface.currentOverride = true
+        defer { GoalongNewInterface.currentOverride = nil }
+        let two = blocking([list("Jeux", [range(540, 1_080, .password)]), list("Nuit", [range(0, 1_440, .password)])])
+        XCTAssertTrue(BlocageAX.read(BlocagePageNew(blocking: two, braise: nil, focus: nil, now: now), width: 1_000).contains("blocages-stop-all"))
+        let one = blocking([list("Jeux", [range(540, 1_080, .password)])])
+        XCTAssertFalse(BlocageAX.read(BlocagePageNew(blocking: one, braise: nil, focus: nil, now: now), width: 1_000).contains("blocages-stop-all"))
+    }
+
     // MARK: What the window says
 
     func testTheWindowSaysUntilWhen() throws {

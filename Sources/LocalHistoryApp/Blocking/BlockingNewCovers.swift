@@ -130,6 +130,17 @@ struct BlockingCoverLinkStyle: ButtonStyle {
     }
 }
 
+/// « Débloquer avec le mot de passe… », under the main button of a block screen.
+struct BlockingCoverCodeButton: View {
+    let id: String
+    let act: () -> Void
+
+    var body: some View {
+        Button(action: act) { Label("Débloquer avec le mot de passe…", systemImage: "lock.open") }
+            .buttonStyle(BlockingCoverButtonStyle(tall: true)).accessibilityIdentifier(id)
+    }
+}
+
 // MARK: - A blocked site
 
 extension BlockedSiteVeil {
@@ -170,7 +181,7 @@ extension BlockedSiteVeil {
             if case .unsupportedBrowser = presentation.reason { first = routine == nil ? words : nil } else { line = words }
         }
         let others = BlockScreenWay.others(screen, app: false), pass = BlockingUntilWords.pass(screen), counts = Self.countsLine(presentation.feedback)
-        let opens = pass != nil || presentation.graceMinutes != nil || offersPause || presentation.screen.codeRelease
+        let opens = pass != nil || presentation.graceMinutes != nil || offersPause
         let hasOthers = opens || !others.isEmpty || !presentation.screen.openActions.isEmpty || onNote != nil || counts != nil
         return BlockingCoverScroll {
             BlockingCoverColumn(item: newIcon, title: title, line: line, reason: presentation.feedback?.reasonLine, note: note) {
@@ -184,6 +195,7 @@ extension BlockedSiteVeil {
                 if let until { BlockingUntilOpens(offer: until, now: now) }
                 BlockingCoverSaid(text: answer.said)
                 state
+                if presentation.screen.codeRelease { BlockingCoverCodeButton(id: "blocking-veil-code", act: onCode) }
                 if hasOthers {
                     BlockingCoverOthers(isOpen: othersShown) {
                         ForEach(others) { way in BlockingCoverChoice(title: way.title, note: way.note, id: way.id) { way.run(act, onRoutine) } }
@@ -192,9 +204,6 @@ extension BlockedSiteVeil {
                         BlockingPassRow(pass: pass, asks: $asksPass, onAct: act)
                         grace
                         pauses
-                        if presentation.screen.codeRelease {
-                            BlockingCoverChoice(title: BlockingCodeReleaseView.openLabel, id: "blocking-veil-code", act: onCode)
-                        }
                         if let counts { BlockingCoverChoiceBox { small(counts).accessibilityIdentifier("blocking-veil-attempts") } }
                     }
                 }
@@ -288,6 +297,11 @@ extension CoveredAppShield {
                 }
                 if let until { BlockingUntilOpens(offer: until, now: now) }
                 BlockingCoverSaid(text: answer.said)
+                // The way out is in sight, never folded under « Autres choix » (D70).
+                if code, let release {
+                    if showsCode { BlockingCodeReleaseView(release: release, onCancel: { codeOpen = false }) }
+                    else { BlockingCoverCodeButton(id: "blocking-cover-code") { codeOpen = true } }
+                }
                 BlockingCoverOthers(isOpen: othersShown) { choices(screen, leads: leads) }
             }
         }
@@ -310,21 +324,14 @@ extension CoveredAppShield {
             BlockingCoverChoiceBox { BlockingCoverNote(notes: .current, step: $note) }
         }
         BlockingPassRow(pass: BlockingUntilWords.pass(screen), asks: $asksPass, onAct: act)
-        if value.screen.codeRelease, let release {
-            if showsCode {
-                BlockingCoverChoiceBox { BlockingCodeReleaseView(release: release, onCancel: { codeOpen = false }) }
-            } else {
-                BlockingCoverChoice(title: BlockingCodeReleaseView.openLabel, id: "blocking-cover-code") { codeOpen = true }
-            }
-        }
         BlockingCoverChoice(title: Self.quitLabel(value), note: value.returnName == nil ? Self.switchLine : nil, id: "blocking-cover-quit", act: onQuit)
     }
 
-    /// A question or a field stays in sight; folding the choices takes the question and the code back, never a note being typed.
+    /// A question or a field stays in sight; folding the choices takes the question back, never a note being typed.
     private var othersShown: Binding<Bool> {
-        Binding(get: { othersOpen || asksPass || showsCode || note != .closed }, set: {
+        Binding(get: { othersOpen || asksPass || note != .closed }, set: {
             othersOpen = $0
-            if !$0 { asksPass = false; codeOpen = false; if note == .kept { note = .closed } }
+            if !$0 { asksPass = false; if note == .kept { note = .closed } }
         })
     }
 

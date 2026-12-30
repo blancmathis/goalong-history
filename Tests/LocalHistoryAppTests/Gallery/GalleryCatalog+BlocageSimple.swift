@@ -76,6 +76,7 @@ extension GalleryCatalog {
         })
         entries += [
             sheet("arreter-mot-de-passe", width: BlocageStopSheet.width) { AnyView(BlocageStopSheet(stop: try stop($0, "YouTube"), blocking: $0, onClose: { _ in })) },
+            sheet("arreter-tout", width: BlocageStopSheet.width) { AnyView(BlocageStopSheet(stop: BlocageStop.all($0, now: now)!, blocking: $0, onClose: { _ in })) },
             sheet("arreter-limite", width: BlocageStopSheet.width) { AnyView(BlocageStopSheet(stop: try stop($0, "Échecs"), blocking: $0, onClose: { _ in })) },
             sheet("arreter-refus", width: BlocageStopSheet.width) {
                 AnyView(BlocageStopSheet(stop: try stop($0, "YouTube"), blocking: $0, onClose: { _ in }, capsLock: true, initialRefusal: "Mot de passe incorrect."))

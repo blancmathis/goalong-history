@@ -75,13 +75,16 @@ extension BlockingEnforcementBackend {
     func continueSlowDown(_ target: BlockingObservation) {}
 }
 
-private final class BlockingPanel: NSPanel {
+/// Both answer while a modal window of Goalong is open: a block screen whose buttons are dead locks the whole Mac (D68).
+final class BlockingPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    override var worksWhenModal: Bool { get { true } set {} }
 }
-private final class BlockingFreezePanel: NSPanel {
+final class BlockingFreezePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    override var worksWhenModal: Bool { get { true } set {} }
 }
 
 /// What a blocked app is asked to do. No force-quit here on purpose: unsaved work is never lost.
@@ -352,6 +355,8 @@ enum BlockingAppQuit {
         for panel in coverPanels { panel.orderFrontRegardless() }
         // The keyboard comes to Goalong, so typing never reaches the covered app.
         NSApp.activate(ignoringOtherApps: true); coverPanels.first?.makeKeyAndOrderFront(nil)
+        // A question of Goalong already open stays over the cover, with the keyboard.
+        if let asked = NSApp.modalWindow { ProofWindow.keepInSight(asked); asked.makeKey() }
     }
     private func rebuildCover() {
         for panel in coverPanels { panel.close() }; coverPanels.removeAll()

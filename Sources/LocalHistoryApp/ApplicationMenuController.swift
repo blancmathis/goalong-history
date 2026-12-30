@@ -285,7 +285,7 @@
                     alert.messageText = "Goalong est resté ouvert"
                     alert.informativeText = error
                     alert.addButton(withTitle: "OK")
-                    alert.runModal()
+                    alert.runInSight()
                 }
             }
         }
