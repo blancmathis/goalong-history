@@ -341,7 +341,8 @@ private struct JournalBlockRow: View {
                     JournalPlaceIcon(application: place.application, bundleIdentifier: place.bundleIdentifier, host: place.host)
                 }
                 Text(JournalText.title(block)).homeText(13, .medium, HomeTheme.active).lineLimit(1).layoutPriority(1)
-                if JournalText.isOnePlace(block), let title = JournalText.windowTitle(block.mainContextKey.flatMap { titles[$0] }, besides: JournalText.title(block)) {
+                if JournalText.isOnePlace(block), let title = JournalText.windowTitle(block.mainContextKey.flatMap { titles[$0] }, besides: JournalText.title(block),
+                                                                                           application: block.places.first?.application, host: block.places.first?.host) {
                     Text(title).homeText(12, HomeTheme.soft).lineLimit(1).truncationMode(.tail).help(title)
                 }
             }
@@ -399,7 +400,7 @@ private struct JournalBlockRow: View {
                     HStack(spacing: 5) {
                         JournalPlaceIcon(application: visit.application, bundleIdentifier: visit.bundleIdentifier, host: visit.host)
                         Text(name).homeText(12, HomeTheme.ink).lineLimit(1).layoutPriority(1)
-                        if let title = JournalText.windowTitle(visit.contextKey.flatMap { titles[$0] }, besides: name) {
+                        if let title = JournalText.windowTitle(visit.contextKey.flatMap { titles[$0] }, besides: name, application: visit.application, host: visit.host) {
                             Text(title).homeText(12, HomeTheme.muted).lineLimit(1).help(title).padding(.leading, 3)
                         }
                     }

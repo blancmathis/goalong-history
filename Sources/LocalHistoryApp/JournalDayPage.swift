@@ -362,12 +362,7 @@ struct JournalDayPage: View {
         if runtimeStore.runtime.storageFailure != nil {
             return (runtimeStore.runtime.storageInterruptedSince ?? shown.blocks.lastActivity).map { JournalOngoing(start: $0, kind: .off) }
         }
-        let kind: GoalongDayBlocks.GapKind
-        switch recordingIssue {
-        case .paused?: kind = .paused
-        case .off?, .permissions?: kind = .off
-        case .input?, nil: return nil
-        }
+        guard let kind = JournalText.ongoing(recordingIssue, journalStopped: shown.blocks.trailing != nil) else { return nil }
         return (shown.blocks.trailing?.start ?? shown.blocks.lastActivity).map { JournalOngoing(start: $0, kind: kind) }
     }
 
@@ -449,6 +444,9 @@ struct JournalDayPage: View {
             else if recordingIssue == .paused, isToday {
                 HomePauseRow(text: ongoing.map { HomePause.sentence(since: $0.start, until: runtimeStore.runtime.manualPause.end, now: now) } ?? "Rien ne s’ajoute à ton journal.",
                              onResume: model.resumeRecording)
+            } else if recordingIssue == .permissions, isToday {
+                let missing = JournalText.missingAccess(titles: JournalText.missesTitles(runtimeStore.runtime))
+                JournalNotice(title: missing.title, text: missing.text, action: "Autoriser…", perform: authorize)
             } else if needsAccess, isToday {
                 JournalNotice(title: "L’enregistrement est coupé", text: "Rien ne s’ajoute à ton journal tant que Goalong ne voit pas ce Mac.",
                               action: "Autoriser…", perform: authorize)
@@ -514,8 +512,8 @@ struct JournalDayPage: View {
 
     private func dayCard(_ day: JournalDay, _ layout: HomeLayout) -> some View {
         let ongoing = ongoing
-        let rows = query.isEmpty ? day.blocks.rows : day.blocks.rows.filter {
-            JournalText.matches($0, query, titles: journal.titles) || JournalAway.matches($0, query, away.book)
+        let rows = query.isEmpty ? day.blocks.rows : day.blocks.rows.compactMap {
+            JournalText.found($0, query, titles: journal.titles) ?? (JournalAway.matches($0, query, away.book) ? $0 : nil)
         }
         let filtering = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(alignment: .leading, spacing: 0) {

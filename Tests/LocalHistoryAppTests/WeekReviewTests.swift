@@ -54,6 +54,26 @@ import XCTest
         XCTAssertTrue(WeekSentence(work: whole, change: nil, isCurrent: false).text.hasSuffix("de plus que la semaine d’avant."))
     }
 
+    func testTheTimeToClassifyIsSaid() {
+        var days = week(monday, [.time(3_600), .unsorted, .time(60)]); days[0].toClassify = 5_400; days[1].toClassify = 1_800
+        let work = WeekWork(days, before: [], today: friday)
+        XCTAssertEqual(work.toClassify, 7_200); XCTAssertEqual(WeekReviewText.toClassify(work), "\(WeekReviewText.duration(7_200)) à classer")
+        days[0].toClassify = 60; days[1].toClassify = 0
+        XCTAssertNil(WeekReviewText.toClassify(WeekWork(days, before: [], today: friday)), "A minute changes nothing")
+    }
+
+    /// A choice is asked for a week that can still follow it, by its real name.
+    func testTheQuestionIsAboutAWeekThatIsNotOver() {
+        XCTAssertEqual(WeekAfter(monday, today: friday), .coming); XCTAssertEqual(WeekAfter(monday, today: monday + 6), .coming)
+        XCTAssertEqual(WeekAfter(monday, today: monday + 7), .current); XCTAssertEqual(WeekAfter(monday, today: monday + 13), .current)
+        XCTAssertEqual(WeekAfter(monday, today: monday + 14), .over)
+        XCTAssertEqual(WeekAfter.current.question, "Quel objectif d’abord cette semaine ?"); XCTAssertEqual(WeekAfter.coming.note, "Note pour la semaine prochaine")
+    }
+    func testAGoalIsReadWholeInItsChoice() {
+        XCTAssertEqual(WeekReviewPage.short("Courir un semi-marathon en moins de deux heures"), "Courir un semi-marathon en moins de deux heures")
+        XCTAssertEqual(WeekReviewPage.short(String(repeating: "a", count: 90)).count, 64)
+    }
+
     // MARK: Goals, habits, evenings
 
     func testAGoalMovesByAValueAnActionAStepOrTime() {

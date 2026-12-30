@@ -203,6 +203,54 @@ import XCTest
         XCTAssertEqual(checkin.book.first(for: friday + 1), "Écrire l’intro")
     }
 
+    func testWhatWasAnsweredTodayIsNotAskedAgain() {
+        now = at(22)
+        let center = center(), checkin = checkin(), player = player(center, checkin)
+        var run = CheckinRun(.evening); run.give(.scale(3)); run.next(); run.skip(); run.skip(); run.give(.text("Écrire l’intro")); run.next()
+        XCTAssertTrue(checkin.finish(run))
+        let value = Routine.ready(.evening, training: false, today: friday)
+        center.save(value); player.start(value.id)
+        XCTAssertEqual(player.step?.kind, .notes); player.done(.goalong)
+        XCTAssertEqual(player.step?.name, "Se brosser les dents", "Tomorrow and the questions of the evening are done")
+        XCTAssertEqual(player.results.map(\.by), [.goalong, .goalong, .goalong]); XCTAssertNil(player.questions)
+        player.close()
+        var only = routine("Bilan", 1_330); only.steps = [.init(name: "Questions", seconds: 60, kind: .evening)]
+        center.save(only); player.start(only.id)
+        XCTAssertEqual(player.ending?.run.done, 1, "Nothing is left to do: it is done"); player.close()
+        now = at(22, day: 1); center.refresh(); player.start(only.id)
+        XCTAssertEqual(player.questions?.kind, .evening, "The next day they are asked"); XCTAssertNil(player.ending)
+    }
+    func testNothingTypedIsLost() {
+        now = at(22)
+        let center = center(), checkin = checkin(), player = player(center, checkin)
+        var value = Routine.ready(.evening, training: false, today: friday); value.steps = Array(value.steps.prefix(3))
+        center.save(value); player.start(value.id)
+        player.draft = " Appeler Léa "; player.close()
+        XCTAssertEqual(checkin.lines(on: friday), ["Appeler Léa"], "Closed before « Garder »")
+        player.start(value.id); XCTAssertEqual(player.lines, ["Appeler Léa"]); XCTAssertEqual(player.draft, "")
+        player.draft = "Rendre le livre"; player.skip()
+        XCTAssertEqual(checkin.lines(on: friday), ["Appeler Léa", "Rendre le livre"], "« Passer » keeps it too")
+        player.draft = "Écrire"; player.close(); XCTAssertEqual(player.draft, "")
+        player.start(value.id); XCTAssertEqual(player.step?.kind, .tomorrow); XCTAssertEqual(player.draft, "Écrire")
+        player.setFirst(player.draft); XCTAssertEqual(player.draft, "", "The next step starts empty")
+        player.answer { $0.give(.scale(4)); $0.next() }; player.close(); player.start(value.id)
+        XCTAssertEqual(player.questions?.index, 1); XCTAssertEqual(player.questions?.answers["energy"], .scale(4))
+    }
+    func testTomorrowIsReadyOnlyWhenSomethingWasDone() {
+        now = at(22)
+        let center = center(), checkin = checkin(), player = player(center, checkin), value = routine("Soir", 1_320)
+        center.save(value); XCTAssertTrue(checkin.setFirst("Écrire l’intro", evening: friday))
+        player.start(value.id); player.skip(); player.skip()
+        XCTAssertEqual(player.ending?.isTomorrowReady, true); XCTAssertNil(player.ending?.words, "Every step was passed")
+        player.close(); player.start(value.id); player.done(); player.skip()
+        XCTAssertEqual(player.ending?.words, "Demain est prêt. Bonne nuit.")
+    }
+    func testTheNotesOfTonightAreChoicesForTomorrow() {
+        XCTAssertEqual(RoutinePlayerView.choices(open: ["Atlas"], notes: ["Appeler Léa", "atlas"]), ["Atlas", "Appeler Léa"])
+        XCTAssertEqual(RoutinePlayerView.choices(open: ["1", "2", "3", "4"], notes: ["5", "6"]).count, 5)
+        XCTAssertEqual(RoutinePlayerView.choices(open: [], notes: []), [])
+    }
+
     /// Over the whole window; closed from the menu bar, it leaves the window too.
     func testTheStageShowsOneMomentAndLeavesWithIt() {
         let center = center(), player = player(center, checkin()), value = routine("Matin", 420), stage = MomentStage()

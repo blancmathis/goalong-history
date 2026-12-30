@@ -445,13 +445,11 @@ import XCTest
     /// D5: a field given the keyboard in the same turn as `onAppear` does not get it, and the keys go to another field.
     /// `takesKeyboardWhenShown` asks one turn later. A sheet measured by hand keeps `// own layout` on its line.
     func testAFieldTakesTheKeyboardOneTurnAfterItIsShown() throws {
-        // Being changed by others the same day: take a name out as soon as its file is done.
-        let waiting: Set<String> = ["BlockingCoverViews.swift", "BlockingPasswordViews.swift", "CheckinPage.swift", "QuestionSetAnswer.swift"]
         let early = try NSRegularExpression(pattern: #"\.onAppear(WhenShown)?\s*\{[^}]{0,300}[fF]ocused\s*=\s*true"#)
         let files = try Self.appSources()
         XCTAssertGreaterThan(files.count, 50)
         var offending: [String] = []
-        for file in files where !waiting.contains(file.lastPathComponent) {
+        for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
             for match in early.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
                 guard let range = Range(match.range, in: text), !text[text.lineRange(for: range)].contains("// own layout") else { continue }

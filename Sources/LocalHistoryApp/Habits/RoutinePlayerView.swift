@@ -7,9 +7,8 @@ struct RoutinePlayerView: View {
     @ObservedObject var player: RoutinePlayer
     var compact = false
     let onClose: () -> Void
-    @State private var line = ""
-    @State private var other = ""
     @State private var chosen: String?
+    @FocusState private var writes: Bool
     @State private var refused = false
     @ObservedObject private var training = TrainingLive.shared
     @Environment(\.goalongReduceMotion) private var reduceMotion
@@ -35,7 +34,7 @@ struct RoutinePlayerView: View {
         .background {
             if !compact { Button("Fermer", action: onClose).keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
         }
-        .onChange(of: player.results.count) { _ in line = ""; other = ""; chosen = nil; refused = false }
+        .onChange(of: player.results.count) { _ in chosen = nil; refused = false }
         .onReceive(training.$player.map { $0 != nil }.removeDuplicates()) { open in if !open { checkTraining() } }
         .accessibilityElement(children: .contain).accessibilityIdentifier("routine-player")
     }
@@ -127,8 +126,9 @@ struct RoutinePlayerView: View {
             clock
             title("Qu’est-ce qui te trotte encore dans la tête ?", "Une ligne pour chaque chose. Ensuite, tu peux arrêter d’y penser.")
             HStack(spacing: 8) {
-                BlocageField(label: "Une ligne", placeholder: "Une ligne", text: $line, size: 14, height: 42, radius: 8).onSubmit(keepLine).accessibilityIdentifier("routine-line")
-                Button("Garder", action: keepLine).buttonStyle(HomeSecondaryButtonStyle()).disabled(line.trimmingCharacters(in: .whitespaces).isEmpty)
+                BlocageField(label: "Une ligne", placeholder: "Une ligne", text: $player.draft, size: 14, height: 42, radius: 8).focused($writes).onSubmit(keepLine)
+                    .takesKeyboardWhenShown($writes).accessibilityIdentifier("routine-line")
+                Button("Garder", action: keepLine).buttonStyle(HomeSecondaryButtonStyle()).disabled(player.draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }.frame(maxWidth: 480).padding(.top, 20).padding(.bottom, 8)
             let kept = QuickNotes.current.texts(on: player.runDay.start())
             RoutineScroll(cap: compact ? 120 : 220) {
@@ -150,39 +150,46 @@ struct RoutinePlayerView: View {
             }.frame(maxWidth: 480)
         }
     }
-    private func keepLine() { player.keep(line: line); line = "" }
+    private func keepLine() { player.keepDraft(); writes = true }
 
     private var tomorrow: some View {
-        let choices = TomorrowPlan.open()
+        let choices = Self.choices(open: TomorrowPlan.open(), notes: QuickNotes.current.waiting.map(\.text))
         return VStack(spacing: 0) {
             clock
             title("Par quoi tu commences ?", "Demain matin, ce sera la première chose.")
             VStack(spacing: 8) {
                 ForEach(choices, id: \.self) { name in
-                    let on = chosen == name && other.isEmpty, shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    Button { chosen = name; other = "" } label: {
+                    let on = chosen == name && player.draft.isEmpty, shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    Button { chosen = name; player.draft = "" } label: {
                         Text(name).homeText(14, .medium, HomeTheme.ink).lineLimit(2).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading).padding(.horizontal, 14)
                             .background(shape.fill(on ? HomeTheme.lime.opacity(0.2) : HomeTheme.card))
                             .overlay(shape.strokeBorder(on ? HomeTheme.ink : HomeTheme.border, lineWidth: on ? 1.5 : 1)).contentShape(shape)
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
                 }
-                BlocageField(label: "Première chose de demain", placeholder: choices.isEmpty ? "Écris une chose" : "Autre chose", text: $other, size: 14, height: 42, radius: 8)
-                    .onSubmit(keepFirst).accessibilityIdentifier("routine-tomorrow")
+                BlocageField(label: "Première chose de demain", placeholder: choices.isEmpty ? "Écris une chose" : "Autre chose", text: $player.draft, size: 14, height: 42, radius: 8)
+                    .focused($writes).onSubmit(keepFirst).takesKeyboardWhenShown($writes).accessibilityIdentifier("routine-tomorrow")
             }.padding(.top, 20)
             if refused { BlocageHelp("Goalong n’a pas pu l’enregistrer. Réessaie.", error: true).padding(.top, 10) }
         }
         .frame(maxWidth: 480)
     }
+    /// The plan of the day first, then what was kept for tonight; never twice the same words.
+    static func choices(open: [String], notes: [String]) -> [String] {
+        var names = open
+        for note in notes where !names.contains(where: { $0.compare(note, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) { names.append(note) }
+        return Array(names.prefix(max(open.count, 5)))
+    }
     private var firstChoice: String? {
-        let text = other.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = player.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? chosen : text
     }
     private func keepFirst() {
         guard let firstChoice else { return }
-        let count = player.results.count
+        let count = player.results.count, day = player.runDay
         player.setFirst(firstChoice)
         refused = player.flash == nil && player.results.count == count
+        if !refused { QuickNotes.current.choose(firstChoice, for: day + 1) }
     }
 
     private var questions: some View {
@@ -240,7 +247,7 @@ struct RoutinePlayerView: View {
     }
     @ViewBuilder private var main: some View {
         switch player.step?.kind {
-        case .notes: black(player.lines.isEmpty ? "Rien en tête" : "C’est tout", isDefault: false) { if !line.isEmpty { keepLine() }; player.done(.goalong) }
+        case .notes: black(player.lines.isEmpty && player.draft.isEmpty ? "Rien en tête" : "C’est tout", isDefault: false) { player.done(.goalong) }
         case .tomorrow: black("Mettre en premier", enabled: firstChoice != nil, isDefault: false, keepFirst)
         case .morning, .evening:
             if let run = player.questions, run.question.form == .text { black("Suivant", enabled: run.canGoOn, isDefault: false) { player.answer { $0.next() } } }
@@ -261,7 +268,7 @@ struct RoutinePlayerView: View {
             Spacer(minLength: 0)
             HomeOtto(width: compact ? 44 : 60).foregroundStyle(HomeTheme.ink).padding(.bottom, 22)
             title(value.run.done >= value.run.total ? "\(RoutineText.title(value.routine)) : fait" : "\(value.run.done) sur \(value.run.total) \(FrenchCountWords.done(value.run.done))",
-                  value.isTomorrowReady && value.routine.order >= RoutineRules.evening ? "Demain est prêt. Bonne nuit." : nil)
+                  value.words)
             RoutineScroll(cap: compact ? 220 : 380) {
                 VStack(spacing: 0) {
                     ForEach(value.run.steps) { step in

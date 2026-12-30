@@ -24,7 +24,6 @@ struct HomePage: View {
     @State private var focusing: HomeFocusSheet.Reason?
     @State private var session: HomeSessionSheet?
     @StateObject private var home: HomeModel
-    @StateObject private var workStates = GoalongWorkStateModel()
     @State private var period: HomePeriod
     @State private var day = GoalongCalendarDay(GoalongToday.now)
     @State private var revision = 0
@@ -62,11 +61,10 @@ struct HomePage: View {
         .overlay(alignment: .top) {
             if home.today?.sessionRuns == true { HomeTheme.limeBand.frame(height: 3).accessibilityHidden(true) }
         }
-        .sheet(isPresented: $classifying) { GoalongWorkClarifySheet(states: workStates).goalongControls().goalongDismissOnOutsideClick() }
+        .sheet(isPresented: $classifying) { JournalClassifySheet(days: daysToClassify) { classifying = false }.goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
         .sheet(isPresented: $notes.sheetIsOpen) { QuickNotesSheet(notes: notes, plan: home.plan) { notes.sheetIsOpen = false }.goalongControls() }
         .modifier(HomeSessionSheets(model: model, home: home, focusing: $focusing, session: $session))
-        .onReceive(NotificationCenter.default.publisher(for: .jevWorkContextDidChange)) { _ in workStates.reload() }
         .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh(); less.refresh() }
         .taskWhenShown(id: request) {
             let request = request
@@ -81,9 +79,6 @@ struct HomePage: View {
         }
         .taskWhenShown(id: "\(day)|\(isPausedByHand)|\(runtimeStore.runtime.manualPause)") { await home.readPause(isPausedByHand, window: runtimeStore.runtime.manualPause) }
         .taskWhenShown(id: "\(day)|\(home.today?.sessionRuns == true)|\(runtimeStore.dashboardIsVisible)|\(checkin.book.records.count)") { await home.readTomorrow() }
-        .taskWhenShown(id: "\(day)|\(period.rawValue)|\(home.summary?.toClassify != nil)|\(work.revision)") {
-            if home.summary?.toClassify != nil { workStates.load(day: day.start(), period: period.rawValue) }
-        }
         .onChange(of: work.verdicts) { _ in revision += 1; habits.refresh() }
         .onChange(of: runtimeStore.dashboardIsVisible) { visible in if visible { refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
@@ -126,7 +121,7 @@ struct HomePage: View {
                 HomeOttoQuestion(center: questions, onYes: home.answerYes, onNo: home.answerNo, onUndo: home.undoAnswer)
             } else if let summary = home.summary, let seconds = summary.toClassify, home.today?.sessionRuns != true, !home.paused {
                 HomeOttoLine(seconds: seconds, total: summary.parts.total, period: summary.period,
-                             isReady: workStates.snapshot != nil, onClassify: classify)
+                             isReady: home.analytics.payload != nil, onClassify: { classifying = true })
             }
             // « Tout suspendre » has its own banner above the page.
             if isPausedByHand, !home.paused { HomePauseRow(text: home.pauseText, onResume: model.resumeRecording) }
@@ -235,10 +230,8 @@ struct HomePage: View {
         layout.isWide || (HomeHabitPills.shown(habits.rules).isEmpty && rounds.rules.due.isEmpty) ? nil : HomeHabitPills(center: habits, rounds: rounds) { model.selectSection(.habits) }
     }
 
-    /// The questions of the existing classification; without a question (all of it waits for the next pass), Activité.
-    private func classify() {
-        if workStates.snapshot?.questions.isEmpty == false { classifying = true } else { openActivity() }
-    }
+    /// The days of « Il reste … à classer ».
+    private var daysToClassify: [GoalongTrendDay] { (home.analytics.payload?.current.days ?? []).map { GoalongTrendDay($0) } }
     /// Activité opens on the day these figures are about, not on the last day looked at.
     private func openActivity() {
         model.selectDay(day.start())

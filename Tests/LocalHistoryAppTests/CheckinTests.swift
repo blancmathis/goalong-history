@@ -1,5 +1,6 @@
 #if os(macOS)
 import Darwin
+import SwiftUI
 import XCTest
 @testable import LocalHistoryApp
 @testable import LocalHistoryCore
@@ -58,6 +59,37 @@ import XCTest
         run.give(.text(" Relire le contrat ")); run.next()
         XCTAssertTrue(center.finish(run))
         XCTAssertEqual(center.book.first(for: friday + 1), "Relire le contrat"); XCTAssertEqual(planned, ["2026-10-24 Relire le contrat"])
+    }
+    /// The card keeps the height of its tallest question: the room kept for each answer is at least the answer itself.
+    func testEveryAnswerFitsInTheRoomKeptForIt() {
+        let owns = OwnQuestion.Kind.allCases.map { OwnQuestion(text: "Une question ?", kind: $0, options: ["Un", "Deux", "Trois"], other: $0 == .choice ? true : nil) }
+        var runs = CheckinKind.allCases.map { CheckinRun($0) } + [CheckinRun(QuestionSet(name: "Lecture", questions: owns, created: friday), day: friday)]
+        for index in runs.indices {
+            while !runs[index].isOver {
+                let run = runs[index], question = run.question
+                let view = NSHostingView(rootView: CheckinAnswerView(run: .constant(run), onSubmit: {}).frame(width: 488))
+                let kept = CheckinRoom.height(question, in: run, notes: 0)
+                XCTAssertLessThanOrEqual(view.fittingSize.height, kept + 1, question.id + " " + question.title)
+                XCTAssertGreaterThan(kept, 0)
+                runs[index].skip()
+            }
+        }
+    }
+    func testTheNotesOfTonightComeWithTheFirstThingOfTomorrow() throws {
+        now = at(20); let evening = CheckinRun(.evening), morning = CheckinRun(.morning)
+        XCTAssertEqual(evening.questions.map { CheckinTonight.isShown($0, in: evening) }, [false, false, false, true])
+        XCTAssertFalse(morning.questions.contains { CheckinTonight.isShown($0, in: morning) })
+        XCTAssertEqual(CheckinTonight.height(0), 0); XCTAssertGreaterThan(CheckinTonight.height(4), CheckinTonight.height(3))
+        XCTAssertEqual(CheckinTonight.more(5), "et 2 autres, à trier juste après"); XCTAssertEqual(CheckinTonight.sort(1), "Trier ta note de ce soir →")
+        let base = directory.deletingLastPathComponent(), notes = QuickNotes(folder: base.appendingPathComponent("Notes"), clock: { self.now })
+        let focus = try ConcentrationController(store: FocusStore(directory: base.appendingPathComponent("Focus")), clock: { self.now }, blocking: { nil })
+        XCTAssertTrue(notes.add("Relire le contrat")); XCTAssertTrue(notes.add("Appeler Léa"))
+        TomorrowPlan.add("Relire le contrat", on: friday + 1, controller: focus)
+        notes.choose("relire le contrat", for: friday + 1, controller: focus)
+        XCTAssertEqual(notes.waiting.map(\.text), ["Appeler Léa"], "Chosen for tomorrow: it is sorted")
+        let kept = try XCTUnwrap(notes.document.notes.first), slot = try XCTUnwrap(try focus.plan(on: (friday + 1).key).agenda?.slots.first)
+        XCTAssertEqual(kept.place, .tomorrow); XCTAssertEqual(kept.day, "2026-10-24"); XCTAssertEqual(kept.slotID, slot.id); XCTAssertEqual(kept.minute, slot.startMinute)
+        notes.choose("Autre chose", for: friday + 1, controller: focus); XCTAssertEqual(notes.waiting.count, 1)
     }
     func testPausedQuestionsAreNoLongerAsked() {
         let center = center(); center.pause(.morning, true)

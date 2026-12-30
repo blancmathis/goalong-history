@@ -42,6 +42,10 @@ public struct GoalongTrendDay: Equatable, Sendable {
     public let websites: [Use]
     /// Work time by task name; work without a task is not in it.
     public let tasks: [String: TimeInterval]
+    /// Where the time nobody classified went: the site when there is one, else the application.
+    public let toClassify: [Use]
+    /// The applications that showed a site that day: an answer for the whole application would decide for every site.
+    public let browsers: Set<String>
 
     /// Something was seen that day; a day read only in part counts for that part, like in its own journal.
     /// Anything else is an absence, not a zero.
@@ -54,11 +58,18 @@ public struct GoalongTrendDay: Equatable, Sendable {
         parts = Parts(work: day.seconds(.work), other: day.seconds(.other), unclassified: day.seconds(.unclassified))
         longest = day.workBlocks(minimumMinutes: 1).map(\.workSeconds).max() ?? 0
         var applications: [String: Use] = [:], websites: [String: Use] = [:], tasks: [String: TimeInterval] = [:]
+        var pending: [String: Use] = [:], browsers: Set<String> = []
         for segment in day.segments where segment.kind.isActive && segment.seconds > 0 {
             let id = "app:" + (segment.bundleIdentifier ?? segment.application ?? "unattributed")
             applications[id, default: Use(id: id, name: segment.application ?? "", bundleIdentifier: segment.bundleIdentifier,
                                           isWebsite: false, parts: Parts())].parts.add(segment.seconds, segment.kind)
+            if segment.kind == .unclassified {
+                let site = segment.host.flatMap { $0.isEmpty ? nil : $0 }, place = site.map { "site:" + $0 } ?? id
+                pending[place, default: Use(id: place, name: site ?? segment.application ?? "", bundleIdentifier: site == nil ? segment.bundleIdentifier : nil,
+                                            isWebsite: site != nil, parts: Parts())].parts.add(segment.seconds, .unclassified)
+            }
             if let host = segment.host, !host.isEmpty {
+                browsers.insert(id)
                 let id = "site:" + host
                 websites[id, default: Use(id: id, name: host, bundleIdentifier: nil, isWebsite: true, parts: Parts())]
                     .parts.add(segment.seconds, segment.kind)
@@ -68,6 +79,8 @@ public struct GoalongTrendDay: Equatable, Sendable {
         self.applications = applications.values.sorted { $0.id < $1.id }
         self.websites = websites.values.sorted { $0.id < $1.id }
         self.tasks = tasks
+        toClassify = pending.values.sorted { $0.id < $1.id }
+        self.browsers = browsers
     }
 }
 
@@ -125,8 +138,15 @@ public struct GoalongTrendWeek: Identifiable, Equatable, Sendable {
     }
     /// A month measured on fewer days says nothing against another: 5 days are not « 54 h de moins ».
     public static let fewestDaysOfAMonth = 10
-    /// A finished whole week, or a finished month measured on enough days: the only kinds a habit is made of.
-    public var isWhole: Bool { !isCurrent && journalStart == nil && (days.count <= 7 || measuredDays >= Self.fewestDaysOfAMonth) }
+    /// Under this, a day was hardly seen: it says nothing of the week it is in.
+    public static let shortestDay: TimeInterval = 30 * 60
+    /// Too few days really seen to be compared: under half of a week, under ten days of a month.
+    public var isThin: Bool {
+        let seen = days.filter { $0.isMeasured && $0.parts.total >= Self.shortestDay }.count
+        return days.count <= 7 ? seen * 2 < days.count : seen < Self.fewestDaysOfAMonth
+    }
+    /// A finished week or month, really seen: the only kinds a habit is made of.
+    public var isWhole: Bool { !isCurrent && journalStart == nil && !isThin }
 }
 
 /// Some weeks in a row, the last one being the current one.
@@ -139,6 +159,9 @@ public struct GoalongTrends: Equatable, Sendable {
     public var isRead: Bool { !weeks.contains { $0 == nil } }
     public var read: [GoalongTrendWeek] { weeks.compactMap { $0 } }
     public var partialDays: Int { read.reduce(0) { $0 + $1.partialDays } }
+
+    /// The finished weeks left out of a comparison because they were hardly measured.
+    public var thinWeeks: Int { read.filter { !$0.isCurrent && $0.measuredDays > 0 && $0.isThin }.count }
 
     private func whole(_ metric: GoalongTrendMetric) -> [(index: Int, seconds: TimeInterval)] {
         guard isRead else { return [] }

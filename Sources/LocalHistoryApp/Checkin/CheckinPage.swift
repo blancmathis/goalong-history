@@ -14,6 +14,7 @@ struct CheckinPage: View {
     @State private var whyIsOpen = false
     @State private var refused = false
     @State private var saved = false
+    @ObservedObject private var notes = QuickNotes.current
     @Environment(\.goalongReduceMotion) private var reduceMotion
 
     init(kind: CheckinKind, center: CheckinCenter? = nil, run: CheckinRun? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
@@ -63,18 +64,49 @@ struct CheckinPage: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: run.index)
     }
 
+    /// The room of every question, laid out and never seen: the card keeps the height of the tallest one, so nothing jumps
+    /// from one question to the next.
+    private var room: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(run.questions) { question in
+                VStack(alignment: .leading, spacing: 0) {
+                    heading(question)
+                    Color.clear.frame(height: CheckinRoom.height(question, in: run, notes: notes.waiting.count))
+                    if question.why != nil { Color.clear.frame(height: CheckinRoom.why) }
+                }
+            }
+        }
+        .hidden().allowsHitTesting(false).accessibilityHidden(true)
+    }
+    private func heading(_ question: CheckinQuestion) -> some View {
+        Text(question.title).homeText(27, .semibold, tracking: -0.3, HomeTheme.strong).fixedSize(horizontal: false, vertical: true).padding(.bottom, 24)
+    }
+
     @ViewBuilder private var asking: some View {
-        let question = run.question
         if run.questions.count > 1 {
             HStack(spacing: 5) {
                 ForEach(run.questions.indices, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(index <= run.index ? question.tone : HomeTheme.track).frame(height: 5)
+                    RoundedRectangle(cornerRadius: 3, style: .continuous).fill(index <= run.index ? run.question.tone : HomeTheme.track).frame(height: 5)
                 }
             }
             .padding(.bottom, 30).accessibilityHidden(true)
         }
-        Text(question.title).homeText(27, .semibold, tracking: -0.3, HomeTheme.strong).fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, 24).accessibilityAddTraits(.isHeader)
+        ZStack(alignment: .topLeading) {
+            room
+            VStack(alignment: .leading, spacing: 0) { asked(run.question) }
+        }
+        HomeLine().padding(.top, 30)
+        HStack(spacing: 14) {
+            if run.index > 0 { Button("Retour") { whyIsOpen = false; run.back() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-back") }
+            Spacer(minLength: 0)
+            Button("Passer") { step { $0.skip() } }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-skip")
+            Button(run.isLast ? "Terminer" : "Suivant", action: next).buttonStyle(HomeMainButtonStyle())
+                .disabled(!run.canGoOn).keyboardShortcut(.defaultAction).accessibilityIdentifier("checkin-next")
+        }
+        .padding(.top, 20)
+    }
+    @ViewBuilder private func asked(_ question: CheckinQuestion) -> some View {
+        heading(question).accessibilityAddTraits(.isHeader)
         CheckinAnswerView(run: $run, onSubmit: next)
         if let why = question.why {
             Button { whyIsOpen.toggle() } label: {
@@ -87,15 +119,6 @@ struct CheckinPage: View {
             if whyIsOpen { Text(why).homeText(13, HomeTheme.soft).lineSpacing(3).fixedSize(horizontal: false, vertical: true).padding(.top, 4) }
         }
         if refused { BlocageHelp("Goalong n’a pas pu enregistrer tes réponses. Réessaie.", error: true).padding(.top, 14) }
-        HomeLine().padding(.top, 30)
-        HStack(spacing: 14) {
-            if run.index > 0 { Button("Retour") { whyIsOpen = false; run.back() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-back") }
-            Spacer(minLength: 0)
-            Button("Passer") { step { $0.skip() } }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-skip")
-            Button(run.isLast ? "Terminer" : "Suivant", action: next).buttonStyle(HomeMainButtonStyle())
-                .disabled(!run.canGoOn).keyboardShortcut(.defaultAction).accessibilityIdentifier("checkin-next")
-        }
-        .padding(.top, 20)
     }
 
     private func next() { if run.canGoOn { step { $0.next() } } }
@@ -108,6 +131,7 @@ struct CheckinPage: View {
             refused = !keep(value)
             guard !refused else { return }
             saved = !value.answers.isEmpty
+            if value.kind == .evening, let first = value.text(CheckinQuestion.first) { notes.choose(first, for: day() + 1) }
         }
         run = value
     }
@@ -125,6 +149,10 @@ struct CheckinPage: View {
             .padding(.top, 24).accessibilityAddTraits(.isHeader)
         HomeLine().padding(.top, 30)
         HStack(spacing: 14) {
+            if run.kind == .evening, !notes.waiting.isEmpty {
+                Button(CheckinTonight.sort(notes.waiting.count)) { notes.sheetIsOpen = true; onHome() }.buttonStyle(HomeLinkButtonStyle())
+                    .accessibilityIdentifier("checkin-sort-notes")
+            }
             Spacer(minLength: 0)
             if !run.answers.isEmpty {
                 Button("Journal du jour →") { onJournal((run.day ?? day()).start()) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-journal")
@@ -149,16 +177,93 @@ struct CheckinAnswerView: View {
         case .scale(let low, let high): CheckinScale(run: $run, low: low, high: high, onChoose: onChoose)
         case .own(let question): OwnAnswerView(run: $run, question: question, onSubmit: onSubmit)
         case .text:
-            BlocageField(label: run.question.title, placeholder: placeholder, text: text, size: 17, weight: .medium, height: 44, radius: 8)
-                .focused($focused).onSubmit(onSubmit).id(run.question.id).onAppearWhenShown { focused = true }
-                .accessibilityIdentifier("checkin-text")
+            VStack(alignment: .leading, spacing: 0) {
+                BlocageField(label: run.question.title, placeholder: placeholder, text: text, size: 17, weight: .medium, height: 44, radius: 8)
+                    .focused($focused).onSubmit(onSubmit).takesKeyboardWhenShown($focused).id(run.question.id)
+                    .accessibilityIdentifier("checkin-text")
+                if CheckinTonight.isShown(run.question, in: run) { CheckinTonight(run: $run) }
+            }
         }
     }
 
     private var text: Binding<String> {
         Binding { if case .text(let value)? = run.answer { return value }; return "" } set: { run.give(.text(String($0.prefix(CheckinAnswer.limit)))) }
     }
+}
 
+/// How high an answer is, before it is shown.
+enum CheckinRoom {
+    static let field: CGFloat = 44
+    /// « Pourquoi je demande », folded.
+    static let why: CGFloat = 42
+
+    @MainActor static func height(_ question: CheckinQuestion, in run: CheckinRun, notes: Int) -> CGFloat {
+        switch question.form {
+        case .scale: return scale(numbers: false)
+        case .text: return field + (CheckinTonight.isShown(question, in: run) ? CheckinTonight.height(notes) : 0)
+        case .own(let own):
+            switch own.kind {
+            case .scale: return scale(numbers: own.numbers == true)
+            case .choice, .multi, .yesno:
+                let other = own.kind == .choice && own.other == true, count = own.choices.count + (other ? 1 : 0), columns = OwnAnswerView.columns(count)
+                let rows = CGFloat((count + columns - 1) / columns)
+                return max(0, rows * 54 + (rows - 1) * 10) + (other ? field + 14 : 0)
+            case .long: return 110
+            case .text, .number, .duration, .time: return field
+            }
+        }
+    }
+    private static func scale(numbers: Bool) -> CGFloat { (numbers ? 54 : 104) + 26 }
+}
+
+/// Under « Par quoi vas-tu commencer demain ? »: what the person kept for tonight. A click answers with it.
+struct CheckinTonight: View {
+    @Binding var run: CheckinRun
+    @ObservedObject private var notes = QuickNotes.current
+    static let limit = 3
+    private static let row: CGFloat = 32, gap: CGFloat = 6, line: CGFloat = 16, top: CGFloat = 16
+
+    init(run: Binding<CheckinRun>) { _run = run }
+
+    static func isShown(_ question: CheckinQuestion, in run: CheckinRun) -> Bool { run.kind == .evening && question.id == CheckinQuestion.first }
+    static func height(_ count: Int) -> CGFloat {
+        guard count > 0 else { return 0 }
+        return top + line + CGFloat(min(count, limit)) * (gap + row) + (count > limit ? gap + line : 0)
+    }
+    static func sort(_ count: Int) -> String { count > 1 ? "Trier tes \(GoalongUIFormat.number(count)) notes de ce soir →" : "Trier ta note de ce soir →" }
+    static func more(_ count: Int) -> String { "et \(FrenchCount.count(count - limit, "autre", "autres")), à trier juste après" }
+
+    var body: some View {
+        let waiting = notes.waiting
+        if !waiting.isEmpty {
+            VStack(alignment: .leading, spacing: Self.gap) {
+                Text("Noté pour ce soir").homeText(12, .medium, HomeTheme.soft).frame(height: Self.line)
+                ForEach(waiting.prefix(Self.limit)) { note in row(note) }
+                if waiting.count > Self.limit { Text(Self.more(waiting.count)).homeText(12, HomeTheme.muted).frame(height: Self.line) }
+            }
+            .padding(.top, Self.top).accessibilityElement(children: .contain).accessibilityIdentifier("checkin-tonight")
+        }
+    }
+    private func row(_ note: QuickNote) -> some View {
+        let on = run.answer == .text(note.text), shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        return Button { run.give(.text(note.text)) } label: {
+            Text(note.text).homeText(13, HomeTheme.body).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
+                .frame(height: Self.row).background(shape.fill(HomeTheme.sidebar))
+                .overlay(shape.strokeBorder(on ? HomeTheme.ink : .clear, lineWidth: 1)).contentShape(shape)
+        }
+        .buttonStyle(.plain).help("Commencer par ça demain").accessibilityLabel("Répondre : \(note.text)").accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+extension QuickNotes {
+    /// The first thing of tomorrow came from a note of tonight: the note is sorted, with the place this thing has in the plan of that day.
+    /// Without a place, it comes back that day.
+    func choose(_ text: String, for day: HabitDay, controller: ConcentrationController? = nil) {
+        guard let note = waiting.first(where: { $0.text.compare(text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) else { return }
+        let slots = (try? (controller ?? ConcentrationRuntime.shared.controller)?.plan(on: day.key))?.agenda?.slots ?? []
+        let slot = slots.first { $0.title.compare(text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        put(note.id, .tomorrow, day: day.key, minute: slot?.startMinute, slotID: slot?.id)
+    }
 }
 
 /// The bars, or the numbers, from 1 to 5 or to 10.

@@ -11,6 +11,8 @@ import LocalHistoryCore
     @Published private(set) var month: MonthWork?
     /// The time of the goals: the six weeks ending with this one, or the month.
     @Published private(set) var days: [WeekGoalDay] = []
+    /// The days of the week, for « Classer »; empty for a month.
+    @Published private(set) var measured: [GoalongTrendDay] = []
     /// The older weeks are not there yet.
     @Published private(set) var isFilling = false
     /// Reads not finished yet (the gallery waits for them).
@@ -43,6 +45,7 @@ import LocalHistoryCore
             let today = HabitDay(now), two = try await self.goalDays((week - 7)...(week + 6), today, verdicts, rules, id)
             guard self.isCurrent(id) else { return }
             self.work = WeekWork(days.map { WeekWork.Day($0) }, before: before.map { WeekWork.Day($0) }, today: today)
+            self.measured = days
             // Read again, the weeks before stay on screen.
             self.days = self.days.filter { $0.day < week - 7 } + two
             self.state = .ready; self.isFilling = !rules.goals.isEmpty
@@ -101,6 +104,6 @@ import LocalHistoryCore
             if isCurrent(id) { state = work == nil && month == nil ? .failed : .ready }
         }
     }
-    private func clear() { work = nil; month = nil; days = [] }
+    private func clear() { work = nil; month = nil; days = []; measured = [] }
 }
 #endif

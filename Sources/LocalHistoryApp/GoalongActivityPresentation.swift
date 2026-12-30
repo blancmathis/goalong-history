@@ -9,7 +9,7 @@ enum GoalongActivityUsageSort: String, CaseIterable, Identifiable {
 }
 
 extension GoalongActivityUsageItem {
-    var displayName: String { GoalongActivityPresentation.displayName(name) }
+    var displayName: String { GoalongActivityPresentation.displayName(isWebsite ? JournalText.name(application: nil, host: name) : name) }
 }
 
 enum GoalongActivityPresentation {

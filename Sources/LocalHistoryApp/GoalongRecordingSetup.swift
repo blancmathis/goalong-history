@@ -238,7 +238,7 @@ struct GoalongRecordingStateNotice: View {
         switch kind {
         case .off: return "L’enregistrement de ce Mac est désactivé"
         case .paused: return "Enregistrement suspendu"
-        case .permissions: return "Autorisation macOS à rétablir"
+        case .permissions: return JournalText.missingAccess(titles: JournalText.missesTitles(runtimeStore.runtime)).title
         case .input: return "Interactions non reçues"
         }
     }
@@ -246,7 +246,8 @@ struct GoalongRecordingStateNotice: View {
         switch kind {
         case .off: return tu("Activez-le pour voir ici votre temps actif, vos blocs de travail et vos apps et sites. Tout reste sur ce Mac.")
         case .paused: return "Aucune nouvelle activité n’est enregistrée. L’historique existant reste consultable."
-        case .permissions: return tu("Rien n’est enregistré tant que l’accès n’est pas rétabli. Goalong vous guide pas à pas.")
+        case .permissions: return tu(JournalText.missesTitles(runtimeStore.runtime)
+            ? "Il manque l’accès Accessibilité. Vos apps et leur temps sont encore notés." : "Vos apps sont encore notées, mais une partie de votre activité peut manquer.")
         case .input: return tu("Une partie de votre activité peut manquer.")
         }
     }

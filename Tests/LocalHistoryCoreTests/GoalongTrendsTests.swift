@@ -69,6 +69,32 @@ final class GoalongTrendsTests: XCTestCase {
         XCTAssertEqual(year.change(.work)?.seconds, 36_000); XCTAssertEqual(year.change(.work)?.weeksAgo, 2)
     }
 
+    func testAWeekHardlyMeasuredIsNotCompared() {
+        /// Seven days of work, in minutes; nil is a day without any measure.
+        func week(_ first: Int, _ minutes: [Double?], current: Bool = false) -> GoalongTrendWeek {
+            GoalongTrendWeek(start: date(2026, 6, first), days: minutes.enumerated().map { index, value in
+                let start = date(2026, 6, first + index)
+                return value.map { work(start, $0) } ?? day(start, state: .noSource)
+            }, isCurrent: current, firstDay: nil)
+        }
+        let full = week(1, [300, 300, 300, 300, 300, nil, nil]), thin = week(8, [nil, 60, nil, 2, 3, nil, 1]), four = week(15, [120, 120, 120, 120, nil, nil, nil])
+        XCTAssertFalse(full.isThin); XCTAssertTrue(thin.isThin, "One real day and three glances"); XCTAssertFalse(four.isThin)
+        XCTAssertTrue(four.isWhole); XCTAssertFalse(thin.isWhole); XCTAssertEqual(thin.value(.work), .seconds(3_960), "Its time is still shown")
+        let empty = week(8, Array(repeating: nil, count: 7)), current = week(22, [60, nil, nil, nil, nil, nil, nil], current: true)
+        let trends = GoalongTrends(weeks: [full, thin, thin, empty, current])
+        XCTAssertNil(trends.change(.work), "« 24 h de moins » said how little was measured, not how little was worked")
+        XCTAssertNil(trends.usual(.work)); XCTAssertEqual(trends.thinWeeks, 2, "Neither the week without any measure nor the current one")
+    }
+
+    func testTheTimeToClassifyIsNamedByItsSiteElseItsApplication() {
+        let value = day(date(2026, 7, 13), [("Safari", 20, .unclassified, nil, "exemple.fr"), ("Safari", 5, .work, nil, "github.com"), ("Safari", 3, .unclassified, nil, nil),
+                                            ("Notes", 10, .unclassified, nil, nil), ("Notes", 30, .work, nil, nil), ("Figma", 40, .work, nil, nil)])
+        XCTAssertEqual(value.toClassify.map(\.id), ["app:fixture.Notes", "app:fixture.Safari", "site:exemple.fr"])
+        XCTAssertEqual(value.toClassify.map(\.parts.unclassified), [600, 180, 1_200], "Only what nobody classified")
+        XCTAssertEqual(value.toClassify.reduce(0) { $0 + $1.parts.total }, value.parts.unclassified)
+        XCTAssertEqual(value.browsers, ["app:fixture.Safari"])
+    }
+
     func testTheHabitLeavesOutTheCurrentTheEmptyAndTheFirstWeek() {
         XCTAssertEqual(trends([60, nil, 120, 600]).usual(.work), 5_400)
         XCTAssertNil(trends([60, nil, 600]).usual(.work), "One whole week is not a habit")

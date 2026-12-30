@@ -113,8 +113,8 @@ extension MenuBarPanelModel {
         switch tracking {
         case .attention(let title):
             if consentOff { return MenuBarCalm(kind: .access, title: title, detail: tu(trackingDetail), button: "Activer…", act: .togglePause) }
-            let blind = attentionFix == .permissions && title != CaptureHealthState.inputTapUnavailable.frenchTitle
-            return MenuBarCalm(kind: .access, title: blind ? "Goalong ne voit plus tes apps" : title, detail: tu(trackingDetail),
+            let lacksAccess = attentionFix == .permissions && title != CaptureHealthState.inputTapUnavailable.frenchTitle
+            return MenuBarCalm(kind: .access, title: lacksAccess ? "Il manque un accès à Goalong" : title, detail: tu(trackingDetail),
                                button: attentionFix?.label, act: attentionFix.map { .fix($0) })
         case .paused:
             return globalPaused

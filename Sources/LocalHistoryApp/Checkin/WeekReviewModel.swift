@@ -96,6 +96,8 @@ struct WeekWork: Equatable {
         let day: HabitDay
         let seen: Seen
         var isPartial = false
+        /// Measured, and nobody said whether it was work.
+        var toClassify: TimeInterval = 0
     }
     /// Only finished days known in both weeks are compared.
     struct Change: Equatable { let seconds: TimeInterval; let days: Int }
@@ -106,6 +108,8 @@ struct WeekWork: Equatable {
     let unsorted: [HabitDay]
     let partial: [HabitDay]
     let change: Change?
+    /// What the figure of the week does not know yet.
+    let toClassify: TimeInterval
 
     init(_ week: [Day], before: [Day], today: HabitDay) {
         func time(_ day: Day) -> TimeInterval? { if case .time(let value) = day.seen { return value }; return nil }
@@ -114,6 +118,7 @@ struct WeekWork: Equatable {
         missing = past.filter { $0.seen == .nothing && $0.day < today }.map(\.day)
         unsorted = past.filter { $0.seen == .unsorted }.map(\.day)
         partial = past.filter { $0.isPartial && $0.seen != .nothing }.map(\.day)
+        toClassify = past.reduce(0) { $0 + $1.toClassify }
         var gap: TimeInterval = 0, days = 0
         for day in past where day.day < today && !day.isPartial {
             guard let now = time(day), let old = before.first(where: { $0.day == day.day - 7 }), !old.isPartial, let was = time(old) else { continue }
@@ -129,8 +134,28 @@ extension WeekWork.Day {
         if !value.isMeasured { seen = .nothing }
         else if value.parts.work <= 0, value.parts.other <= 0 { seen = .unsorted }
         else { seen = .time(value.parts.work) }
-        self.init(day: HabitDay(value.date), seen: seen, isPartial: value.isPartial)
+        self.init(day: HabitDay(value.date), seen: seen, isPartial: value.isPartial, toClassify: value.isMeasured ? value.parts.unclassified : 0)
     }
+}
+
+/// The week after the one looked back on: still to come, under way, or over. Over, there is nothing left to choose for it.
+enum WeekAfter: Equatable {
+    case coming, current, over
+    init(_ week: HabitDay, today: HabitDay) {
+        let after = week.monday + 7
+        self = after > today ? .coming : after == today.monday ? .current : .over
+    }
+    var title: String {
+        switch self {
+        case .coming: return "Semaine prochaine"
+        case .current: return "Cette semaine"
+        case .over: return "Ce que tu avais prévu"
+        }
+    }
+    private var when: String { self == .current ? "cette semaine" : "la semaine prochaine" }
+    var question: String { "Quel objectif d’abord \(when) ?" }
+    var note: String { "Note pour \(when)" }
+    var ready: String { "Prêt pour \(when)." }
 }
 
 /// A goal something moved for that week: a value, work time, actions, steps. One without any is not « at zero »: nothing was noted.
@@ -238,8 +263,8 @@ enum WeekReviewRules {
 enum WeekReviewText {
     static let title = "Bilan de la semaine"
     static let monthTitle = "Bilan du mois"
-    static let note = "Note pour la semaine prochaine"
-    static let next = "Quel objectif d’abord la semaine prochaine ?"
+    /// « 3 h 20 à classer ». Nil under five minutes: it changes nothing.
+    static func toClassify(_ work: WeekWork) -> String? { work.toClassify >= 300 ? "\(duration(work.toClassify)) à classer" : nil }
 
     /// « Du 21 au 27 décembre », « Du 28 décembre au 3 janvier ».
     static func dates(_ week: HabitDay) -> String {

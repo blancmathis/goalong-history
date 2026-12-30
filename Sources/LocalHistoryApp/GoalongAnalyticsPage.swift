@@ -15,8 +15,9 @@ struct GoalongAnalyticsPage: View {
     @ObservedObject var runtimeStore: DashboardRuntimeState
     @ObservedObject var snapshotStore: DashboardSnapshotStore
 
-    init(model: DashboardViewModel, navigation: Binding<GoalongActivityNavigation>, analytics: GoalongAnalyticsModel) {
+    init(model: DashboardViewModel, navigation: Binding<GoalongActivityNavigation>, analytics: GoalongAnalyticsModel, onTrends: (() -> Void)? = nil) {
         self.model = model
+        self.onTrends = onTrends
         _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
         _settingsStore = ObservedObject(wrappedValue: model.settingsStore)
         _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
@@ -24,6 +25,8 @@ struct GoalongAnalyticsPage: View {
         _navigation = navigation
         _analytics = ObservedObject(wrappedValue: analytics)
     }
+    /// Not nil: this page is the detail of « Tendances », and this goes back there.
+    private let onTrends: (() -> Void)?
     @Binding var navigation: GoalongActivityNavigation
     @ObservedObject var analytics: GoalongAnalyticsModel
     @ObservedObject private var work = GoalongWorkStore.shared
@@ -130,9 +133,9 @@ struct GoalongAnalyticsPage: View {
                         navigationStore.showingWebsiteShare = true
                     },
                     // T-057 M1: the plan and the recap one click away; « Bilan » leads once today's plan is over.
-                    onPlan: previewActive || planController == nil ? nil : { openDayPlan() },
-                    onRecap: previewActive ? nil : { openRecap(selection.day) },
-                    endOfDayHint: endOfDayHint, onTab: { model.selectSection($0.section) }, margin: journalMargin)
+                    onPlan: previewActive || planController == nil || onTrends != nil ? nil : { openDayPlan() },
+                    onRecap: previewActive || onTrends != nil ? nil : { openRecap(selection.day) },
+                    endOfDayHint: endOfDayHint, onTab: { model.selectSection($0.section) }, margin: journalMargin, onTrends: onTrends)
                 if !GoalongNewInterface.current { Rectangle().fill(LHTheme.separator).frame(height: 1) }
             }
             ScrollViewReader { scroller in
@@ -238,7 +241,7 @@ struct GoalongAnalyticsPage: View {
                     .frame(maxWidth: GoalongNewInterface.current ? JournalMetrics.pageWidth : LHTheme.pageWidth, alignment: .leading)
                     // UI-9 (8): a named view starts 28 pt under the header, like other pages, not 56 pt: the
                     // top anchor above already adds one spacing of 24 pt. The summary starts 40 pt under the rule, not 48 (UI-14, écran 13/17).
-                    .padding(.horizontal, journalMargin).padding(.top, detail == nil ? 16 : 4).padding(.bottom, LHTheme.pageBottomInset)
+                    .padding(.horizontal, journalMargin).padding(.top, onTrends != nil ? 0 : detail == nil ? 16 : 4).padding(.bottom, LHTheme.pageBottomInset)
                     .frame(maxWidth: .infinity, alignment: GoalongNewInterface.current ? .top : .topLeading)
                 }
                 .onChange(of: detail) { shown in

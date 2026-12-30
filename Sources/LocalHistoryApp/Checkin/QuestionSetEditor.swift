@@ -41,6 +41,11 @@ struct QuestionSetEditor: View {
     private var wasNotifying: Bool { existing.map { notices.notifies($0.id.uuidString) } ?? true }
     private var problem: String? { draft.when.hasHour && !hourIsRight ? "Écris une heure, par exemple 08:00." : draft.problem(among: center.sets) }
 
+    private var message: String? {
+        if tried, let problem { return problem }
+        return refused ? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie." : nil
+    }
+
     var body: some View {
         RoutineSheetFrame(title: existing == nil ? "Nouvelles questions" : "Modifier les questions", id: "question-editor", isDirty: draft != first || notifies != wasNotifying, onClose: onClose) {
             RoutineLabelled(title: "Nom") {
@@ -73,16 +78,20 @@ struct QuestionSetEditor: View {
                 Button("+ Nouvelle question") { let question = OwnQuestion(); draft.questions.append(question); open = question.id }.buttonStyle(HomeLinkButtonStyle()).padding(.top, 4)
                     .disabled(draft.questions.count >= QuestionSet.questionLimit).accessibilityIdentifier("question-add")
             }
-            if refused { BlocageHelp("Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie.", error: true) }
-            if tried, let problem { BlocageHelp(problem, error: true).accessibilityIdentifier("question-problem") }
         } foot: {
-            if let existing {
-                Button("Supprimer") { center.delete(existing.id); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("question-delete")
+            VStack(alignment: .leading, spacing: 12) {
+                // Beside the button, out of what scrolls: a refusal is seen where the click was.
+                if let message { BlocageHelp(message, error: true).accessibilityIdentifier("question-problem") }
+                HStack(spacing: 8) {
+                    if let existing {
+                        Button("Supprimer") { center.delete(existing.id); onClose() }.buttonStyle(HomeLinkButtonStyle()).help("Tu peux annuler juste après").accessibilityIdentifier("question-delete")
+                    }
+                    Spacer(minLength: 0)
+                    Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
+                    Button(existing == nil ? "Ajouter ces questions" : "Enregistrer", action: save).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("question-save")
+                }
             }
-            Spacer(minLength: 0)
-            Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
-            Button(existing == nil ? "Ajouter ces questions" : "Enregistrer", action: save).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("question-save")
         }
     }
 

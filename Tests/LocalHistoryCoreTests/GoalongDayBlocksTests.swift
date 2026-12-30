@@ -140,6 +140,16 @@ final class GoalongDayBlocksTests: XCTestCase {
         }
     }
 
+    func testABlockKeepsOnlySomeOfItsWindows() throws {
+        let block = try XCTUnwrap(rows(line().app("Figma", 20, title: "a").app("Discord", 2, .other, title: "b").app("Figma", 10, title: "c")).blocks.first)
+        let one = try XCTUnwrap(block.keeping { $0.contextKey == "c" })
+        XCTAssertEqual(one.seconds, 600); XCTAssertEqual(one.start, at(562)); XCTAssertEqual(one.end, at(572))
+        XCTAssertEqual(one.places.map(\.application), ["Figma"]); XCTAssertEqual(one.visits.count, 1); XCTAssertTrue(one.interruptions.isEmpty); XCTAssertFalse(one.isMixed)
+        let detour = try XCTUnwrap(block.keeping { $0.application == "Discord" })
+        XCTAssertEqual(detour.kind, .other); XCTAssertEqual(detour.seconds, 120)
+        XCTAssertEqual(block.keeping { _ in true }, block); XCTAssertNil(block.keeping { _ in false })
+    }
+
     func testTheScaleStartsAtTheFirstActivityAndAtSevenAtTheLatest() {
         func start(_ minutes: Double?) -> Int {
             calendar.component(.hour, from: GoalongDayBlocks.scaleStart(day: midnight, firstActivity: minutes.map(at), calendar: calendar))

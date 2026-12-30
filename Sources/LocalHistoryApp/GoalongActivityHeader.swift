@@ -22,9 +22,11 @@ struct GoalongActivityHeader: View {
     /// New interface: the tabs of « Journal » over this page, and the margin they share with « Jour ».
     var onTab: ((JournalTab) -> Void)? = nil
     var margin: CGFloat = LHTheme.pageInset
+    /// Opened from « Tendances » as its detail: a title and the way back, without the tabs of the page behind.
+    var onTrends: (() -> Void)? = nil
 
     var body: some View {
-        if GoalongNewInterface.current, let onTab { journal(onTab) } else { classic }
+        if let onTrends { detail(onTrends) } else if GoalongNewInterface.current, let onTab { journal(onTab) } else { classic }
     }
 
     /// Journal › Tendances: the common header, then the same controls.
@@ -33,13 +35,37 @@ struct GoalongActivityHeader: View {
             JournalHeader(tab: .trends, isNarrow: false, onSelect: onTab) {
                 EmptyView()
             } trailing: {
-                JournalIconButton(path: HomeIcons.share, help: (isPreview ? "Aperçu fictif : rien à partager" : shareReason) ?? "Partager ce jour", action: onShare)
-                    .disabled(isPreview || shareReason != nil).accessibilityIdentifier("journal-share")
+                share
             }
             VStack(alignment: .leading, spacing: 16) { controls }
         }
         .frame(maxWidth: JournalMetrics.pageWidth, alignment: .leading)
         .padding(.horizontal, margin).padding(.top, margin < 48 ? 24 : 32).padding(.bottom, 16)
+        .frame(maxWidth: .infinity)
+        .background(LHTheme.pageBackground)
+        .accessibilityIdentifier("activity-header")
+    }
+
+    private var share: some View {
+        JournalIconButton(path: HomeIcons.share, help: (isPreview ? "Aperçu fictif : rien à partager" : shareReason) ?? "Partager ce jour", action: onShare)
+            .disabled(isPreview || shareReason != nil).accessibilityIdentifier("journal-share")
+    }
+
+    /// The same head as the review of the week, the other page opened from « Tendances ».
+    private func detail(_ onTrends: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 14) {
+                Text("Détail").homeText(26, .medium, tracking: -0.6, HomeTheme.ink).lineLimit(1).fixedSize().accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                share
+                Button("← Tendances", action: onTrends).buttonStyle(HomeLinkButtonStyle()).keyboardShortcut("[", modifiers: .command)
+                    .accessibilityLabel("Revenir aux tendances").accessibilityIdentifier("trends-detail-back")
+            }
+            .frame(height: HomeLayout.titleHeight)
+            VStack(alignment: .leading, spacing: 16) { controls }
+        }
+        .frame(maxWidth: JournalMetrics.pageWidth, alignment: .leading)
+        .padding(.horizontal, margin).padding(.top, margin < 48 ? 24 : 32)
         .frame(maxWidth: .infinity)
         .background(LHTheme.pageBackground)
         .accessibilityIdentifier("activity-header")
