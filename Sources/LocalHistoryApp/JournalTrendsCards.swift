@@ -361,7 +361,7 @@ struct JournalTrendsMetricCard: View {
     }
     private var menu: some View {
         HStack(spacing: 8) {
-            Text("Comparer avec").accessibilityHidden(true)
+            Text("Comparer avec").fixedSize().accessibilityHidden(true)
             Menu {
                 Picker("Comparer avec", selection: Binding(get: { compared?.data }, set: { onCompare($0) })) {
                     Text("rien").tag(JournalTrendData?.none)
