@@ -283,7 +283,7 @@ import XCTest
     func testAGoalFinishedLongAgo() async throws {
         let list = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")], program: BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: 1_440, lock: .free)]))
         let world = try await world([list]), id = UUID().uuidString, uuid = try XCTUnwrap(UUID(uuidString: id)); world.blocking.refresh(enforceLast: false)
-        let args: [String: Any] = ["title": "finir le mémoire", "side": "time", "why": " Tenir  parole ", "due": "2026-11-20", "status": "finished", "closed": "2026-11-14"]
+        let args: [String: Any] = ["title": "finir le mémoire", "side": "time", "why": " Tenir parole ", "due": "2026-11-20", "status": "finished", "closed": "2026-11-14"]
         let blocks = world.blocking.activeBlocks; XCTAssertEqual(blocks.count, 1)
         for change in [["closed": "2026-11-26"], ["closed": "2025-11-23"], ["closed": "hier"], ["closed": NSNull()], ["status": "active"], ["status": "paused"], ["status": 1], ["why": String(repeating: "a", count: Goal.sentenceLimit + 1)], ["why": 3]] as [[String: Any]] {
             let refused = await world.act("goal.add", args.merging(change) { $1 }); XCTAssertEqual(refused.status, 400, "\(change)")
