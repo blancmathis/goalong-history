@@ -236,7 +236,7 @@ import XCTest
         let paired = try PhoneLinkV2World.object(try await world.pair())
         XCTAssertEqual(Set(paired.keys), ["deviceToken", "macId", "macName", "goalongVersion", "linkVersion", "apiVersions", "capabilities"])
         let answer = await world.send("GET", "/v1/status")
-        let fields = #""apiVersions":[1,2],"capabilities":["home","calendar","goals","habits","journal","trends","blocking","focus","checkins","settings","runs","actions","action.undo","block.start","checkin.save","focus.extend","focus.outcome","focus.pause","focus.resume","focus.start","focus.stop","goal.action","goal.add","goal.status","goal.update","goal.value","habit.delete","habit.save","habit.set","note.add","note.put","otto.answer","pause.end","plan.add","plan.finish","plan.place","plan.remove","plan.update","run.add","run.remove","work.correct","checkin.late","habit.created"],"#
+        let fields = #""apiVersions":[1,2],"capabilities":["home","calendar","goals","habits","journal","trends","blocking","focus","checkins","settings","runs","actions","action.undo","block.start","checkin.save","focus.extend","focus.outcome","focus.pause","focus.resume","focus.start","focus.stop","goal.action","goal.add","goal.status","goal.update","goal.value","habit.delete","habit.save","habit.set","note.add","note.put","otto.answer","pause.end","plan.add","plan.finish","plan.place","plan.remove","plan.update","run.add","run.remove","work.correct","checkin.late","goal.past","habit.created"],"#
         let text = String(decoding: answer.body, as: UTF8.self)
         XCTAssertTrue(text.contains(fields), text)
         XCTAssertEqual(text.replacingOccurrences(of: fields, with: ""),
@@ -452,6 +452,14 @@ import XCTest
         XCTAssertEqual(try status(late), "applied"); XCTAssertEqual(world.goals.book.actions.first?.done?.key, "2026-11-23")
         let same = await world.act("goal.action", tick, base: "0000000000000000"); XCTAssertEqual(try status(same), "already"); XCTAssertEqual(world.goals.book.actions.first?.done?.key, "2026-11-23")
         let off = await world.act("goal.action", tick.merging(["done": false]) { $1 }, base: try await world.rev(id)); XCTAssertEqual(try status(off), "applied"); XCTAssertNil(world.goals.book.actions.first?.done)
+        // Done long before the link: its own day.
+        for (day, done) in [("2026-11-26", true), ("2025-11-23", true), ("hier", true), ("2026-10-02", false)] as [(String, Bool)] {
+            let refused = await world.act("goal.action", tick.merging(["done": done, "day": day]) { $1 }, base: "0000000000000000"); XCTAssertEqual(refused.status, 400, day)
+        }
+        let dated = await world.act("goal.action", ["goalId": id.uuidString, "title": "Courir", "day": "2026-10-02"]); XCTAssertEqual(dated.status, 400, "an action is added, then ticked")
+        XCTAssertNil(world.goals.book.actions.first?.done)
+        let old = await world.act("goal.action", tick.merging(["day": "2026-10-02"]) { $1 }, base: "0000000000000000"); XCTAssertEqual(try status(old), "applied"); XCTAssertEqual(world.goals.book.actions.first?.done?.key, "2026-10-02")
+        let kept = await world.act("goal.action", tick.merging(["day": "2026-10-05"]) { $1 }, base: "0000000000000000"); XCTAssertEqual(try status(kept), "already"); XCTAssertEqual(world.goals.book.actions.first?.done?.key, "2026-10-02")
         world.goals.deleteAction(gesture)
         let gone = await world.act("goal.action", tick, base: "0000000000000000"); XCTAssertEqual(gone.status, 404)
     }

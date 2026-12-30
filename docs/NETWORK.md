@@ -283,7 +283,7 @@ with an `ETag`; an unchanged page is a 304 without a body.
   names), the running blocks (list names, stop level, end), Otto's question as a code with the title it is about,
   the questions due (morning, evening), and whether the recording is paused. Otto's notes and the questions follow
   the « answers and notes » switch.
-- `GET /v2/goals`: the goals (title, « done when », date, measure, values, state, actions) and the lists with a daily
+- `GET /v2/goals`: the goals (title, « done when », why, date, measure, values, state, actions) and the lists with a daily
   time (name, time used, limit).
 - `GET /v2/habits` (T-mobile D2): the habits (name, anchor, target, marks of the week and of 30 days, amounts, streak,
   the names of the lists that wait for it) and the routines (name, hour, steps, last runs). Right: the app.

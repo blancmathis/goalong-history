@@ -72,7 +72,7 @@ import Foundation
             "id": goal.id.uuidString, "rev": rev(goal, rules.book), "status": goal.status.rawValue, "kind": goal.kind.rawValue,
             // An active goal under a goal put aside stands by itself, as on the Mac.
             "parentId": PhoneLinkJSON.orNull((goal.status == .active ? rules.parent(goal)?.id : goal.parentID)?.uuidString),
-            "side": rules.side(goal).rawValue, "title": goal.title, "doneWhen": goal.doneWhen, "due": PhoneLinkJSON.orNull(goal.due?.key),
+            "side": rules.side(goal).rawValue, "title": goal.title, "doneWhen": goal.doneWhen, "why": goal.why ?? "", "due": PhoneLinkJSON.orNull(goal.due?.key),
             "measure": NSNull(), "value": PhoneLinkJSON.orNull(values.last.map { PhoneLinkJSON.number($0.value) }),
             "percent": PhoneLinkJSON.orNull(way?.percent), "planned": PhoneLinkJSON.orNull(way?.plan.map { PhoneLinkJSON.number(($0 * 100).rounded() / 100) }),
             "gain7": PhoneLinkJSON.orNull(rules.gain(goal)), "state": state(rules.state(goal)), "trend": NSNull(),
@@ -113,6 +113,12 @@ import Foundation
          PhoneLinkActionType(name: "goal.action", right: .app, keeps: 7 * PhoneLinkActionType.day) { [unowned self] in try action($0) }] + writings
     }
 
+    /// A day that is over or today, a year back at most.
+    func past(_ key: String, _ action: PhoneLinkAction, _ center: GoalsCenter) throws -> HabitDay {
+        let day = try action.day(key)
+        guard day <= center.today, center.today - day <= Self.daysBack else { throw PhoneLinkRefusal(.badRequest, "\(key) doit être entre il y a un an et aujourd’hui.") }
+        return day
+    }
     func writable() throws -> GoalsCenter {
         let center = center()
         center.refresh()
@@ -149,10 +155,12 @@ import Foundation
         return done(center, id, applied: true)
     }
 
-    /// `{goalId, title}` adds an action, which takes the gesture's id; `{goalId, actionId, done}` ticks or unticks one.
+    /// `{goalId, title}` adds an action, which takes the gesture's id; `{goalId, actionId, done}` ticks or unticks one;
+    /// `day`, with `done: true`: when it was done (D7).
     private func action(_ action: PhoneLinkAction) throws -> PhoneLinkActionResult {
         let id = try action.uuid("goalId"), args = action.args
         guard (args["title"] == nil) != (args["done"] == nil) else { throw PhoneLinkRefusal(.badRequest, "title (ajouter) ou done (cocher), pas les deux.") }
+        guard args["day"] == nil || PhoneLinkJSON.bool(args["done"]) == true else { throw PhoneLinkRefusal(.badRequest, "day va avec done:true.") }
         if let raw = args["title"] {
             guard args["actionId"] == nil || PhoneLinkJSON.uuid(args["actionId"]) == action.id else {
                 throw PhoneLinkRefusal(.badRequest, "Une action ajoutée prend l’id du geste.")
@@ -178,7 +186,7 @@ import Foundation
         // Two states only: when it is not the one asked, it is the one the phone showed. An old `base` changes nothing.
         guard (old.done != nil) != wanted else { return done(center, id, applied: false, result: ["actionId": actionID.uuidString]) }
         // The day of the gesture, which may have waited for the Mac.
-        let day = min(HabitDay(action.at), center.today)
+        let day = args["day"] == nil ? min(HabitDay(action.at), center.today) : try past("day", action, center)
         try write(center) { book in
             if let index = book.actions.firstIndex(where: { $0.id == actionID }) { book.actions[index].done = wanted ? day : nil }
         }

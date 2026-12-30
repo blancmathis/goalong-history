@@ -73,12 +73,17 @@ extension PhoneLinkGoalsPage {
     /// The day of a gesture that may have waited for the Mac.
     private func day(of action: PhoneLinkAction, _ center: GoalsCenter) -> HabitDay { min(HabitDay(action.at), center.today) }
 
-    /// `{title, side, parentId?, kind?, due?, doneWhen?, measure?}`: the goal takes the gesture's id. Under another goal it
-    /// follows its side, which is then optional.
+    /// `{title, side, parentId?, kind?, due?, doneWhen?, measure?, why?, status?, closed?}`: the goal takes the gesture's id. Under
+    /// another goal it follows its side, which is then optional. `finished` with its day (D7): it goes straight among the
+    /// finished ones, without the line « Bravo » nor a way back on the Mac's page.
     private func add(_ action: PhoneLinkAction) throws -> PhoneLinkActionResult {
         let args = action.args, fields = try Fields(args)
         guard let title = fields.title else { throw PhoneLinkRefusal(.badRequest, "title : 1 à \(Goal.nameLimit) caractères.") }
-        let center = try writable(), result = ["goalId": action.id.uuidString]
+        let why = try PhoneLinkAction.words("why", in: args, maximum: Goal.sentenceLimit), status = args["status"] as? String
+        guard args["status"] == nil || status == "active" || status == "finished", (status == "finished") == (args["closed"] != nil) else {
+            throw PhoneLinkRefusal(.badRequest, "status : active, ou finished avec closed (AAAA-MM-JJ).")
+        }
+        let center = try writable(), result = ["goalId": action.id.uuidString], closed = status == "finished" ? try past("closed", action, center) : nil
         if center.book.goal(action.id) != nil { return done(center, action.id, applied: false, result: result) }
         var parent: Goal?
         if let raw = args["parentId"], !(raw is NSNull) {
@@ -92,10 +97,12 @@ extension PhoneLinkGoalsPage {
             throw PhoneLinkRefusal(.badRequest, "side : time ou health.")
         }
         // As the Mac writes it: a capital first.
-        let goal = try fields.applied(to: Goal(id: action.id, title: "-", side: side, parentID: parent?.id, created: center.today))
-        guard goal.due.map({ $0 > day(of: action, center) }) != false else { throw PhoneLinkRefusal(.badRequest, "due doit être après aujourd’hui.") }
+        let goal = try fields.applied(to: Goal(id: action.id, title: "-", side: side, parentID: parent?.id, created: closed ?? center.today))
+        guard closed != nil || goal.due.map({ $0 > day(of: action, center) }) != false else { throw PhoneLinkRefusal(.badRequest, "due doit être après aujourd’hui.") }
         var next = goal
         next.title = title.prefix(1).uppercased() + title.dropFirst()
+        next.why = why?.isEmpty == false ? why : nil
+        if let closed { next.status = .finished; next.closed = closed }
         guard next.isValid else { throw PhoneLinkRefusal(.badRequest, "Objectif invalide.") }
         try write(center) { $0.goals.append(next) }
         return done(center, action.id, applied: true, result: result)

@@ -26,6 +26,8 @@ struct Goal: Codable, Identifiable, Equatable {
     var kind: Kind = .finish
     /// « Fini quand » / « Ça va bien quand ».
     var doneWhen = ""
+    /// Why it matters, written on the phone (T-mobile D7). Nil: nothing was written. No page of the Mac shows it yet.
+    var why: String?
     var due: HabitDay?
     let created: HabitDay
     /// The day it was finished, paused or dropped.
@@ -36,7 +38,7 @@ struct Goal: Codable, Identifiable, Equatable {
 
     var isValid: Bool {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.count <= Self.nameLimit
-            && doneWhen.count <= Self.sentenceLimit && parentID != id && measure?.isValid != false
+            && doneWhen.count <= Self.sentenceLimit && (why?.count ?? 0) <= Self.sentenceLimit && parentID != id && measure?.isValid != false
     }
 }
 

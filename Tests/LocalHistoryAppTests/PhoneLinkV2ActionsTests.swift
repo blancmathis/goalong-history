@@ -46,6 +46,12 @@ import XCTest
             Gesture("goal.value") { (["goalId": goal.uuidString, "day": "2026-11-25", "value": 12], try await $0.rev(goal)) },
             Gesture("goal.action") { _ in (["goalId": goal.uuidString, "title": "Une de plus"], nil) },
             Gesture("goal.action") { (["goalId": goal.uuidString, "actionId": action, "done": true], try await $0.rev(goal)) },
+            Gesture("goal.add") { _ in (["title": "Finir le mémoire", "side": "time", "why": "Tenir parole", "status": "finished", "closed": "2026-11-14"], nil) },
+            Gesture("goal.action") { _ in (["goalId": goal.uuidString, "title": "Commander"], nil) },
+            Gesture("goal.action") { world in
+                let id = try XCTUnwrap(world.goals.book.actions.first { $0.title == "Commander" }).id.uuidString
+                return (["goalId": goal.uuidString, "actionId": id, "done": true, "day": "2026-10-02"], "")
+            },
             Gesture("goal.update") { (["goalId": goal.uuidString, "title": "Lire 20 livres"], try await $0.rev(goal)) },
             Gesture("goal.status") { (["goalId": goal.uuidString, "status": "paused"], try await $0.rev(goal)) },
             Gesture("habit.save") { _ in (["name": "Écrire", "kind": "simple", "target": ["weekdays": [1, 2, 3, 4, 5, 6, 7]]], nil) },
@@ -271,6 +277,33 @@ import XCTest
         let again = UUID().uuidString, dropped = await world.act("goal.status", ["goalId": id, "status": "dropped"], base: now, id: again); XCTAssertEqual(said(dropped), "200 applied")
         XCTAssertTrue(world.goals.change { $0.update(uuid) { $0.doneWhen = "Vingt lus" } })
         let moved = await world.act("action.undo", ["actionId": again]); XCTAssertEqual(said(moved), "409 conflict"); XCTAssertEqual(world.goals.book.goal(uuid)?.status, .dropped)
+    }
+
+    /// A goal finished on the phone before the link goes straight among the finished ones: nothing is said, nothing counts (§5 ter).
+    func testAGoalFinishedLongAgo() async throws {
+        let list = BlockList(name: "Réseaux", sites: [.init(pattern: "social.example")], program: BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: 1_440, lock: .free)]))
+        let world = try await world([list]), id = UUID().uuidString, uuid = try XCTUnwrap(UUID(uuidString: id)); world.blocking.refresh(enforceLast: false)
+        let args: [String: Any] = ["title": "finir le mémoire", "side": "time", "why": " Tenir  parole ", "due": "2026-11-20", "status": "finished", "closed": "2026-11-14"]
+        let blocks = world.blocking.activeBlocks; XCTAssertEqual(blocks.count, 1)
+        for change in [["closed": "2026-11-26"], ["closed": "2025-11-23"], ["closed": "hier"], ["closed": NSNull()], ["status": "active"], ["status": "paused"], ["status": 1], ["why": String(repeating: "a", count: Goal.sentenceLimit + 1)], ["why": 3]] as [[String: Any]] {
+            let refused = await world.act("goal.add", args.merging(change) { $1 }); XCTAssertEqual(refused.status, 400, "\(change)")
+        }
+        for missing in ["closed", "status"] { let refused = await world.act("goal.add", args.filter { $0.key != missing }); XCTAssertEqual(refused.status, 400, missing) }
+        XCTAssertTrue(world.goals.book.goals.isEmpty)
+        let made = await world.act("goal.add", args, id: id); XCTAssertEqual(said(made), "200 applied"); XCTAssertTrue(try field(made, "undoUntil") is NSNull)
+        let goal = try XCTUnwrap(world.goals.book.goal(uuid)); XCTAssertEqual(goal.title, "Finir le mémoire"); XCTAssertEqual(goal.why, "Tenir parole")
+        XCTAssertEqual(goal.status, .finished); XCTAssertEqual(goal.closed?.key, "2026-11-14"); XCTAssertEqual(goal.created.key, "2026-11-14"); XCTAssertEqual(goal.due?.key, "2026-11-20")
+        XCTAssertNil(world.goals.undo); XCTAssertNil(world.goals.notice); XCTAssertNil(world.goals.asking); XCTAssertNil(world.goals.rules.first)
+        XCTAssertEqual(world.goals.rules.drawer(.finished).map(\.id), [uuid]); world.blocking.refresh(enforceLast: false); XCTAssertEqual(world.blocking.activeBlocks, blocks)
+        let row = try await world.goal(uuid); XCTAssertEqual(row["why"] as? String, "Tenir parole"); XCTAssertEqual(row["status"] as? String, "finished")
+        try FileManager.default.removeItem(at: world.journal); world.restart()
+        let twice = await world.act("goal.add", args.merging(["closed": "2026-11-15"]) { $1 }, id: id); XCTAssertEqual(said(twice), "200 already"); XCTAssertEqual(world.goals.book.goal(uuid)?.closed?.key, "2026-11-14")
+
+        // A goal in progress may say why too; a file written before has none, and is read as before.
+        let plain = UUID(), active = await world.act("goal.add", ["title": "Courir", "side": "health", "why": "Dormir mieux", "status": "active"], id: plain.uuidString); XCTAssertEqual(said(active), "200 applied")
+        XCTAssertEqual(world.goals.book.goal(plain)?.why, "Dormir mieux"); XCTAssertEqual(world.goals.book.goal(plain)?.status, .active); XCTAssertEqual(world.goals.book.goal(plain)?.created, world.goals.today)
+        let bare = Goal(id: UUID(), title: "Lire", created: world.goals.today), data = try JSONEncoder().encode(bare)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("why")); XCTAssertEqual(try JSONDecoder().decode(Goal.self, from: data), bare)
     }
 
     func testAWayBackLastsTenMinutes() throws {
