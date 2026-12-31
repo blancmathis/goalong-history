@@ -538,10 +538,33 @@ private final class AgentSourceRootCapability {
         return components.joined(separator: "/")
     }
 
+    /// Folders already opened, only during `keepingDirectories`. Nil: each file walks from the root.
+    private var keptDirectories: [[String]: Int32]?
+    private static let maximumKeptDirectories = 32
+
+    /// The regular check looks at every known file, many in the same folder: each folder is opened once for the whole
+    /// check, by the same no-symlink walk, then closed. Reading a conversation still walks from the root.
+    func keepingDirectories<T>(_ body: () throws -> T) rethrows -> T {
+        guard keptDirectories == nil else { return try body() }
+        keptDirectories = [:]
+        defer {
+            for directory in (keptDirectories ?? [:]).values { Darwin.close(directory) }
+            keptDirectories = nil
+        }
+        return try body()
+    }
+
     func openRegularFile(relativePath: String, displayPath: String? = nil) throws -> Int32 {
         let components = try Self.safeComponents(relativePath, displayPath: displayPath ?? relativePath)
-        let parent = try openDirectory(components: Array(components.dropLast()))
-        defer { Darwin.close(parent) }
+        let folder = Array(components.dropLast())
+        let kept = keptDirectories?[folder]
+        let parent = try kept ?? openDirectory(components: folder)
+        var closesParent = kept == nil
+        if kept == nil, let count = keptDirectories?.count, count < Self.maximumKeptDirectories {
+            keptDirectories?[folder] = parent
+            closesParent = false
+        }
+        defer { if closesParent { Darwin.close(parent) } }
         let file = components.last!.withCString {
             Darwin.openat(parent, $0, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         }
@@ -1366,18 +1389,19 @@ final class AgentDirectSourceScanSession {
     func candidates(for entries: [AgentSourceIndexEntry]) throws -> AgentSourceCandidateResolutionBatch {
         boundsOpenCodeConnectionSetup = true
         defer { boundsOpenCodeConnectionSetup = false }
-        let batch = try AgentDirectSourceReader.candidates(
-            for: entries,
-            traversalBudget: traversalBudget,
-            connection: openCodeConnection(at:),
-            fileDescriptor: { [self] entry in
-                try openFileDescriptor(
-                    reference: entry.reference,
-                    relativePath: entry.relativePath
-                )
-            }
-        )
-        return batch
+        return try sourceRoot.keepingDirectories {
+            try AgentDirectSourceReader.candidates(
+                for: entries,
+                traversalBudget: traversalBudget,
+                connection: openCodeConnection(at:),
+                fileDescriptor: { [self] entry in
+                    try openFileDescriptor(
+                        reference: entry.reference,
+                        relativePath: entry.relativePath
+                    )
+                }
+            )
+        }
     }
 
     func candidate(for entry: AgentSourceIndexEntry) throws -> AgentSourceCandidate {
