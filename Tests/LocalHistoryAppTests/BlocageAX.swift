@@ -31,6 +31,13 @@ import SwiftUI
         }
         return found
     }
+    /// Read again until it shows what is expected, five seconds at most: a busy Mac draws the change late.
+    static func read(_ view: NSView, until expected: (Set<String>) -> Bool) -> Set<String> {
+        let end = Date().addingTimeInterval(5)
+        var found = read(view)
+        while !expected(found), Date() < end { found = read(view) }
+        return found
+    }
     /// Presses the control with this identifier, as an assistive tool does. False: it is not on the screen.
     static func press(_ id: String, in window: NSWindow) -> Bool {
         guard let view = window.contentView else { return false }

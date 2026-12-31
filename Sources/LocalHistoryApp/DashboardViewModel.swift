@@ -785,6 +785,9 @@ import AppleScreenTime
             permissions.openInputMonitoringSettings()
         }
 
+        /// The first launch was already finished once on this Mac: it is only read again.
+        var hasFinishedWelcome: Bool { defaults.bool(forKey: "didShowLocalHistoryConsentOnboardingV5") }
+
         func dismissWelcome() {
             defaults.set(true, forKey: "didShowLocalHistoryConsentOnboardingV5")
             showWelcome = false

@@ -208,19 +208,11 @@ final class GoalongBrandRenderingTests: XCTestCase {
         XCTAssertEqual(model.navigationStore.selectedSection, .history)
         model.selectSection(.overview)
         XCTAssertEqual(model.navigationStore.selectedSection, .overview)
-        GoalongDefaults.standard.set(true, forKey: "goalongOnboardingPrivacyReviewedV1")
-        for setupStep in SetupStep.allCases {
-            let step = setupStep.rawValue
-            GoalongDefaults.standard.set(step, forKey: "goalongOnboardingStep")
-            let onboarding = NSHostingController(rootView: LocalHistoryOnboardingView(model: model)
-                .foregroundStyle(LHTheme.text).tint(LHTheme.accent).accentColor(LHTheme.accent)
-                .frame(width: 1080, height: 680))
-            window.contentViewController = onboarding
-            window.setContentSize(NSSize(width: 1080, height: 680)); pump()
-            XCTAssertEqual(onboarding.view.bounds.width, 1080)
-            XCTAssertEqual(onboarding.view.bounds.height, 680)
-            try snapshot(onboarding.view, to: output.appendingPathComponent("onboarding-step-\(step)-dark-1080.png"))
-        }
+        let welcome = NSHostingController(rootView: WelcomeView(model: model, system: GalleryWelcome.system(.init())).frame(width: 1080, height: 680))
+        window.contentViewController = welcome
+        window.setContentSize(NSSize(width: 1080, height: 680)); pump()
+        XCTAssertEqual(welcome.view.bounds.size, NSSize(width: 1080, height: 680))
+        try snapshot(welcome.view, to: output.appendingPathComponent("welcome-dark-1080.png"))
         model.alertStore.alert = nil
         model.navigationStore.showWelcome = false
         for dark in [true, false] {
@@ -348,7 +340,6 @@ final class GoalongBrandRenderingTests: XCTestCase {
         if environment["GOALONG_JOURNEY_INTERACTIVE"] == "1" {
             app.setActivationPolicy(.regular)
             window.title = "Goalong Journey QA — synthetic data only"
-            GoalongDefaults.standard.set(0, forKey: "goalongOnboardingStep")
             model.alertStore.alert = nil; model.navigationStore.showWelcome = true
             let interactive = NSHostingController(rootView: LocalHistoryDashboardView(model: model)
                 .environment(\.sourceAccessCheck, { _, done in done(.fullDiskAccess) }))

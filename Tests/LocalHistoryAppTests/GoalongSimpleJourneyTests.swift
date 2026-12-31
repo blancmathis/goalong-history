@@ -61,13 +61,6 @@ final class GoalongSimpleJourneyTests: XCTestCase {
         XCTAssertNil(context.computerHistory)
         XCTAssertEqual(context.sourceCounts.semanticSnapshots, 0)
     }
-    func testOnboardingHasThreeStepsWithLegacyWelcomeForwardingSafely() {
-        XCTAssertEqual(SetupStep.allCases, [.privacy, .sources, .ready])
-        XCTAssertEqual(SetupStep.welcome.next, .privacy)
-        XCTAssertEqual(SetupStep.privacy.next, .sources)
-        XCTAssertEqual(SetupStep.sources.next, .ready)
-        XCTAssertNil(SetupStep.ready.next)
-    }
     @MainActor func testOpeningOneOffShareDoesNotRewriteApprovedSchedule() {
         let suite = "goalong-one-off-\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!

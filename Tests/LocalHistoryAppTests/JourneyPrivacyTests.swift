@@ -56,15 +56,6 @@ final class JourneyPrivacyTests: XCTestCase {
         first?(.ready)
         XCTAssertEqual(validation.result, .fullDiskAccess)
     }
-    func testSetupAlwaysReviewsDataBeforeSourcesWithoutChangingLegacyStepIDs() {
-        XCTAssertEqual(SetupStep.allCases, [.privacy, .sources, .ready])
-        XCTAssertEqual(SetupStep.sources.rawValue, 1)
-        XCTAssertEqual(SetupStep.ready.rawValue, 2)
-        XCTAssertEqual(SetupStep.welcome.next, .privacy)
-        XCTAssertEqual(SetupStep.sources.previous, .privacy)
-        XCTAssertEqual(SetupStep.privacy.position, 1)
-        XCTAssertNil(SetupStep.ready.next)
-    }
     func testMinimalNewConfigurationLeavesAllOptionalFieldsOff() {
         let draft = DashboardSettingsDraft(config: .default)
         for signal in RecordingSignal.allCases { XCTAssertFalse(draft[keyPath: signal.keyPath], signal.title) }

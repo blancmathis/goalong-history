@@ -202,6 +202,8 @@ import AppleScreenTime
             }
 
             AppAppearance.apply()
+            // Before anything creates the data folder: a Mac where Goalong never ran opens on the new interface.
+            WelcomeInstall.prepare()
             // T-050 lot C2: an old state with only one part of « Garde-fous » on gets the missing part, once. Never an off.
             GoalongModuleStore.shared.alignGuardrailParts()
 
@@ -568,9 +570,12 @@ import AppleScreenTime
             if GoalongGuardFiles.isGuardRelaunch {
                 // Reopened by the blocking guard after a kill: quiet, no window (spec K §6).
                 Diagnostics.write("Goalong reopened by its blocking guard")
-            } else if !resumedSetup { showDashboardOnFirstConsentLaunch() }
+            } else if !resumedSetup || dashboardViewModel.navigationStore.showWelcome { showDashboardOnFirstConsentLaunch() }
             if GoalongGuardFiles.isGuardRelaunch {
                 GoalongDefaults.standard.removeObject(forKey: "goalong.restoreVisibleUntil")
+            } else if resumedSetup, dashboardViewModel.navigationStore.showWelcome {
+                // Opened again by macOS in the middle of the first launch: it goes on at its own step.
+                PermissionRecovery.resumedCapability = nil
             } else if resumedSetup {
                 // The activation toggles live in the Recording pane, not on the Settings home.
                 if let capability = PermissionRecovery.resumedCapability,

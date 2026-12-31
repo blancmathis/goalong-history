@@ -1,0 +1,278 @@
+#if os(macOS)
+import XCTest
+@testable import LocalHistoryApp
+@testable import LocalHistoryCore
+
+/// The first launch: what it writes, what it never writes, and where it starts again.
+@MainActor final class WelcomeTests: XCTestCase {
+    private var folder: URL!
+    /// The Mac of a test: what it allows, and what was asked of it.
+    private final class Mac {
+        var status: [GoalongCapability: SourceAccessStatus] = [:]
+        var on: Set<GoalongCapability> = []
+        var opened: [SourceAccessStatus] = [], enabled: [GoalongCapability] = [], added: [WelcomeProposal] = [], removed: [WelcomeRule] = []
+        var calendar = GoalongSystemSourceStatus.noData, refusal: String?
+        var rules: [WelcomeRule: [WelcomeHours]] = [:]
+    }
+    private let mac = Mac()
+    private let now = Date(timeIntervalSince1970: 1_798_000_000)
+
+    override func setUp() async throws {
+        let base = FileManager.default.temporaryDirectory
+        let real = realpath(base.path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) } ?? base.path
+        folder = URL(fileURLWithPath: real, isDirectory: true).appendingPathComponent("welcome-" + UUID().uuidString, isDirectory: true)
+    }
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
+
+    private func center() -> ProfileCenter {
+        ProfileCenter(profiles: .init(directory: folder, name: "profile"), drafts: .init(directory: folder, name: "welcome"))
+    }
+    private func system() -> WelcomeSystem {
+        let mac = mac
+        return WelcomeSystem(check: { capability, done in done(mac.status[capability] ?? .accessibility) }, openAccess: { status, _ in mac.opened.append(status) },
+                             isOn: { mac.on.contains($0) }, enable: { mac.enabled.append($0); mac.on.insert($0); return nil }, restart: { _ in }, proof: { WelcomeProof() },
+                             isPaused: { false }, resume: {}, calendar: { mac.calendar }, askCalendar: { mac.calendar }, events: { [] }, openCalendar: {},
+                             rules: { _ in mac.rules },
+                             addRule: { proposal, profile in
+                                 guard mac.refusal == nil else { return .init(profile: profile, refusal: mac.refusal) }
+                                 mac.added.append(proposal); mac.rules[proposal.rule] = proposal.hours
+                                 var next = profile
+                                 next.sites = proposal.sites.isEmpty ? profile.sites : proposal.sites; next.ranges[proposal.rule.rawValue] = [UUID()]
+                                 return .init(profile: next, refusal: nil)
+                             },
+                             removeRule: { rule, profile in
+                                 mac.removed.append(rule); mac.rules[rule] = nil
+                                 var next = profile
+                                 next.ranges[rule.rawValue] = nil
+                                 return .init(profile: next, refusal: nil)
+                             })
+    }
+    private func goals() -> GoalsCenter { GoalsCenter(store: .init(directory: folder, name: "goals"), habits: nil, clock: { [now] in now }) }
+    private func model(_ center: ProfileCenter, review: Bool = false, newInterface: Bool = true, goals: GoalsCenter? = nil) async -> WelcomeModel {
+        let goals = goals ?? self.goals()
+        let model = WelcomeModel(system: system(), center: center, isReview: review, newInterface: newInterface, goals: { goals })
+        await wait { model.isLoaded }
+        return model
+    }
+    private func wait(_ done: @escaping () -> Bool) async {
+        for _ in 0..<400 where !done() { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertTrue(done())
+    }
+    private func written() throws -> MemberProfile { try PageFileStore<MemberProfile>(directory: folder, name: "profile").load().book }
+
+    func testEveryAnswerIsWrittenAndEveryStepCanBePassed() async throws {
+        let center = center(), goals = goals(), model = await model(center, goals: goals)
+        XCTAssertEqual(model.step, .hello)
+        model.answers.firstName = "  Alex "
+        model.advance()
+        XCTAssertEqual(model.step, .goals)
+        model.answers.goals = [WelcomeGoal(text: "lire 12 livres", when: .months, count: 3, why: "Pour le plaisir"), WelcomeGoal(text: "courir", why: WelcomeModel.health), WelcomeGoal()]
+        model.advance()
+        XCTAssertEqual(goals.book.goals.map(\.title), ["Lire 12 livres", "Courir"])
+        XCTAssertEqual(goals.book.goals[0].why, "Pour le plaisir")
+        XCTAssertEqual(goals.book.goals[0].due, GoalPhrase.after(goals.today, months: 3))
+        XCTAssertEqual(goals.book.goals.map(\.side), [.time, .health])
+        XCTAssertNil(goals.book.goals[1].due)
+        model.answers.day = .init(start: 600, end: 1_080); model.advance()
+        model.answers.workNight = .init(start: 30, end: 450); model.advance()
+        model.toggleSite("youtube.com"); XCTAssertTrue(model.addSite("https://www.lequipe.fr/foot")); XCTAssertFalse(model.addSite("pas un site"))
+        model.advance()
+        XCTAssertEqual(model.step, .rules)
+        for step in [WelcomeStep.calendar, .window, .disk, .start, .ready] { model.skip(); XCTAssertEqual(model.step, step) }
+        center.flush()
+        let profile = try written()
+        XCTAssertEqual(profile.firstName, "Alex")
+        XCTAssertEqual(profile.day, .init(start: 600, end: 1_080)); XCTAssertEqual(profile.workDays, [1, 2, 3, 4, 5])
+        XCTAssertEqual(profile.workNight, .init(start: 30, end: 450))
+        XCTAssertEqual(profile.sites.first, "youtube.com"); XCTAssertEqual(profile.sites.count, 2)
+        // Nothing of the Mac was turned on by going through.
+        XCTAssertTrue(mac.enabled.isEmpty && mac.added.isEmpty && mac.opened.isEmpty)
+    }
+
+    func testPassingWritesNothing() async throws {
+        let center = center(), goals = goals(), model = await model(center, goals: goals)
+        model.answers.firstName = "Alex"
+        while model.step != .ready { model.skip() }
+        center.flush()
+        XCTAssertEqual(try written(), MemberProfile())
+        XCTAssertTrue(goals.book.goals.isEmpty)
+        XCTAssertTrue(model.rows(login: false, asks: false).allSatisfy { !$0.isDone })
+    }
+
+    func testItStartsAgainAtTheSameQuestionWithWhatWasTyped() async throws {
+        let center = center(), goals = goals(), first = await model(center, goals: goals)
+        first.answers.firstName = "Alex"; first.advance()
+        first.answers.goals = [WelcomeGoal(text: "courir")]; first.advance(); first.back()
+        first.answers.goals.append(WelcomeGoal(text: "lire"))
+        center.flush()
+        let again = self.center(), second = await model(again, goals: goals)
+        XCTAssertEqual(second.step, .goals)
+        XCTAssertEqual(second.answers, first.answers)
+        // The goal already written is not written twice.
+        second.advance()
+        XCTAssertEqual(goals.book.goals.map(\.title), ["Courir", "Lire"])
+        second.finish(); again.flush()
+        XCTAssertEqual(try PageFileStore<WelcomeDraft>(directory: folder, name: "welcome").load().book, WelcomeDraft())
+    }
+
+    func testReviewWritesOnlyWhatWasChanged() async throws {
+        let center = center(), goals = goals()
+        XCTAssertNotNil(goals.add("Garder mon objectif"))
+        let before = goals.book, model = await model(center, review: true, goals: goals)
+        while model.step != .ready { XCTAssertFalse(model.isChanged(model.step)); model.advance() }
+        center.flush()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("profile.json").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("welcome.json").path))
+        XCTAssertEqual(goals.book, before)
+        XCTAssertEqual(model.olderGoals.map(\.title), ["Garder mon objectif"])
+        XCTAssertTrue(mac.enabled.isEmpty && mac.added.isEmpty)
+        model.open(.day)
+        model.answers.day.end = 1_000
+        XCTAssertTrue(model.isChanged(.day))
+        model.advance()
+        XCTAssertEqual(model.step, .ready)
+        XCTAssertEqual(center.profile.day?.end, 1_000)
+        XCTAssertEqual(center.profile.firstName, "")
+    }
+
+    func testTheSummaryLeadsToWhatIsMissingAndBack() async throws {
+        let model = await model(center())
+        model.skipAll()
+        XCTAssertEqual(model.rows(login: false, asks: false).map(\.step), [.hello, .goals, .day, .sleep, .rules, .calendar, .window, .disk, .start])
+        model.open(.sleep)
+        XCTAssertTrue(model.isReturning)
+        model.advance()
+        XCTAssertEqual(model.step, .ready)
+        XCTAssertEqual(model.rows(login: true, asks: true).filter(\.isDone).map(\.step), [.sleep, .start])
+    }
+
+    func testTheFormerInterfaceDoesNotAskForGoals() async throws {
+        let model = await model(center(), newInterface: false)
+        XCTAssertFalse(model.steps.contains(.goals))
+        XCTAssertFalse(model.rows(login: false, asks: false).contains { $0.step == .goals })
+    }
+
+    // MARK: Rules
+
+    func testTheProposedRulesAreNeverLocked() {
+        var answers = WelcomeAnswers()
+        answers.sites = ["youtube.com", "whatsapp.com"]
+        let proposals = WelcomeProposal.all(answers)
+        XCTAssertEqual(proposals.map(\.rule), WelcomeRule.allCases)
+        var profile = MemberProfile(), list: BlockList?
+        for proposal in proposals where proposal.rule != .red {
+            let (next, kept) = WelcomeRuleStore.filled(proposal, profile, current: list, names: [])
+            list = next; profile = kept
+        }
+        XCTAssertEqual(list?.program.ranges.map(\.effectiveLock), Array(repeating: .free, count: list?.program.ranges.count ?? 0))
+        XCTAssertEqual(list?.sites.map(\.pattern), ["youtube.com", "web.whatsapp.com"])
+        XCTAssertEqual(list?.apps.map(\.bundleIdentifier), ["net.whatsapp.WhatsApp"])
+        for hours in proposals.last!.hours {
+            let draft = WelcomeRuleStore.redDraft(hours)
+            XCTAssertEqual(draft.lock, .free); XCTAssertTrue(draft.red); XCTAssertNotNil(draft.ramp)
+        }
+        answers.sites = []
+        XCTAssertEqual(WelcomeProposal.all(answers).map(\.rule), [.red])
+    }
+
+    /// Two nights, one of them after midnight: the ranges start on the right day.
+    func testEveningsFollowTheNightThatComes() {
+        var answers = WelcomeAnswers()
+        XCTAssertEqual(WelcomeProposal.nights(answers, before: 60), [
+            .init(days: [7, 1, 2, 3, 4], start: 22 * 60, end: 7 * 60), .init(days: [5, 6], start: 23 * 60, end: 8 * 60 + 30),
+        ])
+        answers.workNight = .init(start: 90, end: 8 * 60)
+        XCTAssertEqual(WelcomeProposal.nights(answers, before: 60).first, .init(days: [1, 2, 3, 4, 5], start: 30, end: 8 * 60))
+    }
+
+    /// What the person put in the list by hand stays when the rule is updated.
+    func testUpdatingARuleKeepsWhatWasAddedByHand() {
+        var answers = WelcomeAnswers()
+        answers.sites = ["youtube.com"]
+        var (list, profile) = WelcomeRuleStore.filled(WelcomeProposal.all(answers)[0], MemberProfile(), current: nil, names: ["Distractions"])
+        XCTAssertEqual(list.name, "Mes distractions")
+        let mine = BlockProgramRange(weekdays: [6], startMinute: 60, endMinute: 120)
+        list.sites.append(.init(pattern: "exemple.fr")); list.program.ranges.append(mine)
+        answers.sites = ["x.com"]; answers.day.start = 480
+        (list, profile) = WelcomeRuleStore.filled(WelcomeProposal.all(answers)[0], profile, current: list, names: [])
+        XCTAssertEqual(list.sites.map(\.pattern), ["exemple.fr", "x.com"])
+        XCTAssertEqual(list.program.ranges.map(\.startMinute), [60, 480])
+        XCTAssertEqual(profile.ranges["work"], [list.program.ranges[1].id])
+    }
+
+    func testARuleIsAddedByItsOwnClickAndTakenBack() async throws {
+        let center = center(), model = await model(center)
+        model.answers.sites = ["youtube.com"]
+        let work = model.proposals[0]
+        XCTAssertEqual(model.state(work), .offered)
+        mac.refusal = "Non."
+        model.add(work)
+        XCTAssertEqual(model.error, "Non."); XCTAssertEqual(model.state(work), .offered)
+        mac.refusal = nil
+        model.add(work)
+        XCTAssertNil(model.error); XCTAssertEqual(model.state(work), .added); XCTAssertEqual(mac.added.map(\.rule), [.work])
+        model.answers.day.start = 480
+        XCTAssertEqual(model.state(model.proposals[0]), .changed)
+        model.remove(.work)
+        XCTAssertEqual(mac.removed, [.work]); XCTAssertTrue(center.profile.ranges.isEmpty)
+    }
+
+    // MARK: Accesses
+
+    func testRecordingStartsOnlyAfterTheClickAndTheAccess() async throws {
+        let model = await model(center())
+        model.open(.window)
+        XCTAssertEqual(model.facts.access[.localComputerHistory], .accessibility)
+        mac.status[.localComputerHistory] = .ready
+        model.refresh()
+        XCTAssertTrue(mac.enabled.isEmpty, "An access already given is not a choice")
+        mac.status[.localComputerHistory] = .accessibility
+        model.refresh(); model.allow(.localComputerHistory)
+        XCTAssertEqual(mac.opened, [.accessibility]); XCTAssertTrue(mac.enabled.isEmpty)
+        mac.status[.localComputerHistory] = .ready
+        model.refresh()
+        XCTAssertEqual(mac.enabled, [.localComputerHistory])
+        XCTAssertTrue(model.facts.records(.localComputerHistory))
+        model.refresh()
+        XCTAssertEqual(mac.enabled.count, 1)
+    }
+
+    func testTheProofIsOfThisLaunchOnly() {
+        let defaults = WelcomeProof()
+        XCTAssertNil(defaults.window)
+        var facts = WelcomeFacts()
+        XCTAssertFalse(WelcomeText.recording(facts).isGood)
+        facts.on = [.localComputerHistory]
+        XCTAssertFalse(WelcomeText.recording(facts).isGood)
+        facts.access[.localComputerHistory] = .ready
+        XCTAssertTrue(WelcomeText.recording(facts).isGood)
+        facts.isPaused = true
+        XCTAssertFalse(WelcomeText.recording(facts).isGood)
+    }
+
+    // MARK: New Mac
+
+    func testOnlyAMacWhereGoalongNeverRanOpensOnTheNewInterface() throws {
+        let events = folder.appendingPathComponent("events")
+        func suite(_ edit: (UserDefaults) -> Void) -> UserDefaults {
+            let name = "goalong-welcome-\(UUID())", defaults = UserDefaults(suiteName: name)!
+            addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+            edit(defaults)
+            return defaults
+        }
+        let new = suite { _ in }
+        WelcomeInstall.prepare(defaults: new, events: events)
+        XCTAssertEqual(new.object(forKey: GoalongNewInterface.key) as? Bool, true)
+        for defaults in [suite { $0.set(false, forKey: GoalongNewInterface.key) }, suite { $0.set(true, forKey: "didShowLocalHistoryConsentOnboardingV5") },
+                         suite { $0.set(true, forKey: "didPrepareLocalHistoryConsentOnboardingV5") }, suite { $0.set(true, forKey: GoalongRecordingSetup.reviewedKey) }] {
+            let before = defaults.object(forKey: GoalongNewInterface.key) as? Bool
+            WelcomeInstall.prepare(defaults: defaults, events: events)
+            XCTAssertEqual(defaults.object(forKey: GoalongNewInterface.key) as? Bool, before)
+        }
+        try FileManager.default.createDirectory(at: events, withIntermediateDirectories: true)
+        let kept = suite { _ in }
+        WelcomeInstall.prepare(defaults: kept, events: events)
+        XCTAssertNil(kept.object(forKey: GoalongNewInterface.key))
+    }
+}
+#endif

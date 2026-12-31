@@ -161,21 +161,6 @@ extension GalleryCatalog {
         return entries
     }
 
-    static var onboardingEntries: [GalleryEntry] {
-        SetupStep.allCases.enumerated().map { index, step in
-            var model: DashboardViewModel?
-            return GalleryEntry("onboarding/etape-\(index)", sizes: [.fixed(1080, 680)], themes: GalleryTheme.standard,
-                                clock: .injected,
-                                ready: { ctx in model.map { GalleryFixtures.dashboardReady($0)(ctx) } ?? false }) { ctx in
-                ctx.defaults.set(step.rawValue, forKey: "goalongOnboardingStep")
-                if step != .privacy { ctx.defaults.set(true, forKey: "goalongOnboardingPrivacyReviewedV1") }
-                let built = try GalleryFixtures.dashboardModel(ctx, .init(showWelcome: true))
-                model = built
-                return AnyView(LocalHistoryOnboardingView(model: built))
-            }
-        }
-    }
-
     /// A developer model on the gallery's temporary folder, with fixed projects and no consent: it reads nothing real.
     @MainActor private static func developerModel(_ ctx: GalleryContext, followed: [GoalongDeveloperProject],
                                                   suggested: [GoalongDeveloperProject]) -> GoalongDeveloperModel {

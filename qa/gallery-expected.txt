@@ -3361,3 +3361,4 @@ routines/joue-aide   # T-portage A1 : phrase d’aide sous l’étape
 routines/fiche-etape   # T-portage A1 : champ « Phrase d’aide »
 tant-que-ecran/   # D70 : « Débloquer avec le mot de passe… » en vue sur l'écran de blocage, hors de « Autres choix » ; nouvelles scènes
 accueil/blocage-   # D70 : « Tout arrêter… » à côté de « + Nouvelle règle », et sa fenêtre
+onboarding/   # T-portage : le premier lancement refait d’après la maquette start.html ; les scènes « etape-N » n’existent plus

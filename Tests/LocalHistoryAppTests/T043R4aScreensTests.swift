@@ -63,14 +63,5 @@ final class T043R4aScreensTests: XCTestCase {
         XCTAssertFalse(DashboardSection.sidebarSections(modules: [], showing: .overview).contains(.ambiance))
         XCTAssertEqual(DashboardSection.sidebarSections(modules: [], showing: .braise).suffix(2), [.blocking, .settings])
     }
-
-    // R-79: the last onboarding step says the real state.
-    func testOnboardingReadyTitleFollowsTheRealState() {
-        XCTAssertEqual(LocalHistoryOnboardingView.readyTitle(recordingOn: true, paused: false), "Vous pouvez commencer")
-        XCTAssertEqual(LocalHistoryOnboardingView.readyTitle(recordingOn: false, paused: false), "Presque prêt")
-        XCTAssertEqual(LocalHistoryOnboardingView.readyTitle(recordingOn: true, paused: true), "Presque prêt")
-        // R282-5: a missing macOS permission keeps « Presque prêt ».
-        XCTAssertEqual(LocalHistoryOnboardingView.readyTitle(recordingOn: true, paused: false, permissionMissing: true), "Presque prêt")
-    }
 }
 #endif
