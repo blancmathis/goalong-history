@@ -33,23 +33,55 @@ public enum StringSanitizer {
 
 public enum PrivacyClassifier {
     public static func containsPrivateMarker(in values: [String?], markers: [String]) -> Bool {
-        let normalizedValues = values.compactMap { value in
-            value?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-        }
-
-        let normalizedMarkers = markers.compactMap { marker -> String? in
-            let normalized =
-                marker
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return normalized.isEmpty ? nil : normalized
-        }
-
-        return normalizedValues.contains { value in
-            normalizedMarkers.contains { marker in
-                value.localizedCaseInsensitiveContains(marker)
+        let prepared = preparedMarkers(markers)
+        guard !prepared.ascii.isEmpty || !prepared.other.isEmpty else { return false }
+        return values.contains { value in
+            guard let value, !value.isEmpty else { return false }
+            // Up to 80 labels per window, several times a minute: plain ASCII needs no locale-aware search.
+            if prepared.foldsASCII, value.utf8.allSatisfy({ $0 < 0x80 }) {
+                let bytes = value.utf8.map { $0 >= 0x41 && $0 <= 0x5A ? $0 + 0x20 : $0 }
+                return prepared.ascii.contains { contains(bytes, $0) }
             }
+            let folded = value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            let bytes = Array(folded.utf8)
+            return prepared.ascii.contains { contains(bytes, $0) }
+                || prepared.other.contains { folded.localizedCaseInsensitiveContains($0) }
         }
+    }
+
+    private struct Markers {
+        let source: [String], locale: String
+        /// Folded markers, split: an ASCII one is searched as bytes, any other with the locale-aware search.
+        var ascii: [[UInt8]] = [], other: [String] = []
+        /// False where the locale folds ASCII letters differently (Turkish dotless i).
+        let foldsASCII: Bool
+    }
+    private static let markersLock = NSLock()
+    private static var cachedMarkers: Markers?
+
+    /// The configured markers rarely change: fold them once per list and locale.
+    private static func preparedMarkers(_ markers: [String]) -> Markers {
+        let locale = Locale.current.identifier
+        markersLock.lock(); defer { markersLock.unlock() }
+        if let cachedMarkers, cachedMarkers.locale == locale, cachedMarkers.source == markers { return cachedMarkers }
+        var value = Markers(source: markers, locale: locale,
+                            foldsASCII: !["tr", "az", "lt"].contains(String(locale.prefix(2))))
+        for marker in markers {
+            let folded = marker.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !folded.isEmpty else { continue }
+            if folded.utf8.allSatisfy({ $0 < 0x80 }) { value.ascii.append(Array(folded.utf8)) } else { value.other.append(folded) }
+        }
+        cachedMarkers = value
+        return value
+    }
+
+    private static func contains(_ haystack: [UInt8], _ needle: [UInt8]) -> Bool {
+        guard let first = needle.first, haystack.count >= needle.count else { return false }
+        for start in 0...(haystack.count - needle.count) where haystack[start] == first {
+            if haystack[start..<(start + needle.count)].elementsEqual(needle) { return true }
+        }
+        return false
     }
 }
 

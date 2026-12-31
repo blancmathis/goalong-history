@@ -807,7 +807,9 @@ struct FocusPanel: Equatable {
     private func updateMeasures() {
         refreshCommitmentCards()
         let values = sessions + (currentSession.map { value in sessions.contains(where: { $0.id == value.id }) ? [] : [value] } ?? [])
-        itemMeasures = plan.items.map { FocusMeasurement.item($0, sessions: values, day: measuredDays[plan.day], now: clock()) }
+        let measures = plan.items.map { FocusMeasurement.item($0, sessions: values, day: measuredDays[plan.day], now: clock()) }
+        // Every minute: publish only a change, or every open page redraws for nothing.
+        if itemMeasures != measures { itemMeasures = measures }
         var past: [FocusItemMeasure] = []
         // Last 20 valued items in chronological order; unavailable measurements are excluded.
         for day in measuredDays.keys.sorted() {
@@ -815,7 +817,8 @@ struct FocusPanel: Equatable {
                 past += p.items.map { FocusMeasurement.item($0, sessions: values, day: measuredDays[day], now: clock()) }
             }
         }
-        estimateRatio = FocusMeasurement.estimateRatio(past)
+        let ratio = FocusMeasurement.estimateRatio(past)
+        if estimateRatio != ratio { estimateRatio = ratio }
     }
     func measures(for value: FocusPlan) throws -> [FocusItemMeasure] {
         let values = try store.sessions(value.day)
@@ -1385,13 +1388,15 @@ extension ConcentrationController {
     private func checkAgendaPrompt() {
         let promptTime = clock() // wall: civil agenda reminder only; never a blocking or stake decision.
         guard settings.dayGuideSettings.enabled, settings.dayGuideSettings.remindersEnabled,
-              !storageFailed, panel == nil, guidanceMayPresent(), sessionAvailable(), let agenda = plan.agenda,
+              !storageFailed, panel == nil, guidanceMayPresent(), let agenda = plan.agenda,
               let minute = FocusDayPlanner.localMinute(at: promptTime, timeZoneID: agenda.timeZoneID),
               !settings.dayGuideSettings.isQuiet(minute: minute),
               (promptState.agendaPromptCount ?? 0) < agenda.reminderLimit,
               (promptState.agendaSnoozedUntil ?? .distantPast) <= promptTime,
               FocusDayPlanner.dayKey(at: promptTime, timeZoneID: agenda.timeZoneID) == plan.day,
-              TimeZone(identifier: agenda.timeZoneID) == calendar.timeZone else { return }
+              TimeZone(identifier: agenda.timeZoneID) == calendar.timeZone,
+              // Last: it asks the window server, and this runs twice per sample.
+              sessionAvailable() else { return }
         // No replay of the day's missed reminders on wake, and no mid-session work interruption.
         let shown = Set(promptState.agendaShownIDs ?? [])
         let candidates = agenda.slots.filter { slot in

@@ -69,6 +69,9 @@
         private var blockingRequestID: UUID?
         private var mixedBlockingJobs = Set<UUID>()
         private var consecutiveCaptureFailures = 0
+        /// Uptime of the last complete history sample. Nil = the next poll takes one.
+        private var lastHistorySample: TimeInterval?
+        private var lastForegroundKey: ForegroundKey?
 
         private let hostGate: HostCaptureGate
         private let snapshotLock = NSLock()
@@ -176,6 +179,7 @@
             lastPresenceActive = nil
             lastIdleLimit = nil
             lastHeartbeat = .distantPast
+            lastHistorySample = nil
             JevIngress.shared.boundary()
         }
 
@@ -227,7 +231,8 @@
                 if self.blockingObservationEnabled {
                     // History may still own its one pending sample. The fallback
                     // blocking poll only depends on its reserved reader finishing.
-                    if self.sampleJobs.isEmpty { self.sampleNow() }
+                    // Between two history samples it reads only what blocking needs.
+                    if self.sampleJobs.isEmpty, self.historySampleIsDue() { self.sampleNow() }
                     else { self.requestBlockingPoll() }
                 } else {
                     self.scheduledPollInProgress = true
@@ -251,9 +256,43 @@
             provider.requestBlocking { [weak self] observation in
                 guard let self, self.blockingRequestID == requestID else { return }
                 self.blockingRequestID = nil
-                if self.blockingObservationEnabled, let observation { self.blockingSink?(observation) }
+                if self.blockingObservationEnabled, let observation {
+                    self.blockingSink?(observation)
+                    // Another app, window or address: history reads it now, not at its next turn.
+                    if self.foregroundChanged(observation), self.historyRequested, self.sampleJobs.isEmpty { self.sampleNow(); return }
+                }
                 self.scheduleNextPoll()
             }
+        }
+
+        private struct ForegroundKey: Equatable { let pid: Int32, window: Int, url: String?, privateWindow: Bool }
+        private func foregroundChanged(_ observation: BlockingObservation) -> Bool {
+            let key = ForegroundKey(pid: observation.pid, window: observation.windowIdentity, url: observation.url,
+                                    privateWindow: observation.privateWindow)
+            defer { lastForegroundKey = key }
+            guard let last = lastForegroundKey, last != key else { return false }
+            lastHistorySample = nil
+            return true
+        }
+
+        /// The blocking poll (0.75 s) used to read the whole history context each time. History keeps its own cadence,
+        /// the one it has without blocking; AX events and a changed foreground still sample at once. Any state other
+        /// than a plain running capture is due: `sampleNow` handles pauses, locks, secure input and failures.
+        private func historySampleIsDue() -> Bool {
+            guard let last = lastHistorySample, historyRequested, state.isCapturing, !provider.historyPrivacyStopped,
+                  !observationUnavailable, let current = latestSnapshot, current.suppressionReason == nil,
+                  hostGate.sessionAvailable(), !hostGate.secureInput(),
+                  let interval = Self.nextPollInterval(
+                      configuredInterval: Double(configManager.config.pollIntervalMilliseconds) / 1_000,
+                      idleSeconds: idleSeconds(), isCapturing: true, suppressionReason: nil,
+                      eventDrivenCoverageAvailable: accessibilityEventMonitor?.hasReliableEventCoverage == true && consecutiveCaptureFailures == 0)
+            else { return true }
+            return Self.historySampleIsDue(elapsed: ProcessInfo.processInfo.systemUptime - last, interval: interval,
+                                           jevEnabled: JevIngress.shared.isEnabled)
+        }
+
+        static func historySampleIsDue(elapsed: TimeInterval, interval: TimeInterval, jevEnabled: Bool) -> Bool {
+            elapsed < 0 || elapsed >= min(interval, jevEnabled ? JevIngress.foregroundSampleInterval : ForegroundActivityProbe.interval)
         }
 
         static let blockingActivePollInterval: TimeInterval = 0.75
@@ -380,6 +419,7 @@
             if let blockingID { mixedBlockingJobs.insert(blockingID) }
             provider.requestCaptureOutcome(blockingSink: blockingObservationEnabled ? { [weak self] observation in
                 guard let self, self.blockingObservationEnabled, let blockingID, self.mixedBlockingJobs.contains(blockingID) else { return }
+                _ = self.foregroundChanged(observation)
                 self.blockingSink?(observation)
             } : nil, includePresence: true, blockingCompletion: { [weak self] in
                 guard let self, let blockingID, self.mixedBlockingJobs.remove(blockingID) != nil else { return }
@@ -486,6 +526,7 @@
             lastIdleLimit = presence.idleLimitSeconds
 
             previous = current
+            lastHistorySample = ProcessInfo.processInfo.systemUptime
             return current
         }
 

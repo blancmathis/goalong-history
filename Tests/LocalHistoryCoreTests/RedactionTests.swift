@@ -43,6 +43,21 @@ final class RedactionTests: XCTestCase {
         )
     }
 
+    /// The byte search gives the answers of the locale-aware search it replaced.
+    func testPrivateMarkerFastPathMatchesTheLocaleAwareSearch() {
+        let markers = ["InPrivate", " navigation privée ", "Incognito", "隐身", ""]
+        let values: [String?] = [
+            nil, "", "Goalong", "Example (INPRIVATE)", "Fenêtre de Navigation Privée — Exemple", "navigation privee",
+            "incognit", "Incógnito", "xIncognitoy", "Chrome 隐身模式", "Projet — privé", "in private", "e\u{301}incognito",
+        ]
+        for value in values {
+            let folded = value?.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) ?? ""
+            let expected = ["inprivate", "navigation privee", "incognito", "隐身"].contains { folded.localizedCaseInsensitiveContains($0) }
+            XCTAssertEqual(PrivacyClassifier.containsPrivateMarker(in: [value], markers: markers), expected, value ?? "nil")
+        }
+        XCTAssertTrue(PrivacyClassifier.containsPrivateMarker(in: ["other"], markers: ["OTHER"]), "a new list replaces the folded one")
+    }
+
     func testDomainMatchingIncludesSubdomains() {
         XCTAssertTrue(URLRedactor.domain("accounts.example.com", matches: ["example.com"]))
         XCTAssertFalse(URLRedactor.domain("notexample.com", matches: ["example.com"]))

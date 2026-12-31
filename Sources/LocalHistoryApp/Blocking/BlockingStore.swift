@@ -8,6 +8,10 @@ struct BlockingStore {
     var directory: URL
     /// T-059 lot 2: the protected rules' copy outside this folder (`ProtectedFloor`). Nil = none (tests, tools).
     var floor: ProtectedFloor? = nil
+    /// The last file bytes decoded and valid. Every refresh reads and checks the file again (path, owner, mode); only
+    /// the JSON decoding of identical bytes is skipped: it stalled the main thread up to 137 ms.
+    private let lastRead = LastRead()
+    private final class LastRead { let lock = NSLock(); var bytes: Data?; var document: BlockingDocument? }
     static var standard: BlockingStore { standard(channel: .current, base: GoalongBuildChannel.applicationSupportBase) }
     /// The channel's own Blocking folder: `LocalHistory-Dev/Blocking` in Goalong Dev, never the real stakes.
     static func standard(channel: GoalongBuildChannel, base: URL) -> BlockingStore {
@@ -130,10 +134,13 @@ struct BlockingStore {
             data.append(contentsOf: buffer.prefix(count))
             guard data.count <= 8 * 1024 * 1024 else { throw Failure.unreadable }
         }
+        lastRead.lock.lock(); defer { lastRead.lock.unlock() }
+        if let document = lastRead.document, lastRead.bytes == data { return document }
         let document: BlockingDocument
         do { document = try JSONDecoder().decode(BlockingDocument.self, from: data) }
         catch { throw Failure.invalidDocument }
         guard BlockingRules.validate(document) else { throw Failure.invalidDocument }
+        lastRead.bytes = data; lastRead.document = document
         return document
     }
 
@@ -144,7 +151,8 @@ struct BlockingStore {
     @discardableResult
     func save(_ document: BlockingDocument, now: Date = Date()) throws -> Bool { // wall: the floor keeps what is not over in the document's wall frame
         var copied = true
-        if let floor, !floor.save(BlockingFloor.of(document, now: now), key: ProtectedFloor.blockingKey) {
+        let copy = BlockingFloor.of(document, now: now)
+        if let floor, !floor.savesClockInBackground(copy), !floor.save(copy, key: ProtectedFloor.blockingKey) {
             switch floor.known(BlockingFloor.self, key: ProtectedFloor.blockingKey) {
             case .absent: break
             case .value(let kept):
@@ -257,11 +265,13 @@ enum BlockingClock {
         var info = mach_timebase_info_data_t(); mach_timebase_info(&info)
         return Double(mach_continuous_time()) * Double(info.numer) / Double(info.denom) / 1e9
     }
-    static func bootID() -> String {
+    static func bootID() -> String { boot }
+    /// Fixed until the next boot, and asked on every sample.
+    private static let boot: String = {
         var bytes = [CChar](repeating: 0, count: 128), size = 128
         guard sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 else { return "unknown" }
         return String(cString: bytes)
-    }
+    }()
     /// The shift of protected ends at this sample: none in the same boot (T ignores clock changes, so the
     /// ends need no move: T-044 r6), else a wall clock earlier than the last trusted time (L-05). The ends
     /// live in T: a clock set back before the reboot, while T kept real time, moves them too (C6-05).

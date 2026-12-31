@@ -6,6 +6,15 @@
 
     /// R44: wakeup policies for agent signals, the blocking fallback poll and the permission watchdog.
     final class EnergyWakeupPolicyTests: XCTestCase {
+        /// With blocking on, history keeps its own cadence inside the 0.75 s blocking poll.
+        func testHistoryKeepsItsCadenceInsideTheBlockingPoll() {
+            XCTAssertFalse(ContextMonitor.historySampleIsDue(elapsed: 0.75, interval: 2, jevEnabled: false))
+            XCTAssertTrue(ContextMonitor.historySampleIsDue(elapsed: 2.25, interval: 2, jevEnabled: false))
+            XCTAssertTrue(ContextMonitor.historySampleIsDue(elapsed: 10, interval: 30, jevEnabled: false))
+            XCTAssertTrue(ContextMonitor.historySampleIsDue(elapsed: 5, interval: 30, jevEnabled: true))
+            XCTAssertTrue(ContextMonitor.historySampleIsDue(elapsed: -1, interval: 2, jevEnabled: false))
+        }
+
         // MARK: Agent signals (virtual clock)
 
         /// Drives the coalescer like the runtime: a signal arms a one-shot deadline, the deadline fires a scan.

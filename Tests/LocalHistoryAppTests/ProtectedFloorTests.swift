@@ -42,6 +42,34 @@ import XCTest
     // MARK: Tampered files (high)
 
     /// blocking.json rewritten while Goalong was closed: the protected list comes back, a « Libre » one stays removed.
+    /// Only a save that changes nothing but the clock may leave the main thread.
+    func testOnlyTheClockMayBeWrittenLater() {
+        func copy(_ lock: BlockLock, at continuous: Double) -> BlockingFloor {
+            var floor = BlockingFloor()
+            floor.sessions = [BlockSession(id: session, listIDs: [], start: now, end: now.addingTimeInterval(3_600), lock: lock)]
+            floor.clock = BlockingClockState(wall: now, continuous: continuous, boot: "a")
+            return floor
+        }
+        let session = UUID()
+        XCTAssertTrue(copy(.password, at: 60).onlyMovesClock(of: copy(.password, at: 0)))
+        XCTAssertFalse(copy(.password, at: 60).onlyMovesClock(of: copy(.strict, at: 0)))
+        XCTAssertFalse(ProtectedFloor.memory().savesClockInBackground(copy(.password, at: 60)))
+    }
+
+    /// Unchanged bytes are not decoded twice; changed or damaged ones always are.
+    func testAChangedBlockingFileIsAlwaysReadAgain() throws {
+        let store = BlockingStore(directory: try root())
+        var document = BlockingDocument(); document.lists = [list(nil)]
+        try store.save(document, now: now)
+        XCTAssertEqual(try store.load().lists.map(\.name), ["Jeux"])
+        XCTAssertEqual(try store.load().lists.map(\.name), ["Jeux"])
+        document.lists[0].name = "Vidéos"
+        try store.save(document, now: now)
+        XCTAssertEqual(try store.load().lists.map(\.name), ["Vidéos"])
+        try Data("{".utf8).write(to: store.directory.appendingPathComponent("blocking.json"))
+        XCTAssertThrowsError(try store.load())
+    }
+
     func testBlockingFileTamperedOutsideGetsTheProtectedListBack() throws {
         let directory = try root().appendingPathComponent("Blocking")
         let floor = ProtectedFloor.memory()

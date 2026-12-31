@@ -2,6 +2,7 @@
 import AppKit
 import Carbon
 import ApplicationServices
+import Darwin
 import Foundation
 import LocalHistoryCore
 
@@ -17,9 +18,10 @@ struct ForegroundAXApplication: Equatable {
 
     init(_ application: NSRunningApplication) {
         processIdentifier = application.processIdentifier
-        localizedName = application.localizedName
-        bundleIdentifier = application.bundleIdentifier
-        instanceStartedAt = application.launchDate
+        let facts = LaunchFacts.of(application, pid: processIdentifier)
+        localizedName = facts.name
+        bundleIdentifier = facts.bundleIdentifier
+        instanceStartedAt = facts.launchDate
         isTerminated = application.isTerminated
         regular = application.activationPolicy == .regular
     }
@@ -32,6 +34,40 @@ struct ForegroundAXApplication: Equatable {
         self.instanceStartedAt = instanceStartedAt
         self.isTerminated = isTerminated
         self.regular = regular
+    }
+
+    /// Name, bundle and launch date never change once an app has launched, but each new NSRunningApplication asks
+    /// LaunchServices again (up to 158 ms on the main thread). Kept per process instance: the kernel's start time and
+    /// executable name tell a reused pid or an exec. State that changes (terminated, policy) is always read live.
+    private struct LaunchFacts {
+        let name: String?, bundleIdentifier: String?, launchDate: Date?
+        private struct Instance: Hashable { let pid: pid_t; let seconds, microseconds: UInt64; let executable: Data }
+        private static let lock = NSLock()
+        private static var known: [Instance: LaunchFacts] = [:]
+
+        static func of(_ application: NSRunningApplication, pid: pid_t) -> LaunchFacts {
+            let instance = kernelInstance(pid)
+            if let instance {
+                lock.lock(); defer { lock.unlock() }
+                if let facts = known[instance] { return facts }
+            }
+            let facts = LaunchFacts(name: application.localizedName, bundleIdentifier: application.bundleIdentifier,
+                                    launchDate: application.launchDate)
+            if let instance, application.isFinishedLaunching, facts.name != nil, facts.bundleIdentifier != nil, facts.launchDate != nil {
+                lock.lock(); defer { lock.unlock() }
+                if known.count >= 64 { known.removeAll() }
+                known[instance] = facts
+            }
+            return facts
+        }
+
+        private static func kernelInstance(_ pid: pid_t) -> Instance? {
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard pid > 0, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+            return Instance(pid: pid, seconds: info.pbi_start_tvsec, microseconds: info.pbi_start_tvusec,
+                            executable: withUnsafeBytes(of: info.pbi_comm) { Data($0) })
+        }
     }
 }
 

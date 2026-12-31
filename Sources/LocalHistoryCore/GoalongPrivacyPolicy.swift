@@ -38,7 +38,7 @@ public struct GoalongPrivacyPolicy: Codable, Equatable {
         result.excludedDomains = Array(Set(config.excludedDomains + domains)).sorted()
         return result
     }
-    public static func file(in root: URL) -> URL { root.appendingPathComponent("global-exclusions.json") }
+    public static func file(in root: URL) -> URL { root.appendingPathComponent("global-exclusions.json", isDirectory: false) }
     public static func load(in root: URL) -> Self {
         let file = file(in: root)
         guard FileManager.default.fileExists(atPath: file.path) else { var empty = Self(); empty.revision = "none"; return empty }
