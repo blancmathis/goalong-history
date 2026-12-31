@@ -43,7 +43,7 @@ import SwiftUI
 
     func hide() {
         tick?.invalidate(); tick = nil; shown = nil
-        panel?.orderOut(nil)
+        if let panel, panel.isVisible { panel.orderOut(nil) }
     }
 
     private func makePanel(_ view: BlockingTimerCapsule) -> NSPanel {

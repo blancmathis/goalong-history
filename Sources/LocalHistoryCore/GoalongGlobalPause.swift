@@ -19,7 +19,7 @@ public struct GoalongGlobalPause: Codable, Equatable {
     public static var defaultRoot: URL {
         GoalongBuildChannel.dataRoot
     }
-    public static func file(in root: URL) -> URL { root.appendingPathComponent("global-pause.json") }
+    public static func file(in root: URL) -> URL { root.appendingPathComponent("global-pause.json", isDirectory: false) }
     private static let lock = NSLock()
     private struct Entry { let stamp: String; let value: GoalongGlobalPause }
     private static var cache: [String: Entry] = [:]

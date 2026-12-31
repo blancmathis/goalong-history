@@ -31,7 +31,7 @@ final class BlockingActivationRegressionTests: XCTestCase {
         controller.observe(BlockingObservation(bundleIdentifier: "com.apple.Safari", pid: -1,
             windowFrame: CGRect(x: 100, y: 100, width: 300, height: 200), isBrowser: true,
             url: "example.invalid", privateWindow: false, at: Date()))
-        let subscription = controller.$activeBlocks.dropFirst().sink { _ in
+        let subscription = controller.activeBlocksWillChange.sink { _ in
             XCTAssertTrue(Thread.isMainThread, "Blocking state must publish on the main thread")
         }
         defer { subscription.cancel() }

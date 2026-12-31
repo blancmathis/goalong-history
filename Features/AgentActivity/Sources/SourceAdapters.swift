@@ -518,7 +518,8 @@ private final class AgentSourceRootCapability {
     }
 
     func relativePath(forAbsolutePath path: String) throws -> String {
-        let source = URL(fileURLWithPath: path).standardizedFileURL
+        // Asked for every candidate file: without the hint, Foundation stats the path to know if it is a directory.
+        let source = URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL
         let rootComponents = rootURL.pathComponents
         let sourceComponents = source.pathComponents
         guard sourceComponents.count > rootComponents.count,
