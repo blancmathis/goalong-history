@@ -87,7 +87,7 @@ if [[ -n "$PERSO_SOURCE_COMMIT$PERSO_SOURCE_BRANCH" ]]; then
   # all of LocalHistoryApp (287 files, 45-120 s). The response file reaches swiftc: 1 file, ~7 s. Same -O,
   # same toolchain and rpaths. Releases and CI keep whole-module optimization.
   # No debug info: ld and dsymutil then stay small and fast (dsymutil alone took 0.6 GB); atos still names functions.
-  PERSO_SWIFT_FLAGS=(-Xswiftc -DGOALONG_PERSO --build-system native --debug-info-format none -Xswiftc -no-whole-module-optimization
+  PERSO_SWIFT_FLAGS=(-Xswiftc -DGOALONG_PERSO --build-system native -debug-info-format none -Xswiftc -no-whole-module-optimization
     -Xswiftc "@$ROOT_DIR/scripts/perso_swiftc_incremental.rsp")
 fi
 
