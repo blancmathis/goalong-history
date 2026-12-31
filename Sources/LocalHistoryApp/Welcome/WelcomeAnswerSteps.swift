@@ -12,7 +12,7 @@ extension WelcomeView {
                 .accessibilityIdentifier("welcome-name")
             Text("Tes réponses restent sur ce Mac. Tu peux tout passer, et tout changer plus tard.").homeText(13, HomeTheme.muted)
         }
-        .onAppear { ask(.name) }
+        .onAppearWhenShown { ask(.name) }
     }
     /// Once the field is in the window: asked in the same turn, SwiftUI drops it.
     private func ask(_ field: WelcomeFocus) { DispatchQueue.main.async { focus = field } }
@@ -39,7 +39,7 @@ extension WelcomeView {
                     .homeText(13, HomeTheme.muted).lineSpacing(3).fixedSize(horizontal: false, vertical: true).padding(.top, 18)
             }
         }
-        .onAppear { if let id = rows.last?.id, rows.last?.title.isEmpty == true { ask(.goal(id)) } }
+        .onAppearWhenShown { if let id = rows.last?.id, rows.last?.title.isEmpty == true { ask(.goal(id)) } }
     }
     private func binding(_ row: WelcomeGoal) -> Binding<WelcomeGoal> {
         Binding { flow.answers.goals.first { $0.id == row.id } ?? row } set: { next in

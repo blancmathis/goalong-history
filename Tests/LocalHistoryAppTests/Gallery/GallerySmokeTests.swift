@@ -12,7 +12,7 @@ import LocalHistoryCore
 /// screen and silent guards (spec C §10). Plus the catalog's coverage guard, which renders nothing.
 final class GallerySmokeTests: XCTestCase {
     static let maximumDominantShare = 0.99
-    static let smokeIDs = ["menubar/repos", "settings/accueil", "onboarding/etape-0", "blocking-surfaces/voile-site"]
+    static let smokeIDs = ["menubar/repos", "settings/accueil", "onboarding/distractions", "blocking-surfaces/voile-site"]
     /// The spec's 5 s budget holds on this Mac (`make test`). A hosted runner varies by more than the margin: the
     /// same tree took 4.90 s, then 5.93 s (2026-10-23). There a wide ceiling still catches a real regression.
     static var smokeBudget: TimeInterval {

@@ -202,10 +202,14 @@ final class GoalongRecordingDefaultsTests: XCTestCase {
         let source = try String(contentsOf: root.appendingPathComponent("Sources/LocalHistoryApp/SourceActivation.swift"))
         XCTAssertTrue(source.contains("if capability == .localComputerHistory && !GoalongRecordingSetup.hasReviewedChoices()"))
         XCTAssertTrue(source.contains("guard recordingChoicesReady() else { return }"))
-        let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/LocalHistoryApp/OnboardingView.swift"))
-        XCTAssertTrue(onboarding.contains("model.applyRecordingSetup(choices)"))
-        XCTAssertTrue(onboarding.contains("showingLocalActivation = true"))
-        XCTAssertFalse(onboarding.contains("let firstReview = !privacyReviewed && !consents.isEnabled"))
+        let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/LocalHistoryApp/Welcome/WelcomeSystem.swift"))
+        XCTAssertTrue(onboarding.contains("if capability == .localComputerHistory, !GoalongRecordingSetup.hasReviewedChoices()"))
+        XCTAssertTrue(onboarding.contains("guard model.applyRecordingSetup(model.recordingProposal) else"))
+        // Every source of the first launch turns on there: no other file of it writes a consent.
+        let folder = root.appendingPathComponent("Sources/LocalHistoryApp/Welcome")
+        for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) where file.lastPathComponent != "WelcomeSystem.swift" {
+            XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("consents.set("), file.lastPathComponent)
+        }
     }
     func testReloadReportsInvalidConfigAndKeepsPreviousSettings() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("goalong-reload-\(UUID())")

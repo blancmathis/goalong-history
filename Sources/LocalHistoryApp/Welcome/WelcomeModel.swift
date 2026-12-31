@@ -251,7 +251,7 @@ struct WelcomeFacts: Equatable {
     }
     private func check(_ capability: GoalongCapability) {
         if let since = checks[capability] {
-            if Date().timeIntervalSince(since) > 8 { set { $0.late.insert(capability) } }
+            if Date().throttleElapsed(since: since) > 8 { set { $0.late.insert(capability) } }
             return
         }
         checks[capability] = Date()

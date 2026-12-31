@@ -43,7 +43,7 @@ struct WelcomeStrip: View {
             GeometryReader { area in band(area.size.width) }.frame(height: 40)
             HStack(spacing: 0) {
                 ForEach(0..<9) { index in
-                    Text("\((origin / 60 + index * 3) % 24) h").homeText(11, HomeTheme.muted).monospacedDigit().fixedSize()
+                    Text(GoalongUIFormat.hour((origin / 60 + index * 3) % 24)).homeText(11, HomeTheme.muted).monospacedDigit().fixedSize()
                         .frame(width: 0)
                     if index < 8 { Spacer(minLength: 0) }
                 }

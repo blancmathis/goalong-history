@@ -48,6 +48,10 @@ import XCTest
         let view = NSHostingView(rootView: BlocagesLive(blocking: nil, braise: nil, focus: focus, now: now, liveClock: false, showsError: true)
             .frame(width: 600).environment(\.goalongReduceMotion, true))
         view.frame = NSRect(x: 0, y: 0, width: 600, height: 600)
+        // In a window, never visible in tests: without one, SwiftUI may keep the first drawing (hosted Mac, 2026-12-31).
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = view; window.orderBack(nil)
+        defer { window.close() }
         let before = BlocageAX.read(view) { $0.contains("concentration-stop") }
         XCTAssertTrue(before.contains("concentration-stop"), "\(before.sorted().prefix(60))")
         try focus.stopSession(surveillanceConfirmed: true)

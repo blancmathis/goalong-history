@@ -39,7 +39,7 @@ struct WelcomeView: View {
         }
         .background(HomeTheme.canvas)
         .environment(\.goalongRecordingModel, dashboard)
-        .task(id: model.step) {
+        .taskWhenShown(id: model.step) {
             guard model.step.isLive, model.system.isLive else { return }
             login.refresh()
             while !Task.isCancelled {
@@ -240,12 +240,13 @@ struct WelcomeOtto: View {
         Group {
             if moves, let since {
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: false)) { context in
-                    OttoMaskDrawing(frame: OttoMask.frame(.idle, gesture: true, at: context.date.timeIntervalSince(since)), width: width)
+                    let elapsed = context.date.timeIntervalSince(since)
+                    OttoMaskDrawing(frame: OttoMask.frame(.idle, gesture: true, at: elapsed), width: width)
                 }
             } else { OttoMaskDrawing(frame: OttoMask.still(.idle), width: width) }
         }
         .accessibilityHidden(true)
-        .task(id: step) {
+        .taskWhenShown(id: step) {
             guard moves else { return }
             since = Date()
             try? await Task.sleep(nanoseconds: UInt64((OttoMask.lasts(.idle, gesture: true) + 0.1) * 1_000_000_000))

@@ -47,7 +47,7 @@ struct MenuBarRoutineProposal: View {
                     .accessibilityIdentifier("menubar-session-line")
             }
         }
-        .onAppear { profile.load() }
+        .onAppearWhenShown { profile.load() }
     }
     private var hello: String { profile.profile.firstName.isEmpty ? "Bonjour." : "Bonjour, \(profile.profile.firstName)." }
 }
