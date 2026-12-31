@@ -239,6 +239,23 @@ final class GoalongRecordingDefaultsTests: XCTestCase {
             recording: true, suppression: nil).title, "Autorisation macOS à vérifier")
     }
 
+    func testMenuBarSaysWhenNothingIsRecorded() {
+        let stuck = MenuBarController.statusDisplay(health: .excludedPrivateOrSecure, localEnabled: true, globalPaused: false,
+            recording: true, suppression: .secureInput, secureInputStuck: true)
+        XCTAssertEqual(stuck.title, SecureInputNotice.title)
+        XCTAssertEqual(MenuBarController.statusDisplay(health: .excludedPrivateOrSecure, localEnabled: true, globalPaused: false,
+            recording: true, suppression: .secureInput).title, "Enregistrement local actif", "a password being typed is normal")
+        func off(_ health: CaptureHealthState = .ready, enabled: Bool = true, global: Bool = false, paused: Bool = false, stuck: Bool = false) -> Bool {
+            MenuBarController.showsRecordingOff(health: health, localEnabled: enabled, globalPaused: global, manuallyPaused: paused, secureInputStuck: stuck)
+        }
+        XCTAssertTrue(off(paused: true)); XCTAssertTrue(off(global: true)); XCTAssertTrue(off(stuck: true))
+        XCTAssertTrue(off(.storageUnavailable)); XCTAssertTrue(off(.permissionRequired))
+        XCTAssertFalse(off()); XCTAssertFalse(off(.healthyButIdle)); XCTAssertFalse(off(.excludedPrivateOrSecure))
+        XCTAssertFalse(off(enabled: false, paused: true), "turned off in Réglages is a choice")
+        XCTAssertNotEqual(GoalongBrandAssets.menuBarOffImageData, GoalongBrandAssets.menuBarImageData)
+        XCTAssertTrue(GoalongBrandAssets.menuBarOffImage.isTemplate)
+    }
+
     /// The lock says its cause, and names « Appels » only when that switch stays on (UI-12C, screens 24/44).
     func testLockedRecordingChoicesSayTheirCause() {
         let off = RecordingChoicesView.lockedReason(localRecordingOn: false, callsOn: false)

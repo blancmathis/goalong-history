@@ -217,6 +217,7 @@ import LocalHistoryCore
     private let blocking: () -> BlockingController?
     private let health: () -> CaptureHealthState
     private let suppression: () -> SuppressionReason?
+    private let secureInputStuck: () -> Bool
     private let localHistoryEnabled: () -> Bool
     private let configUnreadable: () -> Bool
     private let globalPause: () -> GoalongGlobalPause
@@ -249,6 +250,7 @@ import LocalHistoryCore
          ambianceModule: AmbianceModule, blocking: @escaping () -> BlockingController?,
          health: @escaping () -> CaptureHealthState = { .ready },
          suppression: @escaping () -> SuppressionReason? = { nil },
+         secureInputStuck: @escaping () -> Bool = { false },
          localHistoryEnabled: @escaping () -> Bool = { true },
          configUnreadable: @escaping () -> Bool = { false },
          globalPause: @escaping () -> GoalongGlobalPause = { GoalongGlobalPause.load() },
@@ -262,7 +264,7 @@ import LocalHistoryCore
         self.redScreenControl = redScreen
         self.state = state; self.modules = modules; self.concentration = concentration
         self.ambianceModule = ambianceModule; self.blocking = blocking
-        self.health = health; self.suppression = suppression; self.localHistoryEnabled = localHistoryEnabled
+        self.health = health; self.suppression = suppression; self.secureInputStuck = secureInputStuck; self.localHistoryEnabled = localHistoryEnabled
         self.configUnreadable = configUnreadable
         self.globalPause = globalPause; self.clock = clock; self.calendar = calendar; self.loadDay = loadDay
         self.playAmbiance = playAmbiance
@@ -380,6 +382,8 @@ import LocalHistoryCore
             if health != .storageUnavailable && health != .awaitingInputEvidence { attentionFix = .permissions }
         } else if !state.isCapturing || suppression() == .sessionUnavailable {
             tracking = .attention("Session Mac inactive"); trackingDetail = "Le Mac est verrouillé, en veille ou indisponible"
+        } else if secureInputStuck() {
+            tracking = .attention(SecureInputNotice.title); trackingDetail = SecureInputNotice.detail
         } else if suppression() == .accessibilityUnavailable {
             tracking = .attention("Navigateur non accessible")
             trackingDetail = "Cette fenêtre ne peut pas être lue en toute sécurité"

@@ -168,6 +168,13 @@
         case storageUnavailable(CaptureStorageFailureKind)
     }
 
+    /// One text for the menu bar, its panel and the sidebar when a forgotten password prompt stops the history.
+    enum SecureInputNotice {
+        static let title = "Mot de passe attendu : rien n’est noté"
+        static let shortTitle = "Mot de passe attendu"
+        static let detail = "Une fenêtre du Mac attend un mot de passe. L’enregistrement reprend dès qu’elle est fermée."
+    }
+
     struct RuntimePresentation: Equatable {
         let state: RuntimeStateKind
         let accessibilityGranted: Bool
@@ -182,6 +189,8 @@
         var storageLoss: CaptureStorageLoss? = nil
         /// The pause made by hand: its start and its end, as far as they are known.
         var manualPause = RecordingPauseWindow()
+        /// A password field has been open for two minutes or more: macOS hides every app from Goalong.
+        var secureInputStuck = false
 
         /// Publishing re-renders every view observing the dashboard model, so equality ignores
         /// the assessment's English diagnostic detail (it counts idle seconds). The live
@@ -195,6 +204,7 @@
                 && a.captureHealth?.limitations == b.captureHealth?.limitations
                 && a.storageInterruptedSince == b.storageInterruptedSince
                 && a.storageLoss == b.storageLoss && a.manualPause == b.manualPause
+                && a.secureInputStuck == b.secureInputStuck
         }
 
         static let unavailable = RuntimePresentation(

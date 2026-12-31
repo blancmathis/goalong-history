@@ -179,6 +179,8 @@ public struct GoalongCallLane: Equatable, Sendable {
 }
 public enum GoalongCallStore {
     public static let maximumBytes = 2 * 1024 * 1024
+    /// macOS itself keeps the microphone open for « Dis Siri » and dictation, for hours: not a call.
+    public static func isSystemListener(_ bundleIdentifier: String?) -> Bool { bundleIdentifier == "com.apple.CoreSpeech" }
     public static func save(_ value: GoalongCallInterval, root: URL, calendar: Calendar = .current) throws {
         guard value.end >= value.start, value.end.timeIntervalSince(value.start) <= 31 * 86400 else { throw CocoaError(.fileWriteUnknown) }
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
@@ -214,7 +216,8 @@ public enum GoalongCallStore {
             for row in rows {
                 guard row.end >= row.start, row.end.timeIntervalSince(row.start) <= 31 * 86400,
                       (row.application?.count ?? 0) <= 256, (row.bundleIdentifier?.count ?? 0) <= 256 else { throw CocoaError(.fileReadCorruptFile) }
-                guard !privacy.excludes(appID: row.bundleIdentifier, name: row.application),
+                guard !isSystemListener(row.bundleIdentifier),
+                      !privacy.excludes(appID: row.bundleIdentifier, name: row.application),
                       !privacy.hasExclusions || row.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
                       let range = GoalongSourceIntervals.clipped(row.start, row.end, to: interval) else { continue }
                 clipped.append(.init(start: range.start, end: range.end, bundleIdentifier: row.bundleIdentifier,

@@ -56,6 +56,8 @@
         private var previous: ContextSnapshot?
         /// Secure Input already written to history; independent of `latestSnapshot`, which may be nil.
         private var secureInputReported = false
+        /// Since when Secure Input stops the history without a break. macOS holds it for the whole Mac while one password field is open.
+        private var secureInputSince: Date?
         private var lastHeartbeat = Date.distantPast
         private var sampleGeneration = UUID()
         private var sampleJobs = Set<UUID>()
@@ -154,6 +156,7 @@
 
         func stop() {
             historyRequested = false
+            secureInputSince = nil
             pollingIsActive = blockingObservationEnabled
             invalidatePresence()
             if !blockingObservationEnabled { accessibilityEventMonitor?.stop() }
@@ -327,6 +330,7 @@
             }
             var focusSample = FocusObservation(at: Date(), observing: false)
             if blockingObservationEnabled && (!historyRequested || !state.isCapturing || provider.historyPrivacyStopped || !hostGate.sessionAvailable() || hostGate.secureInput()) {
+                reportHistoryGapBesideBlocking()
                 guard blockingRequestID == nil else { finish(nil); return }
                 let requestID = UUID()
                 blockingRequestID = requestID
@@ -349,33 +353,9 @@
                 focusSample.observing = true; focusSample.available = false
                 markObservationUnavailable(); finish(nil); return
             }
-            if hostGate.secureInput() {
-                sampleGeneration = UUID(); sampleJobs.removeAll()
-                provider.invalidateHistory(); lastForegroundEvidence = nil
-                let safeContext = latestSnapshot.map { current in
-                    ContextSnapshot(
-                        app: current.app,
-                        window: nil,
-                        focusedElement: nil,
-                        url: nil,
-                        suppressionReason: .secureInput,
-                        privacyRevision: current.privacyRevision, globalPauseRevision: current.globalPauseRevision
-                    )
-                }
-                if previous?.suppressionReason != .secureInput, !secureInputReported {
-                    recorder.record(kind: .captureSuppressed, context: safeContext, suppressionReason: .secureInput)
-                }
-                secureInputReported = true
-                setLatest(safeContext)
-                lastPresenceActive = nil
-                JevIngress.shared.boundary()
-                previous = safeContext
-                consecutiveCaptureFailures = 0
-                captureHealth.setSuppression(.secureInput)
-                finish(safeContext); return
-            }
+            if hostGate.secureInput() { finish(noteSecureInput()); return }
             publishesFocusSynchronously = false
-            secureInputReported = false
+            secureInputReported = false; secureInputSince = nil
             let blockingID = blockingObservationEnabled ? UUID() : nil
             if let blockingID { mixedBlockingJobs.insert(blockingID) }
             provider.requestCaptureOutcome(blockingSink: blockingObservationEnabled ? { [weak self] observation in
@@ -398,6 +378,53 @@
                 }
                 finish(self.publish(captured))
             }
+        }
+
+        /// Secure Input is on: keeps the application only, and writes one line for the whole time it lasts.
+        private func noteSecureInput() -> ContextSnapshot? {
+            sampleGeneration = UUID(); sampleJobs.removeAll()
+            provider.invalidateHistory(); lastForegroundEvidence = nil
+            let safeContext = latestSnapshot.map { current in
+                ContextSnapshot(
+                    app: current.app,
+                    window: nil,
+                    focusedElement: nil,
+                    url: nil,
+                    suppressionReason: .secureInput,
+                    privacyRevision: current.privacyRevision, globalPauseRevision: current.globalPauseRevision
+                )
+            }
+            if previous?.suppressionReason != .secureInput, !secureInputReported {
+                recorder.record(kind: .captureSuppressed, context: safeContext, suppressionReason: .secureInput)
+            }
+            secureInputReported = true
+            if secureInputSince == nil { secureInputSince = Date() }
+            setLatest(safeContext)
+            lastPresenceActive = nil
+            JevIngress.shared.boundary()
+            previous = safeContext
+            consecutiveCaptureFailures = 0
+            captureHealth.setSuppression(.secureInput)
+            return safeContext
+        }
+
+        /// With blocking on, the sample ends in the blocking lane: a locked session or Secure Input must still
+        /// leave its mark in the history, else the hole has no cause and the app keeps saying it records.
+        private func reportHistoryGapBesideBlocking() {
+            guard state.isCapturing, historyRequested, !provider.historyPrivacyStopped else { secureInputSince = nil; return }
+            guard hostGate.sessionAvailable() else {
+                if !observationUnavailable || secureInputReported { markObservationUnavailable() }
+                secureInputSince = nil
+                return
+            }
+            if hostGate.secureInput(), !secureInputReported || secureInputSince == nil { _ = noteSecureInput() }
+        }
+
+        /// A password typed takes seconds. After two minutes, a forgotten prompt silently stops the history: the app says so.
+        static let secureInputStuckSeconds: TimeInterval = 120
+        func secureInputIsStuck(now: Date = Date()) -> Bool {
+            guard state.isCapturing, let since = secureInputSince else { return false }
+            return now.timeIntervalSince(since) >= Self.secureInputStuckSeconds
         }
 
         private func publish(_ captured: ContextSnapshot) -> ContextSnapshot? {

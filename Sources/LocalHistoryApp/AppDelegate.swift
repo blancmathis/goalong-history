@@ -348,6 +348,7 @@ import AppleScreenTime
                     onRetryKeychain: { [weak self] in self?.retryDeviceIdentity() },
                     eventTapStatus: { [weak self] in self?.eventTapMonitor.isRunning ?? false },
                     currentSuppression: { [weak self] in self?.contextMonitor.latestSnapshot?.suppressionReason },
+                    secureInputStuck: { [weak self] in self?.contextMonitor.secureInputIsStuck() ?? false },
                     captureHealthSnapshot: { [unowned self] in self.captureHealthStore.snapshot },
                     onBeginCaptureValidation: { [weak self] in
                         self?.captureHealthStore.beginControlledInputValidation()
@@ -401,6 +402,7 @@ import AppleScreenTime
                     configManager: configManager,
                     eventTapStatus: { [weak self] in self?.eventTapMonitor.isRunning ?? false },
                     currentSuppression: { [weak self] in self?.contextMonitor.latestSnapshot?.suppressionReason },
+                    secureInputStuck: { [weak self] in self?.contextMonitor.secureInputIsStuck() ?? false },
                     captureHealth: { [unowned self] in self.captureHealthStore.assessment },
                     onDeleteDetails: { [weak self] cutoff, completion in
                         self?.deleteDetails(since: cutoff, completion: completion)
@@ -469,6 +471,7 @@ import AppleScreenTime
                     blocking: { BlockingRuntime.shared.controller },
                     health: { [weak self] in self?.captureHealthStore.assessment.state ?? .paused },
                     suppression: { [weak self] in self?.contextMonitor.latestSnapshot?.suppressionReason },
+                    secureInputStuck: { [weak self] in self?.contextMonitor.secureInputIsStuck() ?? false },
                     localHistoryEnabled: { [weak self] in self?.capabilityConsents.isEnabled(.localComputerHistory) == true },
                     configUnreadable: { [weak self] in self?.configManager.isFailClosed == true },
                     loadDay: { now in

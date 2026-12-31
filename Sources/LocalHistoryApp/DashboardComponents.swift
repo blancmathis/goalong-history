@@ -628,7 +628,10 @@
             return nil
         }
 
+        private var showsStuckSecureInput: Bool { secureInputStuck && state == .suppressed(.secureInput) }
+
         private var isBackgroundPrivacyRule: Bool {
+            if showsStuckSecureInput { return false }
             switch state {
             case .suppressed(.privateBrowserWindow), .suppressed(.excludedApplication),
                  .suppressed(.excludedDomain), .suppressed(.secureInput):
@@ -639,6 +642,7 @@
         }
 
         var displayTitle: String {
+            if showsStuckSecureInput { return SecureInputNotice.title }
             if isBackgroundPrivacyRule { return "Enregistrement actif" }
             switch state {
             case .recording: return "Enregistrement actif"
@@ -665,6 +669,7 @@
         func sidebarTitle(recordingEnabled: Bool, globallyPaused: Bool, storageNamedByBanner: Bool = false) -> String {
             if globallyPaused { return "Tout suspendu" }
             if !recordingEnabled { return "Enregistrement désactivé" }
+            if showsStuckSecureInput { return SecureInputNotice.shortTitle }
             if isBackgroundPrivacyRule { return "Enregistrement actif" }
             if storageNamedByBanner, storageFailure != nil { return "Interrompu" }
             switch state {
@@ -682,6 +687,7 @@
         }
 
         var displayDetail: String {
+            if showsStuckSecureInput { return SecureInputNotice.detail }
             if isBackgroundPrivacyRule {
                 return "L’enregistrement respecte vos exclusions. Modifiez-les dans Réglages › Apps et sites."
             }
@@ -716,6 +722,7 @@
         }
 
         var displaySymbol: String {
+            if showsStuckSecureInput { return "lock.fill" }
             if isBackgroundPrivacyRule { return "record.circle.fill" }
             switch state {
             case .recording: return "record.circle.fill"
@@ -728,6 +735,7 @@
         }
 
         var displayTint: Color {
+            if showsStuckSecureInput { return LHTheme.warning }
             if isBackgroundPrivacyRule { return LHTheme.success }
             switch state {
             case .recording: return LHTheme.success

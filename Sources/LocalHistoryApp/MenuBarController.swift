@@ -46,6 +46,9 @@
         private let configManager: ConfigManager
         private let eventTapStatus: () -> Bool
         private let currentSuppression: () -> SuppressionReason?
+        private let secureInputStuck: () -> Bool
+        /// The icon shows the slashed mark: nothing is recorded now.
+        private var marksRecordingOff = false
         private let captureHealth: () -> CaptureHealthAssessment
         private let onDeleteDetails: (Date?, @escaping (Result<Int, Error>) -> Void) -> Void
         private let onOpenDashboard: () -> Void
@@ -74,6 +77,7 @@
             configManager: ConfigManager,
             eventTapStatus: @escaping () -> Bool,
             currentSuppression: @escaping () -> SuppressionReason?,
+            secureInputStuck: @escaping () -> Bool = { false },
             captureHealth: @escaping () -> CaptureHealthAssessment,
             onDeleteDetails: @escaping (Date?, @escaping (Result<Int, Error>) -> Void) -> Void,
             onOpenDashboard: @escaping () -> Void,
@@ -93,6 +97,7 @@
             self.configManager = configManager
             self.eventTapStatus = eventTapStatus
             self.currentSuppression = currentSuppression
+            self.secureInputStuck = secureInputStuck
             self.captureHealth = captureHealth
             self.onDeleteDetails = onDeleteDetails
             self.onOpenDashboard = onOpenDashboard
@@ -286,7 +291,7 @@
         @MainActor func helperState() -> MenuBarRelay.State {
             let button = statusItem.button
             return MenuBarRelay.State(
-                image: GoalongBrandAssets.menuBarImageData,
+                image: marksRecordingOff ? GoalongBrandAssets.menuBarOffImageData : GoalongBrandAssets.menuBarImageData,
                 title: (button?.title ?? "").trimmingCharacters(in: .whitespaces),
                 toolTip: button?.toolTip ?? ProductIdentity.displayName,
                 help: button?.accessibilityHelp() ?? "",
@@ -341,7 +346,7 @@
 
         static func statusDisplay(
             health: CaptureHealthState, localEnabled: Bool, globalPaused: Bool, recording: Bool, suppression: SuppressionReason?,
-            configUnreadable: Bool = false, pauseEnd: Date? = nil
+            configUnreadable: Bool = false, pauseEnd: Date? = nil, secureInputStuck: Bool = false
         ) -> (title: String, symbol: String, description: String) {
             let display: (title: String, symbol: String, description: String)
             if globalPaused {
@@ -366,6 +371,8 @@
                            "Cette fenêtre ne peut pas être lue en toute sécurité : aucun détail enregistré")
             } else if let suppression, suppression == .sessionUnavailable {
                 display = ("Session Mac inactive", "lock.fill", "Le Mac est verrouillé, en veille ou indisponible")
+            } else if secureInputStuck {
+                display = (SecureInputNotice.title, "lock.fill", SecureInputNotice.detail)
             } else if health == .inputTapUnavailable {
                 // A failed tap never recovers by waiting: say what to check, like the panel.
                 display = (health.frenchTitle, "exclamationmark.triangle.fill", health.frenchDetail)
@@ -379,6 +386,20 @@
             return display
         }
 
+        /// True when nothing reaches the history although the person wants it: the icon alone must say it.
+        /// Recording turned off in Réglages is a choice: the icon stays plain.
+        static func showsRecordingOff(health: CaptureHealthState, localEnabled: Bool, globalPaused: Bool, manuallyPaused: Bool,
+                                      configUnreadable: Bool = false, secureInputStuck: Bool = false) -> Bool {
+            if globalPaused { return true }
+            guard localEnabled else { return false }
+            if manuallyPaused || configUnreadable || secureInputStuck { return true }
+            switch health {
+            case .storageUnavailable, .permissionRequired, .permissionAppearsEnabledButStaleForBuild,
+                 .accessibilityContextUnavailable, .inputTapUnavailable: return true
+            default: return false
+            }
+        }
+
         func updateStatus() {
             let permissionStatus = permissions.snapshot
             let recording = state.isCapturing
@@ -386,10 +407,14 @@
             let health = captureHealth()
 
             let localEnabled = GoalongCapabilityConsentStore.shared.isEnabled(.localComputerHistory)
+            let globalPaused = GoalongGlobalPause.isPaused(), stuck = secureInputStuck()
             let display = Self.statusDisplay(
                 health: health.state, localEnabled: localEnabled,
-                globalPaused: GoalongGlobalPause.isPaused(), recording: recording, suppression: suppression,
-                configUnreadable: configManager.isFailClosed, pauseEnd: state.manualPause.end)
+                globalPaused: globalPaused, recording: recording, suppression: suppression,
+                configUnreadable: configManager.isFailClosed, pauseEnd: state.manualPause.end, secureInputStuck: stuck)
+            marksRecordingOff = Self.showsRecordingOff(
+                health: health.state, localEnabled: localEnabled, globalPaused: globalPaused,
+                manuallyPaused: state.isManuallyPaused, configUnreadable: configManager.isFailClosed, secureInputStuck: stuck)
 
             statusMenuItem.title = display.title
             statusMenuItem.image = NSImage(
@@ -422,7 +447,7 @@
             }
 
             if let button = statusItem.button {
-                button.image = GoalongBrandAssets.menuBarImage
+                button.image = marksRecordingOff ? GoalongBrandAssets.menuBarOffImage : GoalongBrandAssets.menuBarImage
                 button.toolTip = "\(ProductIdentity.displayName) — \(display.title)"
                 button.setAccessibilityLabel(ProductIdentity.displayName)
                 button.setAccessibilityHelp(display.description)

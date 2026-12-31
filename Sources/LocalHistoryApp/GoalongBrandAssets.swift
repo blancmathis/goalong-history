@@ -3,25 +3,38 @@
     import SwiftUI
 
     enum GoalongBrandAssets {
-        static let menuBarImage: NSImage = {
+        static let menuBarImage = menuBarMark(off: false)
+        /// The mark faded, with a slash: nothing is being recorded (pause, lost access, full disk…).
+        static let menuBarOffImage = menuBarMark(off: true)
+
+        private static func menuBarMark(off: Bool) -> NSImage {
             let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
                 let path = brandPath(in: rect.insetBy(dx: 1.2, dy: 2.2))
                 path.lineWidth = 1.75
                 path.lineCapStyle = .round
                 path.lineJoinStyle = .round
-                NSColor.labelColor.setStroke()
+                NSColor.labelColor.withAlphaComponent(off ? 0.5 : 1).setStroke()
                 path.stroke()
+                guard off else { return true }
+                let slash = NSBezierPath()
+                slash.move(to: NSPoint(x: rect.minX + 3.5, y: rect.maxY - 2))
+                slash.line(to: NSPoint(x: rect.maxX - 3.5, y: rect.minY + 2))
+                slash.lineCapStyle = .round
+                slash.lineWidth = 1.75
+                NSColor.labelColor.setStroke()
+                slash.stroke()
                 return true
             }
             image.isTemplate = true
             image.accessibilityDescription = ProductIdentity.displayName
             return image
-        }()
+        }
 
         /// The icon as a 3x bitmap that still reports 18 pt (144+ dpi), for the menu bar helper.
         /// `tiffRepresentation` of the drawing-handler image would give a 1x bitmap, blurry on Retina.
         /// Drawn once; the image never changes.
         static let menuBarImageData: Data = renderedTIFF(of: menuBarImage, scale: 3)
+        static let menuBarOffImageData: Data = renderedTIFF(of: menuBarOffImage, scale: 3)
 
         static func renderedTIFF(of image: NSImage, scale: Int) -> Data {
             let pixelsWide = Int(image.size.width) * scale, pixelsHigh = Int(image.size.height) * scale

@@ -79,6 +79,13 @@ final class GoalongSystemSourcesTests: XCTestCase {
         try GoalongSystemSourceFiles.write(Data("incomplete".utf8), root: root, folder: "calls", name: key + ".jsonl", maximumBytes: 100)
         if case .failed = GoalongCallStore.load(root: root, day: day, enabled: true).status {} else { XCTFail("Truncated data must fail") }
     }
+    func testTheMacListeningForSiriIsNotACall() throws {
+        let root = try root(), day = Calendar.current.startOfDay(for: Date())
+        try GoalongCallStore.save(.init(start: day.addingTimeInterval(60), end: day.addingTimeInterval(7_260),
+                                       bundleIdentifier: "com.apple.CoreSpeech", application: "CoreSpeech", microphone: true, camera: false), root: root)
+        XCTAssertEqual(GoalongCallStore.load(root: root, day: day, enabled: true).status, .noData)
+        XCTAssertFalse(GoalongCallStore.isSystemListener("us.zoom.xos")); XCTAssertFalse(GoalongCallStore.isSystemListener(nil))
+    }
     func testDeviceOverlapProratesAndNeverChangesForegroundTime() {
         let day = Calendar.current.startOfDay(for: Date())
         let events = [0.0, 60.0, 120.0].map { HistoryEvent(sessionID: "fixture", timestamp: day.addingTimeInterval($0), kind: .heartbeat,

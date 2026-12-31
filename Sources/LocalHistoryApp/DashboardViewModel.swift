@@ -248,6 +248,7 @@ import AppleScreenTime
         private let sharingRulesStore: SharingRulesStore
         private let eventTapStatus: () -> Bool
         private let currentSuppression: () -> SuppressionReason?
+        private let secureInputStuck: () -> Bool
         private let captureHealthSnapshot: () -> CaptureHealthSnapshot
         private let onBeginCaptureValidation: () -> Void
         private let onTogglePause: () -> Void
@@ -298,6 +299,7 @@ import AppleScreenTime
             onRetryKeychain: @escaping () -> Void = {},
             eventTapStatus: @escaping () -> Bool,
             currentSuppression: @escaping () -> SuppressionReason?,
+            secureInputStuck: @escaping () -> Bool = { false },
             captureHealthSnapshot: @escaping () -> CaptureHealthSnapshot,
             onBeginCaptureValidation: @escaping () -> Void,
             onTogglePause: @escaping () -> Void,
@@ -327,6 +329,7 @@ import AppleScreenTime
             self.deviceStore = DashboardDeviceState(deviceInfo)
             self.eventTapStatus = eventTapStatus
             self.currentSuppression = currentSuppression
+            self.secureInputStuck = secureInputStuck
             self.captureHealthSnapshot = captureHealthSnapshot
             self.onBeginCaptureValidation = onBeginCaptureValidation
             self.onTogglePause = onTogglePause
@@ -1161,7 +1164,8 @@ import AppleScreenTime
             case .paused:
                 runtimeState = .paused
             case .excludedPrivateOrSecure:
-                runtimeState = currentSuppression().map(RuntimeStateKind.suppressed) ?? .recording
+                runtimeState = secureInputStuck() ? .suppressed(.secureInput)
+                    : currentSuppression().map(RuntimeStateKind.suppressed) ?? .recording
             case .ready, .healthyButIdle:
                 runtimeState = .recording
             case .permissionRequired, .permissionAppearsEnabledButStaleForBuild,
@@ -1199,7 +1203,8 @@ import AppleScreenTime
                 captureHealth: health,
                 storageInterruptedSince: health.state == .storageUnavailable ? healthSnapshot.storageInterruptedSince : nil,
                 storageLoss: health.state == .storageUnavailable ? healthSnapshot.storageLoss : nil,
-                manualPause: state.manualPause
+                manualPause: state.manualPause,
+                secureInputStuck: secureInputStuck()
             )
             runtimeStore.setRuntime(next)
         }
