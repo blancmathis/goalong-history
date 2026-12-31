@@ -170,6 +170,8 @@ struct BlockScreenOffer: Hashable {
     var listID: UUID?
     /// The block's password can give « 5 min », « 15 min » or « Désactiver cette fois » here.
     var codeRelease = false
+    /// Nothing locks what closes it now (« Libre »): one click is « Désactiver cette fois », no password (D74).
+    var freeStop = false
     var openActions: [BlockOpenAction] = []
     /// The routine that blocks this list alone, and the way to it.
     var routine: BlockRoutineOffer?

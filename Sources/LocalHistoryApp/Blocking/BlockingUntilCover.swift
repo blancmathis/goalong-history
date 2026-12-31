@@ -17,6 +17,8 @@ enum BlockScreenAct: Hashable {
     case resume(UUID)
     /// « Passer », for a running block.
     case pass(UUID)
+    /// « Désactiver cette fois », for a block without a lock.
+    case stopFree
 }
 
 /// What the click gave. It counts only while the screen still shows what was asked.
@@ -67,6 +69,7 @@ extension BlockingController {
         case .declare(let rule): refusal = declareUntil(rule)
         case .declareThing(let rule, let thing): refusal = declareUntil(rule, thing: thing)
         case .pass(let block): refusal = takePass(blockID: block, target: target)
+        case .stopFree: refusal = asked.listID.flatMap { stopFree(listID: $0, over: target) }
         case .check:
             if untilCheck?() == true { return .init(asked: asked, screen: asked, said: BlockingUntilWords.checking, waits: true) }
             untilFactsChanged(); refusal = nil
@@ -77,6 +80,7 @@ extension BlockingController {
         var screen = asked
         screen.until = asked.listID.flatMap { untilOffer(listID: $0, target: target) }
         screen.routine = asked.listID.flatMap { routineOffer(listID: $0) }
+        screen.freeStop = asked.freeStop && asked.listID.map(offersFreeStop) == true
         screen.pass = asked.pass.flatMap { passOffer(blockID: $0.blockID, target: target) }
         return .init(asked: asked, screen: screen, said: refusal ?? BlockingUntilWords.written(act, screen: screen))
     }
@@ -113,7 +117,7 @@ enum BlockingUntilWords {
         case .declareThing: return "C’est noté."
         case .check: return checked
         case .resume: return resumed
-        case .pass: return nil
+        case .pass, .stopFree: return nil
         }
     }
 

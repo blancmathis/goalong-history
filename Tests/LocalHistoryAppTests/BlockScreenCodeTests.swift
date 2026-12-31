@@ -106,6 +106,31 @@ import XCTest
         XCTAssertEqual(c.listsClosing(target), [locked.id])
     }
 
+    /// D74, 2026-12-31: a rule « Libre » showed no way out on its screen.
+    func testARuleWithoutALockOpensInOneClick() throws {
+        let target = BlockingObservation(bundleIdentifier: "com.apple.Safari", pid: 42, isBrowser: true, url: "https://video.example/", privateWindow: false, at: clock.now)
+        let free = list([range(9, 12, .free)]), also = list([range(8, 13, .free)]), kept = list([range(8, 13, .password)])
+        let c = try controller([free, also, kept])
+        XCTAssertTrue(c.offersFreeStop(listID: free.id)); XCTAssertFalse(c.offersCodeRelease(listID: free.id))
+        XCTAssertFalse(c.offersFreeStop(listID: kept.id)); XCTAssertNotNil(c.stopFree(listID: kept.id, over: target), "a password is never skipped")
+        let answer = c.answer(.stopFree, asked: BlockScreenOffer(listID: free.id, freeStop: true), target: target)
+        XCTAssertNil(answer.said); XCTAssertFalse(answer.screen.freeStop)
+        XCTAssertEqual(c.listsClosing(target), [kept.id], "one click opens both free rules, never the one with a password")
+        clock.now = clock.now.addingTimeInterval(24 * 3_600); c.refresh()
+        XCTAssertTrue(c.offersFreeStop(listID: free.id), "the rule comes back at its next hour")
+        for lock in [BlockLock.typing, .locked] { let one = list([range(9, 12, .free), range(8, 13, lock)]); XCTAssertFalse(try controller([one]).offersFreeStop(listID: one.id)) }
+    }
+
+    func testThePasswordAlsoOpensAFreeRuleBesideIt() throws {
+        for release in [BlockingController.CodeRelease.stop, .minutes(5)] {
+            let mixed = list([range(9, 12, .free), range(8, 13, .password)]), c = try controller([mixed])
+            XCTAssertTrue(c.offersCodeRelease(listID: mixed.id))
+            XCTAssertEqual(c.releaseWithPassword("nope", listID: mixed.id, release), .wrong(remaining: 4))
+            XCTAssertEqual(c.releaseWithPassword("code", listID: mixed.id, release), .ok)
+            XCTAssertTrue(c.rulingBlock(for: mixed.id) == nil || c.pauseEnd(of: mixed.id, at: clock.now) != nil)
+        }
+    }
+
     func testOnlyTheOfferedDurationsAreAccepted() throws {
         let night = list([range(9, 12, .password)])
         let c = try controller([night])

@@ -1425,16 +1425,37 @@ import LocalHistoryQueryCLI
     nonisolated static let codeReleaseMinutes = [5, 15]
 
     /// The blocks the code can lift over `listID`: every running block over the list is « Mot de passe » with the same
-    /// password, outside a freeze and outside a commitment. Else nil: « Verrouillé », « Texte », « Libre » or a mix never
-    /// show the field (another rule would keep the screen anyway).
+    /// password, or « Libre » beside it (nothing holds that one), outside a freeze and outside a commitment. Else nil:
+    /// « Verrouillé », « Texte » or two passwords never show the field (another rule would keep the screen anyway).
     private func codeBlocks(listID: UUID) -> [BlockingActiveBlock]? {
         guard freeze == nil else { return nil }
         let over = activeBlocks.filter { $0.listIDs.contains(listID) }
-        guard let first = over.first,
-              over.allSatisfy({ $0.lock == .password && $0.passwordProfileID == first.passwordProfileID }),
+        guard let first = over.first(where: { $0.lock == .password }),
+              over.allSatisfy({ $0.lock == .free || ($0.lock == .password && $0.passwordProfileID == first.passwordProfileID) }),
               !over.contains(where: { if case .commitment = $0.origin { return true } else { return false } }),
               passwordAvailable(first.passwordProfileID) else { return nil }
+        return [first] + over.filter { $0.id != first.id }
+    }
+    /// The blocks over `listID` when none of them has a lock (D74): the screen of a « Libre » rule had no way out at all.
+    private func freeBlocks(listID: UUID) -> [BlockingActiveBlock]? {
+        guard freeze == nil else { return nil }
+        let over = activeBlocks.filter { $0.listIDs.contains(listID) }
+        guard !over.isEmpty, over.allSatisfy({ $0.lock == .free }),
+              !over.contains(where: { if case .commitment = $0.origin { return true } else { return false } }) else { return nil }
         return over
+    }
+    func offersFreeStop(listID: UUID) -> Bool { freeBlocks(listID: listID) != nil }
+    /// « Désactiver cette fois » on the screen of a « Libre » rule: these blocks end this time, and the other « Libre » rules
+    /// that close the same app or page with them. Nil = done; else the words of the refusal.
+    func stopFree(listID: UUID, over target: BlockingObservation? = nil) -> String? {
+        guard admitEdit() else { return tu("Le fichier de blocage est illisible. Relancez Goalong pour le recharger.") }
+        guard var blocks = freeBlocks(listID: listID) else { return "Cette règle ne s’arrête plus d’un clic : ouvre Blocage dans Goalong." }
+        for id in target.map(listsClosing) ?? [] where id != listID {
+            for block in freeBlocks(listID: id) ?? [] where !blocks.contains(where: { $0.id == block.id }) { blocks.append(block) }
+        }
+        for block in blocks { markEnded(block.id, block: block) }
+        commit()
+        return storeFailed ? "L’arrêt n’a pas pu être enregistré." : nil
     }
     func offersCodeRelease(listID: UUID) -> Bool { codeBlocks(listID: listID) != nil }
 
@@ -1457,9 +1478,8 @@ import LocalHistoryQueryCLI
         // One password for one screen (D69): the other rules that close the same app or page with this password open with it.
         // Before, a second screen came at once and asked it again.
         for id in target.map(listsClosing) ?? [] where id != listID {
-            for block in codeBlocks(listID: id) ?? [] where block.passwordProfileID == blocks[0].passwordProfileID && !blocks.contains(where: { $0.id == block.id }) {
-                blocks.append(block)
-            }
+            let others = codeBlocks(listID: id).flatMap { $0[0].passwordProfileID == blocks[0].passwordProfileID ? $0 : nil } ?? freeBlocks(listID: id) ?? []
+            for block in others where !blocks.contains(where: { $0.id == block.id }) { blocks.append(block) }
         }
         if case .minutes(let minutes) = release, !Self.codeReleaseMinutes.contains(minutes) { return refusePassword("Durée inconnue.") }
         // One check and one write for all of them: a write per rule put the screen of the next rule up in between (D71).
@@ -1491,7 +1511,7 @@ import LocalHistoryQueryCLI
     private func applyPasswordPasses(_ blocks: [BlockingActiveBlock], now: Date) -> [BlockingActiveBlock] {
         guard let passes = document.passwordPasses, !passes.isEmpty else { return blocks }
         return blocks.map { block in
-            guard block.lock == .password, let end = passes[block.id], end > now else { return block }
+            guard block.lock == .password || block.lock == .free, let end = passes[block.id], end > now else { return block }
             var block = block
             for id in block.listIDs { block.breakEnds[id] = max(block.breakEnds[id] ?? end, end) }
             return block
@@ -2643,6 +2663,8 @@ import LocalHistoryQueryCLI
         var offer = BlockScreenOffer(listID: list.id, codeRelease: offersCodeRelease(listID: list.id), openActions: list.openActions ?? [],
                                      routine: routineOffer(listID: list.id))
         offer.until = untilOffer(listID: list.id, target: target)
+        // A routine to finish or a thing to do has its own ways on the screen.
+        offer.freeStop = offer.routine == nil && offer.until == nil && offersFreeStop(listID: list.id)
         if case .program = block.origin { offer.pass = passOffer(blockID: block.id, target: target) }
         return offer
     }

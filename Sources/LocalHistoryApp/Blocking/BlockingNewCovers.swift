@@ -141,12 +141,23 @@ struct BlockingCoverCodeButton: View {
     }
 }
 
+/// « Désactiver cette fois », at the same place, for a rule without a lock: one click, nothing to type (D74).
+struct BlockingCoverFreeStopButton: View {
+    static let title = "Désactiver cette fois"
+    let act: () -> Void
+
+    var body: some View {
+        Button(action: act) { Label(Self.title, systemImage: "lock.open") }
+            .buttonStyle(BlockingCoverButtonStyle(tall: true)).accessibilityIdentifier("blocking-cover-free-stop")
+    }
+}
+
 // MARK: - A blocked site
 
 extension BlockedSiteVeil {
     /// Something on this screen opens the page before the end: a pause, a grace, the password.
     private var exits: Bool {
-        presentation.graceMinutes != nil || presentation.extraBreak || presentation.screen.codeRelease
+        presentation.graceMinutes != nil || presentation.extraBreak || presentation.screen.codeRelease || presentation.screen.freeStop
             || (presentation.breakMinutes != nil && presentation.breaksLeft > 0)
     }
 
@@ -200,6 +211,7 @@ extension BlockedSiteVeil {
                 BlockingCoverSaid(text: answer.said)
                 state
                 if presentation.screen.codeRelease { BlockingCoverCodeButton(id: "blocking-veil-code", act: onCode) }
+                else if screen.freeStop { BlockingCoverFreeStopButton { act(.stopFree) } }
                 if hasOthers {
                     BlockingCoverOthers(isOpen: othersShown) {
                         ForEach(others) { way in BlockingCoverChoice(title: way.title, note: way.note, id: way.id) { way.run(act, onRoutine) } }
@@ -305,7 +317,7 @@ extension CoveredAppShield {
                 if code, let release {
                     if showsCode { BlockingCodeReleaseView(release: release, onCancel: { codeOpen = false }) }
                     else { BlockingCoverCodeButton(id: "blocking-cover-code") { codeOpen = true } }
-                }
+                } else if screen.freeStop { BlockingCoverFreeStopButton { act(.stopFree) } }
                 BlockingCoverOthers(isOpen: othersShown) { choices(screen, leads: leads) }
             }
         }
