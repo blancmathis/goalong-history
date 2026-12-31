@@ -168,7 +168,7 @@ private extension String { var nilIfEmptyOpenAction: String? { isEmpty ? nil : s
 /// Presentation only (never stored, never compared with `activeBlocks`): what the block screen offers.
 struct BlockScreenOffer: Hashable {
     var listID: UUID?
-    /// The block's password can give « 5 min », « 15 min » or « Arrêter cette fois » here.
+    /// The block's password can give « 5 min », « 15 min » or « Désactiver cette fois » here.
     var codeRelease = false
     var openActions: [BlockOpenAction] = []
     /// The routine that blocks this list alone, and the way to it.

@@ -165,11 +165,11 @@ extension BlockedSiteVeil {
         case .site(let host):
             title = words.wait(words.name(.site(host)))
             line = words.when(end: end, lock: presentation.lock, app: false, exits: exits, now: now)
-            note = presentation.keepsTab ? words.keptPage : nil
+            note = words.keptPage
         case .quotaUsed(_, let minutes):
             title = words.used(minutes: minutes, list: presentation.listName)
             line = BlockingFormat.isOpenEnded(end) ? "Pendant ton travail." : words.reopens(end, now: now)
-            note = presentation.keepsTab ? words.keptPage : nil
+            note = words.keptPage
             used = true
         case .unsupportedBrowser(let name):
             title = words.hidden(browser: name, end: end, now: now); line = words.browserReason; note = words.browsers
@@ -192,6 +192,10 @@ extension BlockedSiteVeil {
                 if let until { BlockingUntilSteps(offer: until) }
                 if let routine { BlockingRoutineButton(offer: routine, now: now, onRoutine: onRoutine) }
                 else if let way = BlockScreenWay.main(screen, app: false) { BlockingCoverWayButton(way: way, onAct: act, onRoutine: onRoutine) }
+                // A thing to do leads; else the way out is to leave the page.
+                Button(Self.closeLabel, action: onCloseTab)
+                    .buttonStyle(BlockingCoverButtonStyle(main: routine == nil && BlockScreenWay.main(screen, app: false) == nil, tall: true))
+                    .accessibilityIdentifier("blocking-veil-close")
                 if let until { BlockingUntilOpens(offer: until, now: now) }
                 BlockingCoverSaid(text: answer.said)
                 state

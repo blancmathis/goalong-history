@@ -19,6 +19,9 @@ struct BlockedSiteVeil: View {
     var onRoutine: (UUID) -> Void = { _ in }
     /// « C’est fait » and « Passer ». Nil: nothing could be written. The renders may open with an answer or with the question.
     var onAct: (BlockScreenAct) -> BlockScreenAnswer? = { _ in nil }
+    /// « Fermer l’onglet »: Goalong closes a tab only on this click.
+    var onCloseTab: () -> Void = {}
+    static let closeLabel = "Fermer l’onglet"
     @State var answer: BlockScreenAnswer? = nil
     @State var asksPass = false
     /// New interface: « Autres choix » (renders may open it).
@@ -96,6 +99,7 @@ struct BlockedSiteVeil: View {
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .accessibilityIdentifier("blocking-veil-no-break")
                 }
+                Button(Self.closeLabel, action: onCloseTab).buttonStyle(LHPrimaryButtonStyle()).accessibilityIdentifier("blocking-veil-close")
                 BlockingOpenActionsRow(actions: presentation.screen.openActions, onOpen: onOpen)
                 if presentation.screen.codeRelease {
                     Button(action: onCode) { Label(BlockingCodeReleaseView.openLabel, systemImage: "key") }

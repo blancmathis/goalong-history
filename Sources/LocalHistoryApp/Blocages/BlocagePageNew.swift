@@ -52,6 +52,8 @@ import SwiftUI
     @State private var sheet: Sheet?
     @State private var stop: BlocageRuleStops.Request?
     @State private var refusal: String?
+    /// Many lists: their cards show when asked.
+    @State private var showsLists = false
     /// The action asked while the module is off.
     @State private var waiting: Sheet?
     @Environment(\.openRoutine) private var openRoutine
@@ -128,7 +130,7 @@ import SwiftUI
     private var isLive: Bool { if case .live = sheet { return true } else { return false } }
 
     private func go(_ target: BlocagesTarget, proxy: ScrollViewProxy) {
-        if target == .lists { DispatchQueue.main.async { proxy.scrollTo(BlocagesTarget.lists, anchor: .top) } }
+        if target == .lists { showsLists = true; DispatchQueue.main.async { proxy.scrollTo(BlocagesTarget.lists, anchor: .top) } }
     }
 
     /// A rule or a list needs the module: off, its button first offers to turn it on.
@@ -204,7 +206,7 @@ import SwiftUI
             Text(title).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             if let all {
-                Button(all.isFree ? "Tout arrêter" : "Tout arrêter…") { stop = .stop(all) }.buttonStyle(HomeLinkButtonStyle())
+                Button(all.isFree ? "Tout désactiver" : "Tout désactiver…") { stop = .stop(all) }.buttonStyle(HomeLinkButtonStyle())
                     .accessibilityIdentifier("blocages-stop-all")
             }
             Button(action, action: perform).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier(id)
@@ -221,6 +223,8 @@ import SwiftUI
         let above = live.count + until.count + (unreadable > 0 ? 1 : 0)
         let lists = blocking?.lists ?? []
         let hasPreview = BlocageScreenPreview.presentation(rule: nil, lists: lists, now: now) != nil
+        // D73: many rules are read by moment of the day, each with fewer words.
+        let sections = BlocageMoment.sections(things), titled = sections.count > 1
         return VStack(alignment: .leading, spacing: 12) {
             header("Règles", action: "+ Nouvelle règle", id: "blocages-new-rule", all: BlocageStop.all(blocking, now: now)) { open(.limits(nil)) }
                 // ⌘N only opens the sheet: nothing is written before « Enregistrer la règle ».
@@ -236,7 +240,7 @@ import SwiftUI
                 } else {
                     Text("Rien n’est bloqué pour l’instant.").homeText(12, HomeTheme.muted).accessibilityIdentifier("blocages-idle")
                 }
-            } else {
+            } else if above > 0 || !titled {
                 VStack(spacing: 0) {
                     ForEach(Array(live.enumerated()), id: \.element.id) { index, item in
                         if index > 0 { HomeLine() }
@@ -259,17 +263,31 @@ import SwiftUI
                         BlocageRow(sentence: BlocageUntilRow.unreadable(unreadable), note: BlocageUntilRow.unreadableNote, state: "Ne bloque rien")
                             .accessibilityElement(children: .combine).accessibilityIdentifier("blocage-until-unreadable")
                     }
-                    ForEach(Array(things.enumerated()), id: \.element.id) { index, thing in
-                        if index > 0 || above > 0 { HomeLine() }
-                        row(thing, index: index, now: now, blocking: blocking)
-                    }
-                    // The red screen and the surveillance of a rule keep a line of their own.
-                    ForEach(Array(rest.enumerated()), id: \.element.id) { index, rule in
-                        if index > 0 || above > 0 || !things.isEmpty { HomeLine() }
-                        row(rule, whole: rules.first { $0.id == rule.id } ?? rule, index: things.count + index, now: now, blocking: blocking)
+                    if !titled {
+                        ForEach(Array(things.enumerated()), id: \.element.id) { index, thing in
+                            if index > 0 || above > 0 { HomeLine() }
+                            row(thing, index: index, now: now, blocking: blocking)
+                        }
+                        others(rest, of: rules, after: things.count, line: above > 0 || !things.isEmpty, now: now, blocking: blocking)
                     }
                 }
                 .padding(.horizontal, 24).padding(.vertical, 4).homeCard(shadow: true)
+            }
+            if titled {
+                ForEach(Array(sections.enumerated()), id: \.element.moment) { place, section in
+                    let before = sections[..<place].reduce(0) { $0 + $1.things.count }
+                    moment(section.moment?.title ?? "", id: section.moment?.rawValue ?? "", first: place == 0 && above == 0) {
+                        ForEach(Array(section.things.enumerated()), id: \.element.id) { index, thing in
+                            if index > 0 { HomeLine() }
+                            row(thing, index: before + index, short: true, now: now, blocking: blocking)
+                        }
+                    }
+                }
+                if !rest.isEmpty {
+                    moment("Écran et surveillance", id: "others", first: false) {
+                        others(rest, of: rules, after: things.count, line: false, now: now, blocking: blocking)
+                    }
+                }
             }
             if let blocking {
                 ForEach(Array(things.filter(\.canJoin).enumerated()), id: \.element.id) { index, thing in
@@ -293,6 +311,23 @@ import SwiftUI
         }
     }
 
+    /// One moment of the day: its title, then its rules in one card.
+    private func moment(_ title: String, id: String, first: Bool, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).homeText(12, .medium, HomeTheme.muted).accessibilityAddTraits(.isHeader).accessibilityIdentifier("blocages-moment-\(id)")
+            VStack(spacing: 0) { rows() }.padding(.horizontal, 24).padding(.vertical, 4).homeCard(shadow: true)
+        }
+        .padding(.top, first ? 0 : 10)
+    }
+
+    /// The red screen and the surveillance of a rule keep a line of their own.
+    private func others(_ rest: [BlockRule], of rules: [BlockRule], after count: Int, line: Bool, now: Date, blocking: BlockingController?) -> some View {
+        ForEach(Array(rest.enumerated()), id: \.element.id) { index, rule in
+            if index > 0 || line { HomeLine() }
+            row(rule, whole: rules.first { $0.id == rule.id } ?? rule, index: count + index, now: now, blocking: blocking)
+        }
+    }
+
     /// A rule « tant que je n’ai pas fait… ». While it blocks, its sheet is read-only and says so.
     private func row(_ value: BlocageUntilRow, index: Int) -> some View {
         Button { open(.until(value.rule)) } label: {
@@ -305,7 +340,7 @@ import SwiftUI
         .accessibilityHint("Ouvre la règle").accessibilityIdentifier("blocage-until-\(index)")
         .contextMenu {
             Button(value.running ? "Voir…" : "Modifier…") { open(.until(value.rule)) }
-            if let stopping = value.stop { Button(stopping.isFree ? "Arrêter" : "Arrêter…") { stop = .stop(stopping) } }
+            if let stopping = value.stop { Button(stopping.isFree ? "Désactiver cette fois" : "Désactiver cette fois…") { stop = .stop(stopping) } }
             if value.resumes { Button(BlocageResumeButton.title) { resume([value.rule.id]) } }
         }
         .overlay(alignment: .trailing) {
@@ -314,15 +349,16 @@ import SwiftUI
         }
     }
 
-    /// One thing and all its limits. « Arrêter… » stops what closes it now.
-    private func row(_ thing: BlocageThing, index: Int, now: Date, blocking: BlockingController?) -> some View {
+    /// One thing and all its limits. « Désactiver… » stops what closes it now. `short`: under a title, only what the title and the dot do not say.
+    private func row(_ thing: BlocageThing, index: Int, short: Bool = false, now: Date, blocking: BlockingController?) -> some View {
         let held = thing.lock
         let level = held.map { rule in BlocageWords.level(rule.lock, passwordName: rule.key.passwordProfileID.flatMap { blocking?.passwordProfileName($0) }) } ?? ""
         let stopping = BlocageStop.of(thing, blocking: blocking, now: now)
-        let note = ([thing.limits] + Set(thing.rules.compactMap { $0.pauseBudget(blocking: blocking) }).sorted()).joined(separator: " · ")
+        let note = ([thing.limits(short: short)] + Set(thing.rules.compactMap { $0.pauseBudget(blocking: blocking) }).sorted()).joined(separator: " · ")
         let words = thing.state(blocking: blocking, now: now), stopped = thing.stopped(blocking)
+        let quiet = short && (thing.waits || words == "En cours"), title = short ? thing.name : thing.title
         return Button { open(thing) } label: {
-            BlocageRow(sentence: thing.title, note: note, state: words, level: level, locked: held?.lock == .locked, running: thing.runsNow, stop: stopping,
+            BlocageRow(sentence: title, note: note, state: quiet ? nil : words, level: short && thing.waits && held?.lock != .locked ? nil : level, locked: held?.lock == .locked, running: thing.runsNow, stop: stopping,
                        resumes: !stopped.isEmpty)
         }
         .buttonStyle(HomeRowButtonStyle(spread: 12))
@@ -335,7 +371,7 @@ import SwiftUI
                 Button("Dupliquer…") { open(.rule(.preset(BlockRulePreset(copying: rule)))) }
             }
             if thing.runsNow { Button("Pauses et tentatives…") { sheet = .live } }
-            if let stopping { Button(stopping.isFree ? "Arrêter" : "Arrêter…") { stop = .stop(stopping) } }
+            if let stopping { Button(stopping.isFree ? "Désactiver cette fois" : "Désactiver cette fois…") { stop = .stop(stopping) } }
             if !stopped.isEmpty { Button(BlocageResumeButton.title) { resume(stopped) } }
             if thing.rules.count == 1, let rule = thing.rules.first {
                 Divider()
@@ -380,11 +416,17 @@ import SwiftUI
 
     private func listsSection(_ rules: [BlockRule], width: CGFloat, columns: Int, now: Date, blocking: BlockingController?) -> some View {
         let lists = BlocageThings.cards(blocking?.lists ?? []), card = (width - CGFloat(columns - 1) * 14) / CGFloat(columns)
+        // D73: more than three rows of cards repeat the names of the rules: they wait behind one line.
+        let folds = lists.count > 3 * columns, closed = folds && !showsLists
         return VStack(alignment: .leading, spacing: 12) {
             header("Listes", action: "+ Nouvelle liste", id: "blocking-new-list") { open(.list(nil)) }
+            if folds {
+                Button(closed ? "Voir les \(lists.count) listes" : "Masquer les listes") { showsLists.toggle() }
+                    .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("blocages-lists-toggle")
+            }
             if let blocking {
                 if lists.isEmpty { Text("Aucune liste pour l’instant.").homeText(12, HomeTheme.muted).accessibilityIdentifier("blocage-no-list") }
-                ForEach(Array(stride(from: 0, to: lists.count, by: columns)), id: \.self) { first in
+                ForEach(Array(stride(from: 0, to: closed ? 0 : lists.count, by: columns)), id: \.self) { first in
                     HStack(alignment: .top, spacing: 14) {
                         ForEach(lists[first..<min(first + columns, lists.count)], id: \.[0].id) { list in
                             listCard(list, rules: rules, width: card, now: now, blocking: blocking)

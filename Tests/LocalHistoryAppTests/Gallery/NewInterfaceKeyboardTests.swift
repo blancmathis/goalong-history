@@ -59,9 +59,9 @@ final class NewInterfaceKeyboardTripTests: XCTestCase {
     static let trips: [(String, [[String]])] = [
         ("seance-notes/accueil-notes", [["home-note-list"], ["home-note"]]),
         ("habitudes/accueil-semaine", [["home-score"]]),
-        ("accueil/blocage-choses-reunies", [["blocages-new-rule"], ["blocking-new-list"], ["Échecs"], ["Arrêter le blocage de Échecs"],
+        ("accueil/blocage-choses-reunies", [["blocages-new-rule"], ["blocking-new-list"], ["Échecs"], ["Désactiver Échecs cette fois"],
                                               ["YouTube", "blocage-limits-delete"], ["blocking-list-Soir*", "blocking-list-more", "Supprimer"]]),
-        ("accueil/blocage-en-cours", [["Réseaux sociaux."], ["Arrêter le blocage de Réseaux sociaux"]]),
+        ("accueil/blocage-en-cours", [["Réseaux sociaux."], ["Désactiver Réseaux sociaux cette fois"]]),
         ("habitudes/semaine", [["habits-new"], ["habit-row"]]),
         ("routines/page", [["routine-row-Matin"], ["checkin-new-set"], ["checkin-answers-morning"]]),
         ("routines/a-soi-page", [["checkin-new-set"], ["checkin-edit-set"]]),

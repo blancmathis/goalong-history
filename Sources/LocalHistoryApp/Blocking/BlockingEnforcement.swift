@@ -23,7 +23,7 @@ import SwiftUI
     /// or one Goalong cannot cover, is hidden. Only the member's click on « Quitter » asks it to quit.
     func blockApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?)
     func blockSlowDownApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String)
-    /// T-060 L1: a Goalong panel over the app in front, with the keyboard. Never terminate, hide or kill.
+    /// T-060 L1: a Goalong panel over each window of the app in front, with the keyboard. Never terminate, hide or kill.
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?)
     func clearCover()
     var coveredTarget: BlockingObservation? { get }
@@ -38,6 +38,10 @@ import SwiftUI
     /// T-060 B: a quiet banner a few minutes before a block of `listName` starts (`start` = wall time). No activation, no focus.
     func upcomingBlockWarning(_ target: BlockingObservation, listName: String, start: Date, minutes: Int)
     func clearSite()
+    /// Another page is read in that browser, or no rule closes the page any more: the veil leaves at once.
+    func clearSiteNow()
+    /// The page under the veil.
+    var veiledTarget: BlockingObservation? { get }
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void)
     func clearSlowDown()
     func renounceSlowDown(_ target: BlockingObservation)
@@ -67,6 +71,8 @@ extension BlockingEnforcementBackend {
     }
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {}
     func clearCover() {}
+    func clearSiteNow() { clearSite() }
+    var veiledTarget: BlockingObservation? { nil }
     var coveredTarget: BlockingObservation? { nil }
     var showsScreen: Bool { coveredTarget != nil }
     func slowDown(_ target: BlockingObservation, presentation: BlockingFrictionPresentation, onRenounce: @escaping () -> Void, onContinue: @escaping () -> Void) {}
@@ -85,6 +91,11 @@ final class BlockingFreezePanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override var worksWhenModal: Bool { get { true } set {} }
+}
+
+/// A click on a block screen always counts: the first one too, while another app has the keyboard (D71).
+final class BlockingHost: NSHostingView<AnyView> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// What a blocked app is asked to do. No force-quit here on purpose: unsaved work is never lost.
@@ -137,6 +148,7 @@ enum BlockingAppQuit {
     var codeRelease: ((String, UUID, BlockingController.CodeRelease) async -> BlockingPasswordResult)?
     var screenAct: ((BlockScreenAct, BlockScreenOffer, BlockingObservation) -> BlockScreenAnswer?)?
     private var codePanel: NSPanel?
+    private var codePanelOffer: BlockScreenOffer?
     /// The password window over a blocked site or app is open (tests).
     var codePanelIsOpen: Bool { codePanel?.isVisible == true }
     /// « Noter pour ce soir » over a blocked site.
@@ -144,7 +156,7 @@ enum BlockingAppQuit {
     /// The page of a blocked site is covered (tests).
     var veilIsShown: Bool { veil != nil }
     /// The member types in this small window. A test answers in place of the window server.
-    var typesIn: @MainActor (NSPanel) -> Bool = { NSApp.isActive && $0.isKeyWindow }
+    var typesIn: @MainActor (NSPanel) -> Bool = { $0.isKeyWindow }
     /// The password or the note is being typed over a page that is still blocked.
     private var typesOverVeil: Bool {
         guard let end = veilPresentation?.end, end > Date() else { return false } // wall: the controller sends the veil in the wall frame
@@ -183,7 +195,6 @@ enum BlockingAppQuit {
     private var notice: NSPanel?
     private var shields: [NSPanel] = []
     private var veilTarget: BlockingObservation?
-    private var lastTabClose = Date.distantPast
     private var veilClear: DispatchWorkItem?
     private var noticeClear: DispatchWorkItem?
     private var terminations: [Int32: DispatchWorkItem] = [:]
@@ -258,13 +269,11 @@ enum BlockingAppQuit {
         guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
               running.activationPolicy == .regular, running.bundleIdentifier == target.bundleIdentifier else { return }
         // The covered app stays visible behind its cover, even when Goalong took the keyboard.
-        if coverTarget?.pid == target.pid, !coverPanels.isEmpty, !target.isForeground { return }
+        if coverTarget?.pid == target.pid, !target.isForeground { return }
         switch BlockingAppQuit.enforce(running, foreground: target.isForeground, canCover: !NSScreen.screens.isEmpty) {
         case .cover:
             coverApp(target, app: app, block: block, listName: listName, returnTo: returnTo)
-            guard coverPanels.isEmpty else { return }
-            // No cover could be shown: hide, never quit.
-            if !running.isHidden { _ = running.hide(); showAppNotice(target, app: app, block: block, listName: listName, held: true) }
+            // An app with no window yet: the first one is covered when it shows.
         case .hide:
             showAppNotice(target, app: app, block: block, listName: listName, held: true)
         case .none:
@@ -316,14 +325,20 @@ enum BlockingAppQuit {
     }
     // MARK: Cover (T-060 L1)
 
-    private var coverPanels: [NSPanel] = []
+    private var cover: BlockingOverlay?
+    var coverPanels: [NSPanel] { cover.map { Array($0.panels.values) } ?? [] }
     private var coverTarget: BlockingObservation?
     private var coverPresentation: CoveredAppPresentation?
     private var coverReturn: BlockingCoverReturn?
     private var coverTokens: [NSObjectProtocol] = []
     private var coverInputs: (app: BlockAppRule, block: BlockingActiveBlock, listName: String)?
     var coveredTarget: BlockingObservation? { coverTarget }
-    var showsScreen: Bool { coverTarget != nil || veil != nil || frictionPanel != nil || !shields.isEmpty }
+    var veiledTarget: BlockingObservation? { veil == nil ? nil : veilTarget }
+    /// A screen left behind an allowed app is not in the way: it does not count.
+    var showsScreen: Bool { [coverTarget, veiledTarget].contains { $0.map(isInFront) == true } || frictionPanel != nil || !shields.isEmpty }
+    private func isInFront(_ target: BlockingObservation) -> Bool {
+        NSApp.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid
+    }
 
     func coverApp(_ target: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
         guard !BlockingRules.exempt(target), let running = NSRunningApplication(processIdentifier: target.pid),
@@ -342,38 +357,62 @@ enum BlockingAppQuit {
                                                   listName: listName, end: block.end, lock: block.lock, returnName: returnName,
                                                   screen: block.screen ?? BlockScreenOffer())
         coverTarget = target; coverReturn = back
-        if coverPresentation != presentation || coverPanels.isEmpty { coverPresentation = presentation; rebuildCover() }
+        if coverPresentation != presentation || cover?.pid != target.pid { coverPresentation = presentation; showCover(presentation, over: target.pid) }
+        cover?.tick()
         if coverTokens.isEmpty {
-            coverTokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.rebuildCover() }
-            })
             coverTokens.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
                 let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
                 Task { @MainActor in if let self, pid != nil, pid == self.coverTarget?.pid { self.clearCover() } }
             })
         }
-        for panel in coverPanels { panel.orderFrontRegardless() }
-        // The keyboard comes to Goalong, so typing never reaches the covered app.
-        NSApp.activate(ignoringOtherApps: true); coverPanels.first?.makeKeyAndOrderFront(nil)
+        // The keyboard comes to Goalong, so typing never reaches the covered app. It stays in the panel where the member types.
+        if let front = cover?.front, !coverPanels.contains(where: { $0.isKeyWindow }) { takeKeyboard(front); cover?.tick() }
         // A question of Goalong already open stays over the cover, with the keyboard.
         if let asked = NSApp.modalWindow { ProofWindow.keepInSight(asked); asked.makeKey() }
     }
-    private func rebuildCover() {
-        for panel in coverPanels { panel.close() }; coverPanels.removeAll()
-        guard let presentation = coverPresentation, coverTarget != nil else { return }
-        for screen in NSScreen.screens {
-            let panel = BlockingFreezePanel(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            configure(panel)
-            // Above the Dock and every app window, under the menu bar: Goalong's menu stays reachable.
-            panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue - 1)
-            panel.contentView = host(CoveredAppShield(presentation: presentation, onReturn: { [weak self] in self?.returnFromCover() },
-                                                         onHide: { [weak self] in self?.hideFromCover() },
-                                                         onQuit: { [weak self] in self?.quitFromCover() },
-                                                         onOpen: { [weak self] in self?.openFromBlockScreen($0) },
-                                                         release: codeReleaseAction(presentation.screen),
-                                                         onRoutine: { [weak self] in self?.openRoutineFromCover($0) },
-                                                         onAct: { [weak self] in self?.actFromCover($0) }), frame: screen.frame)
-            panel.setFrame(screen.frame, display: true); panel.orderFrontRegardless(); coverPanels.append(panel)
+    /// The panels stay and only their words change. New panels would drop the open field, the password being typed and the
+    /// click under way: the member had to click several times (D71).
+    func showCover(_ presentation: CoveredAppPresentation, over pid: Int32, read: @escaping () -> [BlockingScreenWindow] = BlockingScreenWindow.read) {
+        let view = AnyView(CoveredAppShield(presentation: presentation, onReturn: { [weak self] in self?.returnFromCover() },
+                                            onHide: { [weak self] in self?.hideFromCover() },
+                                            onQuit: { [weak self] in self?.quitFromCover() },
+                                            onOpen: { [weak self] in self?.openFromBlockScreen($0) },
+                                            release: coverRelease(presentation.screen),
+                                            onRoutine: { [weak self] in self?.openRoutineFromCover($0) },
+                                            onAct: { [weak self] in self?.actFromCover($0) })
+            .tint(LHTheme.accent).goalongControls())
+        coverView = view
+        if let cover, cover.pid == pid {
+            for panel in cover.panels.values { (panel.contentView as? BlockingHost)?.rootView = view }
+            return
+        }
+        cover?.stop()
+        let overlay = BlockingOverlay(pid: pid, area: Self.coverArea, read: read) { [weak self] frame in
+            let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            self?.configure(panel)
+            let host = BlockingHost(rootView: self?.coverView ?? view)
+            host.sizingOptions = []; host.frame = CGRect(origin: .zero, size: frame.size); host.autoresizingMask = [.width, .height]
+            panel.contentView = host
+            return panel
+        }
+        cover = overlay; overlay.start()
+    }
+    private var coverView: AnyView?
+    /// A small window (a calculator) gets a screen large enough to read.
+    nonisolated static func coverArea(_ window: CGRect) -> CGRect {
+        let width = max(window.width, 440), height = max(window.height, 420)
+        return CGRect(x: window.midX - width / 2, y: window.midY - height / 2, width: width, height: height)
+    }
+    /// The right password lifts the cover: the app comes back in front (activation only, never a launch).
+    private func coverRelease(_ offer: BlockScreenOffer) -> BlockingCodeReleaseView.Release? {
+        guard let release = codeReleaseAction(offer) else { return nil }
+        return { [weak self] typed, what in
+            let target = self?.coverTarget, result = await release(typed, what)
+            if result == .ok, let self, self.coverTarget == nil, let target, let running = NSRunningApplication(processIdentifier: target.pid),
+               running.bundleIdentifier == target.bundleIdentifier, !running.isTerminated {
+                running.activate(options: [.activateIgnoringOtherApps])
+            }
+            return result
         }
     }
     /// T-063 point 3: the code closure for one list's screen, nil when the screen offers no code.
@@ -398,14 +437,24 @@ enum BlockingAppQuit {
             GoalongWorkspaceOpenPolicy.open(url, purpose: .plannedContext)
         }
     }
+    /// The panel takes the keyboard and Goalong stays where it is: coming forward, it brought its own windows, and Stage Manager
+    /// put the blocked window away with its screen. macOS refuses: Goalong comes forward, the keys never reach the blocked app.
+    private func takeKeyboard(_ panel: NSPanel) {
+        panel.makeKeyAndOrderFront(nil)
+        if !panel.isKeyWindow { NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil) }
+    }
     /// T-063 point 3: the veil never takes the keyboard; « Saisir le code… » opens this small key panel over it.
     func showCodePanel(_ offer: BlockScreenOffer) {
         guard let release = codeReleaseAction(offer) else { return }
+        // A second click keeps the window and what is typed in it.
+        if let codePanel, codePanel.isVisible, codePanelOffer?.listID == offer.listID {
+            takeKeyboard(codePanel); return
+        }
         closeCodePanel()
         let size = CGSize(width: 440, height: 230)
         let anchor = veil?.frame ?? NSScreen.main?.frame ?? .zero
         let frame = CGRect(x: anchor.midX - size.width / 2, y: anchor.midY - size.height / 2, width: size.width, height: size.height)
-        let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         configure(panel); panel.hasShadow = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
         let card = BlockingCodeReleaseView(release: release, onCancel: { [weak self] in self?.endTyping { $0.closeCodePanel() } },
@@ -414,23 +463,23 @@ enum BlockingAppQuit {
             .background(LHTheme.pageBackground).foregroundStyle(LHTheme.text)
         panel.contentView = host(card, frame: frame)
         panel.setFrame(frame, display: true)
-        codePanel = panel
+        codePanel = panel; codePanelOffer = offer
         // The member asked to type: Goalong takes the keyboard for this field only.
-        NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
+        takeKeyboard(panel)
     }
-    private func closeCodePanel() { codePanel?.close(); codePanel = nil }
+    private func closeCodePanel() { codePanel?.close(); codePanel = nil; codePanelOffer = nil }
     /// The veil never takes the keyboard: like the code, the note has its own small panel, on this click only.
     private func showNotePanel() {
         closeNotePanel()
         let size = CGSize(width: 460, height: 210), anchor = veil?.frame ?? NSScreen.main?.frame ?? .zero
         let frame = CGRect(x: anchor.midX - size.width / 2, y: anchor.midY - size.height / 2, width: size.width, height: size.height)
-        let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let panel = BlockingFreezePanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         configure(panel); panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 2)
         panel.contentView = host(BlockingNotePanelView(notes: .current) { [weak self] in self?.endTyping { $0.closeNotePanel() } }, frame: frame)
         panel.setFrame(frame, display: true)
         notePanel = panel
-        NSApp.activate(ignoringOtherApps: true); panel.makeKeyAndOrderFront(nil)
+        takeKeyboard(panel)
     }
     private func closeNotePanel() { notePanel?.close(); notePanel = nil }
     /// The small window is done: the browser comes back in front (activation only, never a launch), and the next reading of its
@@ -438,6 +487,7 @@ enum BlockingAppQuit {
     private func endTyping(_ close: (StandardBlockingBackend) -> Void) {
         let back = typesOverVeil ? veilTarget : nil
         close(self)
+        if let waiting = veilClear { waiting.cancel(); veilClear = nil; liftVeil() }
         guard let back, let running = NSRunningApplication(processIdentifier: back.pid), running.bundleIdentifier == back.bundleIdentifier,
               !running.isTerminated else { return }
         running.activate(options: [.activateIgnoringOtherApps])
@@ -496,8 +546,8 @@ enum BlockingAppQuit {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
     }
     func clearCover() {
-        guard coverTarget != nil || !coverPanels.isEmpty else { return }
-        for panel in coverPanels { panel.close() }; coverPanels.removeAll()
+        guard coverTarget != nil || cover != nil else { return }
+        cover?.stop(); cover = nil; coverView = nil
         for token in coverTokens { NotificationCenter.default.removeObserver(token); NSWorkspace.shared.notificationCenter.removeObserver(token) }
         coverTokens.removeAll()
         coverTarget = nil; coverPresentation = nil; coverReturn = nil; coverInputs = nil
@@ -511,8 +561,13 @@ enum BlockingAppQuit {
         var presentation = presentation
         if let id = presentation.feedback?.listID { presentation.feedback = onBlockPresented?(target, id) ?? presentation.feedback }
         veilClear?.cancel(); veilClear = nil
-        let frame = target.windowFrame.map(Self.appKitFrame) ?? (NSScreen.main?.frame ?? .zero)
-        let panel = veil ?? makePanel(frame: frame)
+        // On the page of that window, just above it. No such window on the screen: the frame read, over the others.
+        let window = BlockingOverlay.window(of: target, in: BlockingScreenWindow.read())
+        let whole = window?.frame ?? target.windowFrame.map(Self.appKitFrame) ?? (NSScreen.main?.frame ?? .zero)
+        // Nothing of that browser is on the screen: nothing to cover.
+        guard window != nil || target.windowFrame != nil else { return }
+        let inset = target.pageInset ?? BlockingPageInset.usual(target.bundleIdentifier, window: whole, screens: NSScreen.screens.map(\.frame))
+        let frame = inset.area(of: whole), panel = veil ?? makePanel(frame: frame)
         // One hosting view per veil; rebuild its content only when what it says changes.
         if veilHost == nil || veilPresentation != presentation {
             let offer = presentation.screen
@@ -521,24 +576,54 @@ enum BlockingAppQuit {
                                                   onCode: { [weak self] in self?.showCodePanel(offer) },
                                                   onNote: { [weak self] in self?.showNotePanel() },
                                                   onRoutine: { BlockingRuntime.shared.onRoutine?($0) },
-                                                  onAct: { [weak self] in self?.screenAct?($0, offer, self?.veilTarget ?? target) })
+                                                  onAct: { [weak self] in self?.screenAct?($0, offer, self?.veilTarget ?? target) },
+                                                  onCloseTab: { [weak self] in self?.closeVeiledTab() })
                 .tint(LHTheme.accent).goalongControls())
             if let veilHost { veilHost.rootView = content } else {
-                let host = NSHostingView(rootView: content)
+                let host = BlockingHost(rootView: content)
                 host.sizingOptions = []; host.frame = CGRect(origin: .zero, size: frame.size); host.autoresizingMask = [.width, .height]
                 panel.contentView = host; veilHost = host
             }
             veilPresentation = presentation
         }
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
-        panel.alphaValue = 1; panel.orderFrontRegardless(); veil = panel
-        if !presentation.keepsTab, veilTarget?.pid != target.pid || veilTarget?.windowBoundary != target.windowBoundary
-            || veilTarget?.url != target.url || veilTarget?.privateWindow != target.privateWindow
-            || target.at.throttleElapsed(since: lastTabClose) >= 1.5 {
-            lastTabClose = target.at
-            closeTab(target)
+        panel.alphaValue = 1; veil = panel; veilTarget = target
+        if let window {
+            if veilOverlay?.only != window.number || veilInset != inset {
+                veilOverlay?.release(); veilInset = inset
+                let overlay = BlockingOverlay(pid: target.pid, only: window.number, area: inset.area) { _ in panel }
+                veilOverlay = overlay; overlay.start()
+            } else { veilOverlay?.tick() }
+        } else {
+            veilOverlay?.release(); veilOverlay = nil
+            if panel.frame != frame { panel.setFrame(frame, display: true) }
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1); panel.orderFrontRegardless()
         }
-        veilTarget = target
+    }
+    private var veilOverlay: BlockingOverlay?
+    private var veilInset: BlockingPageInset?
+    /// « Fermer l’onglet »: only on this click. Goalong never closes a tab by itself any more (D72).
+    private func closeVeiledTab() {
+        guard let target = veilTarget, let running = NSRunningApplication(processIdentifier: target.pid), !running.isTerminated else { return }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid else { closeTab(target, asked: true); return }
+        running.activate(options: [.activateIgnoringOtherApps])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, let now = self.veilTarget, now.pid == target.pid, now.url == target.url else { return }
+            self.closeTab(now, asked: true)
+        }
+    }
+    func clearSiteNow() {
+        guard veil != nil else { return }
+        // The password being typed over it: `endTyping` lifts it.
+        if typesOverVeil { clearSite(); return }
+        invalidateSiteActions(); veilClear?.cancel(); veilClear = nil; liftVeil()
+    }
+    private func liftVeil() {
+        let panel = veil
+        veilOverlay?.release(); veilOverlay = nil; veilInset = nil
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = GoalongMotionPreference.reduced() ? 0 : 0.12; panel?.animator().alphaValue = 0
+        } completionHandler: { panel?.close() }
+        veil = nil; veilHost = nil; veilPresentation = nil; veilTarget = nil
     }
     func clearSite() {
         if !tabIsRenounce { invalidateSiteActions() }
@@ -547,11 +632,7 @@ enum BlockingAppQuit {
             guard let self else { return }
             // The password or the note being typed puts Goalong in front: the page behind stays covered until that is done.
             if self.typesOverVeil { self.veilClear = nil; self.clearSite(); return }
-            let panel = self.veil
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = GoalongMotionPreference.reduced() ? 0 : 0.2; panel?.animator().alphaValue = 0
-            } completionHandler: { panel?.close() }
-            self.veil = nil; self.veilHost = nil; self.veilPresentation = nil; self.veilTarget = nil; self.veilClear = nil
+            self.veilClear = nil; self.liftVeil()
             // The note and the password window stay when the member goes to another app and comes back. Neither opens
             // anything: the password is still asked.
         }
@@ -677,7 +758,7 @@ enum BlockingAppQuit {
         updateFreeze(nil)
         veilClear?.cancel(); noticeClear?.cancel()
         for work in terminations.values { work.cancel() }; terminations.removeAll()
-        veil?.close(); veil = nil; veilHost = nil; veilPresentation = nil; notice?.close(); notice = nil
+        veilOverlay?.release(); veilOverlay = nil; veil?.close(); veil = nil; veilHost = nil; veilPresentation = nil; notice?.close(); notice = nil
         closeCodePanel(); closeNotePanel()
         // mainApp is shared with LaunchAtLoginManager. Keep registration: ownership may
         // have become the member's preference since this backend first registered it.
@@ -693,7 +774,7 @@ enum BlockingAppQuit {
         panel.ignoresMouseEvents = false; panel.hasShadow = false
     }
     private func host<V: View>(_ view: V, frame: CGRect) -> NSView {
-        let host = NSHostingView(rootView: view.tint(LHTheme.accent).goalongControls())
+        let host = BlockingHost(rootView: AnyView(view.tint(LHTheme.accent).goalongControls()))
         host.sizingOptions = []; host.frame = CGRect(origin: .zero, size: frame.size)
         host.autoresizingMask = [.width, .height]; return host
     }
@@ -702,11 +783,12 @@ enum BlockingAppQuit {
     }
     func invalidateSiteActions() { tabRuleAuthority.invalidate(); tabPermit?.revoke(); tabPermit = nil; renouncedTarget = nil }
 
-    private func closeTab(_ target: BlockingObservation, renounce: Bool = false) {
+    private func closeTab(_ target: BlockingObservation, renounce: Bool = false, asked: Bool = false) {
         guard accessibilityAvailable, let application = NSRunningApplication(processIdentifier: target.pid),
               application.bundleIdentifier == target.bundleIdentifier, !application.isTerminated else { return }
         invalidateSiteActions()
-        guard let deadline = siteActionDeadline?(target), deadline > Date() else { return } // wall: the controller sends the deadline in the wall frame
+        // The member's own click needs no rule that closes tabs: the page under the veil is enough.
+        guard let deadline = asked ? veilPresentation?.end : siteActionDeadline?(target), deadline > Date() else { return } // wall: the controller sends both in the wall frame
         let rulePermit = tabRuleAuthority.permit(until: deadline)
         let permit = AXRequestPermit(); tabPermit = permit
         tabIsRenounce = renounce
@@ -726,7 +808,7 @@ enum BlockingAppQuit {
 
             } ?? false
             completion((veiled || renounced) && self.accessibilityAvailable
-                && (self.siteActionStillRequired?(target) ?? true))
+                && (asked || (self.siteActionStillRequired?(target) ?? true)))
         }, fallback: {
             let down = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: true)
             let up = CGEvent(keyboardEventSource: nil, virtualKey: 13, keyDown: false)

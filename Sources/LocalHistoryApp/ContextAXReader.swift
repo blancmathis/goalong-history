@@ -12,6 +12,8 @@
         private var discoveredBrowserUpdate: AppSnapshot?
         private struct BlockingWindowKey: Hashable { let pid: Int32; let window: Int }
         /// A window does not turn private: its answer is kept 30 s instead of rereading ~200 labels per sample.
+        /// Where the page starts in a browser window: the bars rarely change (D72).
+        private var blockingPageInsets: [BlockingWindowKey: (inset: BlockingPageInset?, size: CGSize, at: Date)] = [:]
         private var blockingPrivateWindows: [BlockingWindowKey: (isPrivate: Bool, at: Date)] = [:]
 
         private var cachedURL: URLSnapshot?
@@ -340,6 +342,15 @@
                 // An empty Safari start page has no web area. Missing address on real content fails closed,
                 // and so does an AX error or a cut walk: only a proven absence is an internal page (blocage-02).
                 result.isInternalPage = AXReader.webAreaPresence(window) == false
+            }
+            if result.isBrowser, !result.isInternalPage, let frame = result.windowFrame {
+                if let cached = blockingPageInsets[key], cached.size == frame.size, result.at.throttleElapsed(since: cached.at) < 20 {
+                    result.pageInset = cached.inset
+                } else {
+                    result.pageInset = AXReader.pageInset(window, frame: frame)
+                    if blockingPageInsets.count >= 64 { blockingPageInsets.removeAll() }
+                    blockingPageInsets[key] = (result.pageInset, frame.size, result.at)
+                }
             }
             if result.isBrowser, !result.isInternalPage {
                 result.titleKeywordMatches = BlockingRules.matchingTitleKeywords(parameters.blockingKeywords,

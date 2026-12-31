@@ -6,6 +6,8 @@ struct BlockingObservation: Equatable {
     var bundleIdentifier: String
     var pid: Int32
     var windowFrame: CGRect?
+    /// Where the page starts in that window, when it was read.
+    var pageInset: BlockingPageInset? = nil
     var isBrowser: Bool
     /// Host and path (explicit port for loopback), or a browser internal-page identifier.
     /// Never query, fragment or credentials.

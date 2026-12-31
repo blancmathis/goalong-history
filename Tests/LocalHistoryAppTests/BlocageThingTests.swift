@@ -123,6 +123,54 @@ import XCTest
         XCTAssertEqual(plain(BlocageWords.phrase(found.rest[0], lists: lists)), "Écran rouge à 60 %, tous les jours, 09:00–18:00")
     }
 
+    // MARK: Sections (D73)
+
+    func testTheMomentIsWhereTheClosedHoursAre() {
+        XCTAssertEqual(BlocageMoment([range(0, 1_440)]), .nonStop)
+        XCTAssertEqual(BlocageMoment([range(0, 1_440), range(360, 600)]), .nonStop, "a limit for the day and closed hours")
+        XCTAssertEqual(BlocageMoment([]), .nonStop)
+        XCTAssertEqual(BlocageMoment([range(360, 600)]), .day)
+        XCTAssertEqual(BlocageMoment([range(595, 750), range(805, 1_080), range(1_150, 1_210)]), .day, "one evening hour does not move it")
+        XCTAssertEqual(BlocageMoment([range(1_200, 1_320)]), .night)
+        XCTAssertEqual(BlocageMoment([range(1_320, 480)]), .night)
+        XCTAssertEqual(BlocageMoment([range(0, 360)]), .night)
+    }
+
+    func testSectionsHoldEveryRuleOnceInTheOrderOfTheHours() {
+        let things = split(blocking([list("Coupure", ["a.example"], [range(1_380, 360)]), list("Pause", ["b.example"], [range(720, 780)]),
+                                     list("Vidéo", ["c.example"], [range(0, 1_440)], quota: 60), list("Travail", ["d.example"], [range(595, 1_080)]),
+                                     list("Sas", ["e.example"], [range(1_290, 360)])])).things
+        let sections = BlocageMoment.sections(things)
+        XCTAssertEqual(sections.map(\.moment), [.nonStop, .day, .night])
+        XCTAssertEqual(sections.map { $0.things.map(\.name) }, [["Vidéo"], ["Travail", "Pause"], ["Sas", "Coupure"]])
+        // Few rules, or one moment only: no title, the order of the page.
+        XCTAssertEqual(BlocageMoment.sections(Array(things.prefix(3))), [.init(moment: nil, things: Array(things.prefix(3)))])
+        XCTAssertEqual(BlocageMoment.sections([]), [.init(moment: nil, things: [])])
+        let nights = split(blocking((0..<4).map { list("Nuit \($0)", ["n\($0).example"], [range(1_260 + $0, 360)]) })).things
+        XCTAssertEqual(BlocageMoment.sections(nights).map(\.moment), [nil])
+    }
+
+    func testTheShortWordsSayWhatStaysOpen() throws {
+        var lunch = list("Déjeuner", [], [range(720, 780)]); lunch.mode = .allowOnly
+        lunch.apps = [BlockAppRule(bundleIdentifier: "a.example", name: "Musique"), BlockAppRule(bundleIdentifier: "b.example", name: "Podcasts")]
+        let two = try XCTUnwrap(split(blocking([lunch])).things.first)
+        XCTAssertEqual(two.limits(short: true), "Tout fermé sauf Musique et Podcasts, 12:00–13:00"); XCTAssertEqual(two.limits, "Le reste fermé 12:00–13:00")
+        lunch.sites = [BlockSiteRule(pattern: "c.example")]
+        XCTAssertEqual(try XCTUnwrap(split(blocking([lunch])).things.first).limits(short: true), "Tout fermé sauf 3 apps et sites, 12:00–13:00")
+    }
+
+    func testAPageWithManyRulesHasTitlesAndHidesItsLists() {
+        GoalongNewInterface.currentOverride = true
+        defer { GoalongNewInterface.currentOverride = nil }
+        let many = blocking((0..<10).map { list("Liste \($0)", ["l\($0).example"], [range($0 < 4 ? 540 + $0 : 1_260 + $0, $0 < 4 ? 900 : 360, .password)]) })
+        let page = BlocageAX.read(BlocagePageNew(blocking: many, braise: nil, focus: nil, now: now), width: 1_000)
+        for id in ["blocages-moment-day", "blocages-moment-night", "blocages-rule-0", "blocages-rule-9", "blocages-stop-0", "blocages-lists-toggle"] { XCTAssertTrue(page.contains(id), id) }
+        XCTAssertFalse(page.contains("blocages-moment-nonStop"), "an empty moment has no title"); XCTAssertFalse(page.contains("blocking-list-Liste 0"))
+        let few = blocking([list("Jeux", ["b.example"], [range(540, 1_080)])])
+        let small = BlocageAX.read(BlocagePageNew(blocking: few, braise: nil, focus: nil, now: now), width: 1_000)
+        XCTAssertFalse(small.contains { $0.hasPrefix("blocages-moment") }); XCTAssertTrue(small.contains("blocking-list-Jeux"))
+    }
+
     func testTheNameIsWhatTheListsShare() {
         XCTAssertEqual(BlocageThings.name(["YouTube", "YouTube – soir"]), "YouTube")
         XCTAssertEqual(BlocageThings.name(["Échecs", "Échecs"]), "Échecs")

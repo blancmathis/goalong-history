@@ -64,8 +64,10 @@ final class BlockingCoverTests: XCTestCase {
         c.observe(goalong(now)); XCTAssertNotNil(backend.coveredTarget)
         // A background sample of the covered app does nothing more.
         c.observe(app(now, foreground: false)); XCTAssertEqual(backend.covers, 1)
-        // An allowed app in front lifts it.
-        c.observe(app(now, "allowed.app", pid: 42199)); XCTAssertNil(backend.coveredTarget)
+        // An allowed app goes in front; the cover stays on the windows of its app, behind (D72).
+        c.observe(app(now, "allowed.app", pid: 42199)); XCTAssertNotNil(backend.coveredTarget)
+        for block in c.activeBlocks { c.stop(block.id) }
+        c.observe(app(now, "allowed.app", pid: 42199)); XCTAssertNil(backend.coveredTarget, "no rule any more")
     }
 
     @MainActor func testCoverFallsWhenTheRangeEndsWhileGoalongIsInFront() {
@@ -108,6 +110,26 @@ final class BlockingCoverTests: XCTestCase {
         XCTAssertNil(c.siteActionDeadline(site(now)))
         c.observe(site(now, "allowed.org/a")); XCTAssertEqual(backend.cleared, true)
     }
+
+    /// One stop for all the rules of a screen is one write: a write per rule put the screen of the next rule up in between,
+    /// and the field and the click went with the old one (D71).
+    @MainActor func testStoppingSeveralRulesNeverShowsTheNextOne() throws {
+        for release in [BlockingController.CodeRelease.stop, .minutes(15)] {
+            let now = Date()
+            let lists = ["Nuit", "Sas de nuit", "Coupure"].map { name in
+                BlockList(name: name, apps: [.init(bundleIdentifier: "blocked.app", name: "Blocked")], action: .cover,
+                          program: BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: 1_440, lock: .password)]))
+            }
+            let backend = CoverBackend()
+            let c = BlockingController(document: .init(lists: lists, passwordLock: try XCTUnwrap(BlockPasswordLock.make("code", at: now))), clock: { now }, backend: backend)
+            let target = app(now, "blocked.app", pid: 42197)
+            c.observe(target); XCTAssertNotNil(backend.coveredTarget)
+            let first = try XCTUnwrap(backend.names.last), id = try XCTUnwrap(lists.first { $0.name == first }).id
+            XCTAssertEqual(c.releaseWithPassword("code", listID: id, release, over: target), .ok)
+            XCTAssertEqual(Set(backend.names), [first], "no other rule shows its screen in between")
+            XCTAssertNil(backend.coveredTarget, "one click opens the app")
+        }
+    }
 }
 
 private final class CoverBackend: BlockingEnforcementBackend {
@@ -116,13 +138,14 @@ private final class CoverBackend: BlockingEnforcementBackend {
     var blocks = 0, held = 0, covers = 0, cleared = false
     var veil: BlockingVeilPresentation?, coverReturn: BlockingCoverReturn?, coverList: String?
     private(set) var coveredTarget: BlockingObservation?
+    private(set) var names: [String] = []
     func observeBrowser(_ t: BlockingObservation) {}
     func updateProtection(locked: Bool) -> BlockingProtectionState { .init() }
     func blockApp(_ t: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) { blocks += 1 }
     func blockSlowDownApp(_ t: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String) { held += 1 }
     func coverApp(_ t: BlockingObservation, app: BlockAppRule, block: BlockingActiveBlock, listName: String, returnTo: BlockingCoverReturn?) {
         if coveredTarget?.pid != t.pid { covers += 1 }
-        coveredTarget = t; coverReturn = returnTo; coverList = listName
+        coveredTarget = t; coverReturn = returnTo; coverList = listName; names.append(listName)
     }
     func clearCover() { coveredTarget = nil }
     func blockSite(_ t: BlockingObservation, presentation: BlockingVeilPresentation, onBreak: @escaping () -> Void) { blocks += 1; veil = presentation; cleared = false }

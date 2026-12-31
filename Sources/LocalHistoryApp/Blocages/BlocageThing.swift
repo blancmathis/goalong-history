@@ -220,14 +220,79 @@ enum BlocageThings {
     }
 }
 
+// MARK: - Sections
+
+/// When a thing is closed, in the member's words. The page puts its rules under these titles (D73). Nothing is stored.
+enum BlocageMoment: String, CaseIterable {
+    case nonStop, day, night
+
+    struct Section: Equatable {
+        /// Nil = too few rules to need a title.
+        var moment: BlocageMoment?
+        var things: [BlocageThing]
+    }
+
+    var title: String {
+        switch self {
+        case .nonStop: return "Non-stop"
+        case .day: return "La journée"
+        case .night: return "Le soir et la nuit"
+        }
+    }
+
+    /// A limit for the day or a rule that never opens is « Non-stop ». Else, where most of its closed hours are: 06:00–18:00, or the rest.
+    init(_ ranges: [BlockProgramRange]) {
+        func length(_ range: BlockProgramRange) -> Int { let value = (range.endMinute - range.startMinute + 1_440) % 1_440; return value == 0 ? 1_440 : value }
+        guard !ranges.isEmpty, !ranges.contains(where: { length($0) >= 1_200 }) else { self = .nonStop; return }
+        var day = 0, night = 0
+        for range in ranges {
+            let end = range.startMinute + length(range)
+            // The part inside 06:00–18:00, today and after midnight.
+            let inside = [360, 1_800].reduce(0) { $0 + max(0, min(end, $1 + 720) - max(range.startMinute, $1)) }
+            day += inside; night += length(range) - inside
+        }
+        self = day >= night ? .day : .night
+    }
+
+    /// The sections that hold something, each in the order of its hours. Under four rules, or all of one moment: one section, no title, the order given.
+    static func sections(_ things: [BlocageThing]) -> [Section] {
+        let groups = Dictionary(grouping: things) { BlocageMoment($0.lists.flatMap(\.program.ranges)) }
+        guard things.count >= 4, groups.count > 1 else { return [Section(moment: nil, things: things)] }
+        return allCases.compactMap { moment in
+            guard let group = groups[moment] else { return nil }
+            func start(_ thing: BlocageThing) -> Int {
+                let starts = thing.lists.flatMap(\.program.ranges).map(\.startMinute)
+                // From noon: the evening comes before the night.
+                return moment == .nonStop ? 0 : (moment == .night ? starts.map { ($0 + 720) % 1_440 } : starts).min() ?? 0
+            }
+            return Section(moment: moment, things: group.enumerated().sorted { (start($0.element), $0.offset) < (start($1.element), $1.offset) }.map(\.element))
+        }
+    }
+}
+
 // MARK: - Words
 
 extension BlocageThing {
+    /// Under a title of moment, « Commence ce soir à 22:00 » repeats the hours, and « En cours » the lime dot.
+    var waits: Bool { if case .next = BlockRules.combined(rules.map(\.state)) { return true } else { return false } }
+
+    /// « Tout fermé sauf Musique et Podcasts », « Tout fermé sauf 9 apps et sites ».
+    private static func closedExcept(_ list: BlockList) -> String {
+        let names = list.apps.map(\.name) + list.sites.map(\.pattern), more = (list.keywords ?? []).count
+        if names.isEmpty, more == 0 { return "tout fermé" }
+        if more == 0, names.count <= 2 { return "tout fermé sauf \(BlockRule.joined(names))" }
+        let what = list.sites.isEmpty && more == 0 ? "apps" : list.apps.isEmpty ? "sites" : "apps et sites"
+        return "tout fermé sauf \(names.count + more) \(what)"
+    }
+
     /// « YouTube », « Travail seulement ».
     var title: String { steps.count == 1 && lists.allSatisfy { $0.mode == .allowOnly } ? "\(name) seulement" : name }
 
     /// « 1 h par jour · fermé 06:00–18:00 et 19:10–20:10 ».
-    var limits: String {
+    var limits: String { limits(short: false) }
+
+    /// `short`: the words under a title of moment. The rule says what stays open, not « le reste ».
+    func limits(short: Bool) -> String {
         let steps = steps
         guard steps.count == 1 else { return steps.map(Self.step).joined(separator: " · ") }
         var parts: [String] = []
@@ -239,13 +304,13 @@ extension BlocageThing {
         }
         var verbs: [String] = [], ranges: [String: [BlockProgramRange]] = [:]
         for list in lists where list.quotaMinutesPerDay == nil {
-            let verb = list.mode == .allowOnly ? "le reste fermé" : list.effectiveAction == .slowDown ? "attente de \(list.delaySeconds) s" : "fermé"
+            let verb = list.mode == .allowOnly ? (short ? Self.closedExcept(list) : "le reste fermé") : list.effectiveAction == .slowDown ? "attente de \(list.delaySeconds) s" : "fermé"
             if ranges[verb] == nil { verbs.append(verb) }
             ranges[verb, default: []] += list.program.ranges
         }
         for verb in verbs {
             let hours = Self.hours(ranges[verb] ?? [])
-            add(hours.isEmpty ? "\(verb) tout le temps" : "\(verb) \(hours)")
+            add(hours.isEmpty ? "\(verb) tout le temps" : "\(verb)\(verb.contains(" sauf ") ? "," : "") \(hours)")
         }
         let text = parts.joined(separator: " · ")
         return text.prefix(1).uppercased() + text.dropFirst()

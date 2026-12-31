@@ -213,6 +213,36 @@
             webAreaPresence(window, maxNodes: maxNodes) == true
         }
 
+        /// Where the page starts in the window (role, position and size only, never what the page says). The web area may be
+        /// as long as its document: then the element that shows it gives the place.
+        static func pageInset(_ window: AXUIElement, frame: CGRect, maxNodes: Int = 220) -> BlockingPageInset? {
+            var queue: [(element: AXUIElement, parent: Int)] = [(window, -1)], index = 0
+            while index < queue.count, index < maxNodes {
+                let role = string(queue[index].element, attribute: AXAttribute.role)
+                if role == "AXWebArea" {
+                    var at = index
+                    for _ in 0..<6 where at > 0 {
+                        if let page = frameOf(queue[at].element), let inset = BlockingPageInset.measured(page: page, window: frame) { return inset }
+                        at = queue[at].parent
+                    }
+                } else if role != "AXStaticText", queue.count < maxNodes * 2 {
+                    queue.append(contentsOf: elements(queue[index].element).map { ($0, index) })
+                }
+                index += 1
+            }
+            return nil
+        }
+        private static func frameOf(_ element: AXUIElement) -> CGRect? {
+            var position: CFTypeRef?, size: CFTypeRef?
+            AXAccess.copyAttributeValue(element, kAXPositionAttribute as CFString, &position)
+            AXAccess.copyAttributeValue(element, kAXSizeAttribute as CFString, &size)
+            var point = CGPoint.zero, dimensions = CGSize.zero
+            guard let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
+                  AXValueGetValue(unsafeBitCast(position, to: AXValue.self), .cgPoint, &point),
+                  AXValueGetValue(unsafeBitCast(size, to: AXValue.self), .cgSize, &dimensions) else { return nil }
+            return CGRect(origin: point, size: dimensions)
+        }
+
         /// Tri-state web area probe: `true` found, `false` proven absent (every role and child
         /// list read, whole tree walked), `nil` undetermined (an AX error, or the node or queue
         /// limit cut the walk). Only a proven absence may exempt a page (blocage-02).

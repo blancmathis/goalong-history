@@ -1247,8 +1247,15 @@ import LocalHistoryQueryCLI
             guard result == .ok else { return result }
         case .free: break
         }
+        markEnded(id, block: block)
+        commit()
+        return storeFailed ? refusePassword("L’arrêt n’a pas pu être enregistré.") : .ok
+    }
+
+    /// Ends the block this time, in the document only. The caller checked its lock and writes.
+    private func markEnded(_ id: UUID, block: BlockingActiveBlock?) {
         // T-063: only a stop that passed its lock keeps the trigger from starting the block again.
-        if let session, case .trigger(let listID) = session.origin { suppressedTriggers.insert(listID) }
+        if let session = document.sessions.first(where: { $0.id == id }), case .trigger(let listID) = session.origin { suppressedTriggers.insert(listID) }
         if let block, case .program = block.origin {
             document.programSkips = document.programSkips ?? [:]
             // A held window stays held under its skip: a later `lockProgram` clears the skip and the
@@ -1266,8 +1273,6 @@ import LocalHistoryQueryCLI
             document.sessions.removeAll { $0.id == id }
         }
         challenges[id] = nil
-        commit()
-        return storeFailed ? refusePassword("L’arrêt n’a pas pu être enregistré.") : .ok
     }
 
     private var challenges: [UUID: String] = [:]
@@ -1457,16 +1462,14 @@ import LocalHistoryQueryCLI
             }
         }
         if case .minutes(let minutes) = release, !Self.codeReleaseMinutes.contains(minutes) { return refusePassword("Durée inconnue.") }
-        let result = verifyPassword(password, profile: blocks[0].passwordProfileID)
+        // One check and one write for all of them: a write per rule put the screen of the next rule up in between (D71).
+        let result = verifyPassword(password, profile: blocks[0].passwordProfileID, commitsMatch: false)
         guard result == .ok else { return result }
         switch release {
         case .stop:
-            // The password just passed: each stop checks it again (a match never counts as a try).
-            for block in blocks {
-                let stopped = endBlock(block.id, typed: nil, password: password)
-                guard stopped == .ok else { return stopped }
-            }
-            return .ok
+            for block in blocks { markEnded(block.id, block: block) }
+            commit()
+            return storeFailed ? refusePassword("L’arrêt n’a pas pu être enregistré.") : .ok
         case .minutes(let minutes):
             let now = clock()
             var passes = (document.passwordPasses ?? [:]).filter { $0.value > now }
@@ -2649,12 +2652,9 @@ import LocalHistoryQueryCLI
                               unreadableSince: unreadableSince[target.pid], titleUnreadableSince: titleUnreadableSince[target.pid])
         switch decision.outcome {
         case .exempt:
-            presentedAttempt = nil; backend.clearSite(); if frictionTarget?.isBrowser == true { clearFriction() }
-            // Goalong in front (its cover took the keyboard) or a non-regular helper keep the cover: the covered app
-            // stays behind it. Another exempt app the member chose in front (Finder…) lifts it.
-            if target.isForeground, target.sessionAvailable, target.regular, target.pid != ProcessInfo.processInfo.processIdentifier,
-               !ProductIdentity.isGoalong(target.bundleIdentifier) { backend.clearCover() }
-            else if let covered = backend.coveredTarget, !coverStillRequired(covered) { backend.clearCover() }
+            presentedAttempt = nil; settleSite(target); if frictionTarget?.isBrowser == true { clearFriction() }
+            // Goalong or any other app in front leaves the cover on the windows of the covered app, behind (D72).
+            settleCover(target)
             return
         case .shield:
             presentedAttempt = nil; clearFriction(); backend.clearCover(); backend.returnToShield(); return
@@ -2666,7 +2666,7 @@ import LocalHistoryQueryCLI
         if case .act(let list, let block, let special) = decision.outcome {
             clearFriction()
             if !target.isBrowser || (list.mode == .block && list.apps.contains(where: { $0.bundleIdentifier == target.bundleIdentifier })) {
-                backend.clearSite()
+                settleSite(target)
                 let app = list.apps.first { $0.bundleIdentifier == target.bundleIdentifier }
                     ?? BlockAppRule(bundleIdentifier: target.bundleIdentifier, name: target.bundleIdentifier)
                 var presentationBlock = block; presentationBlock.feedback = feedback(for: list.id)
@@ -2682,7 +2682,7 @@ import LocalHistoryQueryCLI
                     backend.blockSlowDownApp(target, app: app, block: presentationBlock, listName: list.name)
                 } else { backend.blockApp(target, app: app, block: presentationBlock, listName: list.name, returnTo: lastAllowedApp) }
             } else {
-                if target.isForeground { backend.clearCover() }
+                if target.isForeground { settleCover(target) }
                 // Closed by a rule « tant que »: its quota is not what holds it.
                 let quotaMinutes = BlockingRules.untilCloses(list.id, in: activeBlocks, at: target.at) ? nil : list.quotaMinutesPerDay
                 let reason = special ?? quotaMinutes.map { BlockingVeilPresentation.Reason.quotaUsed(target.url ?? "", minutes: $0) } ?? .site(target.url ?? "")
@@ -2704,17 +2704,40 @@ import LocalHistoryQueryCLI
         if target.isForeground { presentedAttempt = nil } else { presentedAppAttempts[target.pid] = nil }
         // A title still unread is not « allowed » yet: it neither lifts a cover nor becomes « Revenir à ».
         if target.isForeground, !decision.titlePending {
-            // Any allowed app in front lifts the cover; it becomes the cover's « Revenir à » target.
-            backend.clearCover()
+            // The covered app itself, allowed again, loses its cover; another app only goes in front of it. An allowed app
+            // becomes the cover's « Revenir à » target.
+            settleCover(target)
             if target.regular, !target.isBrowser || target.url != nil || target.isInternalPage {
                 lastAllowedApp = BlockingCoverReturn(bundleIdentifier: target.bundleIdentifier, pid: target.pid)
             }
         }
-        if !blockedSite { backend.clearSite() }
+        if !blockedSite { settleSite(target) }
         if let (list, _) = decision.slowCandidates.first(where: { !isFrictionAllowed(target, list: $0.0) }) {
             showFriction(target, list: list)
         } else if frictionTarget?.isBrowser == true { clearFriction() }
         else if let current = friction, !activeBlocks.contains(where: { $0.listIDs.contains(current.listID) }) { clearFriction() }
+    }
+
+    /// The cover sits on the windows of its app (D72): it leaves when no rule covers that app any more, not when another app
+    /// comes in front. The other app is over it.
+    private func settleCover(_ target: BlockingObservation) {
+        guard let backend, let covered = backend.coveredTarget else { return }
+        if (covered.pid == target.pid && target.isForeground && !BlockingRules.exempt(target)) || !coverStillRequired(covered) { backend.clearCover() }
+    }
+    /// The veil belongs to its page: it leaves when that browser shows another page, or when no rule closes the page any more.
+    /// An address not read says nothing: the veil stays, it does not blink (D72).
+    private func settleSite(_ target: BlockingObservation) {
+        guard let backend else { return }
+        guard let veiled = backend.veiledTarget else { backend.clearSite(); return }
+        if target.isForeground, target.pid == veiled.pid, target.url != nil || target.isInternalPage { backend.clearSiteNow() }
+        else if !siteStillRequired(veiled) { backend.clearSiteNow() }
+    }
+    private func siteStillRequired(_ veiled: BlockingObservation) -> Bool {
+        var page = veiled; page.at = clock(); page.isActivation = false; page.isForeground = true
+        if case .act(let list, _, _) = decide(page, blocks: activeBlocks, usage: todayUsage(), freeze: freeze, unreadableSince: .distantPast, titleUnreadableSince: .distantPast).outcome {
+            return list.effectiveAction != .slowDown
+        }
+        return false
     }
 
     /// T-060 L1: true while the strongest list that would act on `target` now is a cover or block list. The cover stays

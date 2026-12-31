@@ -82,12 +82,29 @@ import XCTest
         XCTAssertNil(one.submit(typed: one.challenge(value), blocking: value)); XCTAssertTrue(value.activeBlocks.isEmpty)
     }
 
-    // MARK: « Tout arrêter… »
+    /// 2026-12-31: a rule turned off with the password comes back by itself, unchanged, at its next hour.
+    func testARuleTurnedOffThisTimeComesBackTheNextDay() throws {
+        final class Clock { var now: Date; init(_ now: Date) { self.now = now } }
+        let clock = Clock(now), night = list("Nuit", [range(540, 1_080, .password)])
+        var document = BlockingDocument(lists: [night]); document.passwordLock = BlockPasswordLock.make("essai-fixe", at: now)
+        let value = BlockingController(document: document, clock: { clock.now }, calendar: paris, continuous: { clock.now.timeIntervalSince1970 }, runningApps: { [] })
+        addTeardownBlock { @MainActor in value.shutdown() }
+        let one = try XCTUnwrap(try stop(value, "Nuit"))
+        XCTAssertEqual(one.title, "Désactiver Nuit cette fois ?")
+        XCTAssertNil(one.submit(passwords: [nil: "essai-fixe"], blocking: value)); XCTAssertTrue(value.activeBlocks.isEmpty)
+        clock.now = now.addingTimeInterval(4 * 3_600); value.refresh()
+        XCTAssertTrue(value.activeBlocks.isEmpty, "off until the end of its hours")
+        XCTAssertEqual(value.list(night.id)?.program, night.program, "the rule itself is not touched")
+        clock.now = now.addingTimeInterval(24 * 3_600); value.refresh()
+        XCTAssertEqual(value.activeBlocks.map(\.lock), [.password], "back the next day, with its password")
+    }
+
+    // MARK: « Tout désactiver… »
 
     func testOnePasswordStopsEverythingItProtects() throws {
         let value = blocking([list("Jeux", [range(540, 1_080, .password)]), list("Nuit", [range(0, 1_440, .password)]), list("Actus", [range(540, 1_080)])])
         let all = try XCTUnwrap(BlocageStop.all(value, now: now))
-        XCTAssertEqual(all.holds.count, 3); XCTAssertEqual(all.profiles, [nil]); XCTAssertFalse(all.isFree); XCTAssertEqual(all.title, "Tout arrêter ?")
+        XCTAssertEqual(all.holds.count, 3); XCTAssertEqual(all.profiles, [nil]); XCTAssertFalse(all.isFree); XCTAssertEqual(all.title, "Tout désactiver cette fois ?")
         XCTAssertTrue(all.holds.contains { $0.words == "Jeux : fermé 09:00–18:00" }, "\(all.holds.map(\.words))")
         XCTAssertEqual(all.submit(passwords: [nil: "faux"], blocking: value), BlockingPasswordHelp.wrongMessage(remaining: 4))
         XCTAssertEqual(value.activeBlocks.count, 3, "nothing stops without the password, the free one neither")
@@ -196,6 +213,89 @@ import XCTest
         typing.on = false
         try await Task.sleep(nanoseconds: 2_300_000_000)
         XCTAssertFalse(backend.veilIsShown); XCTAssertEqual(asked, 0, "nothing opens without the password")
+    }
+
+    // MARK: One click is enough (D71)
+
+    private func cover(_ name: String, back: String? = nil) -> CoveredAppPresentation {
+        CoveredAppPresentation(appName: "Échecs", bundleIdentifier: "com.apple.Chess", listName: name, end: Date().addingTimeInterval(600),
+                               lock: .password, returnName: back, screen: BlockScreenOffer(listID: UUID(), codeRelease: true))
+    }
+
+    /// The screen speaks for another rule, or knows another app to go back to: the panel and what is typed in it stay.
+    func testTheCoverKeepsThePasswordBeingTypedWhenItsWordsChange() async throws {
+        let backend = StandardBlockingBackend(), screen = CGRect(x: 0, y: 0, width: 900, height: 700)
+        defer { backend.shutdown() }
+        backend.codeRelease = { _, _, _ in .refused(reason: "essai") }
+        var windows = [window(1, 7, screen)]
+        backend.showCover(cover("Nuit"), over: 7, read: { windows })
+        let panel = try XCTUnwrap(backend.coverPanels.first)
+        func field() -> NSTextField? {
+            func find(_ view: NSView) -> NSTextField? { (view as? NSTextField).flatMap { $0.isEditable ? $0 : nil } ?? view.subviews.lazy.compactMap(find).first }
+            return panel.contentView.flatMap(find)
+        }
+        func settle() async throws { panel.contentView?.layoutSubtreeIfNeeded(); try await Task.sleep(nanoseconds: 300_000_000) }
+        try await settle()
+        XCTAssertNil(field())
+        XCTAssertTrue(BlocageAX.press("blocking-cover-code", in: panel), "the button is on the screen")
+        try await settle()
+        let typing = try XCTUnwrap(field(), "one press opens the field")
+        backend.showCover(cover("Sas de nuit", back: "Notes"), over: 7, read: { windows })
+        try await settle()
+        XCTAssertTrue(backend.coverPanels.first === panel); XCTAssertTrue(field() === typing, "the field stays open")
+        windows = [window(2, 7, screen.offsetBy(dx: 900, dy: 0)), window(1, 7, screen.offsetBy(dx: 30, dy: 0))]
+        try await settle()
+        XCTAssertEqual(backend.coverPanels.count, 2, "a second window of the app is covered too")
+        XCTAssertEqual(panel.frame.minX, 30, "the cover follows its window"); XCTAssertTrue(field() === typing)
+        XCTAssertEqual(panel.contentView?.acceptsFirstMouse(for: nil), true, "the first click counts")
+        windows = []
+        try await settle()
+        XCTAssertFalse(panel.isVisible, "a minimised window takes its cover away")
+    }
+
+    // MARK: The screen sits on the blocked window (D72)
+
+    private func window(_ number: Int, _ pid: Int32, _ frame: CGRect, layer: Int = 0) -> BlockingScreenWindow {
+        BlockingScreenWindow(number: number, pid: pid, layer: layer, frame: frame)
+    }
+
+    func testOnlyTheWindowsOfTheBlockedAppAreCovered() {
+        let big = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let all = [window(1, 5, big), window(2, 7, big), window(3, 7, CGRect(x: 0, y: 0, width: 90, height: 20)), window(4, 7, big, layer: 101), window(5, 7, big, layer: 3)]
+        XCTAssertEqual(BlockingOverlay.targets(all, pid: 7, only: nil).map(\.number), [2, 5], "no other app, no tooltip, no menu")
+        XCTAssertEqual(BlockingOverlay.targets(all, pid: 7, only: 2).map(\.number), [2])
+        XCTAssertTrue(BlockingOverlay.isJustAbove(1, 2, in: all)); XCTAssertFalse(BlockingOverlay.isJustAbove(2, 1, in: all)); XCTAssertFalse(BlockingOverlay.isJustAbove(1, 5, in: all))
+    }
+
+    func testThePageIsCoveredAndTheTabsStayFree() {
+        let window = CGRect(x: 100, y: 50, width: 1_200, height: 800)
+        XCTAssertEqual(BlockingPageInset.measured(page: CGRect(x: 100, y: 137, width: 1_200, height: 713), window: window), .init(top: 87))
+        XCTAssertEqual(BlockingPageInset.measured(page: CGRect(x: 340, y: 90, width: 1_060, height: 760), window: window), .init(top: 40, left: 240), "tabs on the side")
+        XCTAssertNil(BlockingPageInset.measured(page: CGRect(x: 100, y: -900, width: 1_200, height: 5_000), window: window), "a scrolled document")
+        XCTAssertNil(BlockingPageInset.measured(page: CGRect(x: 1_000, y: 137, width: 300, height: 713), window: window), "a side panel")
+        XCTAssertEqual(BlockingPageInset(top: 87, left: 240).area(of: window), CGRect(x: 340, y: 50, width: 960, height: 713))
+        XCTAssertEqual(BlockingPageInset.usual("com.google.Chrome", window: window, screens: [window]).top, 0, "full screen: no bar to spare")
+    }
+
+    /// The real window server, with two windows nobody sees: the panel goes just above its window, not above the others.
+    func testThePanelGoesJustAboveItsWindow() async throws {
+        func plain() -> NSPanel {
+            let panel = NSPanel(contentRect: CGRect(x: 40, y: 60, width: 200, height: 120), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false; panel.hidesOnDeactivate = false; return panel
+        }
+        let blocked = plain(), allowed = plain(), cover = plain()
+        blocked.orderFrontRegardless(); allowed.orderFrontRegardless()
+        // The windows of the tests are invisible: their alpha is not what is tried here.
+        let overlay = BlockingOverlay(pid: ProcessInfo.processInfo.processIdentifier, only: blocked.windowNumber,
+                                      read: { BlockingScreenWindow.read().map { var value = $0; value.alpha = 1; return value } }) { _ in cover }
+        defer { overlay.stop(); blocked.close(); allowed.close() }
+        overlay.start()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        func order() -> [Int] { BlockingScreenWindow.read().map(\.number).filter { [blocked, allowed, cover].map(\.windowNumber).contains($0) } }
+        XCTAssertEqual(order(), [allowed, cover, blocked].map(\.windowNumber))
+        blocked.orderFrontRegardless()
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(order(), [cover, blocked, allowed].map(\.windowNumber), "the app came in front: its cover is over it again")
     }
 }
 #endif

@@ -31,7 +31,7 @@ struct CoveredAppShield: View {
     var onQuit: () -> Void = {}
     /// T-063 point 2: one of the list's open buttons was clicked.
     var onOpen: (BlockOpenAction) -> Void = { _ in }
-    /// T-063 point 3: the block's password for « 5 min », « 15 min » or « Arrêter cette fois ». Nil = no field.
+    /// T-063 point 3: the block's password for « 5 min », « 15 min » or « Désactiver cette fois ». Nil = no field.
     var release: BlockingCodeReleaseView.Release?
     /// Opens the routine that holds this list. The block stays.
     var onRoutine: (UUID) -> Void = { _ in }
@@ -134,7 +134,8 @@ struct BlockingOpenActionsRow: View {
 }
 
 /// T-063 point 3: the block's password typed on the block screen itself, like Screen Time's code. Same check as
-/// « Arrêter avec le mot de passe… » (same tries, same waits). Enter sends nothing: the member picks what to lift.
+/// « Arrêter avec le mot de passe… » (same tries, same waits). Enter is « Désactiver cette fois »,
+/// the main button. No click is without an answer (D71).
 @MainActor struct BlockingCodeReleaseView: View {
     typealias Release = (String, BlockingController.CodeRelease) async -> BlockingPasswordResult
     let release: Release
@@ -149,8 +150,9 @@ struct BlockingOpenActionsRow: View {
     @State private var busy = false
     @FocusState private var focused: Bool
 
+    static let checking = "Vérification…"
     static let openLabel = "Saisir le code…"
-    static let stopLabel = "Arrêter cette fois"
+    static let stopLabel = "Désactiver cette fois"
     static func minutesLabel(_ minutes: Int) -> String { "\(minutes) min" }
 
     /// Nil = done. Same words as the password sheet.
@@ -167,6 +169,7 @@ struct BlockingOpenActionsRow: View {
         VStack(spacing: 12) {
             SecureField("Mot de passe de blocage", text: $password)
                 .textFieldStyle(GoalongFieldStyle()).focused($focused).frame(width: 280)
+                .onSubmit { send(.stop) }
                 .accessibilityLabel("Mot de passe de blocage")
                 .accessibilityIdentifier("blocking-code-field")
             CapsLockNotice(fixed: capsLock).frame(width: 280)
@@ -177,11 +180,13 @@ struct BlockingOpenActionsRow: View {
                         .accessibilityIdentifier("blocking-code-minutes-\(minutes)")
                 }
                 Button(Self.stopLabel) { send(.stop) }
-                    .buttonStyle(LHSecondaryButtonStyle())
+                    .buttonStyle(LHPrimaryButtonStyle())
                     .accessibilityIdentifier("blocking-code-stop")
             }
-            .disabled(password.isEmpty || busy)
-            if let words = message ?? initialMessage {
+            .disabled(busy)
+            if busy {
+                Text(Self.checking).foregroundStyle(LHTheme.secondaryText).accessibilityIdentifier("blocking-code-checking")
+            } else if let words = message ?? initialMessage {
                 GoalongNote(words, tone: .warning).frame(maxWidth: 360).accessibilityIdentifier("blocking-code-message")
             }
             Button("Annuler") { password = ""; message = nil; onCancel() }
@@ -195,13 +200,12 @@ struct BlockingOpenActionsRow: View {
     private func send(_ what: BlockingController.CodeRelease) {
         guard !busy else { return }
         let typed = password
-        password = ""
-        // An empty field is never sent (no try counted).
-        guard !typed.isEmpty else { message = BlockingController.emptyPasswordText; return }
-        busy = true
+        // An empty field is never sent (no try counted): it says what is missing.
+        guard !typed.isEmpty else { message = BlockingController.emptyPasswordText; focused = true; return }
+        busy = true; message = nil
         Task { @MainActor in
             let result = await release(typed, what)
-            busy = false
+            busy = false; password = ""
             if let words = Self.message(result) { message = words; focused = true } else { message = nil; onDone() }
         }
     }

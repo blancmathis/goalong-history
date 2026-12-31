@@ -528,7 +528,7 @@ extension BlockRuleEditor {
                 if let rule {
                     Button("Supprimer") { confirmingDelete = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-delete")
                     switch BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil) {
-                    case .on: Button("Arrêter…") { stopRequest = .turnOff(rule) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-turn-off")
+                    case .on: Button("Désactiver…") { stopRequest = .turnOff(rule) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-turn-off")
                     case .off: Button("Allumer") { stopRequest = .turnOn(rule) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-turn-on")
                     case .hidden: EmptyView()
                     }

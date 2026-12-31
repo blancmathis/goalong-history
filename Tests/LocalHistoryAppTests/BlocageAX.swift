@@ -31,6 +31,22 @@ import SwiftUI
         }
         return found
     }
+    /// Presses the control with this identifier, as an assistive tool does. False: it is not on the screen.
+    static func press(_ id: String, in window: NSWindow) -> Bool {
+        guard let view = window.contentView else { return false }
+        let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = NSApplication.shared.accessibilityAttributeValue(enhanced)
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: enhanced)
+        defer { NSApplication.shared.accessibilitySetValue(previous ?? false, forAttribute: enhanced) }
+        var pending: [Any] = [view], seen = Set<ObjectIdentifier>()
+        while let value = pending.popLast(), seen.count < 20_000 {
+            guard let object = value as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { continue }
+            if get(object, "accessibilityIdentifier") as? String == id, let control = object as? NSAccessibilityProtocol, control.accessibilityPerformPress() { return true }
+            pending.append(contentsOf: get(object, "accessibilityChildren") as? [Any] ?? [])
+            if let child = object as? NSView { pending.append(contentsOf: child.subviews) }
+        }
+        return false
+    }
     private static func get(_ object: NSObject, _ name: String) -> AnyObject? {
         let selector = NSSelectorFromString(name)
         return object.responds(to: selector) ? object.perform(selector)?.takeUnretainedValue() : nil

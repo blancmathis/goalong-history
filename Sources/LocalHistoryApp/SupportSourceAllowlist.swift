@@ -67,6 +67,7 @@ enum SupportSourceAllowlist {
         "BlockingListAdditionFailure.swift",
         "BlockingModel.swift",
         "BlockingNewCovers.swift",
+        "BlockingOverlay.swift",
         "BlockingPage.swift",
         "BlockingPageLists.swift",
         "BlockingPassword.swift",

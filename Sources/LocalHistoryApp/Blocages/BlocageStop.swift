@@ -32,7 +32,8 @@ struct BlocageStop: Equatable, Identifiable {
     var isAll = false
 
     var id: String { holds.map(\.id.uuidString).joined(separator: "+") }
-    var title: String { isAll ? "Tout arrêter ?" : "Arrêter le blocage de \(name) ?" }
+    /// 2026-12-31: « désactiver cette fois-ci, les prochaines fois elles se réactivent ».
+    var title: String { isAll ? "Tout désactiver cette fois ?" : "Désactiver \(name) cette fois ?" }
     /// Nothing is asked: the click stops at once.
     var isFree: Bool { holds.allSatisfy { $0.lock == .free } }
     var asksPassword: Bool { holds.contains { $0.lock == .password } }
@@ -239,7 +240,7 @@ struct BlocageStopLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             if stop.asksPassword { Image(systemName: "lock.open").font(.system(size: 11, weight: .medium)).accessibilityHidden(true) }
-            Text(stop.isFree ? "Arrêter" : "Arrêter…")
+            Text(stop.isFree ? "Désactiver" : "Désactiver…")
         }
     }
 }
@@ -252,8 +253,8 @@ struct BlocageStopButton: View {
     var body: some View {
         Button(action: action) { BlocageStopLabel(stop: stop) }
             .buttonStyle(HomeSecondaryButtonStyle())
-            .help(stop.asksPassword ? "Demande le mot de passe" : stop.asksText ? "Demande un texte à recopier" : "Arrête tout de suite")
-            .accessibilityLabel("Arrêter le blocage de \(stop.name)")
+            .help(stop.asksPassword ? "Demande le mot de passe" : stop.asksText ? "Demande un texte à recopier" : "Tout de suite, cette fois seulement")
+            .accessibilityLabel("Désactiver \(stop.name) cette fois")
             .accessibilityHint(stop.asksPassword ? "Demande le mot de passe" : stop.asksText ? "Demande un texte à recopier" : "")
             .accessibilityIdentifier(id)
     }
@@ -316,7 +317,7 @@ struct BlocageStopButton: View {
                 Spacer(minLength: 0)
                 Button("Annuler") { close(false) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("blocage-stop-cancel")
-                Button("Arrêter") { send(.stop) }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).disabled(!ready)
+                Button("Désactiver") { send(.stop) }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).disabled(!ready)
                     .accessibilityIdentifier("blocking-password-prompt-submit")
             }
             .padding(.top, 6)
