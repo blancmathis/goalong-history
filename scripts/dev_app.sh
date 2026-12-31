@@ -54,6 +54,9 @@ if [[ "$MODE" == dev ]]; then
   BLOCKING="${BLOCKING_GIVEN:-empty}"
   SERVER="${GOALONG_DEV_SERVER:-off}"
   NO_LAUNCH="${GOALONG_DEV_NO_LAUNCH:-0}"
+  FAST="${GOALONG_DEV_FAST:-0}"
+  [[ -n "$FAST" ]] || FAST=0
+  [[ "$FAST" == 0 || "$FAST" == 1 ]] || refuse 'FAST must be 0 or 1.'
   if [[ "$DATA" == real || "$DATA" == isolated ]]; then
     refuse "DATA=$DATA no longer exists: Goalong Dev runs beside the installed Goalong and never uses its real data.
 Use DATA=clone (default, APFS clone of the real data), DATA=keep or DATA=fresh."
@@ -228,8 +231,14 @@ export LOCALHISTORY_SCRATCH_PATH="$ROOT/.build"
 export LOCALHISTORY_SCRATCH_ROOT="$DEV_ROOT/swiftpm-meta"
 export LOCALHISTORY_RUNTIME_CACHE="$ROOT/.build/goalong-runtime-cache"
 export LOCALHISTORY_OUTPUT_DIR="$STAGING"
+if [[ "$FAST" == 1 ]]; then
+  # The code of the last make perso of this worktree, already compiled and optimized: seconds, no debug build.
+  export LOCALHISTORY_DEV_FAST=1 LOCALHISTORY_BUILD_CONFIGURATION=release LOCALHISTORY_BUILD_JOBS=4
+  unset LOCALHISTORY_SCRATCH_PATH
+  export LOCALHISTORY_SCRATCH_ROOT="$ROOT/.build/goalong-local/scratch"
+fi
 step_done 'identity and icon'
-echo "Incremental debug build ($LOCALHISTORY_ARCHS); log: $DEV_ROOT/build.log"
+echo "Incremental $LOCALHISTORY_BUILD_CONFIGURATION build ($LOCALHISTORY_ARCHS); log: $DEV_ROOT/build.log"
 if ! "$ROOT/scripts/build_app.sh" >"$DEV_ROOT/build.log" 2>&1; then
   tail -n 60 "$DEV_ROOT/build.log" >&2; exit 1
 fi

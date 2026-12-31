@@ -39,8 +39,9 @@ esac
 case "$DEVELOPMENT_BUILD" in
   0) ;;
   1)
-    if [[ "$BUILD_CONFIGURATION" != debug || "${LOCALHISTORY_DISABLE_UPDATES:-0}" != 1 ]]; then
-      echo "Development bundles require debug configuration and disabled updates." >&2
+    # LOCALHISTORY_DEV_FAST=1 (make dev FAST=1): the optimized code make perso just compiled, in a dev bundle.
+    if [[ ( "$BUILD_CONFIGURATION" != debug && "${LOCALHISTORY_DEV_FAST:-0}" != 1 ) || "${LOCALHISTORY_DISABLE_UPDATES:-0}" != 1 ]]; then
+      echo "Development bundles require debug configuration (or LOCALHISTORY_DEV_FAST=1) and disabled updates." >&2
       exit 1
     fi
     ;;
@@ -82,6 +83,10 @@ if [[ -n "$PERSO_SOURCE_COMMIT$PERSO_SOURCE_BRANCH" ]]; then
     echo "LOCALHISTORY_PERSO_* is reserved for make perso (release configuration, a make local try base, outside CI)." >&2
     exit 1
   fi
+fi
+if [[ -n "$PERSO_SOURCE_COMMIT$PERSO_SOURCE_BRANCH" || ( "$DEVELOPMENT_BUILD" == 1 && "$BUILD_CONFIGURATION" == release ) ]]; then
+  # A dev bundle takes the same flags to reuse the same objects. Its own bundle id keeps the perso self-update off
+  # (PersoSelfUpdate.begin), and its updates are disabled.
   # Incremental -O build in the perso scratch (.build/goalong-local/scratch, same flags every run): SwiftPM
   # adds -incremental only in debug and drops a bare -Xswiftc -incremental, so a one-line change recompiled
   # all of LocalHistoryApp (287 files, 45-120 s). The response file reaches swiftc: 1 file, ~7 s. Same -O,

@@ -66,12 +66,14 @@ app:
 # Goalong Dev runs beside the installed Goalong (see CLAUDE.md). Settings, read from the make
 # command line only (a shell-wide DATA or SERVER is ignored):
 # DATA=clone|keep|fresh BLOCKING=empty|copy SERVER=off|on NO_LAUNCH=1 DEV_APP_DIR=/abs/dir
+# FAST=1: reuses the optimized code of the last make perso of this worktree (demo).
 goalong_dev_setting = $(if $(filter command line,$(origin $(1))),$($(1)))
 GOALONG_DEV_ENV = GOALONG_DEV_DATA="$(call goalong_dev_setting,DATA)" \
 	GOALONG_DEV_BLOCKING="$(call goalong_dev_setting,BLOCKING)" \
 	GOALONG_DEV_SERVER="$(call goalong_dev_setting,SERVER)" \
 	GOALONG_DEV_NO_LAUNCH="$(call goalong_dev_setting,NO_LAUNCH)" \
-	GOALONG_DEV_APP_DIR="$(call goalong_dev_setting,DEV_APP_DIR)"
+	GOALONG_DEV_APP_DIR="$(call goalong_dev_setting,DEV_APP_DIR)" \
+	GOALONG_DEV_FAST="$(call goalong_dev_setting,FAST)"
 
 dev:
 	$(GOALONG_DEV_ENV) ./scripts/dev_app.sh dev
