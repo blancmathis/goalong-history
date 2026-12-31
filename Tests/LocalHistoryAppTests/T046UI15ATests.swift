@@ -31,6 +31,17 @@ final class T046UI15ATests: XCTestCase {
         }
     }
 
+    func testSidebarSaysAForgottenPasswordPrompt() {
+        var stuck = runtime(.suppressed(.secureInput))
+        XCTAssertEqual(stuck.sidebarTitle(recordingEnabled: true, globallyPaused: false), "Enregistrement actif")
+        stuck.secureInputStuck = true
+        XCTAssertNotEqual(stuck, runtime(.suppressed(.secureInput)))
+        let title = stuck.sidebarTitle(recordingEnabled: true, globallyPaused: false)
+        XCTAssertEqual(title, SecureInputNotice.shortTitle)
+        XCTAssertLessThanOrEqual(title.count, 24)
+        XCTAssertEqual(stuck.displayTitle, SecureInputNotice.title)
+    }
+
     func testSidebarStatusSaysOffPauseAndRefusedWrite() {
         XCTAssertEqual(runtime(.recording).sidebarTitle(recordingEnabled: false, globallyPaused: false), "Enregistrement désactivé")
         XCTAssertEqual(runtime(.recording).sidebarTitle(recordingEnabled: true, globallyPaused: true), "Tout suspendu")

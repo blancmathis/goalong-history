@@ -56,6 +56,8 @@
         private var previous: ContextSnapshot?
         /// Secure Input already written to history; independent of `latestSnapshot`, which may be nil.
         private var secureInputReported = false
+        /// Since when Secure Input stops the history without a break. macOS holds it for the whole Mac while one password field is open.
+        private var secureInputSince: Date?
         private var lastHeartbeat = Date.distantPast
         private var sampleGeneration = UUID()
         private var sampleJobs = Set<UUID>()
@@ -69,6 +71,9 @@
         private var blockingRequestID: UUID?
         private var mixedBlockingJobs = Set<UUID>()
         private var consecutiveCaptureFailures = 0
+        /// Uptime of the last complete history sample. Nil = the next poll takes one.
+        private var lastHistorySample: TimeInterval?
+        private var lastForegroundKey: ForegroundKey?
 
         private let hostGate: HostCaptureGate
         private let snapshotLock = NSLock()
@@ -154,6 +159,7 @@
 
         func stop() {
             historyRequested = false
+            secureInputSince = nil
             pollingIsActive = blockingObservationEnabled
             invalidatePresence()
             if !blockingObservationEnabled { accessibilityEventMonitor?.stop() }
@@ -176,6 +182,7 @@
             lastPresenceActive = nil
             lastIdleLimit = nil
             lastHeartbeat = .distantPast
+            lastHistorySample = nil
             JevIngress.shared.boundary()
         }
 
@@ -227,7 +234,8 @@
                 if self.blockingObservationEnabled {
                     // History may still own its one pending sample. The fallback
                     // blocking poll only depends on its reserved reader finishing.
-                    if self.sampleJobs.isEmpty { self.sampleNow() }
+                    // Between two history samples it reads only what blocking needs.
+                    if self.sampleJobs.isEmpty, self.historySampleIsDue() { self.sampleNow() }
                     else { self.requestBlockingPoll() }
                 } else {
                     self.scheduledPollInProgress = true
@@ -251,9 +259,43 @@
             provider.requestBlocking { [weak self] observation in
                 guard let self, self.blockingRequestID == requestID else { return }
                 self.blockingRequestID = nil
-                if self.blockingObservationEnabled, let observation { self.blockingSink?(observation) }
+                if self.blockingObservationEnabled, let observation {
+                    self.blockingSink?(observation)
+                    // Another app, window or address: history reads it now, not at its next turn.
+                    if self.foregroundChanged(observation), self.historyRequested, self.sampleJobs.isEmpty { self.sampleNow(); return }
+                }
                 self.scheduleNextPoll()
             }
+        }
+
+        private struct ForegroundKey: Equatable { let pid: Int32, window: Int, url: String?, privateWindow: Bool }
+        private func foregroundChanged(_ observation: BlockingObservation) -> Bool {
+            let key = ForegroundKey(pid: observation.pid, window: observation.windowIdentity, url: observation.url,
+                                    privateWindow: observation.privateWindow)
+            defer { lastForegroundKey = key }
+            guard let last = lastForegroundKey, last != key else { return false }
+            lastHistorySample = nil
+            return true
+        }
+
+        /// The blocking poll (0.75 s) used to read the whole history context each time. History keeps its own cadence,
+        /// the one it has without blocking; AX events and a changed foreground still sample at once. Any state other
+        /// than a plain running capture is due: `sampleNow` handles pauses, locks, secure input and failures.
+        private func historySampleIsDue() -> Bool {
+            guard let last = lastHistorySample, historyRequested, state.isCapturing, !provider.historyPrivacyStopped,
+                  !observationUnavailable, let current = latestSnapshot, current.suppressionReason == nil,
+                  hostGate.sessionAvailable(), !hostGate.secureInput(),
+                  let interval = Self.nextPollInterval(
+                      configuredInterval: Double(configManager.config.pollIntervalMilliseconds) / 1_000,
+                      idleSeconds: idleSeconds(), isCapturing: true, suppressionReason: nil,
+                      eventDrivenCoverageAvailable: accessibilityEventMonitor?.hasReliableEventCoverage == true && consecutiveCaptureFailures == 0)
+            else { return true }
+            return Self.historySampleIsDue(elapsed: ProcessInfo.processInfo.systemUptime - last, interval: interval,
+                                           jevEnabled: JevIngress.shared.isEnabled)
+        }
+
+        static func historySampleIsDue(elapsed: TimeInterval, interval: TimeInterval, jevEnabled: Bool) -> Bool {
+            elapsed < 0 || elapsed >= min(interval, jevEnabled ? JevIngress.foregroundSampleInterval : ForegroundActivityProbe.interval)
         }
 
         static let blockingActivePollInterval: TimeInterval = 0.75
@@ -327,6 +369,7 @@
             }
             var focusSample = FocusObservation(at: Date(), observing: false)
             if blockingObservationEnabled && (!historyRequested || !state.isCapturing || provider.historyPrivacyStopped || !hostGate.sessionAvailable() || hostGate.secureInput()) {
+                reportHistoryGapBesideBlocking()
                 guard blockingRequestID == nil else { finish(nil); return }
                 let requestID = UUID()
                 blockingRequestID = requestID
@@ -349,37 +392,14 @@
                 focusSample.observing = true; focusSample.available = false
                 markObservationUnavailable(); finish(nil); return
             }
-            if hostGate.secureInput() {
-                sampleGeneration = UUID(); sampleJobs.removeAll()
-                provider.invalidateHistory(); lastForegroundEvidence = nil
-                let safeContext = latestSnapshot.map { current in
-                    ContextSnapshot(
-                        app: current.app,
-                        window: nil,
-                        focusedElement: nil,
-                        url: nil,
-                        suppressionReason: .secureInput,
-                        privacyRevision: current.privacyRevision, globalPauseRevision: current.globalPauseRevision
-                    )
-                }
-                if previous?.suppressionReason != .secureInput, !secureInputReported {
-                    recorder.record(kind: .captureSuppressed, context: safeContext, suppressionReason: .secureInput)
-                }
-                secureInputReported = true
-                setLatest(safeContext)
-                lastPresenceActive = nil
-                JevIngress.shared.boundary()
-                previous = safeContext
-                consecutiveCaptureFailures = 0
-                captureHealth.setSuppression(.secureInput)
-                finish(safeContext); return
-            }
+            if hostGate.secureInput() { finish(noteSecureInput()); return }
             publishesFocusSynchronously = false
-            secureInputReported = false
+            secureInputReported = false; secureInputSince = nil
             let blockingID = blockingObservationEnabled ? UUID() : nil
             if let blockingID { mixedBlockingJobs.insert(blockingID) }
             provider.requestCaptureOutcome(blockingSink: blockingObservationEnabled ? { [weak self] observation in
                 guard let self, self.blockingObservationEnabled, let blockingID, self.mixedBlockingJobs.contains(blockingID) else { return }
+                _ = self.foregroundChanged(observation)
                 self.blockingSink?(observation)
             } : nil, includePresence: true, blockingCompletion: { [weak self] in
                 guard let self, let blockingID, self.mixedBlockingJobs.remove(blockingID) != nil else { return }
@@ -398,6 +418,53 @@
                 }
                 finish(self.publish(captured))
             }
+        }
+
+        /// Secure Input is on: keeps the application only, and writes one line for the whole time it lasts.
+        private func noteSecureInput() -> ContextSnapshot? {
+            sampleGeneration = UUID(); sampleJobs.removeAll()
+            provider.invalidateHistory(); lastForegroundEvidence = nil
+            let safeContext = latestSnapshot.map { current in
+                ContextSnapshot(
+                    app: current.app,
+                    window: nil,
+                    focusedElement: nil,
+                    url: nil,
+                    suppressionReason: .secureInput,
+                    privacyRevision: current.privacyRevision, globalPauseRevision: current.globalPauseRevision
+                )
+            }
+            if previous?.suppressionReason != .secureInput, !secureInputReported {
+                recorder.record(kind: .captureSuppressed, context: safeContext, suppressionReason: .secureInput)
+            }
+            secureInputReported = true
+            if secureInputSince == nil { secureInputSince = Date() }
+            setLatest(safeContext)
+            lastPresenceActive = nil
+            JevIngress.shared.boundary()
+            previous = safeContext
+            consecutiveCaptureFailures = 0
+            captureHealth.setSuppression(.secureInput)
+            return safeContext
+        }
+
+        /// With blocking on, the sample ends in the blocking lane: a locked session or Secure Input must still
+        /// leave its mark in the history, else the hole has no cause and the app keeps saying it records.
+        private func reportHistoryGapBesideBlocking() {
+            guard state.isCapturing, historyRequested, !provider.historyPrivacyStopped else { secureInputSince = nil; return }
+            guard hostGate.sessionAvailable() else {
+                if !observationUnavailable || secureInputReported { markObservationUnavailable() }
+                secureInputSince = nil
+                return
+            }
+            if hostGate.secureInput(), !secureInputReported || secureInputSince == nil { _ = noteSecureInput() }
+        }
+
+        /// A password typed takes seconds. After two minutes, a forgotten prompt silently stops the history: the app says so.
+        static let secureInputStuckSeconds: TimeInterval = 120
+        func secureInputIsStuck(now: Date = Date()) -> Bool {
+            guard state.isCapturing, let since = secureInputSince else { return false }
+            return now.throttleElapsed(since: since) >= Self.secureInputStuckSeconds
         }
 
         private func publish(_ captured: ContextSnapshot) -> ContextSnapshot? {
@@ -486,6 +553,7 @@
             lastIdleLimit = presence.idleLimitSeconds
 
             previous = current
+            lastHistorySample = ProcessInfo.processInfo.systemUptime
             return current
         }
 

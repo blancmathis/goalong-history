@@ -11,7 +11,24 @@ import LocalHistoryQueryCLI
 /// Contract for the page: docs/BLOCKING.md « API for the UI ».
 @MainActor final class BlockingController: ObservableObject {
     @Published private(set) var lists: [BlockList]
-    @Published private(set) var activeBlocks: [BlockingActiveBlock] = []
+    /// Exact at every sample. Its quota left is display only (enforcement reads the usage), and moves every 0.75 s while a
+    /// limited app is used: an open page redraws (about 50 ms) only when what it shows changes.
+    private(set) var activeBlocks: [BlockingActiveBlock] = [] {
+        willSet {
+            guard !Self.looksTheSame(activeBlocks, newValue) else { return }
+            objectWillChange.send(); activeBlocksWillChange.send(newValue)
+        }
+    }
+    let activeBlocksWillChange = PassthroughSubject<[BlockingActiveBlock], Never>()
+    /// The quota left counts by half-minute, and to the second in its last minute.
+    static func looksTheSame(_ old: [BlockingActiveBlock], _ new: [BlockingActiveBlock]) -> Bool {
+        func shown(_ block: BlockingActiveBlock) -> BlockingActiveBlock {
+            var block = block
+            block.quotaSecondsLeft = block.quotaSecondsLeft.mapValues { $0 <= 60 ? -$0 : ($0 / 30).rounded(.up) }
+            return block
+        }
+        return old.count == new.count && zip(old, new).allSatisfy { shown($0) == shown($1) }
+    }
     /// Program ranges stopped by the member until their end (read by the page « Blocages »; no write).
     var stoppedProgramRanges: Set<UUID> { Set(stoppedProgramRangeEnds.keys) }
     /// The same ranges, each with the end of its stop, in the controller's frame (read by the phone link; no write).
@@ -42,7 +59,14 @@ import LocalHistoryQueryCLI
     @Published private(set) var undoableDeletion: BlockList?
     private var undoTask: Task<Void, Never>?
     @Published private(set) var friction: BlockingFrictionPresentation?
-    @Published private(set) var frictionUsage: BlockDayUsage?
+    /// Published for anything but the quota seconds, which move at every sample: `activeBlocks` shows those.
+    private(set) var frictionUsage: BlockDayUsage? {
+        willSet {
+            var old = frictionUsage, new = newValue
+            old?.quotaSecondsUsed = [:]; new?.quotaSecondsUsed = [:]
+            if old != new { objectWillChange.send() }
+        }
+    }
     @Published private(set) var attemptsToday: [UUID: Int] = [:]
     @Published private(set) var earnedMinutesToday: [UUID: Double] = [:]
     var totalAttemptsToday: Int {

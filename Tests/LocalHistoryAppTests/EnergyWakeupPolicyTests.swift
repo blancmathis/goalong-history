@@ -6,6 +6,30 @@
 
     /// R44: wakeup policies for agent signals, the blocking fallback poll and the permission watchdog.
     final class EnergyWakeupPolicyTests: XCTestCase {
+        /// With blocking on, history keeps its own cadence inside the 0.75 s blocking poll.
+        func testHistoryKeepsItsCadenceInsideTheBlockingPoll() {
+            XCTAssertFalse(ContextMonitor.historySampleIsDue(elapsed: 0.75, interval: 2, jevEnabled: false))
+            XCTAssertTrue(ContextMonitor.historySampleIsDue(elapsed: 2.25, interval: 2, jevEnabled: false))
+            XCTAssertTrue(ContextMonitor.historySampleIsDue(elapsed: 10, interval: 30, jevEnabled: false))
+            XCTAssertTrue(ContextMonitor.historySampleIsDue(elapsed: 5, interval: 30, jevEnabled: true))
+            XCTAssertTrue(ContextMonitor.historySampleIsDue(elapsed: -1, interval: 2, jevEnabled: false))
+        }
+
+        /// A page redraws when the quota it shows changes, not at every sample; a real change always shows.
+        @MainActor func testQuotaLeftRedrawsOnlyWhenItShows() {
+            let list = UUID(), id = UUID(), start = Date(timeIntervalSince1970: 1_800_000_000)
+            func blocks(_ left: Double, lock: BlockLock = .free) -> [BlockingActiveBlock] {
+                [BlockingActiveBlock(id: id, listIDs: [list], start: start, end: start.addingTimeInterval(3_600), lock: lock,
+                                     origin: .manual, quotaSecondsLeft: [list: left])]
+            }
+            XCTAssertTrue(BlockingController.looksTheSame(blocks(1_799), blocks(1_790)))
+            XCTAssertFalse(BlockingController.looksTheSame(blocks(1_771), blocks(1_770)))
+            XCTAssertFalse(BlockingController.looksTheSame(blocks(30), blocks(29)))
+            XCTAssertFalse(BlockingController.looksTheSame(blocks(1), blocks(0)))
+            XCTAssertFalse(BlockingController.looksTheSame(blocks(1_799), blocks(1_799, lock: .password)))
+            XCTAssertFalse(BlockingController.looksTheSame(blocks(1_799), []))
+        }
+
         // MARK: Agent signals (virtual clock)
 
         /// Drives the coalescer like the runtime: a signal arms a one-shot deadline, the deadline fires a scan.

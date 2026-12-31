@@ -115,7 +115,8 @@ public struct GoalongBuildChannel: Equatable {
     }
 
     /// Everything the app writes, Blocking and Focus included: `LocalHistory-Dev` in Goalong Dev.
-    public static var dataRoot: URL { current.dataRoot(base: applicationSupportBase) }
+    /// Fixed for the process, and asked on every recorded event.
+    public static let dataRoot: URL = current.dataRoot(base: applicationSupportBase)
 
     public func dataRoot(base: URL) -> URL { base.appendingPathComponent(dataDirectoryName, isDirectory: true) }
 }

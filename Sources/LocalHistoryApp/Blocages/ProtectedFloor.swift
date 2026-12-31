@@ -81,7 +81,9 @@ struct ProtectedFloor {
     let backing: ProtectedFloorBacking
     /// The copy this run last read or wrote, per key: `.some(nil)` = known absent; no entry = not known.
     private let memo = Memo()
-    private final class Memo { let lock = NSLock(); var known: [String: Data?] = [:] }
+    private final class Memo { let lock = NSLock(); var known: [String: Data?] = [:]; var clockFailed = false }
+    /// Serial, so a clock written late never lands after a newer copy: every other save waits for it first.
+    private static let clockQueue = DispatchQueue(label: "ai.goalong.protected-floor.clock", qos: .utility)
 
     init(backing: ProtectedFloorBacking) { self.backing = backing }
 
@@ -133,6 +135,26 @@ struct ProtectedFloor {
         memo.lock.lock(); memo.known[key] = .some(data); memo.lock.unlock()
     }
 
+    /// Every save moves the clock sample, so the keychain (50 to 225 ms on the main thread) was written every 15 to 60 s
+    /// with the same rules. When nothing but the clock changed, the same write leaves the main thread. True = queued.
+    /// Anything else, or a failure of the last queued write, goes through `save`, which answers now.
+    func savesClockInBackground(_ value: BlockingFloor?) -> Bool {
+        guard backing is KeychainFloorBacking else { return false }
+        if let value, !clockWriteFailed(set: nil), case .value(let kept) = known(BlockingFloor.self, key: Self.blockingKey),
+           value.onlyMovesClock(of: kept) {
+            Self.clockQueue.async { _ = clockWriteFailed(set: !save(value, key: Self.blockingKey)) }
+            return true
+        }
+        Self.clockQueue.sync { _ = clockWriteFailed(set: false) }
+        return false
+    }
+
+    @discardableResult private func clockWriteFailed(set value: Bool?) -> Bool {
+        memo.lock.lock(); defer { memo.lock.unlock() }
+        if let value { memo.clockFailed = value }
+        return memo.clockFailed
+    }
+
     nonisolated static var restoredText: String { tu("Des règles protégées avaient été retirées ou affaiblies hors de Goalong : elles sont rétablies. Pour les affaiblir, passez par leur arrêt dans Goalong.") }
     static let unavailableText = "La copie protégée des règles (trousseau) est indisponible : Goalong n’a pas pu vérifier que les règles protégées sont intactes."
     nonisolated static var unsavedText: String { tu("Le trousseau est indisponible : ce changement n’est pas enregistré, sinon la règle protégée reviendrait au prochain lancement. Réessayez une fois la session déverrouillée.") }
@@ -160,6 +182,14 @@ struct BlockingFloor: Codable, Equatable {
     var clock: BlockingClockState?
 
     var isEmpty: Bool { lists.isEmpty && sessions.isEmpty && freeze == nil && password == nil && (passwordProfiles ?? []).isEmpty && (untilRules ?? []).isEmpty }
+
+    /// The same protected rules as `kept`: only the trusted-clock sample may differ.
+    func onlyMovesClock(of kept: BlockingFloor) -> Bool {
+        guard clock != nil, kept.clock != nil else { return false }
+        var mine = self, other = kept
+        mine.clock = nil; other.clock = nil
+        return mine == other
+    }
 
     static func isProtected(_ list: BlockList, now: Date) -> Bool {
         list.program.ranges.contains { $0.effectiveLock != .free } || (list.program.lockedUntil ?? .distantPast) > now

@@ -260,7 +260,7 @@ final class GoalongCallPresenceMonitor {
                 var pid: pid_t = 0; var reported: CFString = "" as CFString
                 _ = audioValue(id, kAudioProcessPropertyPID, value: &pid); _ = audioValue(id, kAudioProcessPropertyBundleID, value: &reported)
                 let app = Self.application(pid: pid, reportedBundle: reported as String)
-                guard config.allowsApplication(bundleIdentifier: app.0), !privacy.excludes(appID: app.0, name: app.1) else { continue }
+                guard !GoalongCallStore.isSystemListener(app.0), config.allowsApplication(bundleIdentifier: app.0), !privacy.excludes(appID: app.0, name: app.1) else { continue }
                 if config.browserBundleIdentifiers.contains(app.0 ?? ""), !config.excludedDomains.isEmpty || !privacy.domains.isEmpty || config.includedDomains?.isEmpty == false { degrade(.partial); continue }
                 let key = app.0 ?? "microphone"
                 next[key] = .init(start: now, end: now, bundleIdentifier: app.0, application: app.1, microphone: true, camera: false)

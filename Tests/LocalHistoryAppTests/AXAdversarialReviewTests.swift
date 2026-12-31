@@ -275,6 +275,51 @@ final class AXAdversarialReviewTests: XCTestCase {
         try rig.recorder.closeAndWait()
     }
 
+    /// Blocking on ends the sample in its own lane: the hole must still be written once, and blocking must go on.
+    func testSecureInputBesideBlockingIsWrittenOnceAndBecomesStuck() throws {
+        richConsent(false)
+        let date = Date(), params = input(), tree = ScriptedAXTree(), rig = try rig(at: date)
+        let provider = ContextProvider(client: tree.client, parameters: { params })
+        var secure = true
+        let monitor = contextMonitor(rig, provider, hostGate: HostCaptureGate(sessionAvailable: { true }, secureInput: { secure }))
+        monitor.configureForAdversarialReview(blocking: true, polling: false)
+        var blocking = 0
+        monitor.blockingSink = { _ in blocking += 1 }
+        func sample() {
+            let done = expectation(description: "sample")
+            monitor.sampleNow { _ in done.fulfill() }
+            wait(for: [done], timeout: 3)
+        }
+        XCTAssertFalse(monitor.secureInputIsStuck(now: date.addingTimeInterval(600)))
+        for _ in 0..<5 { sample() }
+        XCTAssertGreaterThan(blocking, 0, "Blocking observations go on during Secure Input")
+        XCTAssertEqual(try events(stream(rig, date: date)).filter { $0.kind == .captureSuppressed }.count, 1)
+        XCTAssertEqual(rig.health.snapshot.currentSuppressionReason, .secureInput)
+        XCTAssertFalse(monitor.secureInputIsStuck(), "a password being typed is not a fault")
+        XCTAssertTrue(monitor.secureInputIsStuck(now: Date().addingTimeInterval(ContextMonitor.secureInputStuckSeconds)))
+        secure = false
+        sample()
+        XCTAssertFalse(monitor.secureInputIsStuck(now: Date().addingTimeInterval(600)))
+        try rig.recorder.closeAndWait()
+    }
+
+    func testUnavailableSessionBesideBlockingMarksOneObservationGap() throws {
+        richConsent(false)
+        let date = Date(), params = input(), tree = ScriptedAXTree(), rig = try rig(at: date)
+        let provider = ContextProvider(client: tree.client, parameters: { params })
+        let monitor = contextMonitor(rig, provider, hostGate: HostCaptureGate(sessionAvailable: { false }, secureInput: { true }))
+        monitor.configureForAdversarialReview(blocking: true, polling: false)
+        for _ in 0..<3 {
+            let done = expectation(description: "unavailable sample")
+            monitor.sampleNow { _ in done.fulfill() }
+            wait(for: [done], timeout: 3)
+        }
+        let rows = try events(stream(rig, date: date))
+        XCTAssertEqual(rows.filter { $0.kind == .recorderHealth && $0.metadata?["observation_gap"] == "true" }.count, 1)
+        XCTAssertFalse(rows.contains { $0.kind == .captureSuppressed }, "a locked Mac is not a password field")
+        try rig.recorder.closeAndWait()
+    }
+
     func testInjectedSecureInputGateBlocksSemanticAppend() throws {
         richConsent(true)
         let date = Date(), params = input(), tree = ScriptedAXTree(), rig = try rig(at: date)

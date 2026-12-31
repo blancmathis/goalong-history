@@ -160,7 +160,7 @@ final class BlockingPlusTests: XCTestCase {
         defer { c.shutdown() }
         XCTAssertTrue(c.hasTimer); XCTAssertEqual(c.activeBlocks.count, 1)
         let ended = expectation(description: "last triggering app quit")
-        let subscription = c.$activeBlocks.dropFirst().filter(\.isEmpty).prefix(1).sink { _ in ended.fulfill() }
+        let subscription = c.activeBlocksWillChange.filter(\.isEmpty).prefix(1).sink { _ in ended.fulfill() }
         running.removeAll()
         await fulfillment(of: [ended], timeout: 3)
         withExtendedLifetime(subscription) {}
