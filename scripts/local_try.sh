@@ -7,11 +7,12 @@
 #   NO_INSTALL=1      build, sign and verify only; stop before any install or quit (agents, dry runs)
 #   OUT=/abs/dir      output folder (default .build/goalong-local/out)
 #   PERSO=1           make perso: also record this commit; the app then installs only a release that
-#                     contains it (PersoReleaseGate). Needs a committed tree. It runs make check (tests
-#                     of the files changed since the installed build, throwaway HOME, window guard) in
-#                     parallel with the build: a failure stops before install. Then it pushes the branch
-#                     `perso` if GitHub lacks the commit, and hands the build to Goalong.
-#   GOALONG_PERSO_TEST_FILTER=Regex   with PERSO=1: passed to make check as FILTER.
+#                     contains it (PersoReleaseGate). Needs a committed tree. It builds, pushes the branch
+#                     `perso` if GitHub lacks the commit, and hands the build to Goalong at once (signature
+#                     check, health check, rollback). The tests come after (Mathis, 2026-12-31: an asked change
+#                     reaches the app at once): make perso-tests, right after the install.
+#   GOALONG_PERSO_TESTS=before        with PERSO=1: make check beside the build, a failure installs nothing.
+#   GOALONG_PERSO_TEST_FILTER=Regex   the same, with this FILTER only.
 # make local runs no tests: make check / make test before, CI on the PR.
 # Goalong closed at install time: it is installed (verified, rollback) but never opened (T-060).
 set -euo pipefail
@@ -22,6 +23,8 @@ WORK="$ROOT/.build/goalong-local"
 OUT="${GOALONG_LOCAL_OUT:-$WORK/out}"
 NO_INSTALL="${GOALONG_LOCAL_NO_INSTALL:-0}"
 PERSO="${GOALONG_LOCAL_PERSO:-0}"
+PERSO_TESTS="${GOALONG_PERSO_TESTS:-after}"
+[[ -z "${GOALONG_PERSO_TEST_FILTER:-}" ]] || PERSO_TESTS=before
 MANIFEST_URL="https://github.com/blancmathis/goalong-history/releases/download/latest-main/release-manifest.json"
 # Test hooks, honored only with NO_INSTALL=1: a fixture manifest (file path) and app folders.
 TEST_MANIFEST="${GOALONG_LOCAL_TEST_MANIFEST:-}"
@@ -37,6 +40,7 @@ source "$ROOT/scripts/build_number_policy.sh"
 [[ "$OUT" == /* ]] || { echo "OUT must be an absolute path." >&2; exit 2; }
 [[ "${GITHUB_ACTIONS:-}" != true ]] || { echo "make local is for the owner's Mac, not CI." >&2; exit 1; }
 [[ "$PERSO" == 0 || "$PERSO" == 1 ]] || { echo "PERSO must be 0 or 1." >&2; exit 2; }
+[[ "$PERSO_TESTS" == before || "$PERSO_TESTS" == after ]] || { echo "TESTS must be before or after." >&2; exit 2; }
 MODE="make local"
 PERSO_COMMIT="" PERSO_BRANCH="" ON_REMOTE=1
 if [[ "$PERSO" == 1 ]]; then
@@ -69,6 +73,7 @@ tests_pid="" build_pid=""
 # swift build).
 stop_jobs() { local g; for g in "$tests_pid" "$build_pid"; do [[ -z "$g" ]] || { kill -TERM -- "-$g" && wait "$g"; } 2>/dev/null || true; done; }
 trap 'stop_jobs; rmdir "$WORK/lock" 2>/dev/null || true' EXIT
+tests_reminder() { [[ "$PERSO" == 0 || "$PERSO_TESTS" == before ]] || echo "Installed before its tests. Now run: make perso-tests"; }
 tests_done() { # wait for make check (perso), stop at once if it failed
   local rc; set +e; wait "$tests_pid"; rc=$?; set -e; tests_pid=""
   if [[ "$rc" != 0 ]]; then
@@ -78,7 +83,7 @@ tests_done() { # wait for make check (perso), stop at once if it failed
   fi
   echo "Tests: $(sed -n 's/^Tests executed: //p' "$WORK/tests.out" | tail -1) passed in $(sed -n 's/^Duration: //p' "$WORK/tests.out" | tail -1); summary: $WORK/tests.out"
 }
-if [[ "$PERSO" == 1 ]]; then
+if [[ "$PERSO" == 1 && "$PERSO_TESTS" == before ]]; then
   set -m
   env -u GOALONG_LOCAL_PERSO -u GOALONG_LOCAL_NO_INSTALL -u GOALONG_LOCAL_OUT GOALONG_CHECK_LOG="$WORK/tests.log" \
     "$ROOT/scripts/run_swift_tests.sh" check "${GOALONG_PERSO_TEST_FILTER:-}" </dev/null >"$WORK/tests.out" 2>&1 &
@@ -134,11 +139,15 @@ started="$(date +%s)"
 rm -rf "$OUT"
 mkdir -p "$OUT" "$WORK/scratch"
 export LOCALHISTORY_LOCAL_TRY_BASE="$BASE_BUILD"
+# One compiler of this app needs about 1 GB: make perso starts four at most, so the owner's Mac keeps its memory
+# (a sudden drop makes its memory guard stop the compilers for minutes).
+jobs="$(sysctl -n hw.ncpu)"
+[[ "$PERSO" == 0 || "$jobs" -le 4 ]] || jobs=4
 set -m
 env LOCALHISTORY_VERSION="$VERSION" LOCALHISTORY_BUILD_NUMBER="$TRY_BUILD" \
     LOCALHISTORY_PERSO_SOURCE_COMMIT="$PERSO_COMMIT" LOCALHISTORY_PERSO_SOURCE_BRANCH="$PERSO_BRANCH" \
     LOCALHISTORY_ARCHS="$(uname -m)" LOCALHISTORY_BUILD_CONFIGURATION=release \
-    LOCALHISTORY_BUILD_JOBS="${LOCALHISTORY_BUILD_JOBS:-$(sysctl -n hw.ncpu)}" \
+    LOCALHISTORY_BUILD_JOBS="${LOCALHISTORY_BUILD_JOBS:-$jobs}" \
     LOCALHISTORY_RUN_TESTS=0 LOCALHISTORY_REQUIRE_SPARKLE_CONFIGURED=1 LOCALHISTORY_FINAL_VERIFY_ONLY=1 \
     LOCALHISTORY_APP_ENTITLEMENTS="$ROOT/Distribution/GoalongHistory.entitlements" \
     LOCALHISTORY_OUTPUT_DIR="$OUT" LOCALHISTORY_SCRATCH_ROOT="$WORK/scratch" \
@@ -182,8 +191,8 @@ if [[ "$NO_INSTALL" == 1 ]]; then
   exit 0
 fi
 
-# Keep this build's executable and dSYM (last 3 perso builds, by commit) so stall offsets stay resolvable
-# with atos after the next build. Outside the worktree (it may be removed); a failure only warns.
+# Keep this build's executable (last 3 perso builds, by commit) so stall offsets stay resolvable to function
+# names with atos after the next build (a perso build has no dSYM: build_app_core.sh). Outside the worktree (it may be removed); a failure only warns.
 if [[ "$PERSO" == 1 ]]; then
   symbols_root="${GOALONG_PERSO_SYMBOLS_DIR:-$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir)")/suivi/dsym}"
   bash "$ROOT/scripts/perso_keep_symbols.sh" "$APP" \
@@ -254,7 +263,7 @@ fi
 if [[ "$PERSO" == 1 ]]; then
   started="$(date +%s)"
   set +e; perso_handoff; handoff=$?; set -e
-  if [[ "$handoff" != 10 ]]; then step "Total" "$started_all"; exit "$handoff"; fi
+  if [[ "$handoff" != 10 ]]; then step "Total" "$started_all"; [[ "$handoff" != 0 ]] || tests_reminder; exit "$handoff"; fi
 fi
 
 # The installer re-verifies the bundle, refuses a different signing identity, a newer installed build
@@ -265,3 +274,4 @@ started="$(date +%s)"
 GOALONG_LOCAL_TRY=1 LOCALHISTORY_PREBUILT_APP="$APP" "$ROOT/scripts/install_from_source.sh"
 step "Install" "$started"
 step "Total" "$started_all"
+tests_reminder

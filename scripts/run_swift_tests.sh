@@ -283,7 +283,7 @@ case "$mode" in
         # the settings of this run or of make perso (a nested make local fixture would inherit them).
         clean_env=(env -u GOALONG_TEST_HOME -u CFFIXED_USER_HOME -u GOALONG_CHECK_LOG -u GOALONG_CHECK_BASE
           -u GOALONG_CHECK_CHANGED -u GOALONG_LOCAL_PERSO -u GOALONG_LOCAL_NO_INSTALL -u GOALONG_LOCAL_OUT
-          -u GOALONG_PERSO_TEST_FILTER -u LOCALHISTORY_LOCAL_TRY_BASE)
+          -u GOALONG_PERSO_TEST_FILTER -u GOALONG_PERSO_TESTS -u LOCALHISTORY_LOCAL_TRY_BASE)
         for chk in "${script_checks[@]}"; do
           echo "---- script check $chk" >>"$check_log"; from_line="$(wc -l <"$check_log")"
           case "$chk" in

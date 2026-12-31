@@ -86,7 +86,8 @@ if [[ -n "$PERSO_SOURCE_COMMIT$PERSO_SOURCE_BRANCH" ]]; then
   # adds -incremental only in debug and drops a bare -Xswiftc -incremental, so a one-line change recompiled
   # all of LocalHistoryApp (287 files, 45-120 s). The response file reaches swiftc: 1 file, ~7 s. Same -O,
   # same toolchain and rpaths. Releases and CI keep whole-module optimization.
-  PERSO_SWIFT_FLAGS=(-Xswiftc -DGOALONG_PERSO --build-system native -Xswiftc -no-whole-module-optimization
+  # No debug info: ld and dsymutil then stay small and fast (dsymutil alone took 0.6 GB); atos still names functions.
+  PERSO_SWIFT_FLAGS=(-Xswiftc -DGOALONG_PERSO --build-system native --debug-info-format none -Xswiftc -no-whole-module-optimization
     -Xswiftc "@$ROOT_DIR/scripts/perso_swiftc_incremental.rsp")
 fi
 
@@ -532,8 +533,10 @@ if [[ "$DEVELOPMENT_BUILD" == 0 ]]; then
   # verifies the final bundle with the same and stricter settings (10 s saved). Release and CI keep both.
   [[ "${LOCALHISTORY_FINAL_VERIFY_ONLY:-0}" == 1 ]] \
     || LOCALHISTORY_APP_PATH="$OUTPUT_DIR/$APP_NAME.app" "$ROOT_DIR/scripts/verify_local_bundle.sh"
-  LOCALHISTORY_AUDIT_BINARY="$OUTPUT_DIR/$APP_NAME.app/Contents/MacOS/$EXECUTABLE_NAME" \
-    "$ROOT_DIR/scripts/audit_privacy_boundaries.sh"
+  # verify_local_bundle.sh runs this same audit on the final binary: make local / make perso run it once.
+  [[ "${LOCALHISTORY_FINAL_VERIFY_ONLY:-0}" == 1 ]] \
+    || LOCALHISTORY_AUDIT_BINARY="$OUTPUT_DIR/$APP_NAME.app/Contents/MacOS/$EXECUTABLE_NAME" \
+      "$ROOT_DIR/scripts/audit_privacy_boundaries.sh"
 fi
 # dev_app.sh verifies the finalized identity/signature; audit/tests are separate iteration steps.
 

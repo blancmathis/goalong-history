@@ -1,4 +1,4 @@
-.PHONY: check test test-ui build app dmg audit install install-source uninstall clean dev dev-stop dev-status local perso \
+.PHONY: check test test-ui build app dmg audit install install-source uninstall clean dev dev-stop dev-status local perso perso-tests \
 	gallery gallery-diff gallery-accept gallery-index gallery-clean gallery-compare
 
 VERSION ?= 0.6.0
@@ -88,15 +88,19 @@ local:
 	GOALONG_LOCAL_NO_INSTALL="$(call goalong_dev_setting,NO_INSTALL)" \
 	GOALONG_LOCAL_OUT="$(call goalong_dev_setting,OUT)" ./scripts/local_try.sh
 
-# make perso: the owner's daily build of this commit, in one command. make check (tests of the files
-# changed since the installed build) runs beside the release build; a failure installs nothing. Then it
-# pushes `perso` if needed and hands the build to Goalong (self-update, rollback). Sparkle installs only
-# a release that contains this commit. Committed tree only. FILTER=Regex as for make check;
+# make perso: the owner's daily build of this commit, in one command: build, push `perso` if needed, hand
+# the build to Goalong at once (self-update, rollback). Then make perso-tests: the tests of what changed.
+# TESTS=before or FILTER=Regex: make check beside the build, a failure installs nothing. Sparkle installs
+# only a release that contains this commit. Committed tree only.
 # NO_INSTALL=1 OUT=/abs/dir as for make local (no push, no install).
 perso:
 	GOALONG_LOCAL_PERSO=1 GOALONG_LOCAL_NO_INSTALL="$(call goalong_dev_setting,NO_INSTALL)" \
 	GOALONG_PERSO_TEST_FILTER="$(call goalong_dev_setting,FILTER)" \
+	GOALONG_PERSO_TESTS="$(or $(call goalong_dev_setting,TESTS),after)" \
 	GOALONG_LOCAL_OUT="$(call goalong_dev_setting,OUT)" ./scripts/local_try.sh
+
+perso-tests:
+	./scripts/perso_tests.sh
 
 dmg: app
 	./scripts/package_release.sh
