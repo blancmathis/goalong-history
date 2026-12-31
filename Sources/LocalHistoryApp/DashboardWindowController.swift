@@ -28,6 +28,12 @@
                     && !windowIsOccluded && sessionIsAvailable)
         }
 
+        /// No part of the window can be seen: its pages are not redrawn (`DashboardWindowContent.isOutOfSight`).
+        /// A key window always counts as seen, even before AppKit reports it uncovered.
+        var isOutOfSight: Bool {
+            !windowIsKey && (!windowIsVisible || windowIsMiniaturized || applicationIsHidden || windowIsOccluded)
+        }
+
         static let hidden = DashboardVisibilityState(
             windowIsVisible: false,
             windowIsMiniaturized: false,
@@ -72,6 +78,8 @@
         private(set) var keyRouter: DashboardKeyRouter?
         private static let legacyFrameAutosaveName = "LocalHistory.MainWindow.v3"
         private var applicationVisibilityObservers: [NSObjectProtocol] = []
+        /// This window has been on screen once: only then can it go out of sight (a first opening always draws).
+        private var windowWasSeen = false
         private var sessionObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
         /// Injected by tests; production reads the same session signal as capture.
         var sessionAvailable: () -> Bool = { ForegroundSessionAvailability.isAvailable() }
@@ -203,6 +211,7 @@
             window.setFrameAutosaveName(Self.frameAutosaveName)
 
             self.window = window
+            windowWasSeen = false
             window.delegate = self
             keyRouter?.remove()
             keyRouter = DashboardKeyRouter(window: window, model: viewModel)
@@ -334,16 +343,18 @@
             if !window.isVisible || window.isMiniaturized || NSApplication.shared.isHidden {
                 viewModel.dashboardDidBecomeHidden()
             }
-            visibilityCoordinator.update(
-                DashboardVisibilityState(
-                    windowIsVisible: window.isVisible,
-                    windowIsMiniaturized: window.isMiniaturized,
-                    applicationIsHidden: NSApplication.shared.isHidden,
-                    windowIsOccluded: !window.occlusionState.contains(.visible),
-                    windowIsKey: window.isKeyWindow,
-                    sessionIsAvailable: sessionAvailable()
-                )
+            let state = DashboardVisibilityState(
+                windowIsVisible: window.isVisible,
+                windowIsMiniaturized: window.isMiniaturized,
+                applicationIsHidden: NSApplication.shared.isHidden,
+                windowIsOccluded: !window.occlusionState.contains(.visible),
+                windowIsKey: window.isKeyWindow,
+                sessionIsAvailable: sessionAvailable()
             )
+            // Before the coordinator: what it publishes on a return is drawn at once.
+            if !state.isOutOfSight { windowWasSeen = true }
+            (window.contentView as? DashboardWindowContent)?.isOutOfSight = windowWasSeen && state.isOutOfSight
+            visibilityCoordinator.update(state)
         }
     }
 #endif

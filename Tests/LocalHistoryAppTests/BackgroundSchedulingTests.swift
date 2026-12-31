@@ -534,6 +534,20 @@
             XCTAssertTrue(changes.isEmpty)
         }
 
+        func testOnlyAWindowNobodySeesIsOutOfSight() {
+            func outOfSight(visible: Bool = true, miniaturized: Bool = false, hidden: Bool = false,
+                            occluded: Bool = false, key: Bool = false) -> Bool {
+                DashboardVisibilityState(windowIsVisible: visible, windowIsMiniaturized: miniaturized,
+                                         applicationIsHidden: hidden, windowIsOccluded: occluded, windowIsKey: key).isOutOfSight
+            }
+            XCTAssertFalse(outOfSight(), "beside another window, without the keyboard")
+            XCTAssertTrue(outOfSight(occluded: true))
+            XCTAssertTrue(outOfSight(miniaturized: true))
+            XCTAssertTrue(outOfSight(hidden: true))
+            XCTAssertTrue(outOfSight(visible: false))
+            XCTAssertFalse(outOfSight(occluded: true, key: true), "occlusion can lag behind a window just opened")
+        }
+
         func testDashboardVisibilityTreatsAKeyWindowAsVisibleDuringOcclusionStateLag() {
             var changes: [Bool] = []
             let coordinator = DashboardVisibilityCoordinator {

@@ -254,13 +254,24 @@
     final class DashboardWindowContent: NSView {
         let root: NSHostingView<AnyView>
         let pageLayer = DashboardPassThroughView()
+        /// Nobody sees the window (covered, in the Dock, aside in Stage Manager): the dashboard and the page shown keep
+        /// their last picture. Each publication (a sample, a measurement every minute) used to redraw both for no one.
+        /// Set by `DashboardWindowController` only; the timers and the data readers are not touched. Seen again, both
+        /// are updated once with what changed.
+        var isOutOfSight = false {
+            didSet {
+                guard isOutOfSight != oldValue else { return }
+                (root as? DashboardRootHost)?.outOfSight = isOutOfSight
+                for case let pages as DashboardKeptPagesView in pageLayer.subviews { pages.outOfSight = isOutOfSight }
+            }
+        }
         /// Gallery renders: the pages run with animations off, as the dashboard does under the renderer's `.transaction`
         /// (a transaction does not cross into another hosting view). The app leaves it false.
         var pagesWithoutAnimation = false
         private let toasts: DashboardToastLayer
 
         init<Root: View>(rootView: Root, sizing: NSHostingSizingOptions = DashboardWindowController.hostingSizing) {
-            root = NSHostingView(rootView: AnyView(rootView.environment(\.dashboardToastsAbovePages, true)))
+            root = DashboardRootHost(rootView: AnyView(rootView.environment(\.dashboardToastsAbovePages, true)))
             root.sizingOptions = sizing
             toasts = DashboardToastLayer(rootView: AnyView(GoalongToastHost().environment(\.locale, GoalongUIFormat.locale).goalongMotion()))
             toasts.sizingOptions = []
@@ -284,6 +295,12 @@
             super.layout()
             for case let pages as DashboardKeptPagesView in pageLayer.subviews { pages.slot?.place() }
         }
+    }
+
+    /// The dashboard's own hosting view (sidebar, title): no update while its window is out of sight.
+    private final class DashboardRootHost: NSHostingView<AnyView> {
+        var outOfSight = false { didSet { if !outOfSight { needsLayout = true } } }
+        override func layout() { if !outOfSight { super.layout() } }
     }
 
     /// Takes the clicks that land on one of its subviews, never the ones on its empty space.
@@ -339,6 +356,7 @@
                 pages.removeFromSuperview()
             } else if pages.superview !== content.pageLayer {
                 content.pageLayer.addSubview(pages)
+                pages.outOfSight = content.isOutOfSight
                 place()
             }
         }
@@ -365,6 +383,7 @@
                 content = found
                 pages.autoresizingMask = []
                 found.pageLayer.addSubview(pages)
+                pages.outOfSight = found.isOutOfSight
                 // SwiftUI moves this view's ancestors as well as this view: follow every frame up to the window's content.
                 var view: NSView? = self
                 while let current = view, current !== found {
@@ -405,11 +424,13 @@
     /// A page's hosting view. Out of the window it is frozen: no update is run even if SwiftUI asks for one.
     final class DashboardKeptHost: NSHostingView<AnyView> {
         var frozen = false
+        /// The page is in the window, but nobody sees the window (`DashboardWindowContent.isOutOfSight`).
+        var outOfSight = false { didSet { if oldValue, !outOfSight { needsLayout = true } } }
         let gate = KeptPageGate()
         /// What its root was built from: a new root is given only when one of them changes.
         var inputs: any Equatable = 0
         var environment: DashboardCarriedEnvironment?
-        override func layout() { if !frozen { super.layout() } }
+        override func layout() { if !frozen, !outOfSight { super.layout() } }
 
         /// Frees the page for good. Its gate's subject holds the page's own subscriptions (`onReceiveWhileShown`), whose
         /// view graph holds this view back: a cycle macOS 15 does not break when the view leaves (CI, R14a N3; macOS 26
@@ -426,6 +447,8 @@
     final class DashboardKeptPagesView: NSView {
         private(set) var hosts: [String: DashboardKeptHost] = [:]
         private(set) var shownKey: String?
+        /// Given to the page shown; a page put in the window meanwhile takes it too (`show`).
+        var outOfSight = false { didSet { if let host = shownKey.flatMap({ hosts[$0] }) { host.outOfSight = outOfSight } } }
         weak var slot: DashboardKeptPagesSlot?
         private typealias Request = (key: String, scope: String, keep: Bool, inputs: any Equatable, page: AnyView,
                                      environment: DashboardCarriedEnvironment, onShown: () -> Void)
@@ -516,6 +539,7 @@
             shownKey = key
             lastShow = ProcessInfo.processInfo.systemUptime
             host.frozen = false
+            host.outOfSight = outOfSight
             host.gate.open.send(true)
             mountShown()
             return true
