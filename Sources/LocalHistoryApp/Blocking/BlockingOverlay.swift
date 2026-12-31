@@ -88,15 +88,15 @@ struct BlockingScreenWindow: Equatable {
         }
         front = targets.first.flatMap { panels[$0.number] }
         if moved { movedAt = Date() } // wall: a window being dragged
-        if token != nil { schedule(moving: Date().timeIntervalSince(movedAt) < 0.5, empty: targets.isEmpty) } // wall: a window being dragged
+        if token != nil { schedule(moving: Date().throttleElapsed(since: movedAt) < 0.5, empty: targets.isEmpty) } // wall: a window being dragged
     }
     static func isJustAbove(_ panel: Int, _ window: Int, in windows: [BlockingScreenWindow]) -> Bool {
         guard let above = windows.firstIndex(where: { $0.number == panel }), let below = windows.firstIndex(where: { $0.number == window }) else { return false }
         return above == below - 1
     }
-    /// 60 times a second while the window moves, 10 when it rests, 2 when nothing shows. One reading takes 0.3 ms.
+    /// 60 times a second while the window moves, 10 when it rests, 4 when nothing shows. One reading takes 0.3 ms.
     private func schedule(moving: Bool, empty: Bool) {
-        let every = moving ? 1.0 / 60 : empty ? 0.5 : 0.1
+        let every = moving ? 1.0 / 60 : empty ? 0.25 : 0.1
         guard timer?.timeInterval != every || timer?.isValid != true else { return }
         timer?.invalidate()
         let timer = Timer(timeInterval: every, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }

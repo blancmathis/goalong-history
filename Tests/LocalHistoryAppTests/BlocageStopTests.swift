@@ -290,7 +290,8 @@ import XCTest
                                       read: { BlockingScreenWindow.read().map { var value = $0; value.alpha = 1; return value } }) { _ in cover }
         defer { overlay.stop(); blocked.close(); allowed.close() }
         overlay.start()
-        try await Task.sleep(nanoseconds: 300_000_000)
+        // The window server may list a new window one reading late.
+        try await Task.sleep(nanoseconds: 700_000_000)
         func order() -> [Int] { BlockingScreenWindow.read().map(\.number).filter { [blocked, allowed, cover].map(\.windowNumber).contains($0) } }
         XCTAssertEqual(order(), [allowed, cover, blocked].map(\.windowNumber))
         blocked.orderFrontRegardless()

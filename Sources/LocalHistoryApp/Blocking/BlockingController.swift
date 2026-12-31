@@ -2214,7 +2214,8 @@ import LocalHistoryQueryCLI
         let need = needsObservation
         if observing != need {
             observing = need
-            if !need { lastObservation = nil; presentedAttempt = nil; backend?.clearSite() }
+            // Nothing left to watch, for example the last rule just turned off: no later sample would take its screen away (D71).
+            if !need { lastObservation = nil; presentedAttempt = nil; backend?.clearSiteNow(); backend?.clearCover() }
             onObservationRequirementChanged?(need)
         }
         scheduleTimer(at: now)

@@ -41,7 +41,7 @@ import SwiftUI
         var pending: [Any] = [view], seen = Set<ObjectIdentifier>()
         while let value = pending.popLast(), seen.count < 20_000 {
             guard let object = value as? NSObject, seen.insert(ObjectIdentifier(object)).inserted else { continue }
-            if get(object, "accessibilityIdentifier") as? String == id, let control = object as? NSAccessibilityProtocol, control.accessibilityPerformPress() { return true }
+            if get(object, "accessibilityIdentifier") as? String == id, ViewSwitchAX.flag(object, "accessibilityPerformPress") == true { return true }
             pending.append(contentsOf: get(object, "accessibilityChildren") as? [Any] ?? [])
             if let child = object as? NSView { pending.append(contentsOf: child.subviews) }
         }
