@@ -52,7 +52,7 @@ import XCTest
         }
         let session = UUID()
         XCTAssertTrue(copy(.password, at: 60).onlyMovesClock(of: copy(.password, at: 0)))
-        XCTAssertFalse(copy(.password, at: 60).onlyMovesClock(of: copy(.strict, at: 0)))
+        XCTAssertFalse(copy(.password, at: 60).onlyMovesClock(of: copy(.locked, at: 0)))
         XCTAssertFalse(ProtectedFloor.memory().savesClockInBackground(copy(.password, at: 60)))
     }
 
