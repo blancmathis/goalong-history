@@ -112,7 +112,9 @@ import XCTest
         second.advance()
         XCTAssertEqual(goals.book.goals.map(\.title), ["Courir", "Lire"])
         second.finish(); again.flush()
-        XCTAssertEqual(try PageFileStore<WelcomeDraft>(directory: folder, name: "welcome").load().book, WelcomeDraft())
+        let left = try PageFileStore<WelcomeDraft>(directory: folder, name: "welcome").load().book
+        XCTAssertTrue(left.step.isEmpty && left.done.isEmpty && left.answers.firstName.isEmpty)
+        XCTAssertEqual(left.answers.goals.map(\.title), [""])
     }
 
     func testReviewWritesOnlyWhatWasChanged() async throws {

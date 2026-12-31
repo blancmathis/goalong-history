@@ -59,16 +59,17 @@ struct WelcomeView: View {
         if model.isLoaded {
             VStack(spacing: 0) {
                 GeometryReader { area in
+                    let small = area.size.height < 640
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            WelcomeOtto(step: model.step, moves: model.system.isLive && !reduceMotion).padding(.bottom, 26)
-                            heading.padding(.bottom, 26)
+                            WelcomeOtto(step: model.step, moves: model.system.isLive && !reduceMotion, width: small ? 60 : 88).padding(.bottom, small ? 16 : 26)
+                            heading.padding(.bottom, small ? 20 : 26)
                             content
                         }
                         .id(model.step)
                         .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 10)), removal: .opacity))
                         .frame(maxWidth: 620, alignment: .leading)
-                        .padding(.horizontal, 56).padding(.top, 60).padding(.bottom, 28)
+                        .padding(.horizontal, 56).padding(.top, small ? 32 : 60).padding(.bottom, small ? 20 : 28)
                         .frame(maxWidth: .infinity, minHeight: area.size.height, alignment: .center)
                     }
                 }
@@ -232,15 +233,16 @@ enum WelcomeFocus: Hashable { case name, goal(UUID), site }
 struct WelcomeOtto: View {
     let step: WelcomeStep
     let moves: Bool
+    var width: CGFloat = 88
     @State private var since: Date?
 
     var body: some View {
         Group {
             if moves, let since {
                 TimelineView(.animation(minimumInterval: 1 / 60, paused: false)) { context in
-                    OttoMaskDrawing(frame: OttoMask.frame(.idle, gesture: true, at: context.date.timeIntervalSince(since)), width: 88)
+                    OttoMaskDrawing(frame: OttoMask.frame(.idle, gesture: true, at: context.date.timeIntervalSince(since)), width: width)
                 }
-            } else { OttoMaskDrawing(frame: OttoMask.still(.idle), width: 88) }
+            } else { OttoMaskDrawing(frame: OttoMask.still(.idle), width: width) }
         }
         .accessibilityHidden(true)
         .task(id: step) {

@@ -54,9 +54,7 @@ extension WelcomeView {
     }
     /// The true list: what is chosen now, or what turning it on would choose.
     private var recorded: String {
-        let proposal = WelcomeSystem.proposal(dashboard)
-        var names = RecordingSignal.allCases.filter { proposal.settings[keyPath: $0.keyPath] }.map { $0.title.prefix(1).lowercased() + $0.title.dropFirst() }
-        if proposal.visibleText { names.append("texte affiché à l’écran") }
+        let names = flow.facts.recorded
         return "J’enregistre sur ce Mac : l’app devant toi" + (names.isEmpty ? "." : ", " + names.joined(separator: ", ") + ".")
     }
 
@@ -195,7 +193,7 @@ extension WelcomeView {
                 .accessibilityIdentifier("welcome-ready-\(row.step.rawValue)")
                 HomeLine()
             }
-            Text("Tu peux ouvrir Goalong maintenant. Le reste se change aussi dans Réglages, avec « Revoir le démarrage ».").homeText(13, HomeTheme.muted)
+            Text("Tout se change plus tard dans Réglages, avec « Revoir le démarrage ».").homeText(13, HomeTheme.muted)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 16)
         }
     }

@@ -123,8 +123,8 @@ struct WelcomeRuleResult { var profile: MemberProfile; var refusal: String? }
         list.program.ranges.removeAll { ids.contains($0.id) }
         if let refusal = blocking.save(list) { return .init(profile: profile, refusal: refusal) }
         // Nothing holds it any more, and the person added nothing to it: the list goes too.
-        let mine = Set(profile.sites.map { WelcomeSite.of($0).site })
-        if list.program.ranges.isEmpty, list.sites.allSatisfy({ mine.contains($0.pattern) }) {
+        let mine = Set(profile.sites.map { WelcomeSite.of($0).site }), apps = Set(profile.sites.compactMap { WelcomeSite.of($0).app?.bundleIdentifier })
+        if list.program.ranges.isEmpty, list.sites.allSatisfy({ mine.contains($0.pattern) }), list.apps.allSatisfy({ apps.contains($0.bundleIdentifier) }) {
             blocking.delete(list.id)
             if blocking.list(list.id) == nil { next.listID = nil }
         }

@@ -30,6 +30,8 @@ struct WelcomeFacts: Equatable {
     var rules: [WelcomeRule: [WelcomeHours]] = [:]
     var proof = WelcomeProof()
     var isPaused = false
+    /// What the recorder keeps, in words.
+    var recorded: [String] = []
 
     func records(_ capability: GoalongCapability) -> Bool { on.contains(capability) && access[capability] == .ready }
     var hasCalendar: Bool { on.contains(.calendar) && calendar == .ready }
@@ -242,6 +244,7 @@ struct WelcomeFacts: Equatable {
         set { facts in
             facts.on = Set([GoalongCapability.localComputerHistory, .appleScreenTime, .aiConversations, .calendar].filter(system.isOn))
             facts.proof = system.proof()
+            facts.recorded = system.recorded()
         }
         step.follows.forEach(check)
         if step.isLive { readCalendar() }

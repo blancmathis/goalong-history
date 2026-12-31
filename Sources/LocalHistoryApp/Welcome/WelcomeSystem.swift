@@ -24,6 +24,8 @@ struct WelcomeProof: Equatable {
     var enable: (GoalongCapability) -> String?
     var restart: (@escaping (String?) -> Void) -> Void
     var proof: () -> WelcomeProof
+    /// What is recorded now, or would be once turned on.
+    var recorded: () -> [String] = { [] }
     var isPaused: () async -> Bool
     var resume: () -> Void
     var calendar: () async -> GoalongSystemSourceStatus
@@ -47,12 +49,13 @@ struct WelcomeProof: Equatable {
             isOn: consents.isEnabled,
             enable: { capability in
                 if capability == .localComputerHistory, !GoalongRecordingSetup.hasReviewedChoices() {
-                    guard model.applyRecordingSetup(proposal(model)) else { return model.alertStore.alert?.message ?? unsaved }
+                    guard model.applyRecordingSetup(model.recordingProposal) else { return model.alertMessage ?? unsaved }
                 }
                 return consents.set(capability, enabled: true, surface: .onboarding) ? nil : unsaved
             },
             restart: { PermissionRecovery.restart(completion: $0) },
             proof: { WelcomeProof(model.liveCaptureHealthSnapshot()) },
+            recorded: { names(model.recordingProposal) },
             isPaused: { await Task.detached { GoalongGlobalPause.load().blocksActivity }.value },
             resume: { _ = try? GoalongGlobalPause.setPaused(false) },
             calendar: { await Task.detached { GoalongCalendarSource.authorization(for: .event) }.value },
@@ -61,8 +64,10 @@ struct WelcomeProof: Equatable {
             openCalendar: { GoalongCalendarSettings.open() },
             rules: WelcomeRuleStore.now, addRule: WelcomeRuleStore.add, removeRule: WelcomeRuleStore.remove)
     }
-    static func proposal(_ model: DashboardViewModel) -> GoalongRecordingSetup.Proposal {
-        GoalongRecordingSetup.proposal(from: model.settingsStore.appliedSettings, visibleText: ActivityAnalysisPreferences.richContextEnabled)
+    /// « clics », « titres des fenêtres »… of a proposal.
+    static func names(_ proposal: GoalongRecordingSetup.Proposal) -> [String] {
+        RecordingSignal.allCases.filter { proposal.settings[keyPath: $0.keyPath] }.map { $0.title.prefix(1).lowercased() + $0.title.dropFirst() }
+            + (proposal.visibleText ? ["texte affiché à l’écran"] : [])
     }
     static let unsaved = "Ton choix n’a pas pu être enregistré. Rien n’a été activé. Réessaie."
 }

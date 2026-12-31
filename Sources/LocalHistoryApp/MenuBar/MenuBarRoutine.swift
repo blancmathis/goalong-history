@@ -21,14 +21,15 @@ enum MenuBarRoutine {
     }
 }
 
-/// « Bonjour. », and the routine to start.
+/// « Bonjour, Alex. », and the routine to start.
 struct MenuBarRoutineProposal: View {
     let next: RoutineRules.Next
     @ObservedObject var model: MenuBarPanelModel
+    @ObservedObject private var profile = ProfileCenter.current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(next.routine.order < RoutineRules.noon ? "Bonjour." : RoutineText.title(next.routine)).homeText(27, .semibold, tracking: -0.1, HomeTheme.ink)
+            Text(next.routine.order < RoutineRules.noon ? hello : RoutineText.title(next.routine)).homeText(27, .semibold, tracking: -0.1, HomeTheme.ink)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 10).accessibilityAddTraits(.isHeader).accessibilityIdentifier("menubar-title")
             Button {
                 RoutinePlayer.current.start(next.routine.id)
@@ -46,7 +47,9 @@ struct MenuBarRoutineProposal: View {
                     .accessibilityIdentifier("menubar-session-line")
             }
         }
+        .onAppear { profile.load() }
     }
+    private var hello: String { profile.profile.firstName.isEmpty ? "Bonjour." : "Bonjour, \(profile.profile.firstName)." }
 }
 
 /// Its steps and its button; started, the same player as in the window.

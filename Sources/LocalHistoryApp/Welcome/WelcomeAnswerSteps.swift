@@ -7,7 +7,7 @@ extension WelcomeView {
 
     var helloStep: some View {
         VStack(alignment: .leading, spacing: 10) {
-            WelcomeField(label: "Ton prénom", placeholder: "Ton prénom", text: Binding { flow.answers.firstName } set: { flow.answers.firstName = String($0.prefix(MemberProfile.nameLimit)) }, size: 20)
+            WelcomeField(label: "Ton prénom", placeholder: "Ton prénom", text: Binding { flow.answers.firstName } set: { flow.answers.firstName = String($0.prefix(MemberProfile.nameLimit)) }, size: 17)
                 .focused($focus, equals: .name).frame(maxWidth: 380)
                 .accessibilityIdentifier("welcome-name")
             Text("Tes réponses restent sur ce Mac. Tu peux tout passer, et tout changer plus tard.").homeText(13, HomeTheme.muted)
@@ -270,8 +270,13 @@ struct WelcomeField: View {
     @Binding var text: String
     var size: CGFloat = 15
     var body: some View {
-        TextField(label, text: $text, prompt: Text(placeholder).foregroundColor(HomeTheme.faint)).textFieldStyle(.plain)
-            .homeText(size, .medium, HomeTheme.ink).padding(.horizontal, 12).frame(height: max(34, size * 2.35))
+        // The example is drawn apart: in the field it takes the colour of an answer.
+        TextField("", text: $text).textFieldStyle(.plain)
+            .homeText(size, .medium, HomeTheme.ink)
+            .overlay(alignment: .leading) {
+                if text.isEmpty { Text(placeholder).homeText(size, HomeTheme.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+            }
+            .padding(.horizontal, 12).frame(height: max(34, size * 2.35))
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(HomeTheme.card))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(HomeTheme.lineStrong, lineWidth: 1))
             .accessibilityLabel(label)

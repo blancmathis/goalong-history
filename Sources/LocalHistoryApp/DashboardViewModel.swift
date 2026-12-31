@@ -785,6 +785,11 @@ import AppleScreenTime
             permissions.openInputMonitoringSettings()
         }
 
+        /// What turning the recorder on would keep: the choices made, or everything the first time.
+        var recordingProposal: GoalongRecordingSetup.Proposal {
+            GoalongRecordingSetup.proposal(from: settingsStore.appliedSettings, visibleText: ActivityAnalysisPreferences.richContextEnabled)
+        }
+        var alertMessage: String? { alertStore.alert?.message }
         /// The first launch was already finished once on this Mac: it is only read again.
         var hasFinishedWelcome: Bool { defaults.bool(forKey: "didShowLocalHistoryConsentOnboardingV5") }
 

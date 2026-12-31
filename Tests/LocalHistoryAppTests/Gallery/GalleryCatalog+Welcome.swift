@@ -113,7 +113,8 @@ extension GalleryCatalog {
         return WelcomeSystem(
             check: { capability, done in done(mac.isAllowed ? .ready : capability == .localComputerHistory ? .accessibility : capability == .aiConversations ? .ready : .fullDiskAccess) },
             openAccess: { _, _ in }, isOn: { capability in mac.isOn && (capability != .calendar || mac.calendar == .ready) }, enable: { _ in nil }, restart: { _ in },
-            proof: { mac.proof }, isPaused: { false }, resume: {}, calendar: { mac.calendar }, askCalendar: { mac.calendar },
+            proof: { mac.proof },
+            recorded: { RecordingSignal.allCases.map { $0.title.prefix(1).lowercased() + $0.title.dropFirst() } + ["texte affiché à l’écran"] }, isPaused: { false }, resume: {}, calendar: { mac.calendar }, askCalendar: { mac.calendar },
             events: {
                 let now = GalleryClock.now
                 return [("Réunion d’équipe", 1), ("Revue de design", 3), ("Dentiste", 5), ("Appel avec Léa", 7)].map { title, hour in
