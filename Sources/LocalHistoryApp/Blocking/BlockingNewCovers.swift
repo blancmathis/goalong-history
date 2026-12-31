@@ -149,6 +149,7 @@ struct BlockingCoverFreeStopButton: View {
     var body: some View {
         Button(action: act) { Label(Self.title, systemImage: "lock.open") }
             .buttonStyle(BlockingCoverButtonStyle(tall: true)).accessibilityIdentifier("blocking-cover-free-stop")
+            .help("La règle reviendra à son prochain horaire.")
     }
 }
 
