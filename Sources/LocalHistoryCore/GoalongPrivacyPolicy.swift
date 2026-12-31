@@ -73,15 +73,27 @@ public struct GoalongPrivacyPolicy: Codable, Equatable {
 /// never the cache, to revalidate the current policy immediately before sending.
 public enum GoalongPrivacyPolicyCache {
     private static let lock = NSLock()
-    private struct Entry { let signature: String; let policy: GoalongPrivacyPolicy }
+    private struct Entry { let signature: Signature; let policy: GoalongPrivacyPolicy }
+    /// Nil fields = no file.
+    private struct Signature: Equatable { var inode: UInt64?, seconds: Int?, nanoseconds: Int?, size: Int64? }
+    /// The last root asked and its file path: building it cost as much as the `lstat` it serves.
+    private static var lastPath: (root: URL, path: String)?
+    private static func filePath(in root: URL) -> String {
+        lock.lock(); defer { lock.unlock() }
+        if let lastPath, lastPath.root == root { return lastPath.path }
+        let path = GoalongPrivacyPolicy.file(in: root).path
+        lastPath = (root, path)
+        return path
+    }
     private static var values: [String: Entry] = [:]
     public static func read(in root: URL) -> GoalongPrivacyPolicy {
-        let path = GoalongPrivacyPolicy.file(in: root).path
+        let path = filePath(in: root)
         // Read on every recorded event: a bare lstat costs ~1 µs, attributesOfItem ~36 µs.
         var status = stat()
         let signature = lstat(path, &status) == 0
-            ? "\(status.st_ino)|\(status.st_mtimespec.tv_sec).\(status.st_mtimespec.tv_nsec)|\(status.st_size)"
-            : "none"
+            ? Signature(inode: UInt64(status.st_ino), seconds: Int(status.st_mtimespec.tv_sec),
+                        nanoseconds: Int(status.st_mtimespec.tv_nsec), size: Int64(status.st_size))
+            : Signature()
         lock.lock(); defer { lock.unlock() }
         if let cached = values[path], cached.signature == signature { return cached.policy }
         let policy = GoalongPrivacyPolicy.load(in: root)

@@ -30,6 +30,19 @@ final class GoalongGlobalPauseTests: XCTestCase {
         XCTAssertFalse(GoalongGlobalPause.isPaused(in: root))
         XCTAssertEqual(try Data(contentsOf: preferences), original)
     }
+    /// The path is kept between calls, never the answer: another process writes this file.
+    func testAFileWrittenByAnotherProcessIsSeenAtTheNextCallInEachRoot() throws {
+        let first = try root(), second = try root()
+        try GoalongGlobalPause.setPaused(true, in: second)
+        let paused = try Data(contentsOf: GoalongGlobalPause.file(in: second))
+        XCTAssertFalse(GoalongGlobalPause.isPaused(in: first))
+        XCTAssertTrue(GoalongGlobalPause.isPaused(in: second))
+        try paused.write(to: GoalongGlobalPause.file(in: first), options: .atomic)
+        XCTAssertTrue(GoalongGlobalPause.isPaused(in: first))
+        try FileManager.default.removeItem(at: GoalongGlobalPause.file(in: first))
+        XCTAssertFalse(GoalongGlobalPause.isPaused(in: first))
+        XCTAssertTrue(GoalongGlobalPause.isPaused(in: second))
+    }
     func testPauseResumeInvalidatesWorkAdmittedBeforePause() throws {
         let root = try root()
         let old = try GoalongGlobalPause.admit(in: root)

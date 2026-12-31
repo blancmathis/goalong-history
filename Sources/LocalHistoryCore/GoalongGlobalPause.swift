@@ -21,27 +21,39 @@ public struct GoalongGlobalPause: Codable, Equatable {
     }
     public static func file(in root: URL) -> URL { root.appendingPathComponent("global-pause.json", isDirectory: false) }
     private static let lock = NSLock()
-    private struct Entry { let stamp: String; let value: GoalongGlobalPause }
+    private struct Entry { let stamp: Stamp; let value: GoalongGlobalPause }
+    private struct Stamp: Equatable { let inode: UInt64, seconds: Int, nanoseconds: Int, size: Int64 }
+    /// The last root asked and its file path. Building the path cost twice the `lstat` it serves, on every input event,
+    /// recorded event and AX step. The file itself is still checked at every call.
+    private static var lastPath: (root: URL, path: String)?
+    private static func filePath(in root: URL) -> String {
+        lock.lock(); defer { lock.unlock() }
+        if let lastPath, lastPath.root == root { return lastPath.path }
+        let path = file(in: root).path
+        lastPath = (root, path)
+        return path
+    }
     private static var cache: [String: Entry] = [:]
     private static var unavailable: Self {
         var value = Self(); value.paused = true; value.invalid = true; value.revision = "invalid"; return value
     }
     public static func load(in root: URL = defaultRoot) -> Self {
-        let url = file(in: root)
+        let path = filePath(in: root)
         // Read on every recorded event: a bare lstat costs ~1 µs, attributesOfItem ~36 µs.
         var status = stat()
-        guard lstat(url.path, &status) == 0 else { return errno == ENOENT ? Self() : unavailable }
+        guard lstat(path, &status) == 0 else { return errno == ENOENT ? Self() : unavailable }
         guard status.st_mode & S_IFMT == S_IFREG, status.st_size > 0, status.st_size <= 8192 else { return unavailable }
-        let stamp = "\(status.st_ino)-\(status.st_mtimespec.tv_sec).\(status.st_mtimespec.tv_nsec)-\(status.st_size)"
+        let stamp = Stamp(inode: UInt64(status.st_ino), seconds: Int(status.st_mtimespec.tv_sec),
+                          nanoseconds: Int(status.st_mtimespec.tv_nsec), size: Int64(status.st_size))
         lock.lock(); defer { lock.unlock() }
-        if let entry = cache[url.path], entry.stamp == stamp { return entry.value }
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return unavailable }
+        if let entry = cache[path], entry.stamp == stamp { return entry.value }
+        guard let handle = try? FileHandle(forReadingFrom: file(in: root)) else { return unavailable }
         defer { try? handle.close() }
         guard let bytes = try? handle.read(upToCount: 8193), bytes.count <= 8192,
               let value = try? JSONDecoder().decode(Self.self, from: bytes), value.version == 1,
               !value.revision.isEmpty else { return unavailable }
         if cache.count > 32 { cache.removeAll() }
-        cache[url.path] = Entry(stamp: stamp, value: value)
+        cache[path] = Entry(stamp: stamp, value: value)
         return value
     }
     public static func isPaused(in root: URL = defaultRoot) -> Bool { load(in: root).blocksActivity }

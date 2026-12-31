@@ -204,8 +204,9 @@
             timestamp: Date = Date(),
             identifier: String? = nil
         ) -> Bool {
-            guard !GoalongGlobalPause.isPaused(in: dataRoot) else { return false }
-            let pauseRevision = context?.globalPauseRevision ?? GoalongGlobalPause.load(in: dataRoot).revision
+            let pause = GoalongGlobalPause.load(in: dataRoot)
+            guard !pause.blocksActivity else { return false }
+            let pauseRevision = context?.globalPauseRevision ?? pause.revision
             let policyStamp = context?.privacyRevision
                 ?? GoalongPrivacyPolicyCache.read(in: dataRoot).revision
             let usageMetadata = Self.metadataForObservation(context: context, kind: kind,
@@ -522,8 +523,10 @@
             globalPauseRevision: String?, isStorageGap: Bool
         ) -> Bool {
             guard !GoalongGlobalPause.isPaused(in: dataRoot) else { return false }
-            beforePersist?(base)
-            guard !GoalongGlobalPause.isPaused(in: dataRoot) else { return false }
+            if let beforePersist {
+                beforePersist(base)
+                guard !GoalongGlobalPause.isPaused(in: dataRoot) else { return false }
+            }
             if let globalPauseRevision {
                 do { try GoalongGlobalPause.revalidate(globalPauseRevision, in: dataRoot) } catch {
                     SupportDiagnostics.shared.failure(error, component: .capture)

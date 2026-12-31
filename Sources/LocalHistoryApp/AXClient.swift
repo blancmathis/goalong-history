@@ -31,12 +31,15 @@ final class AXClient {
     static let system: AXClient = {
         let client = AXClient(requiresBackgroundThread: true)
         client.systemWideTarget = AXSelfProcessGuard.liveSystemWideTarget
+        client.readMany = AXClient.copyMultiple
         return client
     }()
     let clock: AXCaptureClock
     let metric: ((AXOperationMetric) -> Void)?
     let requiresBackgroundThread: Bool
     var read: (AXUIElement, CFString) -> AXReadResult
+    /// Several attributes in one round trip, a missing one as nil. Nil closure (fixtures): the caller reads them one by one.
+    var readMany: ((AXUIElement, [CFString]) -> (error: AXError, values: [CFTypeRef?]))?
     var application: (pid_t) -> AXUIElement = AXUIElementCreateApplication
     var systemWide: () -> AXUIElement = AXUIElementCreateSystemWide
     var getPID: (AXUIElement, UnsafeMutablePointer<pid_t>) -> AXError = AXUIElementGetPid
@@ -64,6 +67,20 @@ final class AXClient {
         self.read = read
     }
 
+    private static func copyMultiple(_ element: AXUIElement, _ attributes: [CFString]) -> (error: AXError, values: [CFTypeRef?]) {
+        var raw: CFArray?
+        let error = AXUIElementCopyMultipleAttributeValues(element, attributes as CFArray, AXCopyMultipleAttributeOptions(), &raw)
+        let list: AnyObject? = raw
+        guard error == .success, let items = list as? [AnyObject] else { return (error == .success ? .failure : error, []) }
+        // An attribute the element does not have comes back as an AXError value (or null) at its place.
+        return (.success, items.map { item -> CFTypeRef? in
+            let type = CFGetTypeID(item)
+            if type == CFNullGetTypeID() { return nil }
+            if type == AXValueGetTypeID(), AXValueGetType(item as! AXValue) == .axError { return nil }
+            return item
+        })
+    }
+
     /// True when this request, off the main thread, would be served by Goalong's own AppKit.
     func refusesOwnProcess(_ element: AXUIElement, point: (Float, Float)? = nil,
                            onMain: Bool = Thread.isMainThread) -> Bool {
@@ -76,10 +93,11 @@ final class AXClient {
 
     fileprivate func call(_ operation: String, _ element: AXUIElement? = nil, point: (Float, Float)? = nil,
                           _ body: () -> AXError) -> AXError {
-        if requiresBackgroundThread || AXAccess.backgroundRequired {
+        let scope = AXAccess.scope
+        if requiresBackgroundThread || scope?.backgroundRequired == true {
             precondition(!Thread.isMainThread, "Outbound AX RPC on main: \(operation)")
         }
-        guard AXAccess.requestPermitted else { return .cannotComplete }
+        guard scope?.permit?.isValid != false else { return .cannotComplete }
         if let element, refusesOwnProcess(element, point: point) { return .cannotComplete }
         guard let metric else { return body() }
         let start = clock.uptime()
@@ -128,7 +146,7 @@ enum AXSelfProcessGuard {
 /// A dynamically scoped client follows synchronous AX traversal on its owning
 /// thread. There is no process-wide test override and no lock held during IPC.
 enum AXAccess {
-    private final class Scope: NSObject {
+    fileprivate final class Scope: NSObject {
         let client: AXClient
         let requestID: String
         var backgroundRequired = false
@@ -136,7 +154,7 @@ enum AXAccess {
         init(_ client: AXClient, _ requestID: String) { self.client = client; self.requestID = requestID }
     }
     private static let key = "ai.goalong.ax-client-scope"
-    private static var scope: Scope? { Thread.current.threadDictionary[key] as? Scope }
+    fileprivate static var scope: Scope? { Thread.current.threadDictionary[key] as? Scope }
     static var backgroundRequired: Bool { scope?.backgroundRequired == true }
     static var client: AXClient { scope?.client ?? .system }
     static var requestID: String { scope?.requestID ?? "unscoped" }
@@ -169,6 +187,20 @@ enum AXAccess {
             return result.error
         }
     }
+    /// Several attributes in one request, nil for each one the element does not have. Nil: not available here or refused
+    /// by the application, read them one by one.
+    static func copyAttributeValues(_ element: AXUIElement, _ attributes: [CFString]) -> [CFTypeRef?]? {
+        let client = Self.client
+        guard let readMany = client.readMany else { return nil }
+        var values: [CFTypeRef?] = []
+        let error = client.call("attributes", element) {
+            let result = readMany(element, attributes)
+            values = result.values
+            return result.error
+        }
+        return error == .success && values.count == attributes.count ? values : nil
+    }
+
     @discardableResult static func getPID(_ element: AXUIElement, _ pid: UnsafeMutablePointer<pid_t>) -> AXError {
         let client = client
         return client.call("pid") { client.getPID(element, pid) }

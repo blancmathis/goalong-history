@@ -1867,12 +1867,21 @@
             )
         }
 
+        private static let dayFormatterLock = NSLock()
+        private static var dayFormatter: (zone: TimeZone, formatter: DateFormatter)?
+
+        /// Asked several times per recorded event: the formatter is kept, and made again when the time zone changes.
         static func localDayString(for date: Date = Date()) -> String {
+            let zone = TimeZone.current
+            dayFormatterLock.lock()
+            defer { dayFormatterLock.unlock() }
+            if let dayFormatter, dayFormatter.zone == zone { return dayFormatter.formatter.string(from: date) }
             let formatter = DateFormatter()
             formatter.calendar = Calendar(identifier: .gregorian)
             formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = .current
+            formatter.timeZone = zone
             formatter.dateFormat = "yyyy-MM-dd"
+            dayFormatter = (zone, formatter)
             return formatter.string(from: date)
         }
 

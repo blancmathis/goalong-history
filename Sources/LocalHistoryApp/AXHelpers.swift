@@ -29,7 +29,12 @@
         }
 
         static func string(_ element: AXUIElement, attribute: CFString) -> String? {
-            guard let value = copyValue(element, attribute: attribute) else { return nil }
+            text(copyValue(element, attribute: attribute))
+        }
+
+        /// The text of a value already read.
+        static func text(_ value: CFTypeRef?) -> String? {
+            guard let value else { return nil }
             if let string = value as? String { return string }
             if let url = value as? URL { return url.absoluteString }
             if let number = value as? NSNumber { return number.stringValue }

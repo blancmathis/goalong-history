@@ -50,6 +50,31 @@ final class ScriptedAXTree {
 }
 
 final class AXCaptureParityTests: XCTestCase {
+    /// The grouped request gives the text the single reads gave, also when an application refuses it; never a password.
+    func testGroupedRichReadsGiveTheSameTextAsSingleReads() {
+        func text(_ tree: ScriptedAXTree) -> String? {
+            AXAccess.withClient(tree.client) {
+                AXRichContextReader.capture(processIdentifier: 42, maximumCharacters: 1_000, maximumNodes: 50)?.text
+            }
+        }
+        for secure in [false, true] {
+            let single = ScriptedAXTree(secure: secure), grouped = ScriptedAXTree(secure: secure)
+            var groups = 0
+            grouped.client.readMany = { [unowned grouped] node, names in
+                groups += 1
+                let values: [CFTypeRef?] = names.map { grouped.attributes[Int(CFHash(node))]?[$0 as String] }
+                return (error: .success, values: values)
+            }
+            let expected = text(single)
+            XCTAssertEqual(text(grouped), expected)
+            // Nil only when a password field holds Secure Input on this Mac: nothing is read then.
+            if expected != nil { XCTAssertGreaterThan(groups, 0) }
+            if secure { XCTAssertFalse(expected?.contains("Never keyboard text") ?? false) }
+            grouped.client.readMany = { _, _ in (error: .cannotComplete, values: []) }
+            XCTAssertEqual(text(grouped), expected)
+        }
+    }
+
     func testBaselinePublicFieldsAndHitTestAreExact() {
         let tree = ScriptedAXTree(browser: true)
         var config = RecorderConfig.default

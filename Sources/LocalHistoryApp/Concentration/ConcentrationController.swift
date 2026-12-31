@@ -1394,9 +1394,7 @@ extension ConcentrationController {
               (promptState.agendaPromptCount ?? 0) < agenda.reminderLimit,
               (promptState.agendaSnoozedUntil ?? .distantPast) <= promptTime,
               FocusDayPlanner.dayKey(at: promptTime, timeZoneID: agenda.timeZoneID) == plan.day,
-              TimeZone(identifier: agenda.timeZoneID) == calendar.timeZone,
-              // Last: it asks the window server, and this runs twice per sample.
-              sessionAvailable() else { return }
+              TimeZone(identifier: agenda.timeZoneID) == calendar.timeZone else { return }
         // No replay of the day's missed reminders on wake, and no mid-session work interruption.
         let shown = Set(promptState.agendaShownIDs ?? [])
         let candidates = agenda.slots.filter { slot in
@@ -1407,7 +1405,8 @@ extension ConcentrationController {
                 && !shown.contains(slot.id) && (currentSession == nil || slot.fixed)
                 && (FocusDayPlanner.task(for: slot, in: plan).map { $0.status == .open } ?? true)
         }.sorted { $0.startMinute < $1.startMinute }
-        guard let slot = candidates.first else { return }
+        // Session last, only with a reminder to show: it asks the window server, and this runs twice per sample.
+        guard let slot = candidates.first, sessionAvailable() else { return }
         var prompts = promptState
         prompts.agendaShownIDs = Array((prompts.agendaShownIDs ?? []) + [slot.id])
         prompts.agendaPromptCount = (prompts.agendaPromptCount ?? 0) + 1

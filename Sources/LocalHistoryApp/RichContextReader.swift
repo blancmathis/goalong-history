@@ -16,6 +16,7 @@
     enum AXRichContextReader {
         private static let selectedText = "AXSelectedText" as CFString
         private static let role = "AXRole" as CFString
+        private static let subrole = "AXSubrole" as CFString
         private static let title = "AXTitle" as CFString
         private static let description = "AXDescription" as CFString
         private static let value = "AXValue" as CFString
@@ -44,8 +45,8 @@
 
             let focusedElement = AXReader.focusedElement(for: application)
             if let focused = focusedElement {
-                let focusedRole = AXReader.string(focused, attribute: role) ?? ""
-                if !isSecure(focused, role: focusedRole) {
+                let (focusedRole, focusedIsSecure) = identity(of: focused)
+                if !focusedIsSecure {
                     if let selected = sanitized(
                         AXReader.string(focused, attribute: selectedText),
                         maximum: min(1_200, characterLimit)
@@ -101,14 +102,11 @@
                     let element = queue[index]
                     index += 1
                     visited += 1
-                    let elementRole = AXReader.string(element, attribute: role) ?? ""
-                    guard !isSecure(element, role: elementRole) else { continue }
+                    let (elementRole, elementIsSecure) = identity(of: element)
+                    guard !elementIsSecure else { continue }
                     if shouldReadVisibleText(role: elementRole) {
-                        for attribute in [title, description, value] {
-                            if let text = sanitized(
-                                AXReader.string(element, attribute: attribute),
-                                maximum: 700
-                            ) {
+                        for candidate in visibleTexts(of: element) {
+                            if let text = sanitized(candidate, maximum: 700) {
                                 snippets.append(text)
                                 rawCharacterCount += text.count
                                 addedVisibleText = true
@@ -191,12 +189,33 @@
             ].contains(role)
         }
 
+        /// Up to 260 elements per capture, several captures a minute: role, protection and subrole come in one request when
+        /// the application answers it, else one by one as before. No text is asked before this answer.
+        private static func identity(of element: AXUIElement) -> (role: String, isSecure: Bool) {
+            guard let values = AXAccess.copyAttributeValues(element, [role, protectedContent, subrole]) else {
+                let elementRole = AXReader.string(element, attribute: role) ?? ""
+                return (elementRole, isSecure(element, role: elementRole))
+            }
+            let elementRole = AXReader.text(values[0]) ?? ""
+            let isProtected = (values[1] as? NSNumber)?.boolValue == true
+            return (elementRole, isProtected || namesSecret(role: elementRole, subrole: AXReader.text(values[2])))
+        }
+
+        private static func visibleTexts(of element: AXUIElement) -> [String?] {
+            let attributes = [title, description, value]
+            if let values = AXAccess.copyAttributeValues(element, attributes) { return values.map { AXReader.text($0) } }
+            return attributes.map { AXReader.string(element, attribute: $0) }
+        }
+
         /// Password fields are `AXTextField` with the `AXSecureTextField` subrole (native and
         /// web); the role alone misses them when protected content is not reported.
         private static func isSecure(_ element: AXUIElement, role: String) -> Bool {
             if AXReader.bool(element, attribute: protectedContent) == true { return true }
-            let roleValue = ([role] + [AXReader.string(element, attribute: "AXSubrole" as CFString)].compactMap { $0 })
-                .joined(separator: " ").lowercased()
+            return namesSecret(role: role, subrole: AXReader.string(element, attribute: subrole))
+        }
+
+        private static func namesSecret(role: String, subrole: String?) -> Bool {
+            let roleValue = [role, subrole ?? ""].joined(separator: " ").lowercased()
             return roleValue.contains("secure") || roleValue.contains("password")
         }
 

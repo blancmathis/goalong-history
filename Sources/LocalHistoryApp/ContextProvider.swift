@@ -350,8 +350,12 @@
             let jobID = UUID(), permit = AXRequestPermit()
             // enqueue() may finish synchronously, so register before admission.
             permits[jobID] = permit
+            // Started at once (queue idle), `input` was read in this very call: reading it all again proves nothing more.
+            // The worker's own check and the one before publication stay.
+            var justRead = true
+            defer { justRead = false }
             let accepted = operations.enqueue { done in
-                guard self.valid(input, generation: generation) else {
+                guard justRead || self.valid(input, generation: generation) else {
                     self.permits[jobID] = nil
                     completion(revoked); done(); return
                 }
