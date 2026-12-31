@@ -250,6 +250,9 @@ else
   "$CONTROL" quit-dev
   step_done 'quit Goalong Dev'
   "$CONTROL" seed-data "$DATA" "$REAL_DATA" "$DEV_DATA"
+  # A new user has no settings either: without this, the first launch never shows again. Goalong Dev is closed here,
+  # and the domain is its own: the settings of the installed Goalong are not touched.
+  if [[ "$DATA" == fresh ]]; then /usr/bin/defaults delete ai.goalong.localhistory.dev >/dev/null 2>&1 || true; fi
   if [[ "$BLOCKING" == copy ]]; then "$CONTROL" copy-blocking "$REAL_DATA" "$DEV_DATA"; fi
   step_done "dev data ($DATA)"
 fi
