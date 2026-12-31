@@ -117,8 +117,9 @@ final class BlockingCoverTests: XCTestCase {
         for release in [BlockingController.CodeRelease.stop, .minutes(15)] {
             let now = Date()
             let lists = ["Nuit", "Sas de nuit", "Coupure"].map { name in
-                BlockList(name: name, apps: [.init(bundleIdentifier: "blocked.app", name: "Blocked")], action: .cover,
-                          program: BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: 1_440, lock: .password)]))
+                BlockList(name: name, apps: [.init(bundleIdentifier: "blocked.app", name: "Blocked")],
+                          program: BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...7), startMinute: 0, endMinute: 1_440, lock: .password)]),
+                          action: .cover)
             }
             let backend = CoverBackend()
             let c = BlockingController(document: .init(lists: lists, passwordLock: try XCTUnwrap(BlockPasswordLock.make("code", at: now))), clock: { now }, backend: backend)
