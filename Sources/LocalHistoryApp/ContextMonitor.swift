@@ -464,7 +464,7 @@
         static let secureInputStuckSeconds: TimeInterval = 120
         func secureInputIsStuck(now: Date = Date()) -> Bool {
             guard state.isCapturing, let since = secureInputSince else { return false }
-            return now.timeIntervalSince(since) >= Self.secureInputStuckSeconds
+            return now.throttleElapsed(since: since) >= Self.secureInputStuckSeconds
         }
 
         private func publish(_ captured: ContextSnapshot) -> ContextSnapshot? {
