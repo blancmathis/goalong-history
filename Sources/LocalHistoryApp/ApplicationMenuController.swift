@@ -10,6 +10,9 @@
         private let onCheckForUpdates: () -> Void
         private let canCheckForUpdates: () -> Bool
         private let onQuit: () -> Void
+        /// Someone else answers the first questions on this Mac: a file JSON comes out.
+        private let onNewWelcome: () -> Void
+        private let onWelcomeFiles: () -> Void
         /// Lot 2a (4): ⌘F gives the search field of the page the focus; the item is off while the page has none.
         private let onFindInPage: () -> Void
         private let canFindInPage: () -> Bool
@@ -38,6 +41,8 @@
             onCheckForUpdates: @escaping () -> Void,
             canCheckForUpdates: @escaping () -> Bool,
             onQuit: @escaping () -> Void,
+            onNewWelcome: @escaping () -> Void = {},
+            onWelcomeFiles: @escaping () -> Void = {},
             onFindInPage: @escaping () -> Void = {},
             canFindInPage: @escaping () -> Bool = { false },
             isSectionAvailable: @escaping (DashboardSection) -> Bool = { $0 != .ambiance || GoalongModuleStore.shared.isEnabled(.ambiance) },
@@ -48,6 +53,8 @@
             self.onCheckForUpdates = onCheckForUpdates
             self.canCheckForUpdates = canCheckForUpdates
             self.onQuit = onQuit
+            self.onNewWelcome = onNewWelcome
+            self.onWelcomeFiles = onWelcomeFiles
             self.onFindInPage = onFindInPage
             self.canFindInPage = canFindInPage
             self.isSectionAvailable = isSectionAvailable
@@ -155,6 +162,9 @@
 
         private func fileMenu() -> NSMenu {
             let menu = NSMenu(title: "Fichier")
+            menu.addItem(item("Nouvel onboarding pour quelqu’un…", action: #selector(newWelcome)))
+            menu.addItem(item("Réponses de chacun et fichiers JSON…", action: #selector(welcomeFiles)))
+            menu.addItem(.separator())
             menu.addItem(
                 responderItem(
                     "Fermer la fenêtre",
@@ -255,6 +265,9 @@
             NSApplication.shared.activate(ignoringOtherApps: true)
             NSApplication.shared.orderFrontStandardAboutPanel(nil)
         }
+
+        @objc private func newWelcome() { onNewWelcome() }
+        @objc private func welcomeFiles() { onWelcomeFiles() }
 
         @objc private func openSettings() {
             onOpenSettings()

@@ -391,6 +391,19 @@ import AppleScreenTime
                         SoftwareUpdateManager.shared.canCheckForUpdates
                     },
                     onQuit: { [weak self] in self?.requestUserQuit() },
+                    onNewWelcome: { [weak self] in
+                        guard let self else { return }
+                        let people = WelcomePeople.current, navigation = dashboardViewModel.navigationStore
+                        people.answer(nil)
+                        // Refused by the disk: the list says why.
+                        if people.seat != nil { navigation.showWelcome = true } else { people.sheet = .init() }
+                        dashboardWindowController.show(section: navigation.selectedSection)
+                    },
+                    onWelcomeFiles: { [weak self] in
+                        guard let self else { return }
+                        WelcomePeople.current.sheet = .init()
+                        dashboardWindowController.show(section: dashboardViewModel.navigationStore.selectedSection)
+                    },
                     onFindInPage: { [weak self] in self?.dashboardWindowController.focusSearch() },
                     canFindInPage: { [weak self] in self?.dashboardWindowController.canFocusSearch ?? false }
                 )

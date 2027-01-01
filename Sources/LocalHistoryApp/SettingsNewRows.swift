@@ -457,7 +457,7 @@ enum SettingsIdle {
             if filter.shows(.welcome) {
                 SettingsFoldRow(title: SettingsRow.welcome.title, detail: "Revoir les questions du premier lancement. Tes réponses s’enregistrent à chaque question. D’autres personnes peuvent répondre à part.", first: filter.first(.welcome)) {
                     Button("Recommencer") { navigationStore.showWelcome = true }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-welcome")
-                    WelcomePeopleButton { navigationStore.showWelcome = true }
+                    Button("Autres personnes") { WelcomePeople.current.sheet = .init() }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-welcome-people")
                 }
                 .disabled(context.inert(.welcome))
             }

@@ -231,6 +231,8 @@ import XCTest
         XCTAssertEqual(try JSONDecoder().decode(WelcomeExport.self, from: Data(file.text.utf8)), file)
         XCTAssertTrue(file.text.contains("\"sleepBeforeWork\" : null"), "not answered is said")
         XCTAssertEqual(file.fileName, "goalong-2-personnes.json"); XCTAssertEqual(WelcomeExport([reply]).fileName, "goalong-zoe.json")
+        again.share()
+        XCTAssertNotNil(again.sheet); XCTAssertNil(again.sheet?.file, "nobody at the keyboard: the list")
         again.remove(person.id)
         XCTAssertTrue(again.people.isEmpty)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("people").path), [])

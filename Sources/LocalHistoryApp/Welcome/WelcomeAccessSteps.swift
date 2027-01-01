@@ -197,7 +197,9 @@ extension WelcomeView {
                 Text(flow.isGuest ? "Tes réponses restent sur ce Mac tant que tu ne les partages pas." : "Tout se change plus tard dans Réglages, avec « Revoir le démarrage ».").homeText(13, HomeTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
-                Button("Partager les réponses") { showsPeople = true }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("welcome-share")
+                if !flow.isGuest {
+                    Button("Partager mes réponses") { WelcomePeople.current.sheet = .init() }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("welcome-share")
+                }
             }
             .padding(.top, 16)
         }

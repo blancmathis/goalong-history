@@ -21,7 +21,8 @@ struct WelcomeReply: Codable, Equatable {
     struct Night: Codable, Equatable { var bed: String; var wake: String }
     struct Site: Codable, Equatable { var name: String; var site: String }
     struct Times: Codable, Equatable { var days: [String]; var start: String; var end: String }
-    struct Rule: Codable, Equatable { var title: String; var times: [Times] }
+    /// `rule`: the name Goalong knows it by, to put it in place from the file later.
+    struct Rule: Codable, Equatable { var rule: String; var title: String; var times: [Times] }
 
     var firstName: String?
     var goals: [Goal] = []
@@ -44,7 +45,7 @@ struct WelcomeReply: Codable, Equatable {
         sleepBeforeFreeDay = profile.freeNight.map { .init(bed: Self.hour($0.start), wake: Self.hour($0.end)) }
         distractions = (profile.chosen ?? profile.sites).map { .init(name: WelcomeSite.of($0).name, site: $0) }
         self.rules = WelcomeRule.allCases.compactMap { rule in
-            rules[rule].map { .init(title: rule.title, times: $0.map { .init(days: days(Array($0.days)), start: Self.hour($0.start), end: Self.hour($0.end)) }) }
+            rules[rule].map { .init(rule: rule.rawValue, title: rule.title, times: $0.map { .init(days: days(Array($0.days)), start: Self.hour($0.start), end: Self.hour($0.end)) }) }
         }
     }
     /// Always « 09:00 », whatever the Mac shows.
@@ -119,6 +120,11 @@ struct WelcomePeopleBook: PageBook {
     @Published private(set) var people: [WelcomePerson] = []
     @Published private(set) var seat: Seat?
     @Published private(set) var notice: String?
+    /// « Les réponses de chacun », over whatever page is shown.
+    @Published var sheet: Sheet?
+    struct Sheet: Identifiable { let id = UUID(); var file: WelcomeExport? }
+    /// Set by the questions on screen: what is typed there is kept before someone else takes the seat.
+    var beforeLeaving: (() -> Void)?
     private let root: URL
     private let store: PageFileStore<WelcomePeopleBook>
     private var isReadOnly = false
@@ -130,6 +136,18 @@ struct WelcomePeopleBook: PageBook {
     }
 
     private func folder(_ id: UUID) -> URL { root.appendingPathComponent("people", isDirectory: true).appendingPathComponent(id.uuidString, isDirectory: true) }
+
+    /// Nil: someone new. The questions are on screen after it when `seat` is set.
+    func answer(_ id: UUID?) {
+        beforeLeaving?(); beforeLeaving = nil; sheet = nil
+        if let id { resume(id) } else { start() }
+    }
+    /// The answers of the one at the keyboard, ready to share.
+    func share() {
+        guard let seat else { return sheet = .init() }
+        record(isDone: true)
+        sheet = .init(file: people.first { $0.id == seat.id }.map { WelcomeExport([$0.reply]) })
+    }
 
     func start() {
         leave()
@@ -344,22 +362,17 @@ struct WelcomePeopleSheet: View {
     }
 }
 
-/// « Autres personnes » of Réglages.
-struct WelcomePeopleButton: View {
-    let onAnswer: () -> Void
-    @State private var isShown = false
-    var body: some View {
-        Button("Autres personnes") { isShown = true }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-welcome-people")
-            .sheet(isPresented: $isShown) {
-                WelcomePeopleSheet(onAnswer: { id in
-                    isShown = false
-                    WelcomePeople.current.seat(id)
-                    if WelcomePeople.current.seat != nil { onAnswer() }
-                }, onClose: { isShown = false }).goalongControls()
-            }
+/// The sheet, over the whole window: asked from the menu « Fichier », from Réglages or from the end of the questions.
+struct WelcomePeoplePresenter: ViewModifier {
+    let navigation: DashboardNavigation
+    @ObservedObject private var people = WelcomePeople.current
+    func body(content: Content) -> some View {
+        content.sheet(item: $people.sheet) { sheet in
+            WelcomePeopleSheet(onAnswer: { id in
+                people.answer(id)
+                if people.seat != nil { navigation.showWelcome = true }
+            }, onClose: { people.sheet = nil }, file: sheet.file).goalongControls()
+        }
     }
-}
-extension WelcomePeople {
-    func seat(_ id: UUID?) { if let id { resume(id) } else { start() } }
 }
 #endif

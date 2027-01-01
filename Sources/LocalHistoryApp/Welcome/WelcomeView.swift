@@ -13,7 +13,6 @@ struct WelcomeView: View {
     @State var openGoal: UUID?
     @State var otherSite = ""
     @State var showsChoices = false
-    @State var showsPeople = false
 
     init(model dashboard: DashboardViewModel, system: WelcomeSystem? = nil, seat: WelcomePeople.Seat? = nil) {
         self.dashboard = dashboard
@@ -54,9 +53,7 @@ struct WelcomeView: View {
         .sheet(isPresented: $showsChoices) {
             GoalongRecordingSetupSheet(model: dashboard) { model.refresh() }
         }
-        .sheet(isPresented: $showsPeople) {
-            WelcomePeopleSheet(onAnswer: { id in showsPeople = false; hand(to: id) }, onClose: { showsPeople = false }).goalongControls()
-        }
+        .onAppear { WelcomePeople.current.beforeLeaving = leave }
         .onChange(of: model.step) { _ in if model.isGuest { WelcomePeople.current.record() } }
         .accessibilityIdentifier("welcome")
     }
@@ -170,7 +167,7 @@ struct WelcomeView: View {
                 Button("Retour") { model.back() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("welcome-back")
             }
             if model.isReview || model.isGuest {
-                Button("Fermer") { close() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("welcome-close")
+                Button(model.isGuest && model.step == .ready ? "Terminer" : "Fermer") { close() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("welcome-close")
             }
             Spacer(minLength: 12)
             if model.step == .hello, !model.isReview {
@@ -179,7 +176,7 @@ struct WelcomeView: View {
             if model.step != .ready, !passes {
                 Button("Passer") { model.skip() }.buttonStyle(HomeLinkButtonStyle()).padding(.horizontal, 8).accessibilityIdentifier("welcome-skip")
             }
-            Button(mainTitle) { model.step == .ready ? open() : model.advance() }
+            Button(mainTitle) { model.step != .ready ? model.advance() : model.isGuest ? WelcomePeople.current.share() : open() }
                 .buttonStyle(HomeMainButtonStyle()).disabled(!canContinue)
                 // Return writes a goal or a site in the field: there it is not the button of the page.
                 .keyboardShortcut([.goals, .blocks].contains(model.step) ? nil : .defaultAction)
@@ -191,7 +188,7 @@ struct WelcomeView: View {
     }
 
     private var mainTitle: String {
-        if model.step == .ready { return model.isGuest ? "Terminer" : "Ouvrir Goalong" }
+        if model.step == .ready { return model.isGuest ? "Créer le fichier JSON" : "Ouvrir Goalong" }
         if model.isReview, model.isChanged(model.step) || model.isProposed(model.step) { return "Enregistrer et continuer" }
         return model.isReturning ? "C’est bon" : "Continuer"
     }
@@ -218,22 +215,21 @@ struct WelcomeView: View {
 
     private func open() {
         model.finish()
-        if model.isGuest { WelcomePeople.current.leave(isDone: true); return dashboard.dismissWelcome() }
+        WelcomePeople.current.beforeLeaving = nil
         if !model.isReview { dashboard.selectSection(GoalongNewInterface.startSection(on: dashboard.newInterface)) }
         dashboard.dismissWelcome()
     }
     private func close() {
-        model.close()
-        if model.isGuest { WelcomePeople.current.leave(isDone: model.step == .ready) }
-        dashboard.dismissWelcome()
+        leave()
+        WelcomePeople.current.beforeLeaving = nil
+        // Someone else answered before the person of this Mac was done: back to their own questions.
+        if !model.isGuest || dashboard.hasFinishedWelcome { dashboard.dismissWelcome() }
     }
-    /// The next person takes the seat: the questions start again for them. `nil`: someone new.
-    private func hand(to id: UUID?) {
+    /// What is typed is kept, and the seat is free.
+    private func leave() {
         model.close()
         if model.isGuest { WelcomePeople.current.leave(isDone: model.step == .ready) }
-        dashboard.dismissWelcome()
-        WelcomePeople.current.seat(id)
-        if WelcomePeople.current.seat != nil { dashboard.navigationStore.showWelcome = true }
+        else if model.step == .ready { dashboard.dismissWelcome() }
     }
 
     var rows: [WelcomeModel.Row] {
