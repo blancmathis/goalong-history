@@ -195,6 +195,13 @@ private struct ModalPress: NSViewRepresentable {
     }
 }
 
+private extension View {
+    /// The saved passwords of macOS have nothing to do here, and their list covered the buttons (D75).
+    @ViewBuilder func withoutSavedPasswords() -> some View {
+        if #available(macOS 14.0, *) { textContentType(.newPassword) } else { self }
+    }
+}
+
 /// What the member typed in the window, and its answer. Out of the view: the panel sends it too (Return).
 @MainActor final class ProofForm: ObservableObject {
     @Published var answer = ProofWindow.Answer()
@@ -299,7 +306,7 @@ extension NSAlert {
         return VStack(alignment: .leading, spacing: 6) {
             Text(name).homeText(12, .medium, HomeTheme.muted).accessibilityHidden(true)
             SecureField("", text: Binding(get: { form.answer.passwords[key] ?? "" }, set: { form.type($0, for: key) }))
-                .textContentType(.newPassword) // never the saved passwords of macOS: their list covered the buttons
+                .withoutSavedPasswords()
                 .textFieldStyle(.plain).homeText(14, HomeTheme.ink).focused($focused, equals: .password(key))
                 .padding(.horizontal, 12).frame(height: 36)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.card))
