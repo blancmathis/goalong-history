@@ -29,10 +29,13 @@ import SwiftUI
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
 
+    /// One test opens the window, hidden, to click in it.
+    static var opensInTests = false
+
     /// `check` receives the proof: nil = passed, words = a refusal shown in the window, which stays open.
     /// Tests never show it (nor take focus): no proof = refused.
     static func ask(title: String, words: String, proof: Proof, check: @escaping @MainActor (Answer) -> String? = { _ in nil }) -> Bool {
-        if NSClassFromString("XCTestCase") != nil { return false }
+        if NSClassFromString("XCTestCase") != nil, !opensInTests { return false }
         comeForward()
         var passed = false
         let panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: ProofSheet.width, height: 300),
@@ -42,13 +45,17 @@ import SwiftUI
         // A panel hides with its app by default: asked by another program, Goalong is not in front.
         panel.hidesOnDeactivate = false
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(button)?.isHidden = true }
-        let host = NSHostingController(rootView: AnyView(ProofSheet(title: title, words: words, proof: proof, check: check) { done in
+        let sheet = ProofSheet(title: title, words: words, proof: proof, check: check) { done in
             passed = done
             NSApplication.shared.stopModal()
             // Pressed through accessibility, no event follows: the modal loop needs one to end.
             if let wake = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
                                              context: nil, subtype: 0, data1: 0, data2: 0) { NSApplication.shared.postEvent(wake, atStart: false) }
-        }.ignoresSafeArea().frame(maxHeight: .infinity, alignment: .top).background(HomeTheme.card)
+        }
+        let form = sheet.form
+        panel.onReturn = { form.send() }
+        panel.onEscape = { form.onDone(false) }
+        let host = NSHostingController(rootView: AnyView(sheet.ignoresSafeArea().frame(maxHeight: .infinity, alignment: .top).background(HomeTheme.card)
             .tint(LHTheme.accent).accentColor(LHTheme.accent).goalongControls()))
         host.sizingOptions = [.preferredContentSize]
         // The hidden title bar counts in the height otherwise: an empty strip under the buttons.
@@ -57,6 +64,18 @@ import SwiftUI
         panel.setContentSize(host.view.fittingSize)
         place(panel)
         panel.orderFrontRegardless()
+        // The keyboard goes to the first field from here, never from `onAppear` (see `ModalPress`). By the run loop: a caller
+        // inside a main-queue block (a task, the SIGTERM source) keeps that queue still while this window is open.
+        let focus = { [weak panel] in
+            AppDelegate.onMainRunLoop { MainActor.assumeIsolated {
+                guard let panel, panel.isVisible else { return }
+                panel.makeFirstResponder(nil)
+                panel.contentView?.layoutSubtreeIfNeeded()
+                GoalongSheetDismissal.focusFirstField(in: panel)
+            } }
+        }
+        form.onRefused = focus
+        focus()
         _ = inSight(panel) { NSApplication.shared.runModal(for: panel) }
         panel.orderOut(nil)
         return passed
@@ -117,8 +136,93 @@ import SwiftUI
         panel.setFrameOrigin(NSPoint(x: home.frame.midX - panel.frame.width / 2, y: home.frame.midY - panel.frame.height / 2))
     }
 
-    private final class KeyPanel: NSPanel {
+    /// Takes Return and Escape itself: a SwiftUI shortcut can stay without effect here (see `ModalPress`).
+    final class KeyPanel: NSPanel {
+        var onReturn: (() -> Void)?
+        var onEscape: (() -> Void)?
         override var canBecomeKey: Bool { true }
+        override func sendEvent(_ event: NSEvent) {
+            let composing = (firstResponder as? NSTextView)?.hasMarkedText() == true
+            if event.type == .keyDown, !composing, event.modifierFlags.intersection([.command, .option, .control]).isEmpty {
+                switch event.keyCode {
+                case 36, 76: if let onReturn { onReturn(); return }
+                case 53: if let onEscape { onEscape(); return }
+                default: break
+                }
+            }
+            super.sendEvent(event)
+        }
+    }
+}
+
+/// The click of a button in a window held by `runModal`.
+///
+/// Opened by a real click or Return on a SwiftUI button (« Enregistrer la règle »), the modal loop runs inside that action.
+/// SwiftUI then keeps every other action for after it: buttons, shortcuts, `onAppear`, the focus. The window drew itself and
+/// took the letters, but no button answered (2027-01-01, D75). Opened through accessibility it worked, so no trial had seen it.
+/// AppKit still delivers its events: this view, over the drawn button, takes the click and speaks for it to VoiceOver.
+private struct ModalPress: NSViewRepresentable {
+    let label: String
+    /// Empty: the drawn button already speaks.
+    var identifier = ""
+    var isEnabled = true
+    let action: () -> Void
+
+    final class PressView: NSView {
+        var isEnabled = true
+        var action: () -> Void = {}
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        // Kept here: else the window moves (`isMovableByWindowBackground`).
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func mouseDown(with event: NSEvent) {}
+        override func mouseUp(with event: NSEvent) {
+            if isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) { action() }
+        }
+        override func isAccessibilityElement() -> Bool { !accessibilityIdentifier().isEmpty }
+        override func accessibilityRole() -> NSAccessibility.Role? { .button }
+        override func isAccessibilityEnabled() -> Bool { isEnabled }
+        override func accessibilityPerformPress() -> Bool {
+            guard isEnabled else { return false }
+            action(); return true
+        }
+    }
+
+    func makeNSView(context: Context) -> PressView { let view = PressView(); update(view); return view }
+    func updateNSView(_ view: PressView, context: Context) { update(view) }
+    private func update(_ view: PressView) {
+        view.isEnabled = isEnabled; view.action = action
+        view.setAccessibilityLabel(label); view.setAccessibilityIdentifier(identifier)
+    }
+}
+
+/// What the member typed in the window, and its answer. Out of the view: the panel sends it too (Return).
+@MainActor final class ProofForm: ObservableObject {
+    @Published var answer = ProofWindow.Answer()
+    @Published var refusal: String?
+    let proof: ProofWindow.Proof
+    let check: @MainActor (ProofWindow.Answer) -> String?
+    let onDone: (Bool) -> Void
+    var onRefused: () -> Void = {}
+
+    init(proof: ProofWindow.Proof, check: @escaping @MainActor (ProofWindow.Answer) -> String?, onDone: @escaping (Bool) -> Void) {
+        self.proof = proof; self.check = check; self.onDone = onDone
+    }
+
+    func type(_ password: String, for key: UUID?) {
+        guard (answer.passwords[key] ?? "") != password else { return }
+        answer.passwords[key] = password
+        // The field emptied by `send` keeps the words of the refusal.
+        if !password.isEmpty { refusal = nil }
+    }
+
+    func send() {
+        if proof == .none { onDone(false); return }
+        guard ProofSheet.isReady(proof, answer) else { return }
+        let given = answer
+        // A password never waits in the window: one more try is typed again.
+        answer.passwords = [:]
+        guard let words = check(given) else { onDone(true); return }
+        refusal = words; onRefused()
     }
 }
 
@@ -132,12 +236,15 @@ extension NSAlert {
     let words: String
     let proof: ProofWindow.Proof
     /// Renders only.
-    var capsLock: Bool?
-    let check: @MainActor (ProofWindow.Answer) -> String?
-    let onDone: (Bool) -> Void
-    @State private var answer = ProofWindow.Answer()
-    @State private var refusal: String?
+    let capsLock: Bool?
+    @ObservedObject var form: ProofForm
     @FocusState private var focused: Field?
+
+    init(title: String, words: String, proof: ProofWindow.Proof, capsLock: Bool? = nil,
+         check: @escaping @MainActor (ProofWindow.Answer) -> String?, onDone: @escaping (Bool) -> Void) {
+        self.title = title; self.words = words; self.proof = proof; self.capsLock = capsLock
+        form = ProofForm(proof: proof, check: check, onDone: onDone)
+    }
 
     enum Field: Hashable { case text, password(UUID?) }
     static let width: CGFloat = 460
@@ -153,66 +260,52 @@ extension NSAlert {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            BlocageSheetHeader(title: title) { onDone(false) }.padding(.bottom, 14)
+            BlocageSheetHeader(title: title) { form.onDone(false) }
+                .overlay(alignment: .trailing) { ModalPress(label: "Fermer") { form.onDone(false) }.frame(width: 26, height: 26) }
+                .padding(.bottom, 14)
             Text(words).homeText(14, .medium, HomeTheme.ink).fixedSize(horizontal: false, vertical: true).padding(.bottom, 18)
                 .accessibilityIdentifier("proof-words")
             switch proof {
             case .none: EmptyView()
             case .text(let text):
-                StrictRetypeField(text: text, words: Self.retypeWords, typed: $answer.typed, focus: $focused, field: Field.text).padding(.bottom, 12)
+                StrictRetypeField(text: text, words: Self.retypeWords, typed: $form.answer.typed, focus: $focused, field: Field.text).padding(.bottom, 12)
                 CapsLockNotice(fixed: capsLock)
             case .passwords(let keys):
                 ForEach(keys, id: \.self) { key in field(key).padding(.bottom, 12) }
                 CapsLockNotice(fixed: capsLock)
             }
-            if let refusal { BlocageHelp(refusal, error: true).padding(.bottom, 12).accessibilityIdentifier("proof-refusal") }
+            if let refusal = form.refusal { BlocageHelp(refusal, error: true).padding(.bottom, 12).accessibilityIdentifier("proof-refusal") }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 if proof == .none {
-                    Button("Fermer") { onDone(false) }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("proof-close")
+                    Button("Fermer") { form.onDone(false) }.buttonStyle(HomeMainButtonStyle()).accessibilityHidden(true)
+                        .overlay { ModalPress(label: "Fermer", identifier: "proof-close") { form.onDone(false) } }
                 } else {
-                    Button("Annuler") { onDone(false) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("proof-cancel")
-                    Button("Continuer", action: send).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
-                        .disabled(!Self.isReady(proof, answer)).accessibilityIdentifier("proof-continue")
+                    Button("Annuler") { form.onDone(false) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityHidden(true)
+                        .overlay { ModalPress(label: "Annuler", identifier: "proof-cancel") { form.onDone(false) } }
+                    let ready = Self.isReady(proof, form.answer)
+                    Button("Continuer", action: form.send).buttonStyle(HomeMainButtonStyle()).disabled(!ready).accessibilityHidden(true)
+                        .overlay { ModalPress(label: "Continuer", identifier: "proof-continue", isEnabled: ready) { form.send() } }
                 }
             }
             .padding(.top, 6)
         }
         .padding(24).frame(width: Self.width).fixedSize(horizontal: false, vertical: true).background(HomeTheme.card).foregroundStyle(HomeTheme.body)
-        // Asked during the first layout, the focus is dropped: one turn later (D5). By the run loop: a caller inside a
-        // main-queue block (a task, the SIGTERM source) keeps that queue still while this window is open.
-        .onAppear { AppDelegate.onMainRunLoop { MainActor.assumeIsolated { focused = first } } } // own layout: its own window, on no page
         .accessibilityElement(children: .contain).accessibilityIdentifier("proof-sheet")
-    }
-
-    private var first: Field? {
-        switch proof {
-        case .none: return nil
-        case .text: return .text
-        case .passwords(let keys): return keys.first.map(Field.password)
-        }
     }
 
     private func field(_ key: UUID?) -> some View {
         let name = key.map { RuleStopGrant.profileName($0).map { "Mot de passe « \($0) »" } ?? "Mot de passe de cette règle" } ?? "Mot de passe de blocage"
         return VStack(alignment: .leading, spacing: 6) {
             Text(name).homeText(12, .medium, HomeTheme.muted).accessibilityHidden(true)
-            SecureField("", text: Binding(get: { answer.passwords[key] ?? "" }, set: { answer.passwords[key] = $0; refusal = nil }))
+            SecureField("", text: Binding(get: { form.answer.passwords[key] ?? "" }, set: { form.type($0, for: key) }))
+                .textContentType(.newPassword) // never the saved passwords of macOS: their list covered the buttons
                 .textFieldStyle(.plain).homeText(14, HomeTheme.ink).focused($focused, equals: .password(key))
                 .padding(.horizontal, 12).frame(height: 36)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.card))
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(focused == .password(key) ? HomeTheme.lineStrong : HomeTheme.border, lineWidth: 1))
                 .accessibilityLabel(name).accessibilityIdentifier("proof-password")
         }
-    }
-
-    private func send() {
-        guard Self.isReady(proof, answer) else { return }
-        let given = answer
-        // A password never waits in the window: one more try is typed again.
-        answer.passwords = [:]
-        guard let words = check(given) else { onDone(true); return }
-        refusal = words; focused = first
     }
 }
 #endif

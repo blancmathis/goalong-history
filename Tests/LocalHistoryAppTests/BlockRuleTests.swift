@@ -72,6 +72,18 @@ import XCTest
         XCTAssertEqual(rules([a, list("Infos", [morning(.typing)])]).count, 3)
     }
 
+    /// Stopped this time, then its hours moved later: the engine still lets it pass, so the row never says « Commence à 11:00 ».
+    func testAStopHoldsWhenTheHoursMoveLater() {
+        let later = BlockProgramRange(weekdays: Set(1...5), startMinute: 11 * 60, endMinute: 12 * 60), noon = wednesday10h.addingTimeInterval(7_200)
+        func state(_ end: Date?) -> BlockRule.State {
+            BlockRules.rules(.init(lists: [list("Jeux", [later])], stoppedRanges: end == nil ? [] : [later.id],
+                                   stoppedRangeEnds: end.map { [later.id: $0] } ?? [:], now: wednesday10h, calendar: paris))[0].state
+        }
+        XCTAssertEqual(state(noon), .stopped(until: noon))
+        XCTAssertEqual(state(nil), .next(wednesday10h.addingTimeInterval(3_600)))
+        XCTAssertEqual(state(wednesday10h.addingTimeInterval(1_800)), .next(wednesday10h.addingTimeInterval(3_600)), "over before it starts")
+    }
+
     func testARedRangeJoinsTheListsOnlyWhenItIsOnAndAlone() {
         let a = list("Jeux", [morning()])
         var off = red([morning()]); off.disabled = [off.program.ranges[0].id]

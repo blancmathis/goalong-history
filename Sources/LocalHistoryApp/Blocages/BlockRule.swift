@@ -111,6 +111,8 @@ enum BlockRules {
         var runningRangeEnds: [UUID: Date] = [:]
         /// Program ranges the member stopped until their end (`BlockingDocument.programSkips`).
         var stoppedRanges: Set<UUID> = []
+        /// The end of each of these stops: it also holds for hours changed since (2027-01-01).
+        var stoppedRangeEnds: [UUID: Date] = [:]
         /// Red ranges in progress with their end (`BraiseController.windows`).
         var redWindows: [UUID: Date] = [:]
         var hasPassword = false
@@ -140,6 +142,7 @@ enum BlockRules {
                     id: list.id, rangeIDs: ranges.map(\.id), name: list.name,
                     kind: list.mode == .allowOnly ? .allowOnly : list.effectiveAction == .slowDown ? .slowDown : list.effectiveAction == .cover ? .cover : .block,
                     state: listState(ranges, running: input.runningRanges, runningEnds: input.runningRangeEnds, stopped: input.stoppedRanges,
+                                     stoppedEnds: input.stoppedRangeEnds,
                                      now: input.now, calendar: input.calendar),
                     pause: ranges.lazy.compactMap(\.pause).first, warnMinutes: ranges.lazy.compactMap(\.warnMinutes).first,
                     passes: ranges.lazy.compactMap(\.passes).first))
@@ -218,6 +221,7 @@ enum BlockRules {
                 return nil
             }, uniquingKeysWith: max)
             input.stoppedRanges = blocking.stoppedProgramRanges
+            input.stoppedRangeEnds = blocking.stoppedProgramRangeEnds
         }
         if let braise {
             input.red = braise.ranges
@@ -262,7 +266,7 @@ enum BlockRules {
     /// A range inside its hours runs, even before the engine's next tick has made its block: only a stop of the
     /// member says « Arrêtée ».
     private static func listState(_ ranges: [BlockProgramRange], running: Set<UUID>, runningEnds: [UUID: Date] = [:],
-                                  stopped: Set<UUID>, now: Date, calendar: Calendar) -> BlockRule.State {
+                                  stopped: Set<UUID>, stoppedEnds: [UUID: Date] = [:], now: Date, calendar: Calendar) -> BlockRule.State {
         let windows = BlockingSchedule.windows(of: BlockProgram(ranges: ranges), at: now, calendar: calendar)
         let live = windows.filter { $0.start <= now && now < $0.end }
         let runs = live.filter { running.contains($0.rangeID) || !stopped.contains($0.rangeID) }
@@ -270,7 +274,11 @@ enum BlockRules {
         let applied = ranges.compactMap { runningEnds[$0.id] }.filter { $0 > now }
         if let end = (runs.map(\.end) + applied).max() { return .running(until: end) }
         if let end = live.map(\.end).min() { return .stopped(until: end) }
-        if let start = windows.first(where: { $0.start > now })?.start { return .next(start) }
+        if let next = windows.first(where: { $0.start > now }) {
+            // Stopped until 06:00, then moved from 21:30 to 22:30: the engine still lets it pass tonight.
+            if let end = stoppedEnds[next.rangeID], end > next.start { return .stopped(until: end) }
+            return .next(next.start)
+        }
         return .idle
     }
 

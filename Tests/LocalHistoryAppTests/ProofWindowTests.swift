@@ -150,6 +150,76 @@ import XCTest
         XCTAssertEqual(seen?.over, true); XCTAssertEqual(seen?.visible, true); XCTAssertEqual(seen?.coverAnswers, true)
     }
 
+    // MARK: Opened by a real click (D75)
+
+    /// Opens the window from a real click on a SwiftUI button, then plays `steps` in it, one every 0.3 s.
+    private func openByAClick(check: @escaping @MainActor (ProofWindow.Answer) -> String?, _ steps: [@MainActor (NSWindow) -> Void]) throws -> Bool? {
+        final class Window: NSWindow { override var isKeyWindow: Bool { true } }
+        ProofWindow.opensInTests = true
+        defer { ProofWindow.opensInTests = false }
+        var passed: Bool?, left = steps
+        let window = Window(contentRect: CGRect(x: 0, y: 0, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Button {
+            passed = ProofWindow.ask(title: "Affaiblir la règle", words: "Une règle est protégée.", proof: .passwords([nil]), check: check)
+        } label: { Color.gray.frame(width: 300, height: 200) }.buttonStyle(.plain))
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        let timer = Timer(timeInterval: 0.3, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard let asked = NSApplication.shared.modalWindow else { return }
+                if left.isEmpty { NSApplication.shared.abortModal() } else { left.removeFirst()(asked) }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common); RunLoop.main.add(timer, forMode: .modalPanel)
+        defer { timer.invalidate() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        click(CGPoint(x: 150, y: 100), in: window)
+        let end = Date().addingTimeInterval(5)
+        while passed == nil, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        return passed
+    }
+    private func click(_ point: CGPoint, in window: NSWindow) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+            window.sendEvent(event)
+        }
+    }
+    private func press(_ identifier: String, in window: NSWindow) {
+        func find(_ view: NSView) -> NSView? { view.accessibilityIdentifier() == identifier ? view : view.subviews.lazy.compactMap(find).first }
+        guard let view = window.contentView.flatMap(find) else { return XCTFail("\(identifier) not found") }
+        click(view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil), in: window)
+    }
+    private func type(_ text: String, code: UInt16 = 0, in window: NSWindow) {
+        for character in text.map(String.init) {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, characters: character,
+                                               charactersIgnoringModifiers: character, isARepeat: false, keyCode: code) else { continue }
+            window.sendEvent(event)
+        }
+    }
+
+    /// 2027-01-01: opened by a real click on « Enregistrer la règle », the window took the letters, but « Continuer », « Annuler »
+    /// and Return did nothing, and the field had no keyboard. It must answer without one SwiftUI action.
+    func testTheWindowOpenedByARealClickTakesThePassword() throws {
+        var given: [String] = []
+        let passed = try openByAClick(check: { given.append($0.passwords[nil] ?? ""); return given.count == 1 ? "Mot de passe incorrect." : nil }, [
+            { XCTAssertTrue($0.firstResponder is NSTextView, "the field has the keyboard at once"); self.type("faux", in: $0) },
+            { self.press("proof-continue", in: $0) },
+            { XCTAssertTrue($0.firstResponder is NSTextView, "one more try"); self.type("juste", in: $0) },
+            { self.type("\r", code: 36, in: $0) },
+        ])
+        XCTAssertEqual(given, ["faux", "juste"]); XCTAssertEqual(passed, true)
+    }
+
+    func testTheWindowOpenedByARealClickCloses() throws {
+        XCTAssertEqual(try openByAClick(check: { _ in nil }, [{ self.type("abc", in: $0) }, { self.press("proof-cancel", in: $0) }, { _ in XCTFail("« Annuler » did nothing") }]), false)
+        XCTAssertEqual(try openByAClick(check: { _ in nil }, [{ self.type("\u{1b}", code: 53, in: $0) }, { _ in XCTFail("Escape did nothing") }]), false)
+        // An empty field sends nothing.
+        XCTAssertEqual(try openByAClick(check: { _ in XCTFail("nothing was typed"); return nil }, [{ self.press("proof-continue", in: $0) }, { self.type("\r", code: 36, in: $0) }]), false)
+    }
+
     func testTheBlockScreenAnswersDuringAQuestion() {
         for panel in [BlockingPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true),
                       BlockingFreezePanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)] as [NSPanel] {

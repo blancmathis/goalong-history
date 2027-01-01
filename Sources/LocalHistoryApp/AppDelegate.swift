@@ -186,6 +186,8 @@ import AppleScreenTime
         }
 
         func applicationDidFinishLaunching(_ notification: Notification) {
+            // No field of Goalong asks a saved password or a code: macOS 26 guessed some, and its list covered our buttons (D75).
+            UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false, "NSAutoFillHeuristicControllerEnabled": false])
             launchedAsLoginItem = Self.isLoginItemLaunch(NSAppleEventManager.shared().currentAppleEvent)
             launchedHidden = NSApplication.shared.isHidden
             PermissionRecovery.launchWhenParentHasExited { [weak self] in self?.startApplication() }
