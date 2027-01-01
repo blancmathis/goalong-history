@@ -197,6 +197,58 @@ import XCTest
         XCTAssertNil(center.notice); XCTAssertEqual(try written().firstName, "Alex")
     }
 
+    // MARK: Several people
+
+    func testSomeoneElseAnswersApartAndTheFileHasEveryAnswer() async throws {
+        let people = WelcomePeople(root: folder)
+        people.start()
+        let seat = try XCTUnwrap(people.seat)
+        let model = WelcomeModel(system: WelcomePeople.system, center: seat.center, isReview: false, newInterface: false, isGuest: true, goals: { seat.goals })
+        await wait { model.isLoaded }
+        XCTAssertEqual(model.steps, [.hello, .goals, .day, .sleep, .blocks, .rules, .ready])
+        model.answers.firstName = "Zoé"; model.advance()
+        model.answers.goals = [WelcomeGoal(text: "courir", when: .months, count: 3, why: WelcomeModel.health)]; model.advance()
+        model.advance(); model.skip()
+        model.toggleSite("youtube.com"); model.advance()
+        model.add(model.proposals[0]); XCTAssertEqual(model.state(model.proposals[0]), .added)
+        model.advance(); XCTAssertEqual(model.step, .ready)
+        XCTAssertEqual(model.rows(login: false, asks: false).map(\.step), [.hello, .goals, .day, .sleep, .rules])
+        model.close(); people.leave(isDone: true)
+        XCTAssertNil(people.seat)
+        // Nothing of the person of this Mac was written.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("profile.json").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("goals.json").path))
+
+        let again = WelcomePeople(root: folder), person = try XCTUnwrap(again.people.first), reply = person.reply
+        XCTAssertTrue(person.isDone); XCTAssertEqual(again.people.count, 1)
+        XCTAssertEqual(reply.firstName, "Zoé"); XCTAssertEqual(reply.goals.map(\.title), ["Courir"]); XCTAssertEqual(reply.goals[0].why, WelcomeModel.health)
+        XCTAssertNotNil(reply.goals[0].due)
+        XCTAssertEqual(reply.workHours, .init(start: "09:00", end: "18:00")); XCTAssertEqual(reply.workDays?.first, "lundi")
+        XCTAssertNil(reply.sleepBeforeWork); XCTAssertEqual(reply.distractions, [.init(name: "YouTube", site: "youtube.com")])
+        XCTAssertEqual(reply.rules.map(\.title), [WelcomeRule.work.title])
+
+        let file = WelcomeExport([reply, WelcomeReply()], now: now)
+        XCTAssertEqual(try JSONDecoder().decode(WelcomeExport.self, from: Data(file.text.utf8)), file)
+        XCTAssertTrue(file.text.contains("\"sleepBeforeWork\" : null"), "not answered is said")
+        XCTAssertEqual(file.fileName, "goalong-2-personnes.json"); XCTAssertEqual(WelcomeExport([reply]).fileName, "goalong-zoe.json")
+        again.remove(person.id)
+        XCTAssertTrue(again.people.isEmpty)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("people").path), [])
+    }
+
+    func testSomeoneWhoAnsweredNothingLeavesNoLine() async throws {
+        let people = WelcomePeople(root: folder)
+        people.start(); people.leave()
+        XCTAssertTrue(people.people.isEmpty)
+        people.start()
+        let seat = try XCTUnwrap(people.seat)
+        let model = WelcomeModel(system: WelcomePeople.system, center: seat.center, isReview: false, newInterface: true, isGuest: true, goals: { seat.goals })
+        await wait { model.isLoaded }
+        model.answers.goals = [WelcomeGoal(text: "courir")]
+        people.leave()
+        XCTAssertEqual(people.people.count, 1, "typed and not confirmed: kept to go on")
+    }
+
     func testTheSummaryLeadsToWhatIsMissingAndBack() async throws {
         let model = await model(center())
         model.skipAll()

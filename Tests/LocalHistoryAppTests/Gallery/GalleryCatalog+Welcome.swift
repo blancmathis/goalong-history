@@ -65,6 +65,14 @@ extension GalleryCatalog {
             scene("onboarding/pret", .ready, themes: GalleryTheme.withContrast, facts: full, login: .enabled, goals: .full),
             scene("onboarding/pret-900", .ready, sizes: small, facts: part),
             scene("onboarding/revoir", .hello, review: true, facts: full, login: .enabled, goals: .full, note: "« Revoir le démarrage » : chaque réponse est enregistrée, aucune règle n’est ajoutée sans un clic."),
+            GalleryEntry("onboarding/partage", sizes: [.fitWidth(520)], clock: .injected, ready: { _ in ProfileCenter.gallery?.isLoaded == true }) { ctx in
+                try GalleryWelcome.people(ctx)
+                return AnyView(WelcomePeopleSheet(onAnswer: { _ in }, onClose: {}))
+            },
+            GalleryEntry("onboarding/partage-json", sizes: [.fitWidth(520)], clock: .injected, ready: { _ in ProfileCenter.gallery?.isLoaded == true }) { ctx in
+                try GalleryWelcome.people(ctx)
+                return AnyView(WelcomePeopleSheet(onAnswer: { _ in }, onClose: {}, file: WelcomeExport(WelcomePeople.current.people.map(\.reply), now: GalleryClock.now)))
+            },
         ]
     }
 }
@@ -107,6 +115,19 @@ extension GalleryCatalog {
         try profiles.save(profile)
         try drafts.save(WelcomeDraft(step: step.rawValue, done: WelcomeStep.allCases.prefix { $0 != step }.map(\.rawValue), answers: answers))
         return ProfileCenter(profiles: profiles, drafts: drafts)
+    }
+    /// The person of this Mac, and two others who answered on it.
+    static func people(_ ctx: GalleryContext) throws {
+        let root = try folder("gallery-people"), store = PageFileStore<WelcomePeopleBook>(directory: root, name: "people")
+        var zoe = WelcomePerson(isDone: true), sam = WelcomePerson()
+        var other = profile; other.firstName = "Zoé"; other.sites = ["youtube.com", "chess.com"]
+        zoe.reply = WelcomeReply(other, goals: GoalBook(), rules: [.work: [.init(days: [1, 2, 3, 4, 5], start: 540, end: 1_080)]])
+        var begun = MemberProfile(); begun.firstName = "Sam"
+        sam.reply = WelcomeReply(begun, goals: GoalBook(), rules: [:])
+        try store.save(WelcomePeopleBook(people: [zoe, sam]))
+        WelcomePeople.gallery = WelcomePeople(root: root)
+        ProfileCenter.gallery = try center(.ready, answers: answers, profile: profile)
+        ctx.cleanups.append { WelcomePeople.gallery = nil; ProfileCenter.gallery = nil }
     }
     static func system(_ mac: Mac) -> WelcomeSystem {
         let hours = Dictionary(uniqueKeysWithValues: WelcomeProposal.all(answers).map { ($0.rule, $0.hours) })

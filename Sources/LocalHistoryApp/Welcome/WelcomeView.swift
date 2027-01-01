@@ -13,14 +13,16 @@ struct WelcomeView: View {
     @State var openGoal: UUID?
     @State var otherSite = ""
     @State var showsChoices = false
+    @State var showsPeople = false
 
-    init(model dashboard: DashboardViewModel, system: WelcomeSystem? = nil) {
+    init(model dashboard: DashboardViewModel, system: WelcomeSystem? = nil, seat: WelcomePeople.Seat? = nil) {
         self.dashboard = dashboard
-        let center = ProfileCenter.current
+        let center = seat?.center ?? ProfileCenter.current
         _center = ObservedObject(wrappedValue: center)
-        let system = system ?? .live(dashboard)
+        let system = seat == nil ? system ?? .live(dashboard) : WelcomePeople.system
         _model = StateObject(wrappedValue: WelcomeModel(system: system, center: center,
-            isReview: dashboard.hasFinishedWelcome, newInterface: GoalongNewInterface.current))
+            isReview: seat?.wasDone ?? dashboard.hasFinishedWelcome, newInterface: GoalongNewInterface.current, isGuest: seat != nil,
+            goals: seat.map { seat in { seat.goals } }))
     }
     /// The steps are in other files.
     var flow: WelcomeModel { model }
@@ -52,6 +54,10 @@ struct WelcomeView: View {
         .sheet(isPresented: $showsChoices) {
             GoalongRecordingSetupSheet(model: dashboard) { model.refresh() }
         }
+        .sheet(isPresented: $showsPeople) {
+            WelcomePeopleSheet(onAnswer: { id in showsPeople = false; hand(to: id) }, onClose: { showsPeople = false }).goalongControls()
+        }
+        .onChange(of: model.step) { _ in if model.isGuest { WelcomePeople.current.record() } }
         .accessibilityIdentifier("welcome")
     }
 
@@ -127,6 +133,7 @@ struct WelcomeView: View {
         case .day: return "Je m’en sers pour te proposer des règles aux bonnes heures."
         case .sleep: return "Je m’en sers pour calmer le Mac avant que tu te couches."
         case .blocks: return "Choisis ce qui te prend plus de temps que tu ne veux."
+        case .rules where model.isGuest: return "Choisis celles que tu voudrais. Rien n’est bloqué sur ce Mac."
         case .rules: return "Chaque règle s’ajoute d’un clic. Elle reste libre : tu l’arrêtes ou tu la changes quand tu veux."
         case .calendar: return "Tes rendez-vous s’affichent dans ta journée. Je les lis sur ce Mac, je n’y change rien."
         case .window: return "C’est comme ça que je compte ton temps, et que je sais quand une règle s’applique."
@@ -162,7 +169,7 @@ struct WelcomeView: View {
             if model.index > 0, model.step != .ready || !model.isReview {
                 Button("Retour") { model.back() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("welcome-back")
             }
-            if model.isReview {
+            if model.isReview || model.isGuest {
                 Button("Fermer") { close() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("welcome-close")
             }
             Spacer(minLength: 12)
@@ -184,7 +191,7 @@ struct WelcomeView: View {
     }
 
     private var mainTitle: String {
-        if model.step == .ready { return "Ouvrir Goalong" }
+        if model.step == .ready { return model.isGuest ? "Terminer" : "Ouvrir Goalong" }
         if model.isReview, model.isChanged(model.step) || model.isProposed(model.step) { return "Enregistrer et continuer" }
         return model.isReturning ? "C’est bon" : "Continuer"
     }
@@ -211,18 +218,32 @@ struct WelcomeView: View {
 
     private func open() {
         model.finish()
+        if model.isGuest { WelcomePeople.current.leave(isDone: true); return dashboard.dismissWelcome() }
         if !model.isReview { dashboard.selectSection(GoalongNewInterface.startSection(on: dashboard.newInterface)) }
         dashboard.dismissWelcome()
     }
-    private func close() { model.close(); dashboard.dismissWelcome() }
+    private func close() {
+        model.close()
+        if model.isGuest { WelcomePeople.current.leave(isDone: model.step == .ready) }
+        dashboard.dismissWelcome()
+    }
+    /// The next person takes the seat: the questions start again for them. `nil`: someone new.
+    private func hand(to id: UUID?) {
+        model.close()
+        if model.isGuest { WelcomePeople.current.leave(isDone: model.step == .ready) }
+        dashboard.dismissWelcome()
+        WelcomePeople.current.seat(id)
+        if WelcomePeople.current.seat != nil { dashboard.navigationStore.showWelcome = true }
+    }
 
     var rows: [WelcomeModel.Row] {
         model.rows(login: login.isRegistered, asks: GoalongNewInterface.current && checkin.book.paused.count < CheckinKind.allCases.count)
     }
     private var summary: (greeting: String, title: String) {
         let missing = rows.filter { !$0.isDone }.count, name = profile.firstName, end = name.isEmpty ? "." : ", \(name)."
-        if missing == 0 { return ("Merci\(end)", "Tout est prêt.") }
+        if missing == 0 { return ("Merci\(end)", model.isGuest ? "Tes réponses sont prêtes." : "Tout est prêt.") }
         let left = missing == 1 ? "Il manque une chose." : "Il manque \(missing) choses."
+        if model.isGuest { return ("Merci\(end)", left) }
         return WelcomeText.recording(model.facts).isGood ? ("Goalong marche\(end)", left) : ("Pas encore prêt\(end)", left)
     }
 }
@@ -274,6 +295,7 @@ struct WelcomeSheet: View {
             ? ["\(WelcomeText.span(answers.workNight)) avant le travail", "\(WelcomeText.span(answers.freeNight)) avant un jour libre"] : []))
         parts.append(Part(step: .blocks, title: "Ce qui te distrait", lines: answers.sites.isEmpty ? [] : [WelcomeSite.names(answers.sites, limit: 5)]))
         parts.append(Part(step: .rules, title: "Tes règles", lines: WelcomeRule.allCases.filter { facts.rules[$0] != nil }.map(\.title)))
+        guard !model.isGuest else { return parts }
         var allowed: [String] = []
         if facts.on.contains(.localComputerHistory) { allowed.append("La fenêtre devant toi") }
         if facts.on.contains(.calendar) { allowed.append("Ton calendrier") }

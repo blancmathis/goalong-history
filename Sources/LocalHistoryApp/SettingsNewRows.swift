@@ -455,8 +455,9 @@ enum SettingsIdle {
             if filter.shows(.storage) { SettingsStorageRow(context: context) }
             if filter.shows(.soundFiles) { SettingsSoundFilesRow(context: context) }
             if filter.shows(.welcome) {
-                SettingsFoldRow(title: SettingsRow.welcome.title, detail: "Revoir les questions du premier lancement. Tes réponses s’enregistrent à chaque question.", first: filter.first(.welcome)) {
+                SettingsFoldRow(title: SettingsRow.welcome.title, detail: "Revoir les questions du premier lancement. Tes réponses s’enregistrent à chaque question. D’autres personnes peuvent répondre à part.", first: filter.first(.welcome)) {
                     Button("Recommencer") { navigationStore.showWelcome = true }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-welcome")
+                    WelcomePeopleButton { navigationStore.showWelcome = true }
                 }
                 .disabled(context.inert(.welcome))
             }

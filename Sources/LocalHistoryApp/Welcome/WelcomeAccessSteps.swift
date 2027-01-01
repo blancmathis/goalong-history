@@ -193,8 +193,13 @@ extension WelcomeView {
                 .accessibilityIdentifier("welcome-ready-\(row.step.rawValue)")
                 HomeLine()
             }
-            Text("Tout se change plus tard dans Réglages, avec « Revoir le démarrage ».").homeText(13, HomeTheme.muted)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 16)
+            HStack(spacing: 12) {
+                Text(flow.isGuest ? "Tes réponses restent sur ce Mac tant que tu ne les partages pas." : "Tout se change plus tard dans Réglages, avec « Revoir le démarrage ».").homeText(13, HomeTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Partager les réponses") { showsPeople = true }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("welcome-share")
+            }
+            .padding(.top, 16)
         }
     }
 }

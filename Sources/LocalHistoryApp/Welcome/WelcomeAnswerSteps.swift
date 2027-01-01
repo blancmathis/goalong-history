@@ -220,6 +220,7 @@ extension WelcomeView {
     }
     /// The rules already there: said, never touched.
     private var keptRules: String? {
+        guard !flow.isGuest else { return nil }
         let mine = flow.isReview || !flow.facts.rules.isEmpty ? profile.listID : nil
         let count = (BlockingRuntime.shared.controller?.lists ?? []).filter { $0.id != mine && !$0.program.ranges.isEmpty }.count
         guard count > 0 else { return nil }
@@ -238,14 +239,14 @@ extension WelcomeView {
             Spacer(minLength: 0)
             switch state {
             case .offered:
-                Button("Ajouter la règle") { flow.add(proposal) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("welcome-rule-\(proposal.rule.rawValue)")
+                Button(flow.isGuest ? "Je la veux" : "Ajouter la règle") { flow.add(proposal) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("welcome-rule-\(proposal.rule.rawValue)")
             case .changed:
                 Button("Mettre à jour") { flow.add(proposal) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("welcome-rule-\(proposal.rule.rawValue)")
                 Button("Enlever") { flow.remove(proposal.rule) }.buttonStyle(HomeLinkButtonStyle())
             case .added:
                 HStack(spacing: 8) {
                     HomeTick(done: true)
-                    Text("Ajoutée").homeText(13, HomeTheme.muted)
+                    Text(flow.isGuest ? "Choisie" : "Ajoutée").homeText(13, HomeTheme.muted)
                     Button("Annuler") { flow.remove(proposal.rule) }.buttonStyle(HomeLinkButtonStyle()).accessibilityLabel("Annuler : \(proposal.rule.title)")
                 }
                 .accessibilityIdentifier("welcome-rule-\(proposal.rule.rawValue)-added")

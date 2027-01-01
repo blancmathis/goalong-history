@@ -17,6 +17,7 @@ enum WelcomeStep: String, CaseIterable, Identifiable {
         default: return []
         }
     }
+    static let ofTheMac: Set<WelcomeStep> = [.calendar, .window, .disk, .start]
     var isLive: Bool { [.calendar, .window, .disk, .start, .ready].contains(self) }
 }
 
@@ -42,6 +43,8 @@ struct WelcomeFacts: Equatable {
     let center: ProfileCenter
     /// « Revoir le démarrage »: the same questions, already answered or not. What is answered is written there too.
     let isReview: Bool
+    /// Someone else answers on this Mac: only the questions about the person, and nothing of the Mac.
+    let isGuest: Bool
     let steps: [WelcomeStep]
     private let goals: () -> GoalsCenter
 
@@ -60,10 +63,10 @@ struct WelcomeFacts: Equatable {
     private var checks: [GoalongCapability: Date] = [:]
     private var readsCalendar = false
 
-    init(system: WelcomeSystem, center: ProfileCenter, isReview: Bool, newInterface: Bool, goals: (() -> GoalsCenter)? = nil) {
-        self.system = system; self.center = center; self.isReview = isReview; self.goals = goals ?? { GoalsCenter.current }
+    init(system: WelcomeSystem, center: ProfileCenter, isReview: Bool, newInterface: Bool, isGuest: Bool = false, goals: (() -> GoalsCenter)? = nil) {
+        self.system = system; self.center = center; self.isReview = isReview; self.isGuest = isGuest; self.goals = goals ?? { GoalsCenter.current }
         // The goals have no page in the former interface: they are not asked there.
-        steps = WelcomeStep.allCases.filter { $0 != .goals || newInterface }
+        steps = WelcomeStep.allCases.filter { ($0 != .goals || newInterface || isGuest) && !(isGuest && WelcomeStep.ofTheMac.contains($0)) }
         center.load { [weak self] in self?.begin() }
     }
 
@@ -348,7 +351,8 @@ struct WelcomeFacts: Equatable {
         rows.append(Row(step: .day, title: "Ta journée", detail: profile.day.map { WelcomeText.span($0) + ", " + BlockingFormat.weekdays(Set(profile.workDays ?? [])) } ?? "Pas encore dit", isDone: profile.day != nil))
         rows.append(Row(step: .sleep, title: "Ton sommeil", detail: profile.workNight.map { WelcomeText.span($0) } ?? "Pas encore dit", isDone: profile.workNight != nil))
         let count = facts.rules.count
-        rows.append(Row(step: .rules, title: "Tes règles", detail: count == 0 ? "Aucune ajoutée ici" : count == 1 ? "1 règle, libre" : "\(count) règles, libres", isDone: count > 0))
+        rows.append(Row(step: .rules, title: "Tes règles", detail: isGuest ? count == 0 ? "Aucune choisie" : count == 1 ? "1 règle choisie" : "\(count) règles choisies" : count == 0 ? "Aucune ajoutée ici" : count == 1 ? "1 règle, libre" : "\(count) règles, libres", isDone: count > 0))
+        guard !isGuest else { return rows }
         rows.append(Row(step: .calendar, title: "Ton calendrier", detail: facts.hasCalendar ? "Connecté" : "Pas connecté", isDone: facts.hasCalendar))
         let window = WelcomeText.recording(facts)
         rows.append(Row(step: .window, title: "Ce que tu fais sur ce Mac", detail: window.text, isDone: window.isGood))

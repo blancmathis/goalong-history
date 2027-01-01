@@ -34,7 +34,7 @@
         var body: some View {
             Group {
                 if navigationStore.showWelcome {
-                    WelcomeView(model: model)
+                    WelcomeHost(model: model)
                 } else {
                     // One container for both interfaces, so the switch in Réglages never rebuilds the pages.
                     (newInterface ? AnyLayout(HomeShellLayout()) : AnyLayout(HStackLayout(spacing: 0))) {
