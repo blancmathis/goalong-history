@@ -277,7 +277,7 @@ struct WelcomePeopleSheet: View {
         }
         .frame(width: 520).background(HomeTheme.card)
         .goalongDismissOnOutsideClick(onCancel: onClose)
-        .onAppear { center.load() }
+        .onAppearWhenShown { center.load() }
         .accessibilityElement(children: .contain).accessibilityIdentifier("welcome-people")
     }
 

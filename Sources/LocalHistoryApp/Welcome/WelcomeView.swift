@@ -53,7 +53,7 @@ struct WelcomeView: View {
         .sheet(isPresented: $showsChoices) {
             GoalongRecordingSetupSheet(model: dashboard) { model.refresh() }
         }
-        .onAppear { WelcomePeople.current.beforeLeaving = leave }
+        .onAppearWhenShown { WelcomePeople.current.beforeLeaving = leave }
         .onChange(of: model.step) { _ in if model.isGuest { WelcomePeople.current.record() } }
         .accessibilityIdentifier("welcome")
     }
