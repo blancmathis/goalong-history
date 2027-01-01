@@ -1444,7 +1444,9 @@ enum FocusUIError {
 
     /// The controller also stores finished French sentences. A bare case name (`unsafePath`) or a debug dump
     /// (`keyNotFound(…)`) has no space, no capital start, or a parenthesis: it never shows.
-    static func isReadableSentence(_ text: String) -> Bool {
+    /// What stands between « » is the person's own title: « Boxe (sparring) » is no debug dump.
+    static func isReadableSentence(_ sentence: String) -> Bool {
+        let text = sentence.replacingOccurrences(of: "«[^»]*»", with: "«»", options: .regularExpression)
         guard text.count < 120, text.contains(" "), !text.contains("("), !text.contains("Error"),
               let first = text.first, first.isUppercase else { return false }
         return text.range(of: "[A-Za-z]+\\.[A-Za-z]+", options: .regularExpression) == nil

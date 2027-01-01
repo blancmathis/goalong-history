@@ -383,14 +383,20 @@ enum FocusDayPlanner {
         let candidates = agenda.slots.indices.filter {
             !agenda.slots[$0].fixed && (agenda.slots[$0].state == .planned || agenda.slots[$0].state == .unscheduled)
         }.sorted { ordered(agenda.slots[$0], agenda.slots[$1]) }
-        var cursor = floor
+        var cursor = floor, busyUntil = floor
         for index in candidates {
             let old = agenda.slots[index]
             let duration = old.durationMinutes
             let latest = min(agenda.endMinute, old.latestEndMinute ?? agenda.endMinute)
             var start = max(cursor, max(old.startMinute, old.earliestMinute ?? agenda.startMinute))
+            // Its own time is still free: it stays there. The gap is for what moves, not for two slots the person put side by side.
+            let stays = old.startMinute >= max(busyUntil, old.earliestMinute ?? agenda.startMinute) && old.endMinute <= latest
+                && !occupied.contains { old.startMinute < $0.end && $0.start < old.endMinute }
+                && (date(day: plan.day, minute: old.startMinute, timeZoneID: agenda.timeZoneID).map { $0 >= now } ?? false)
+                && date(day: plan.day, minute: old.endMinute, timeZoneID: agenda.timeZoneID) != nil
+            if stays { start = old.startMinute }
             // Find a full-length free interval; never split or shorten work implicitly.
-            while start + duration <= latest {
+            while !stays, start + duration <= latest {
                 if let hit = occupied.sorted(by: { $0.start < $1.start }).first(where: {
                     start < $0.end + agenda.bufferMinutes && start + duration + agenda.bufferMinutes > $0.start
                 }) {
@@ -414,7 +420,8 @@ enum FocusDayPlanner {
                 agenda.slots[index].endMinute = start + duration
                 agenda.slots[index].state = .planned
                 occupied.append(.init(start: start, end: start + duration, id: old.id))
-                cursor = start + duration + agenda.bufferMinutes
+                busyUntil = start + duration
+                cursor = busyUntil + agenda.bufferMinutes
             }
         }
         for slot in agenda.slots {

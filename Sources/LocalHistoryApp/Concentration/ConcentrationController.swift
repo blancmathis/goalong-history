@@ -166,6 +166,7 @@ struct FocusPanel: Equatable {
         }
     }
     private var storageFailed = false
+    private var agendaConflict: String?
     /// A stop that could not be saved. `retryStorage` writes it before it clears the latch.
     private var pendingStop: (session: FocusSession, end: Date, reason: FocusSession.Event.Reason)?
     private var lastStorageRetry = Date.distantPast
@@ -862,6 +863,7 @@ struct FocusPanel: Equatable {
         if phaseBlockID != nil || commitments.contains(where: { $0.result?.stake.state == .applied }) { blocking()?.refresh(enforceLast: false) }
         let now = clock(), day = FocusCalendar.dayKey(now, calendar: calendar)
         if day != currentDay {
+            clearAgendaConflict()
             do { try loadDay(day); currentDay = day; promptState = FocusPromptState(day: day); measurementRefresh?() } catch { self.error = String(describing: error); storageFailed = true }
         }
         adoptTimerPauses()
@@ -1212,13 +1214,18 @@ extension ConcentrationController {
             }
         }
     }
+    /// The conflict an adjustment reported: gone with the next one, and with the day.
+    private func clearAgendaConflict() {
+        if let agendaConflict, error == agendaConflict { error = nil }
+        agendaConflict = nil
+    }
     private func adjusted(_ source: FocusPlan) -> FocusPlan {
         var value = source
         let result = FocusDayPlanner.reflow(plan: value, now: clock())
         if result.agenda != value.agenda { value.previousAgenda = value.agenda; value.agenda = result.agenda }
-        var messages = result.conflicts
-        if !result.unplaced.isEmpty { messages.append("\(result.unplaced.count) créneau(x) à replacer : la journée n’a pas été prolongée.") }
-        if !messages.isEmpty { error = messages.joined(separator: " ") }
+        // A slot left without a place is no failure: it is « À replacer » in the plan, and Home lists it.
+        clearAgendaConflict()
+        if let conflict = result.conflicts.first { error = conflict; agendaConflict = conflict }
         return value
     }
     func reflowPlan(on day: String, expectedRevision: Int, requestID: String) throws -> FocusPlan {

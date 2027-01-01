@@ -31,6 +31,12 @@ enum DayPlanDigest {
             .sorted { ($0.startMinute, $0.endMinute) < ($1.startMinute, $1.endMinute) }
     }
 
+    /// « À replacer »: today's slots without an hour, in the order of the hours they had.
+    static func unplaced(plan: FocusPlan, now: Date) -> [FocusAgendaSlot] {
+        guard let agenda = plan.agenda, FocusDayPlanner.dayKey(at: now, timeZoneID: agenda.timeZoneID) == plan.day else { return [] }
+        return agenda.slots.filter { $0.state == .unscheduled }.sorted { ($0.startMinute, $0.endMinute) < ($1.startMinute, $1.endMinute) }
+    }
+
     static func rows(plan: FocusPlan, now: Date) -> [DayPlanSlotRow] {
         slots(plan: plan, now: now).map {
             DayPlanSlotRow(id: $0.id, time: "\(FocusDayUI.time($0.startMinute)) – \(FocusDayUI.time($0.endMinute))",

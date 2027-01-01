@@ -40,6 +40,8 @@ struct HomeToday: Equatable {
     let slots: [Slot]
     let hasAgenda: Bool
     let sessionRuns: Bool
+    /// The slots a replan found no place for: they have no hour, the card names them.
+    var unplaced: [String] = []
     var isEmpty: Bool { now == nil && slots.isEmpty }
     var canReplan: Bool { hasAgenda && !sessionRuns }
 
@@ -66,7 +68,8 @@ struct HomeToday: Equatable {
                 Slot(id: $0.id, time: nil, title: $0.title, state: $0.status == .done ? .done : .planned)
             }
         }
-        return HomeToday(now: value, slots: rows, hasAgenda: !agenda.isEmpty, sessionRuns: session != nil)
+        let unplaced = DayPlanDigest.unplaced(plan: plan, now: date).map(\.title)
+        return HomeToday(now: value, slots: rows, hasAgenda: !agenda.isEmpty || !unplaced.isEmpty, sessionRuns: session != nil, unplaced: unplaced)
     }
 
     static func range(_ start: Int, _ end: Int) -> String {

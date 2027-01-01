@@ -66,6 +66,7 @@ struct HomeTodayCard: View {
             if let moment, !moment.closes { HomeLine(); moment }
             if let today {
                 ForEach(today.slots) { slot in HomeLine(); row(slot) }
+                if !today.unplaced.isEmpty { HomeLine(); unplacedRow(today.unplaced) }
             }
             let adds = today.map { !$0.isEmpty && !$0.sessionRuns } == true
             if adds || notes != nil {
@@ -263,6 +264,20 @@ struct HomeTodayCard: View {
         }
         .padding(.horizontal, 9).frame(height: 23).background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(HomeTheme.chip))
         .accessibilityElement(children: .ignore).accessibilityLabel("Projet \(name)")
+    }
+
+    /// What no longer fits in the day, by name: the plan gives each one an hour again, or another day.
+    private func unplacedRow(_ titles: [String]) -> some View {
+        Button(action: onPlan) {
+            HStack(spacing: 12) {
+                Text("À replacer").homeText(12, HomeTheme.soft).padding(.leading, 26).frame(width: 156, alignment: .leading)
+                Text(titles.joined(separator: ", ")).homeText(13, HomeTheme.body).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
+                HomeIcon(path: HomeIcons.arrow, size: 12, stroke: 2).foregroundStyle(HomeTheme.muted)
+            }.frame(height: 40)
+        }
+        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).help("Ne tient plus dans la journée : \(titles.joined(separator: ", "))")
+        .accessibilityIdentifier("home-unplaced")
     }
 
     private func tomorrowRow(_ value: HomeTomorrow) -> some View {

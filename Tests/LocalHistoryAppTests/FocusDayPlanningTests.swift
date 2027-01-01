@@ -95,6 +95,39 @@ final class FocusDayPlanningTests: XCTestCase {
         XCTAssertEqual(a.slots.last?.startMinute, 1380, "Fixed evening routine remains after the work cutoff.")
     }
 
+    /// 2027-01-01: after a late start, the evening slot that touches « Bilan » lost its place for a gap nobody asked for.
+    func testALateStartLeavesTheSlotsThatStillFitWhereTheyAre() throws {
+        let p = FocusPlan(day: day, items: [], agenda: FocusAgenda(timeZoneID: zone, startMinute: 480, endMinute: 1425, slots: [
+            .init(title: "Bloc 1", startMinute: 585, endMinute: 720),
+            .init(title: "Déjeuner", startMinute: 720, endMinute: 780, fixed: true),
+            .init(title: "Bloc 2", startMinute: 780, endMinute: 1035),
+            .init(title: "Revue", startMinute: 1035, endMinute: 1065),
+            .init(title: "Dîner", startMinute: 1080, endMinute: 1170, fixed: true),
+            .init(title: "Bloc choisi", startMinute: 1170, endMinute: 1290),
+            .init(title: "Sas du soir", startMinute: 1290, endMinute: 1335),
+            .init(title: "Bilan", startMinute: 1335, endMinute: 1350, fixed: true)]))
+        let result = FocusDayPlanner.reflow(plan: p, now: date(724))
+        let slots = try XCTUnwrap(result.agenda).slots
+        XCTAssertEqual(slots[0].startMinute, 790, "what moves keeps its gap")
+        XCTAssertEqual(slots[2].state, .unscheduled)
+        XCTAssertEqual(Array(slots[3...]), Array(p.agenda!.slots[3...]))
+        XCTAssertEqual(result.unplaced, [p.agenda!.slots[2].id])
+        XCTAssertTrue(result.conflicts.isEmpty)
+        // Nothing late: a plan without gaps does not move at all.
+        XCTAssertTrue(FocusDayPlanner.reflow(plan: p, now: date(500)).changes.isEmpty)
+        var after = p; after.agenda = result.agenda
+        let home = HomeToday.make(plan: after, now: date(724))
+        XCTAssertEqual(home.unplaced, ["Bloc 2"])
+        XCTAssertFalse(home.slots.contains { $0.title == "Bloc 2" })
+        XCTAssertTrue(HomeToday.make(plan: after, now: date(30, day: "2026-11-26")).unplaced.isEmpty)
+    }
+
+    func testAConflictNamesItsSlotEvenWithParentheses() {
+        let text = "« Boxe (sparring) » est encore en cours ; sa prolongation demande un choix."
+        XCTAssertEqual(FocusUIError.message(raw: text), text)
+        XCTAssertFalse(FocusUIError.isReadableSentence("keyNotFound(CodingKeys(stringValue: \"day\"))"))
+    }
+
     func testFixedAndActiveOverlapsAreExplicitConflicts() throws {
         var p = plan()
         p.agenda!.slots[0].state = .active
