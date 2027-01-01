@@ -364,13 +364,14 @@ struct WelcomePeopleSheet: View {
 
 /// The sheet, over the whole window: asked from the menu « Fichier », from Réglages or from the end of the questions.
 struct WelcomePeoplePresenter: ViewModifier {
-    let navigation: DashboardNavigation
+    /// Puts the questions on screen.
+    let show: () -> Void
     @ObservedObject private var people = WelcomePeople.current
     func body(content: Content) -> some View {
         content.sheet(item: $people.sheet) { sheet in
             WelcomePeopleSheet(onAnswer: { id in
                 people.answer(id)
-                if people.seat != nil { navigation.showWelcome = true }
+                if people.seat != nil { show() }
             }, onClose: { people.sheet = nil }, file: sheet.file).goalongControls()
         }
     }

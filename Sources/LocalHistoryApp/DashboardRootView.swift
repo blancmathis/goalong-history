@@ -82,7 +82,7 @@
             .overlay { if !toastsAbovePages { GoalongToastHost() } }
             .environment(\.goalongRecordingModel, model)
             .sheet(isPresented: $navigationStore.showingWebsiteShare) { GoalongWebsiteSharingSheet(initialDay: navigationStore.selectedDay).goalongControls() }
-            .modifier(WelcomePeoplePresenter(navigation: navigationStore))
+            .modifier(WelcomePeoplePresenter { navigationStore.showWelcome = true })
             .onReceive(NotificationCenter.default.publisher(for: .goalongOpenRecordingSettings)) { _ in model.openRecordingSettings() }
             // T-052 (1): one day for Activité and Historique. Activité writes the model's day itself when it commits.
             .onChange(of: navigationStore.selectedDay) { day in
