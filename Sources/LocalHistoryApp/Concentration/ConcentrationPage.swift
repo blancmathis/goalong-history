@@ -1448,7 +1448,7 @@ enum FocusUIError {
     static func isReadableSentence(_ sentence: String) -> Bool {
         let text = sentence.replacingOccurrences(of: "«[^»]*»", with: "«»", options: .regularExpression)
         guard text.count < 120, text.contains(" "), !text.contains("("), !text.contains("Error"),
-              let first = text.first, first.isUppercase else { return false }
+              let first = text.first, first.isUppercase || first == "«" else { return false }
         return text.range(of: "[A-Za-z]+\\.[A-Za-z]+", options: .regularExpression) == nil
     }
 

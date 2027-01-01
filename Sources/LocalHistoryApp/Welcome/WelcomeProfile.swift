@@ -23,14 +23,19 @@ struct MemberProfile: PageBook {
     var freeNight: WelcomeSpan?
     /// Identifiers of `WelcomeSite`: a known one, or a host typed by hand.
     var sites: [String] = []
+    /// The sites chosen since, when the list created here still holds the former ones: it takes them with « Mettre à jour ».
+    var chosen: [String]?
     /// The list and the ranges the first launch created, by `WelcomeRule`: only these are changed or removed by it.
     var listID: UUID?
     var ranges: [String: [UUID]] = [:]
 
     static let nameLimit = 40
     var isValid: Bool {
-        firstName.count <= Self.nameLimit && sites.count <= 200 && sites.allSatisfy { !$0.isEmpty && $0.count <= 253 }
+        firstName.count <= Self.nameLimit && [sites, chosen ?? []].allSatisfy { $0.count <= 200 } && (sites + (chosen ?? [])).allSatisfy { !$0.isEmpty && $0.count <= 253 }
             && (workDays ?? []).allSatisfy { (1...7).contains($0) } && [day, workNight, freeNight].allSatisfy { $0?.isValid != false }
+    }
+    mutating func choose(_ ids: [String]) {
+        if listID == nil { sites = ids; chosen = nil } else { chosen = ids == sites ? nil : ids }
     }
 }
 
@@ -72,7 +77,7 @@ struct WelcomeAnswers: Codable, Equatable {
 
     init() {}
     init(_ profile: MemberProfile) {
-        firstName = profile.firstName; sites = profile.sites
+        firstName = profile.firstName; sites = profile.chosen ?? profile.sites
         if let value = profile.workDays { workDays = value }
         if let value = profile.day { day = value }
         if let value = profile.workNight { workNight = value }
@@ -115,6 +120,8 @@ struct WelcomeDraft: PageBook {
     private var isLoading = false
     private var waiting: [() -> Void] = []
     private var isReadOnly = false
+    /// The disk refused the last write: the next answer writes again, even the same one.
+    private var mustWrite = false
     private var pending: DispatchWorkItem?
     private var quitObserver: NSObjectProtocol?
 
@@ -150,11 +157,11 @@ struct WelcomeDraft: PageBook {
     @discardableResult func change(_ edit: (inout MemberProfile) -> Void) -> Bool {
         var next = profile
         edit(&next)
-        guard next != profile else { return true }
+        guard next != profile || mustWrite else { return true }
         guard !isReadOnly, next.isValid else { notice = isReadOnly ? Self.unreadable : Self.unsaved; return false }
-        profile = next; notice = nil
+        profile = next; notice = nil; mustWrite = false
         queue.async { [profiles] in
-            do { try profiles.save(next) } catch { DispatchQueue.main.async { MainActor.assumeIsolated { self.notice = Self.unsaved } } }
+            do { try profiles.save(next) } catch { DispatchQueue.main.async { MainActor.assumeIsolated { self.notice = Self.unsaved; self.mustWrite = true } } }
         }
         return true
     }

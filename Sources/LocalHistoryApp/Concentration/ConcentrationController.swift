@@ -1219,9 +1219,9 @@ extension ConcentrationController {
         if let agendaConflict, error == agendaConflict { error = nil }
         agendaConflict = nil
     }
-    private func adjusted(_ source: FocusPlan) -> FocusPlan {
+    private func adjusted(_ source: FocusPlan, before: FocusAgenda? = nil) -> FocusPlan {
         var value = source
-        let result = FocusDayPlanner.reflow(plan: value, now: clock())
+        let result = FocusDayPlanner.reflow(plan: value, now: clock(), before: before)
         if result.agenda != value.agenda { value.previousAgenda = value.agenda; value.agenda = result.agenda }
         // A slot left without a place is no failure: it is « À replacer » in the plan, and Home lists it.
         clearAgendaConflict()
@@ -1374,7 +1374,7 @@ extension ConcentrationController {
         guard selected.endMinute <= min(agenda.endMinute, selected.latestEndMinute ?? 1440),
               !agenda.slots.contains(where: { $0.id != id && $0.fixed && !$0.state.isFinished && $0.state != .unscheduled && $0.startMinute < selected.endMinute && selected.startMinute < $0.endMinute }) else { throw FocusFailure.invalidArgument }
         var value = plan; value.agenda = agenda
-        if agenda.autoAdjust { value = adjusted(value) }
+        if agenda.autoAdjust { value = adjusted(value, before: old) }
         value.previousAgenda = old
         try applyDayPlan(value, expectedRevision: plan.effectiveRevision, reason: reason ?? "Créneau décalé de \(minutes) min ; repères fixes conservés")
     }

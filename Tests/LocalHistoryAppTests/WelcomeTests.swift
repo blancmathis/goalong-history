@@ -38,12 +38,14 @@ import XCTest
                                  mac.added.append(proposal); mac.rules[proposal.rule] = proposal.hours
                                  var next = profile
                                  next.sites = proposal.sites.isEmpty ? profile.sites : proposal.sites; next.ranges[proposal.rule.rawValue] = [UUID()]
+                                 if proposal.rule != .red { next.listID = profile.listID ?? UUID() }
                                  return .init(profile: next, refusal: nil)
                              },
                              removeRule: { rule, profile in
                                  mac.removed.append(rule); mac.rules[rule] = nil
                                  var next = profile
                                  next.ranges[rule.rawValue] = nil
+                                 if next.ranges["work"] == nil, next.ranges["evening"] == nil { next.listID = nil }
                                  return .init(profile: next, refusal: nil)
                              })
     }
@@ -117,14 +119,20 @@ import XCTest
         XCTAssertEqual(left.answers.goals.map(\.title), [""])
     }
 
-    func testReviewWritesOnlyWhatWasChanged() async throws {
+    func testReviewWritesTheAnswersAndNothingElse() async throws {
         let center = center(), goals = goals()
         XCTAssertNotNil(goals.add("Garder mon objectif"))
         let before = goals.book, model = await model(center, review: true, goals: goals)
-        while model.step != .ready { XCTAssertFalse(model.isChanged(model.step)); model.advance() }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("profile.json").path), "looking is not answering")
+        while model.step != .ready {
+            XCTAssertFalse(model.isChanged(model.step)); XCTAssertEqual(model.isProposed(model.step), [.day, .sleep].contains(model.step))
+            model.advance()
+        }
         center.flush()
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("profile.json").path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent("welcome.json").path))
+        // « Enregistrer et continuer » on the hours proposed: they are the answer.
+        let profile = try written()
+        XCTAssertEqual(profile.day, WelcomeAnswers().day); XCTAssertEqual(profile.workNight, WelcomeAnswers().workNight)
+        XCTAssertTrue(profile.firstName.isEmpty && profile.sites.isEmpty && profile.ranges.isEmpty)
         XCTAssertEqual(goals.book, before)
         XCTAssertEqual(model.olderGoals.map(\.title), ["Garder mon objectif"])
         XCTAssertTrue(mac.enabled.isEmpty && mac.added.isEmpty)
@@ -135,6 +143,58 @@ import XCTest
         XCTAssertEqual(model.step, .ready)
         XCTAssertEqual(center.profile.day?.end, 1_000)
         XCTAssertEqual(center.profile.firstName, "")
+    }
+
+    /// 2027-01-01: a whole « Revoir le démarrage », and only the first name was there afterwards.
+    func testReviewClosedOnTheWayLosesNothing() async throws {
+        let center = center(), goals = goals(), model = await model(center, review: true, goals: goals)
+        model.answers.firstName = "Alex"; model.advance()
+        model.answers.goals = [WelcomeGoal(text: "courir")]; model.back()
+        XCTAssertEqual(goals.book.goals.map(\.title), ["Courir"], "« Retour » keeps what was typed")
+        model.open(.day); model.answers.day.end = 1_000
+        model.open(.blocks); model.toggleSite("youtube.com")
+        model.close(); center.flush()
+        var profile = try written()
+        XCTAssertEqual(profile.firstName, "Alex"); XCTAssertEqual(profile.day?.end, 1_000); XCTAssertEqual(profile.sites, ["youtube.com"])
+        XCTAssertNil(profile.workNight, "never shown, never written")
+        let again = self.center(), second = await self.model(again, review: true, goals: goals)
+        XCTAssertEqual(second.step, .blocks); XCTAssertEqual(second.answers, model.answers)
+        second.open(.sleep); second.skip()
+        XCTAssertNil(again.profile.workNight, "« Passer » writes nothing")
+        second.open(.goals); second.advance()
+        XCTAssertEqual(goals.book.goals.count, 1)
+        while second.step != .ready { second.advance() }
+        second.close(); again.flush()
+        profile = try written()
+        XCTAssertEqual(profile.day?.end, 1_000)
+        XCTAssertTrue(try PageFileStore<WelcomeDraft>(directory: folder, name: "welcome").load().book.step.isEmpty)
+    }
+
+    /// A list that already holds the former sites is not touched, and the new choice is not lost.
+    func testSitesChosenAfterARuleAreKeptApart() async throws {
+        let center = center(), model = await model(center, review: true)
+        model.answers.sites = ["youtube.com"]; model.add(model.proposals[0])
+        model.open(.blocks); model.toggleSite("x.com"); model.advance()
+        XCTAssertFalse(model.isChanged(.blocks))
+        XCTAssertEqual(center.profile.sites, ["youtube.com"]); XCTAssertEqual(center.profile.chosen, ["youtube.com", "x.com"])
+        XCTAssertEqual(mac.added.count, 1); XCTAssertEqual(model.state(model.proposals[0]), .changed)
+        model.finish(); center.flush()
+        let second = await self.model(self.center(), review: true)
+        XCTAssertEqual(second.answers.sites, ["youtube.com", "x.com"])
+        second.add(second.proposals[0])
+        XCTAssertNil(second.center.profile.chosen); XCTAssertEqual(second.center.profile.sites, ["youtube.com", "x.com"])
+        XCTAssertEqual(second.state(second.proposals[0]), .added)
+    }
+
+    func testARefusedWriteIsSaidAndDoneAgain() async throws {
+        let center = center(), model = await model(center, review: true)
+        model.answers.firstName = "Alex"
+        try? FileManager.default.removeItem(at: folder); try Data().write(to: folder)
+        model.advance(); center.flush()
+        await wait { center.notice != nil }
+        try FileManager.default.removeItem(at: folder)
+        XCTAssertTrue(center.change { _ in }); center.flush()
+        XCTAssertNil(center.notice); XCTAssertEqual(try written().firstName, "Alex")
     }
 
     func testTheSummaryLeadsToWhatIsMissingAndBack() async throws {

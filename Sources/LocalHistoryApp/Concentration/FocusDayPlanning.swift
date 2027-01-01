@@ -348,7 +348,8 @@ enum FocusDayPlanner {
     }
     /// Pure placement: no timer, observation, network, process launch or storage.
     /// Running agent processes never consume a slot of the member's attention.
-    static func reflow(plan: FocusPlan, now: Date, notBeforeMinute: Int? = nil) -> FocusDayReflow {
+    /// `before`: the agenda before one of its slots was made longer. Two slots that touched there still touch: no gap is added.
+    static func reflow(plan: FocusPlan, now: Date, notBeforeMinute: Int? = nil, before: FocusAgenda? = nil) -> FocusDayReflow {
         guard var agenda = plan.agenda else { return FocusDayReflow(agenda: nil) }
         var result = FocusDayReflow(agenda: agenda)
         guard agenda.valid(forDay: plan.day, items: plan.items),
@@ -364,6 +365,10 @@ enum FocusDayPlanner {
             guard let task = task(for: agenda.slots[i], in: plan), task.status != .open,
                   !agenda.slots[i].state.isFinished else { continue }
             agenda.slots[i].state = task.status == .done ? .done : .skipped
+        }
+        func gap(_ id: UUID, _ next: UUID) -> Int {
+            guard let first = before?.slots.first(where: { $0.id == id }), let second = before?.slots.first(where: { $0.id == next }) else { return agenda.bufferMinutes }
+            return first.endMinute == second.startMinute ? 0 : agenda.bufferMinutes
         }
         struct Occupied { var start: Int; var end: Int; var id: UUID }
         let protected = agenda.slots.filter { ($0.fixed || $0.state == .active) && !$0.state.isFinished && $0.state != .unscheduled }.sorted(by: ordered)
@@ -383,11 +388,12 @@ enum FocusDayPlanner {
         let candidates = agenda.slots.indices.filter {
             !agenda.slots[$0].fixed && (agenda.slots[$0].state == .planned || agenda.slots[$0].state == .unscheduled)
         }.sorted { ordered(agenda.slots[$0], agenda.slots[$1]) }
-        var cursor = floor, busyUntil = floor
+        var busyUntil = floor, last: UUID?
         for index in candidates {
             let old = agenda.slots[index]
             let duration = old.durationMinutes
             let latest = min(agenda.endMinute, old.latestEndMinute ?? agenda.endMinute)
+            let cursor = busyUntil + (last.map { gap($0, old.id) } ?? 0)
             var start = max(cursor, max(old.startMinute, old.earliestMinute ?? agenda.startMinute))
             // Its own time is still free: it stays there. The gap is for what moves, not for two slots the person put side by side.
             let stays = old.startMinute >= max(busyUntil, old.earliestMinute ?? agenda.startMinute) && old.endMinute <= latest
@@ -398,9 +404,9 @@ enum FocusDayPlanner {
             // Find a full-length free interval; never split or shorten work implicitly.
             while !stays, start + duration <= latest {
                 if let hit = occupied.sorted(by: { $0.start < $1.start }).first(where: {
-                    start < $0.end + agenda.bufferMinutes && start + duration + agenda.bufferMinutes > $0.start
+                    start < $0.end + gap($0.id, old.id) && start + duration + agenda.bufferMinutes > $0.start
                 }) {
-                    start = max(start + 1, hit.end + agenda.bufferMinutes)
+                    start = max(start + 1, hit.end + gap(hit.id, old.id))
                     continue
                 }
                 // The start must be in the future in absolute time too: round past partial minutes
@@ -420,8 +426,7 @@ enum FocusDayPlanner {
                 agenda.slots[index].endMinute = start + duration
                 agenda.slots[index].state = .planned
                 occupied.append(.init(start: start, end: start + duration, id: old.id))
-                busyUntil = start + duration
-                cursor = busyUntil + agenda.bufferMinutes
+                busyUntil = start + duration; last = old.id
             }
         }
         for slot in agenda.slots {

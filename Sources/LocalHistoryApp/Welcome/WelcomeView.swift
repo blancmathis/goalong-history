@@ -149,7 +149,7 @@ struct WelcomeView: View {
         case .start: startStep
         case .ready: readyStep
         }
-        if let error = model.error {
+        if let error = model.error ?? center.notice {
             Text(error).homeText(13, HomeTheme.error).fixedSize(horizontal: false, vertical: true).padding(.top, 16)
                 .accessibilityIdentifier("welcome-error")
         }
@@ -185,7 +185,7 @@ struct WelcomeView: View {
 
     private var mainTitle: String {
         if model.step == .ready { return "Ouvrir Goalong" }
-        if model.isReview, model.isChanged(model.step) { return "Enregistrer et continuer" }
+        if model.isReview, model.isChanged(model.step) || model.isProposed(model.step) { return "Enregistrer et continuer" }
         return model.isReturning ? "C’est bon" : "Continuer"
     }
     private var canContinue: Bool {
@@ -201,7 +201,7 @@ struct WelcomeView: View {
     }
     /// Nothing to pass: the step is done, or it only shows.
     private var passes: Bool {
-        if model.isReview { return true }
+        if model.isReview { return !model.isProposed(model.step) }
         switch model.step {
         case .calendar, .window: return canContinue
         case .rules, .disk, .start: return true
@@ -214,7 +214,7 @@ struct WelcomeView: View {
         if !model.isReview { dashboard.selectSection(GoalongNewInterface.startSection(on: dashboard.newInterface)) }
         dashboard.dismissWelcome()
     }
-    private func close() { dashboard.dismissWelcome() }
+    private func close() { model.close(); dashboard.dismissWelcome() }
 
     var rows: [WelcomeModel.Row] {
         model.rows(login: login.isRegistered, asks: GoalongNewInterface.current && checkin.book.paused.count < CheckinKind.allCases.count)
@@ -263,7 +263,7 @@ struct WelcomeSheet: View {
     private struct Part: Identifiable { let step: WelcomeStep; let title: String; let lines: [String]; var id: WelcomeStep { step } }
     private var parts: [Part] {
         let answers = model.answers, facts = model.facts, place = { (step: WelcomeStep) in model.steps.firstIndex(of: step) ?? 0 }
-        let seen = { (step: WelcomeStep, saved: Bool) in saved || model.step == step || (!model.isReview && model.done.contains(step)) && place(step) < model.index }
+        let seen = { (step: WelcomeStep, saved: Bool) in saved || model.step == step || model.done.contains(step) && place(step) < model.index }
         var parts = [Part(step: .hello, title: "Toi", lines: profile.firstName.isEmpty ? [] : [profile.firstName])]
         if model.steps.contains(.goals) {
             parts.append(Part(step: .goals, title: "Tes objectifs", lines: Array((answers.goals.map(\.title) + model.olderGoals.map(\.title)).filter { !$0.isEmpty }.prefix(4))))

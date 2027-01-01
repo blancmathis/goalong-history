@@ -40,7 +40,7 @@ struct WelcomeFacts: Equatable {
 @MainActor final class WelcomeModel: ObservableObject {
     let system: WelcomeSystem
     let center: ProfileCenter
-    /// « Revoir le démarrage »: nothing is written before the person changes something and says so.
+    /// « Revoir le démarrage »: the same questions, already answered or not. What is answered is written there too.
     let isReview: Bool
     let steps: [WelcomeStep]
     private let goals: () -> GoalsCenter
@@ -54,8 +54,8 @@ struct WelcomeFacts: Equatable {
     @Published private(set) var isReturning = false
     @Published var error: String?
     private(set) var done: Set<WelcomeStep> = []
-    /// The answers as they are written, for « Revoir ».
-    private var written = WelcomeAnswers()
+    /// The answers as they are written.
+    private var written: WelcomeAnswers { WelcomeAnswers(center.profile) }
     private var armed: Set<GoalongCapability> = []
     private var checks: [GoalongCapability: Date] = [:]
     private var readsCalendar = false
@@ -70,8 +70,7 @@ struct WelcomeFacts: Equatable {
     private func begin() {
         guard !isLoaded else { return }
         let draft = center.draft
-        written = WelcomeAnswers(center.profile)
-        if isReview || draft.step.isEmpty { answers = written } else {
+        if draft.step.isEmpty { answers = written } else {
             answers = draft.answers
             done = Set(draft.done.compactMap(WelcomeStep.init))
             if let saved = WelcomeStep(rawValue: draft.step), steps.contains(saved) { step = saved }
@@ -89,11 +88,19 @@ struct WelcomeFacts: Equatable {
     /// Of the answers this step writes with « Continuer ».
     func isChanged(_ step: WelcomeStep) -> Bool {
         switch step {
-        case .hello: return name != written.firstName
+        case .hello: return name.prefix(MemberProfile.nameLimit) != center.profile.firstName
         case .goals: return answers.goals.contains { !$0.title.isEmpty } || answers.goals.contains { $0.goalID != nil }
         case .day: return answers.workDays != written.workDays || answers.day != written.day
         case .sleep: return answers.workNight != written.workNight || answers.freeNight != written.freeNight
         case .blocks: return answers.sites != written.sites
+        default: return false
+        }
+    }
+    /// The hours shown are only proposed: « Continuer » writes them, « Passer » does not.
+    func isProposed(_ step: WelcomeStep) -> Bool {
+        switch step {
+        case .day: return center.profile.day == nil && !isChanged(step)
+        case .sleep: return center.profile.workNight == nil && !isChanged(step)
         default: return false
         }
     }
@@ -108,10 +115,21 @@ struct WelcomeFacts: Equatable {
         error = nil
         go(isReturning ? .ready : steps[min(index + 1, steps.count - 1)])
     }
-    func back() { error = nil; go(isReturning ? .ready : steps[max(index - 1, 0)]) }
+    func back() { leave(); go(isReturning ? .ready : steps[max(index - 1, 0)]) }
+    /// « Retour », « Fermer », another question: what was changed here is written too. A refusal stays said, and the draft keeps the answer.
+    private func leave() {
+        error = nil
+        if isChanged(step), commit() { done.insert(step) }
+    }
+    /// « Fermer »: it opens again at the same question.
+    func close() {
+        leave()
+        if step == .ready { finish() } else { keep(); center.keepNow() }
+    }
     /// From the summary.
     func open(_ step: WelcomeStep) {
         guard steps.contains(step) else { return }
+        leave()
         go(step)
         isReturning = step != .ready
     }
@@ -125,15 +143,14 @@ struct WelcomeFacts: Equatable {
         refresh()
     }
     private func keep() {
-        guard isLoaded, !isReview else { return }
+        guard isLoaded else { return }
         center.keep(.init(step: step.rawValue, done: done.map(\.rawValue).sorted(), answers: answers))
     }
-    func finish() { if !isReview { center.clearDraft() } }
+    func finish() { center.clearDraft() }
 
     // MARK: Answers
 
     private func commit() -> Bool {
-        if isReview, !isChanged(step) { return true }
         let answers = answers
         var saved = true
         switch step {
@@ -145,10 +162,10 @@ struct WelcomeFacts: Equatable {
         case .day: saved = center.change { $0.workDays = answers.workDays.sorted(); $0.day = answers.day }
         case .sleep: saved = center.change { $0.workNight = answers.workNight; $0.freeNight = answers.freeNight }
         // The rules already added keep their sites until « Mettre à jour ».
-        case .blocks: saved = center.profile.ranges.isEmpty ? center.change { $0.sites = answers.sites } : true
+        case .blocks: saved = center.change { $0.choose(answers.sites) }
         default: break
         }
-        if !saved { error = center.notice ?? ProfileCenter.unsaved } else { written = answers }
+        if !saved { error = center.notice ?? ProfileCenter.unsaved }
         return saved
     }
 
@@ -167,8 +184,8 @@ struct WelcomeFacts: Equatable {
                 if let id = row.goalID { center.drop(id); answers.goals[index].goalID = nil }
                 continue
             }
-            let phrase = GoalPhrase.read(title, today: center.today)
-            guard let id = row.goalID ?? center.add(title, phrase, side: row.why == Self.health ? .health : .time), var goal = center.book.goal(id) else {
+            let phrase = GoalPhrase.read(title, today: center.today), known = row.goalID.flatMap(center.book.goal)?.id
+            guard let id = known ?? center.add(title, phrase, side: row.why == Self.health ? .health : .time), var goal = center.book.goal(id) else {
                 return center.notice ?? unsaved
             }
             answers.goals[index].goalID = id
@@ -223,8 +240,9 @@ struct WelcomeFacts: Equatable {
     func remove(_ rule: WelcomeRule) { apply(system.removeRule(rule, center.profile)) }
     private func apply(_ result: WelcomeRuleResult) {
         error = result.refusal
-        if result.refusal == nil, !center.change({ $0 = result.profile }) { error = center.notice }
-        written.sites = center.profile.sites
+        var next = result.profile
+        next.choose(answers.sites)
+        if result.refusal == nil, !center.change({ $0 = next }) { error = center.notice }
         readRules()
     }
     private func readRules() { set { $0.rules = system.rules(center.profile) } }

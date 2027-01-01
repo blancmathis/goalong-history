@@ -64,7 +64,7 @@ extension GalleryCatalog {
             scene("onboarding/pret-manque", .ready, facts: part),
             scene("onboarding/pret", .ready, themes: GalleryTheme.withContrast, facts: full, login: .enabled, goals: .full),
             scene("onboarding/pret-900", .ready, sizes: small, facts: part),
-            scene("onboarding/revoir", .hello, review: true, facts: full, login: .enabled, goals: .full, note: "« Revoir le démarrage » : rien n’est écrit sans un clic."),
+            scene("onboarding/revoir", .hello, review: true, facts: full, login: .enabled, goals: .full, note: "« Revoir le démarrage » : chaque réponse est enregistrée, aucune règle n’est ajoutée sans un clic."),
         ]
     }
 }
