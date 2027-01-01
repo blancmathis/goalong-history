@@ -76,7 +76,8 @@ struct HomeToday: Equatable {
         "\(GoalongUIFormat.time(minuteOfDay: start)) – \(GoalongUIFormat.time(minuteOfDay: end))"
     }
     static func left(_ seconds: TimeInterval) -> String {
-        "Encore " + GoalongUIFormat.timerLength(max(0, seconds))
+        // « Encore moins d’une minute » is cut in its column.
+        seconds < 60 ? "Moins d’une minute" : "Encore " + GoalongUIFormat.timerLength(seconds)
     }
     /// Past its end, a slot or a session has no time left: it says when it should have ended.
     private static func remaining(until end: Date, _ hour: String, now: Date) -> String {

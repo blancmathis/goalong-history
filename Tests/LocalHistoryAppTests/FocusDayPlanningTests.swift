@@ -122,6 +122,12 @@ final class FocusDayPlanningTests: XCTestCase {
         XCTAssertTrue(HomeToday.make(plan: after, now: date(30, day: "2026-11-26")).unplaced.isEmpty)
     }
 
+    func testTheLastMinuteFitsItsColumn() {
+        XCTAssertEqual(HomeToday.left(59), "Moins d’une minute")
+        XCTAssertEqual(HomeToday.left(-5), "Moins d’une minute")
+        XCTAssertEqual(HomeToday.left(60), "Encore 1 min")
+    }
+
     func testAConflictNamesItsSlotEvenWithParentheses() {
         let text = "« Boxe (sparring) » est encore en cours ; sa prolongation demande un choix."
         XCTAssertEqual(FocusUIError.message(raw: text), text)
