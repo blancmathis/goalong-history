@@ -1,5 +1,5 @@
 #if os(macOS)
-import LocalHistoryCore
+import AppleScreenTime
 import SwiftUI
 
 /// Right of the time card: today's and this week's commitments. Never drawn without one.

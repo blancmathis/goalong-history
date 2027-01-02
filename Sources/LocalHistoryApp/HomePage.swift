@@ -82,7 +82,8 @@ struct HomePage: View {
         .taskWhenShown(id: "\(day)|\(isPausedByHand)|\(runtimeStore.runtime.manualPause)") { await home.readPause(isPausedByHand, window: runtimeStore.runtime.manualPause) }
         .taskWhenShown(id: "\(day)|\(home.today?.sessionRuns == true)|\(runtimeStore.dashboardIsVisible)|\(checkin.book.records.count)") { await home.readTomorrow() }
         .onChange(of: work.verdicts) { _ in revision += 1; habits.refresh() }
-        .onChange(of: runtimeStore.dashboardIsVisible) { visible in if visible { placeOtto(); refresh() } }        .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
+        .onChange(of: runtimeStore.dashboardIsVisible) { visible in if visible { placeOtto(); refresh() } }
+        .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
             if navigationStore.selectedSection == .home { refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .goalongGlobalPauseDidChange)) { _ in revision += 1 }
