@@ -843,6 +843,7 @@ struct FocusPanel: Equatable {
         return total
     }
     private func checkLimits() {
+        guard settings.limits.any else { return } // no limit: nothing to measure
         let today = measuredDays[currentDay]
         let weekStart = FocusCalendar.weekInterval(clock(), calendar: calendar).start
         let week = measuredDays.values.filter { $0.date >= weekStart && $0.date <= clock() }
@@ -857,11 +858,12 @@ struct FocusPanel: Equatable {
         let mark = marks.last!
         showPanel(.init(kind: .limit, text: mark.kind == "endOfDay" ? tu("Fin de journée — votre limite.") : tu("\(mark.kind == "weekly" ? settings.limits.weeklyHours ?? 0 : settings.limits.dailyHours ?? 0) h \(mark.usesActiveTime ? "d’activité (sans définition du travail)" : "de travail") — votre limite.")))
     }
+    private var civilDay = CivilDayMemo()
     func refresh() {
         acceptBootClockCorrection()
         if storageFailed, clock().throttleElapsed(since: lastStorageRetry) >= 60 { retryStorage() }
         if phaseBlockID != nil || commitments.contains(where: { $0.result?.stake.state == .applied }) { blocking()?.refresh(enforceLast: false) }
-        let now = clock(), day = FocusCalendar.dayKey(now, calendar: calendar)
+        let now = clock(), day = civilDay.key(now, calendar: calendar)
         if day != currentDay {
             clearAgendaConflict()
             do { try loadDay(day); currentDay = day; promptState = FocusPromptState(day: day); measurementRefresh?() } catch { self.error = String(describing: error); storageFailed = true }

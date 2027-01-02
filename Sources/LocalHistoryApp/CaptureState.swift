@@ -12,7 +12,7 @@
         private var screenUnlocked = true
         private let isGloballyPaused: () -> Bool
 
-        init(isGloballyPaused: @escaping () -> Bool = { GoalongGlobalPause.isPaused() }) {
+        init(isGloballyPaused: @escaping () -> Bool = { GoalongGlobalPause.live().blocksActivity }) {
             self.isGloballyPaused = isGloballyPaused
         }
 

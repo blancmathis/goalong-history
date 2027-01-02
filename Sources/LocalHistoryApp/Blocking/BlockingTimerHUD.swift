@@ -12,6 +12,10 @@ import SwiftUI
     private var shown: BlockingVisibleTimer?
     private var pulse = 0
     private var tick: Timer?
+    /// What the capsule in place shows, and its size. Nil = no capsule.
+    private var drawn: (look: BlockingTimerLook, size: CGSize)?
+    /// Capsules really drawn: the tests read it.
+    private(set) var draws = 0
 
     init(clock: @escaping () -> Date = Date.init, // wall: tests; the app passes the controller's trusted now
          input: @escaping () -> BlockingTimerInput?) {
@@ -24,9 +28,13 @@ import SwiftUI
         if let shown, value.urgency > shown.urgency { pulse += 1 }
         shown = value
         let view = BlockingTimerCapsule(timer: value, pulse: pulse)
-        let panel = self.panel ?? makePanel(view)
-        host?.rootView = AnyView(view.goalongMotion())
-        let size = host?.fittingSize ?? .zero
+        // Every sample and every second come here; the capsule is laid out again only when it shows something else.
+        let look = BlockingTimerLook(view), size: CGSize, panel: NSPanel
+        if let known = self.panel, let drawn, drawn.look == look { panel = known; size = drawn.size } else {
+            if let known = self.panel { panel = known; host?.rootView = AnyView(view.goalongMotion()) } else { panel = makePanel(view) }
+            size = host?.fittingSize ?? .zero
+            drawn = (look, size); draws += 1
+        }
         let frame = Self.frame(size: size, on: Self.screen(for: snapshot?.target))
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         if !panel.isVisible { panel.orderFrontRegardless() }
@@ -95,6 +103,16 @@ import SwiftUI
 private final class BlockingTimerPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+}
+
+/// Everything `BlockingTimerCapsule` draws or says, in plain values.
+struct BlockingTimerLook: Equatable {
+    var kind: BlockingVisibleTimer.Kind, urgency: BlockingVisibleTimer.Urgency
+    var counting: Bool, prefix: String, meaning: String, label: String, pulse: Int
+    init(_ view: BlockingTimerCapsule) {
+        kind = view.timer.kind; urgency = view.timer.urgency; counting = view.timer.counting
+        prefix = view.timer.prefix; meaning = view.timer.meaningText; label = view.timer.accessibilityLabel; pulse = view.pulse
+    }
 }
 
 /// Dark translucent capsule, 28 pt high. Amber at 5 min, red at 1 min; a short pulse marks each

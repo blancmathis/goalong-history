@@ -208,8 +208,9 @@ struct FocusLimitMark: Codable, Equatable { var kind: String; var period: String
 enum FocusLimitRules {
     static func crossings(limits: FocusLimits, dailySeconds: Double, weeklySeconds: Double, hasDefinition: Bool,
                           at now: Date, calendar: Calendar = .current, marks: [FocusLimitMark]) -> [FocusLimitMark] {
-        let day = FocusCalendar.dayKey(now, calendar: calendar)
-        let week = FocusCalendar.weekKey(now, calendar: calendar)
+        // Only for a limit that is reached: this runs at each refresh.
+        lazy var day = FocusCalendar.dayKey(now, calendar: calendar)
+        lazy var week = FocusCalendar.weekKey(now, calendar: calendar)
         var candidates: [FocusLimitMark] = []
         if let hours = limits.dailyHours, dailySeconds >= Double(hours * 3600) { candidates.append(.init(kind: "daily", period: day, at: now, usesActiveTime: !hasDefinition)) }
         if let hours = limits.weeklyHours, weeklySeconds >= Double(hours * 3600) { candidates.append(.init(kind: "weekly", period: week, at: now, usesActiveTime: !hasDefinition)) }

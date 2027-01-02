@@ -259,7 +259,7 @@ import LocalHistoryCore
          secureInputStuck: @escaping () -> Bool = { false },
          localHistoryEnabled: @escaping () -> Bool = { true },
          configUnreadable: @escaping () -> Bool = { false },
-         globalPause: @escaping () -> GoalongGlobalPause = { GoalongGlobalPause.load() },
+         globalPause: @escaping () -> GoalongGlobalPause = { GoalongGlobalPause.live() },
          clock: @escaping () -> Date = Date.init, calendar: Calendar = .autoupdatingCurrent,
          loadDay: ((Date) async throws -> GoalongLocalAnalytics.Day)? = nil,
          playAmbiance: @escaping @MainActor (AmbianceController, AmbianceSource) -> Void = { $0.play($1) },

@@ -40,6 +40,46 @@ final class GoalongGlobalPauseTests: XCTestCase {
         XCTAssertNoThrow(try GoalongGlobalPause.revalidate(current, in: root))
         XCTAssertEqual(try GoalongGlobalPause.setPaused(false, in: root).revision, current)
     }
+    /// What another process writes: a new file put in place of the old one, no word to this one.
+    private func writeFromOutside(paused: Bool, in root: URL) throws {
+        var value = GoalongGlobalPause(); value.paused = paused; value.revision = UUID().uuidString
+        try JSONEncoder().encode(value).write(to: GoalongGlobalPause.file(in: root), options: .atomic)
+    }
+    /// T-portage R16: the very next call on the main thread sees a pause made, changed or taken back elsewhere.
+    func testLiveSeesAPauseOfAnotherProcessAtOnce() throws {
+        let root = try root()
+        XCTAssertFalse(GoalongGlobalPause.live(in: root, within: .seconds(5)).blocksActivity)
+        for paused in [true, false, true, false] {
+            try writeFromOutside(paused: paused, in: root)
+            XCTAssertEqual(GoalongGlobalPause.live(in: root, within: .seconds(5)).blocksActivity, paused)
+        }
+        try Data("bad json".utf8).write(to: GoalongGlobalPause.file(in: root))
+        XCTAssertTrue(GoalongGlobalPause.live(in: root, within: .seconds(5)).invalid)
+        try FileManager.default.removeItem(at: GoalongGlobalPause.file(in: root))
+        XCTAssertFalse(GoalongGlobalPause.live(in: root, within: .seconds(5)).blocksActivity)
+        try GoalongGlobalPause.setPaused(true, in: root)
+        XCTAssertTrue(GoalongGlobalPause.live(in: root, within: .seconds(5)).blocksActivity)
+    }
+    /// A disk that hangs (607 ms seen) no longer holds the main thread; its answer is there as soon as it comes.
+    func testLiveDoesNotWaitForASlowDisk() throws {
+        let root = try root()
+        _ = GoalongGlobalPause.load(in: root)
+        try writeFromOutside(paused: true, in: root)
+        let gate = DispatchSemaphore(value: 0), looked = expectation(description: "the disk answered")
+        GoalongGlobalPause.beforeLook = { if !Thread.isMainThread { gate.wait() } }
+        defer { GoalongGlobalPause.beforeLook = nil }
+        let start = ProcessInfo.processInfo.systemUptime
+        for _ in 0..<50 { XCTAssertFalse(GoalongGlobalPause.live(in: root).blocksActivity) }
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertLessThan(elapsed, 0.1, "One wait for 50 questions, then the last answer")
+        XCTAssertTrue(GoalongGlobalPause.load(in: root).blocksActivity, "What records still asks the disk")
+        GoalongGlobalPause.beforeLook = nil
+        gate.signal()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { looked.fulfill() }
+        wait(for: [looked], timeout: 5)
+        XCTAssertTrue(GoalongGlobalPause.live(in: root, within: .seconds(5)).blocksActivity)
+        FileHandle.standardError.write(Data(String(format: "[repeated-work] pause asked 50 times on a hung disk: %.1f ms\n", elapsed * 1_000).utf8))
+    }
     func testRepairSetsDamagedFileAsideAndResumes() throws {
         let root = try root(), file = GoalongGlobalPause.file(in: root)
         try Data("bad json".utf8).write(to: file)

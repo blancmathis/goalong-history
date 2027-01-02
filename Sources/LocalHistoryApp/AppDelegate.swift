@@ -275,7 +275,7 @@ import AppleScreenTime
                 )
                 let launchConfig: ConfigManager = configManager
                 captureState = CaptureState(isGloballyPaused: {
-                    GoalongGlobalPause.isPaused() || launchConfig.isFailClosed
+                    GoalongGlobalPause.live().blocksActivity || launchConfig.isFailClosed
                 })
                 store = try JSONLStore(retentionDays: configManager.config.retentionDays)
                 integrityStateStore = IntegrityStateStore()
@@ -1562,7 +1562,7 @@ import AppleScreenTime
                 .permissionIdentityChanged: .flag(health.lastKnownWorkingBuild.map { !$0.hasSamePermissionIdentity(as: health.build) } ?? false),
                 .state: .state(SupportState(rawValue: CaptureHealthEvaluator.assess(health).state.rawValue) ?? .unknown),
                 .paused: .flag(health.isManuallyPaused),
-                .globalPause: .flag(GoalongGlobalPause.isPaused()),
+                .globalPause: .flag(GoalongGlobalPause.live().blocksActivity),
                 .localSource: .flag(capabilityConsents?.isEnabled(.localComputerHistory) ?? false),
                 .appleSource: .flag(capabilityConsents?.isEnabled(.appleScreenTime) ?? false),
                 .conversationSource: .flag(capabilityConsents?.isEnabled(.aiConversations) ?? false)
@@ -1579,7 +1579,7 @@ import AppleScreenTime
                 values[.pendingEvents] = .count(metrics.currentDepth)
                 values[.droppedEvents] = .count(metrics.droppedCount)
             }
-            if !GoalongGlobalPause.isPaused() {
+            if !GoalongGlobalPause.live().blocksActivity {
                 values[.inputCount] = .count(health.recentCounters.inputEventCount)
                 if let date = health.lastAXContextSuccessAt { values[.axSuccessAgeSeconds] = .number(max(0, Date().timeIntervalSince(date))) }
                 if let date = health.lastInputEventAt { values[.callbackAgeSeconds] = .number(max(0, Date().timeIntervalSince(date))) }

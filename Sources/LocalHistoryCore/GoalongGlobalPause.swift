@@ -21,42 +21,87 @@ public struct GoalongGlobalPause: Codable, Equatable {
     }
     public static func file(in root: URL) -> URL { root.appendingPathComponent("global-pause.json", isDirectory: false) }
     private static let lock = NSLock()
-    private struct Entry { let stamp: String; let value: GoalongGlobalPause }
+    /// What tells one file from another. Nil stands for « no file ».
+    private struct Stamp: Equatable { let inode: UInt64, seconds: Int, nanoseconds: Int, size: Int64 }
+    private struct Entry { let stamp: Stamp?; let value: GoalongGlobalPause }
     private static var cache: [String: Entry] = [:]
+    /// Answers stored since start. A read that ended after a later one never stores its older answer over it.
+    private static var stored = 0
+    private static let defaultFile = file(in: defaultRoot).path
+    private static func path(in root: URL) -> String { root == defaultRoot ? defaultFile : file(in: root).path }
+    /// Tests: called before each look at the file.
+    static var beforeLook: (() -> Void)?
     /// Writes made here. A read that started before one never stores its answer over it.
     private static var writes = 0
     private static var unavailable: Self {
         var value = Self(); value.paused = true; value.invalid = true; value.revision = "invalid"; return value
     }
     public static func load(in root: URL = defaultRoot) -> Self {
-        let url = file(in: root)
+        let path = path(in: root)
         // Read on every recorded event: a bare lstat costs ~1 µs, attributesOfItem ~36 µs.
         var status = stat()
-        lock.lock(); let before = writes; lock.unlock()
-        guard lstat(url.path, &status) == 0 else {
+        lock.lock(); let before = writes, older = stored; lock.unlock()
+        beforeLook?()
+        guard lstat(path, &status) == 0 else {
             let missing = errno == ENOENT
-            lock.lock(); defer { lock.unlock() }
-            guard missing else { cache.removeValue(forKey: url.path); return unavailable }
-            if writes == before { cache[url.path] = Entry(stamp: "none", value: Self()) }
+            guard missing else { lock.lock(); cache.removeValue(forKey: path); lock.unlock(); return unavailable }
+            remember(Entry(stamp: nil, value: Self()), at: path, writes: before, stored: older)
             return Self()
         }
         guard status.st_mode & S_IFMT == S_IFREG, status.st_size > 0, status.st_size <= 8192 else {
-            lock.lock(); cache.removeValue(forKey: url.path); lock.unlock()
+            lock.lock(); cache.removeValue(forKey: path); lock.unlock()
             return unavailable
         }
-        let stamp = "\(status.st_ino)-\(status.st_mtimespec.tv_sec).\(status.st_mtimespec.tv_nsec)-\(status.st_size)"
-        lock.lock(); defer { lock.unlock() }
-        if let entry = cache[url.path], entry.stamp == stamp { return entry.value }
+        let stamp = Stamp(inode: status.st_ino, seconds: status.st_mtimespec.tv_sec, nanoseconds: status.st_mtimespec.tv_nsec, size: status.st_size)
+        lock.lock()
+        if let entry = cache[path], entry.stamp == stamp { lock.unlock(); return entry.value }
         // Not the remembered file: whatever follows, the old answer no longer holds.
-        cache.removeValue(forKey: url.path)
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return unavailable }
+        cache.removeValue(forKey: path)
+        lock.unlock()
+        // Read without the lock: a slow disk never holds back a thread that only wants the remembered answer.
+        guard let handle = try? FileHandle(forReadingFrom: URL(fileURLWithPath: path)) else { return unavailable }
         defer { try? handle.close() }
         guard let bytes = try? handle.read(upToCount: 8193), bytes.count <= 8192,
               let value = try? JSONDecoder().decode(Self.self, from: bytes), value.version == 1,
               !value.revision.isEmpty else { return unavailable }
-        if cache.count > 32 { cache.removeAll() }
-        if writes == before { cache[url.path] = Entry(stamp: stamp, value: value) }
+        remember(Entry(stamp: stamp, value: value), at: path, writes: before, stored: older)
         return value
+    }
+    /// Keeps an answer, unless a write or a later answer came since its read began.
+    private static func remember(_ entry: Entry, at path: String, writes before: Int, stored older: Int) {
+        lock.lock(); defer { lock.unlock() }
+        guard writes == before, stored == older else { return }
+        // « No file » again: nothing new.
+        if entry.stamp == nil, let held = cache[path], held.stamp == nil { return }
+        if cache.count > 32 { cache.removeAll() }
+        cache[path] = entry; stored += 1
+    }
+
+    private static let looker = DispatchQueue(label: "Goalong.GlobalPause", qos: .userInteractive)
+    private static var looking: Set<String> = []
+    private final class Answer: @unchecked Sendable { var value: GoalongGlobalPause? }
+    /// For the main thread (T-portage R16): `load`, but the disk is asked on another thread and waited for 2 ms at most.
+    /// A disk that answers in time gives the live state, as `load` does: a pause made by another process is seen by the
+    /// very next call. A disk that does not (up to 607 ms seen, in `lstat`) gives the last answer, and its own is there for
+    /// the next call; what is recorded is still checked by `load` on the recorder's thread. Never read: `load`.
+    public static func live(in root: URL = defaultRoot, within limit: DispatchTimeInterval = .milliseconds(2)) -> Self {
+        guard Thread.isMainThread else { return load(in: root) }
+        let path = path(in: root)
+        lock.lock()
+        let held = cache[path]?.value, busy = looking.contains(path)
+        if held != nil, !busy { looking.insert(path) }
+        lock.unlock()
+        guard let held else { return load(in: root) }
+        if busy { return held }
+        let answer = Answer(), done = DispatchSemaphore(value: 0)
+        looker.async {
+            answer.value = load(in: root)
+            lock.lock(); looking.remove(path); lock.unlock()
+            done.signal()
+        }
+        if done.wait(timeout: .now() + limit) == .success, let value = answer.value { return value }
+        lock.lock(); defer { lock.unlock() }
+        return cache[path]?.value ?? held
     }
     /// For the main thread: the last answer, without touching the disk, while it is « not paused ». A pause made in
     /// Goalong is seen at once; one written by another process is found by the next `load` (each capture worker calls

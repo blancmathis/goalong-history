@@ -1,4 +1,5 @@
 #if os(macOS)
+import Ambiance
 import AppKit
 import Foundation
 import SwiftUI
@@ -148,25 +149,153 @@ final class ViewSwitchBudgetTests: XCTestCase {
         "blocking": (warm: 1.1, cold: 0.85),
     ]
 
+    /// T-portage R16: Mathis no longer sees the former interface. Its clicks are printed, no longer judged: the pages he
+    /// uses are, in `testEveryPageOfTheNewInterfaceStaysUnderItsBudget`.
     /// R14c: the reference is timed 6 times in a run (before the first pass, then after each). When the slowest of the
     /// 6 is more than `steadyReferenceSpread` × the fastest, the runner's load changed during the run.
     static let steadyReferenceSpread = 1.6
 
     @MainActor func testEachViewSwitchStaysWithinItsBudget() throws {
-        // A busy runner (or Mac) is slow now and then, and its reference moves with it: a run over budget whose
-        // reference moved is measured again, from a new dashboard, up to 3 runs in all. A run over budget on a steady
-        // reference fails at once: an intermittent regression (one slow click in two) is not hidden by a retry (R14c).
-        // Each run is logged: a retry is never silent.
+        let run = try Self.measureSwitchBudgets(attempt: 1)
+        if !run.over.isEmpty { Self.budgetLog("former interface, over its budget (not judged): " + run.over.joined(separator: "; ")) }
+    }
+
+    /// A page of the new interface must be there in this time after a click, on a member with one year of data.
+    static let pageBudgetMs = 100.0
+
+    /// T-portage R16: every page of the new interface, on 35 busy days and 330 ordinary ones, a year of habits, workouts and
+    /// meals. The block of a click: the change of page and its layout. Judged: the median of passes 1 to 4. The first
+    /// click and the longest block until the page is complete are printed. A runner whose speed moved measures again.
+    @MainActor func testEveryPageOfTheNewInterfaceStaysUnderItsBudget() throws {
         var over: [String] = []
-        for attempt in 1...3 {
-            let run = try Self.measureSwitchBudgets(attempt: attempt)
+        for attempt in 1...2 {
+            let run = try Self.measureNewPages(attempt: attempt)
             over = run.over
-            if over.isEmpty { break }
-            Self.budgetLog("run \(attempt) over budget (reference \(run.moved ? "moved: measured again" : "steady: no retry")): "
-                + over.joined(separator: "; "))
-            if !run.moved { break }
+            if over.isEmpty || !run.moved { break }
+            Self.budgetLog("new pages, run \(attempt) over budget, the runner's speed moved: measured again. " + over.joined(separator: "; "))
         }
         for failure in over { XCTFail(failure) }
+    }
+
+    @MainActor private static func measureNewPages(attempt: Int) throws -> (over: [String], moved: Bool) {
+        var over: [String] = [], references: [Double] = []
+        try GalleryRenderer.withPreparedApplication {
+            let ctx = GalleryContext()
+            try GalleryStateReset.all(home: ctx.home)
+            defer { ctx.finish() }
+            ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+            GoalongNewInterface.currentOverride = true
+            defer { GoalongNewInterface.currentOverride = nil }
+            try installYear(ctx)
+            let (model, window, host, _, days) = try ViewSwitchTimingTests.memberDashboard(ctx, days: 35, section: .home, lightDays: 330)
+            defer { window.contentView = nil; window.close() }
+            XCTAssertGreaterThan(days, 300, "no year of summaries")
+            model.ambianceModule = AmbianceModule(settings: AmbianceSettings(defaults: ctx.defaults), supportDirectory: { FileManager.default.temporaryDirectory })
+            ViewSwitchTimingTests.draw(host)
+            _ = ViewSwitchTimingTests.settle(host, model: model, timeout: 60)
+            if let pages = ViewSwitchTimingTests.keptPages(in: host) {
+                let preheat = ProcessInfo.processInfo.systemUptime
+                while pages.preheatPending > 0, ProcessInfo.processInfo.systemUptime - preheat < 60 {
+                    _ = ViewSwitchTimingTests.settle(host, model: model, timeout: 0.05)
+                }
+            }
+            // `.overview` is « Journal › Tendances » there.
+            let sections: [DashboardSection] = [.history, .overview, .calendar, .goals, .habits, .blocking, .braise, .ambiance, .food, .training, .sources, .settings, .home]
+            var blocks: [DashboardSection: [Double]] = [:], longest: [DashboardSection: Double] = [:]
+            references.append(referenceMs())
+            for _ in 0..<5 {
+                for section in sections {
+                    let start = ProcessInfo.processInfo.systemUptime
+                    model.selectSection(section)
+                    host.layoutSubtreeIfNeeded()
+                    let block = (ProcessInfo.processInfo.systemUptime - start) * 1_000
+                    XCTAssertEqual(model.navigationStore.selectedSection, section)
+                    blocks[section, default: []].append(block)
+                    ViewSwitchTimingTests.draw(host)
+                    var stall = 0.0
+                    _ = ViewSwitchTimingTests.settle(host, model: model, timeout: 20) { stall = max(stall, $0 * 1_000) }
+                    longest[section] = max(longest[section] ?? 0, stall)
+                }
+                references.append(referenceMs())
+            }
+            for section in sections {
+                let times = blocks[section] ?? [], warm = ViewSwitchTimingTests.median(Array(times.dropFirst()))
+                budgetLog(String(format: "run %d new page %@ warm %.1f ms, first %.1f ms, longest block after %.1f ms (reference %.1f ms)", attempt,
+                                 section.rawValue, warm, times.first ?? -1, longest[section] ?? -1, ViewSwitchTimingTests.median(references)))
+                if !(warm < pageBudgetMs) { over.append("\(section.rawValue): a click blocks \(Int(warm)) ms, budget \(Int(pageBudgetMs)) ms") }
+            }
+            // « Blocage » and « Repas » with their own data: built whole, without the running engine of the app.
+            for (name, page) in try ownDataPages() {
+                var times: [Double] = []
+                for _ in 0..<6 {
+                    let start = ProcessInfo.processInfo.systemUptime
+                    let view = NSHostingView(rootView: page())
+                    view.frame = NSRect(x: 0, y: 0, width: 1_000, height: 790)
+                    let other = GalleryWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: true)
+                    other.isReleasedWhenClosed = false; other.contentView = view
+                    view.layoutSubtreeIfNeeded()
+                    times.append((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+                    other.contentView = nil; other.close()
+                }
+                let built = ViewSwitchTimingTests.median(Array(times.dropFirst()))
+                budgetLog(String(format: "run %d new page %@ with a year of its data, built whole: %.1f ms, first %.1f ms", attempt, name, built, times[0]))
+                if !(built < pageBudgetMs) { over.append("\(name): its page is built in \(Int(built)) ms, budget \(Int(pageBudgetMs)) ms") }
+            }
+        }
+        return (over, (references.max() ?? 0) / max(references.min() ?? 1, 0.001) > steadyReferenceSpread)
+    }
+
+    /// One year of habits done and missed, the goals of the gallery, a workout every other day.
+    @MainActor private static func installYear(_ ctx: GalleryContext) throws {
+        let goals = try GalleryGoals.show(ctx), habits = HabitsCenter.current
+        GalleryGoals.count(goals)
+        let today = HabitDay(GalleryClock.now, calendar: GalleryClock.calendar)
+        var made: [Habit] = []
+        for (index, name) in ["Lire", "Marcher", "Écrire", "Étirements du soir", "Ranger", "Anglais"].enumerated() {
+            let habit = Habit.simple(name, anchor: index % 2 == 0 ? "Le matin" : "", from: today - 364)
+            XCTAssertTrue(habits.save(habit), name); made.append(habit)
+        }
+        XCTAssertTrue(habits.change { book in
+            for (index, habit) in made.enumerated() { for offset in 1..<364 where (offset * 7 + index) % 5 != 0 { book.set(habit.id, on: today - offset, done: true) } }
+        })
+        let folder = AppPaths.applicationSupportDirectory.appendingPathComponent("Training", isDirectory: true)
+        let workouts = ["Footing 5 km", "Renfo 40 min", "Sortie longue"].map { Workout(name: $0, steps: [WorkoutStep(name: "Allure facile", sets: 1, goal: .seconds(1_500), restSeconds: 0)]) }
+        var book = TrainingBook(workouts: workouts), runs = TrainingRuns()
+        for day in [1, 3, 5] { book.week[String(day)] = .init(workoutID: workouts[day / 2].id, since: "2026-01-01") }
+        for offset in stride(from: 1, to: 364, by: 2) {
+            let workout = workouts[offset % 3], date = GalleryClock.at(7, 0, dayOffset: -offset)
+            runs.runs.append(.init(workoutID: workout.id, workoutName: workout.name, startedAt: date, day: GoalongSystemSourceFiles.dayKey(date),
+                                   activeSeconds: 2_400, finished: true, stepsDone: 1, stepsTotal: 1))
+        }
+        try KeptJSONFile<TrainingBook>(url: folder.appendingPathComponent("workouts.json")).save(book)
+        try KeptJSONFile<TrainingRuns>(url: folder.appendingPathComponent("runs.json")).save(runs)
+        TrainingStore.shared.reload()
+        ctx.cleanups.append { try? FileManager.default.removeItem(at: folder); TrainingStore.shared.reload() }
+    }
+
+    /// A big member's rules (12 lists, 1 800 sites, 365 days of use) and a year of meals.
+    @MainActor private static func ownDataPages() throws -> [(String, () -> AnyView)] {
+        let now = GalleryClock.now
+        let lists = (0..<12).map { index -> BlockList in
+            var value = BlockList(name: "Liste \(index)", mode: .block, sites: (0..<150).map { BlockSiteRule(pattern: "site\($0)-\(index).example") }, apps: [])
+            value.quotaMinutesPerDay = index % 2 == 0 ? 30 : nil
+            value.program = BlockProgram(ranges: [BlockProgramRange(weekdays: Set(1...7), startMinute: 480 + index * 20, endMinute: 1_200, lock: .free)])
+            return value
+        }
+        var document = BlockingDocument(); document.lists = lists
+        document.usageHistory = Dictionary(uniqueKeysWithValues: (1..<365).map { offset in
+            let day = BlockingController.dayKey(GalleryClock.at(12, 0, dayOffset: -offset))
+            var usage = BlockDayUsage(day: day)
+            for list in lists where list.quotaMinutesPerDay != nil { usage.quotaSecondsUsed[list.id] = Double(offset * 37 % 1_800) }
+            return (day, usage)
+        })
+        XCTAssertTrue(BlockingRules.validate(document))
+        let blocking = BlockingController(document: document, clock: { now }, continuous: { now.timeIntervalSince1970 }, runningApps: GalleryFixtures.noApps)
+        let journal = FoodJournal(folder: AppPaths.applicationSupportDirectory.appendingPathComponent("year-food", isDirectory: true))
+        for offset in 0..<365 { for (hour, text) in [(8, "2 œufs, pain complet"), (13, "Bibimbap")] { journal.add(text, at: GalleryClock.at(hour, 0, dayOffset: -offset)) } }
+        XCTAssertGreaterThan(journal.document.meals.count, 700)
+        return [("blocage", { AnyView(BlocagePageNew(blocking: blocking, braise: nil, focus: nil, now: now)) }),
+                ("repas", { AnyView(FoodPageContent(journal: journal, now: now)) })]
     }
 
     /// T-portage, lot C1: Réglages of the new interface. Its closed parts are not built: a click on it must cost less than

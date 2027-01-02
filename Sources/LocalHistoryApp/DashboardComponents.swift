@@ -311,11 +311,28 @@
             .clipShape(RoundedRectangle(cornerRadius: size * 0.23, style: .continuous))
         }
 
-        private static let cache: NSCache<NSString, NSImage> = {
-            let cache = NSCache<NSString, NSImage>()
-            cache.countLimit = 256
-            return cache
-        }()
+        /// Icons asked to macOS, and the apps it does not know (T-portage R16). An `NSCache` is emptied when memory is short:
+        /// every page then asked again (201 ms). An unknown app was asked at each draw: now once a minute, so an app just
+        /// installed still gets its icon.
+        private static let known = KnownIcons()
+        private final class KnownIcons: @unchecked Sendable {
+            private let lock = NSLock()
+            private var icons: [String: NSImage] = [:]
+            private var unknown: [String: TimeInterval] = [:]
+            /// Nil = ask macOS. `.some(nil)` = macOS does not know this app.
+            func icon(_ id: String) -> NSImage?? {
+                lock.lock(); defer { lock.unlock() }
+                if let icon = icons[id] { return .some(icon) }
+                guard let asked = unknown[id], ProcessInfo.processInfo.systemUptime - asked < 60 else { return nil }
+                return .some(nil)
+            }
+            func keep(_ icon: NSImage?, for id: String) {
+                lock.lock(); defer { lock.unlock() }
+                if icons.count >= 256 { icons.removeAll() }
+                if unknown.count >= 1_024 { unknown.removeAll() }
+                icons[id] = icon; unknown[id] = icon == nil ? ProcessInfo.processInfo.systemUptime : nil
+            }
+        }
 
         #if DEBUG
         /// Test gallery only: no icon is read from this Mac, every app shows its initial.
@@ -332,8 +349,7 @@
             }
             #endif
             guard let bundleIdentifier, !bundleIdentifier.isEmpty else { return nil }
-            let key = bundleIdentifier as NSString
-            if let cached = cache.object(forKey: key) { return cached }
+            if let held = known.icon(bundleIdentifier) { return held }
 
             let aliases: [String: String] = [
                 "com.apple.mobilesafari": "com.apple.Safari",
@@ -347,9 +363,10 @@
                     continue
                 }
                 let icon = NSWorkspace.shared.icon(forFile: url.path)
-                cache.setObject(icon, forKey: key)
+                known.keep(icon, for: bundleIdentifier)
                 return icon
             }
+            known.keep(nil, for: bundleIdentifier)
             return nil
         }
 

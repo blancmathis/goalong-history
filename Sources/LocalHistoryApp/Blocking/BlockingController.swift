@@ -2486,8 +2486,9 @@ import LocalHistoryQueryCLI
     }
     private func usageDay(at date: Date) -> String {
         if let carry = usageDayCarry, carry.start <= date, date < carry.end { return carry.day }
-        return Self.dayKey(date, calendar: calendar)
+        return civilDay.key(date, calendar: calendar)
     }
+    private var civilDay = CivilDayMemo()
     private func usageDayBounds(at date: Date) -> (start: Date, end: Date) {
         if let carry = usageDayCarry, carry.start <= date, date < carry.end { return (carry.start, carry.end) }
         let start = calendar.startOfDay(for: date)

@@ -125,14 +125,19 @@ final class ViewSwitchTimingTests: XCTestCase {
     /// The busy member's dashboard (R13a): `days` days of journals and their summaries, the real window content,
     /// a window never ordered on screen. Shared by the timing (opt-in) and its CI guard (ViewSwitchBudgetTests).
     @MainActor static func memberDashboard(_ ctx: GalleryContext, days: Int, section: DashboardSection = .overview,
-                                          scheduler: DashboardRefreshScheduler? = nil) throws
+                                          scheduler: DashboardRefreshScheduler? = nil, lightDays: Int = 0) throws
         -> (DashboardViewModel, GalleryWindow, NSView, (events: Int, bytes: Int), Int) {
         try AppPaths.prepareApplicationStorage(applicationSupportDirectory: AppPaths.applicationSupportDirectory)
         GalleryFixtureHome.enableRecording()
         let written = try BusyMemberFixture.install(days: days)
         // The app's own backfill writes the finished days' summaries 3 minutes after launch: a member who used
         // Goalong for weeks has them. A separate reader, so the window's own day cache starts cold.
-        BusyMemberFixture.writeSummaries(days: days)
+        // The year before: ordinary days, a few hundred moments each.
+        for offset in days..<(days + lightDays) {
+            let day = GalleryClock.calendar.date(byAdding: .day, value: -offset, to: GalleryClock.today)!
+            try GalleryFixtureHome.write(GalleryFixtureHome.workDay(day, offset: offset), day: day)
+        }
+        BusyMemberFixture.writeSummaries(days: days + lightDays)
         let summaries = (try? FileManager.default.contentsOfDirectory(atPath:
             AppPaths.applicationSupportDirectory.appendingPathComponent("activity-days").path)) ?? []
 

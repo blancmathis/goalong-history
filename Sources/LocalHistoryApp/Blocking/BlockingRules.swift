@@ -28,6 +28,37 @@ struct BlockingObservation: Equatable {
     /// T-060 L4: keys of the configured window-title conditions the focused window matched, never the title.
     /// Nil = not read (no condition for this app) or unreadable.
     var windowTitleMatches: Set<String>? = nil
+    /// `url` cut once for all the lists that look at it (T-portage R16). Lives and dies with the observation.
+    let cutAddress = ObservedAddress()
+}
+
+/// The address of one observation, normalized and cut the first time a list asks: each sample is compared to every list
+/// five or six times. Nothing is shared between observations: a visited address is never kept past its own.
+final class ObservedAddress: Equatable, @unchecked Sendable {
+    struct Cut { let raw: String, url: String?, address: BlockingRules.SiteAddress? }
+    private let lock = NSLock()
+    private var kept: Cut?
+    private var folded: String?
+
+    /// Checked against `raw`: a copy of the observation whose address was changed reads its own.
+    func cut(_ raw: String) -> Cut {
+        lock.lock(); defer { lock.unlock() }
+        if let kept, kept.raw.utf8.elementsEqual(raw.utf8) { return kept }
+        let url = BlockingRules.normalize(raw), made = Cut(raw: raw, url: url, address: url.flatMap(BlockingRules.SiteAddress.init))
+        kept = made; folded = nil
+        return made
+    }
+    /// The text the keywords are looked for in.
+    func foldedText(_ raw: String) -> String {
+        let text = cut(raw).url ?? raw
+        lock.lock(); defer { lock.unlock() }
+        guard let kept, kept.raw.utf8.elementsEqual(raw.utf8) else { return BlockingRules.foldKeyword(text) }
+        if let folded { return folded }
+        let made = BlockingRules.foldKeyword(text); folded = made
+        return made
+    }
+    /// Derived from `url`: two equal observations stay equal, read or not.
+    static func == (_: ObservedAddress, _: ObservedAddress) -> Bool { true }
 }
 
 struct BlockingMatchExplanation: Equatable {
@@ -163,6 +194,8 @@ enum BlockingRules {
 
     /// A normalized address cut into authority and path: what `matches` compares.
     struct SiteAddress {
+        /// What `normalize` gave.
+        let normalized: String
         let authority: String
         let path: String?
         /// Loopback authorities contain a port.
@@ -170,6 +203,7 @@ enum BlockingRules {
 
         init?(_ raw: String) {
             guard let normalized = BlockingRules.normalize(raw) else { return nil }
+            self.normalized = normalized
             let parts = normalized.split(separator: "/", maxSplits: 1).map(String.init)
             authority = parts[0]
             path = parts.count == 2 ? parts[1] : nil
@@ -178,7 +212,7 @@ enum BlockingRules {
 
         /// The patterns of the rules, parsed once each (T-portage V1): the engine and the pages read them all the time.
         /// Only patterns: a visited address is never kept here.
-        static let patterns = BoundedMemo<String, SiteAddress?>(limit: 4_096)
+        static let patterns = BoundedMemo<String, SiteAddress?>(limit: 16_384)
         static func of(pattern: String) -> SiteAddress? { patterns.value(for: pattern) { SiteAddress(pattern) } }
 
         /// Whether a rule for this address holds for `other`.
@@ -202,18 +236,26 @@ enum BlockingRules {
             .lowercased().precomposedStringWithCanonicalMapping
     }
 
-    static func matchesKeyword(_ keyword: String, text: String) -> Bool {
+    static func matchesKeyword(_ keyword: String, text: String) -> Bool { matchesKeyword(keyword, folded: foldKeyword(text)) }
+
+    /// The configured keywords, made into expressions once each (T-portage R16). Only keywords: never an address nor a title.
+    static let keywordExpressions = BoundedMemo<String, NSRegularExpression?>(limit: 1_024)
+    private static func keywordExpression(_ keyword: String) -> NSRegularExpression? {
         let words = foldKeyword(keyword).split(whereSeparator: { $0.isWhitespace })
-        guard !words.isEmpty else { return false }
+        guard !words.isEmpty else { return nil }
         let sequence = words.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[^\\p{L}\\p{N}]+")
-        guard let expression = try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}])" + sequence + "(?![\\p{L}\\p{N}])") else { return false }
-        let target = foldKeyword(text)
+        return try? NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}])" + sequence + "(?![\\p{L}\\p{N}])")
+    }
+    /// `target`: the text already through `foldKeyword`.
+    static func matchesKeyword(_ keyword: String, folded target: String) -> Bool {
+        guard let expression = keywordExpressions.value(for: keyword, { keywordExpression(keyword) }) else { return false }
         return expression.firstMatch(in: target, range: NSRange(target.startIndex..., in: target)) != nil
     }
 
     static func matchingTitleKeywords(_ keywords: [String], readTitle: () -> String?) -> Set<String> {
         guard !keywords.isEmpty, let title = readTitle() else { return [] }
-        return Set(keywords.filter { matchesKeyword($0, text: title) }.map(foldKeyword))
+        let folded = foldKeyword(title)
+        return Set(keywords.filter { matchesKeyword($0, folded: folded) }.map(foldKeyword))
     }
 
     // MARK: Window-title conditions (T-060 L4)
@@ -349,15 +391,14 @@ enum BlockingRules {
             }
             if target.isInternalPage { return .init(blocked: false, reason: .internalPage) }
             let rawURL = target.url
-            let url = rawURL.flatMap(normalize)
-            let address = url.flatMap(SiteAddress.init) // read once for all the rules of the list
+            let address = rawURL.flatMap { target.cutAddress.cut($0).address } // read once for all the rules of all the lists
             if list.mode == .block, let address,
                let rule = list.exceptions?.first(where: { matches($0, address: address) }) {
                 return .init(blocked: false, reason: .exception(rule.pattern))
             }
             for keyword in list.keywords ?? [] {
-                if let text = url ?? rawURL, matchesKeyword(keyword, text: text) { return .init(blocked: true, reason: .keyword(keyword, .url)) }
-                if target.titleKeywordMatches.contains(foldKeyword(keyword)) || title.map({ matchesKeyword(keyword, text: $0) }) == true {
+                if let rawURL, matchesKeyword(keyword, folded: target.cutAddress.foldedText(rawURL)) { return .init(blocked: true, reason: .keyword(keyword, .url)) }
+                if (!target.titleKeywordMatches.isEmpty && target.titleKeywordMatches.contains(foldKeyword(keyword))) || title.map({ matchesKeyword(keyword, text: $0) }) == true {
                     return .init(blocked: true, reason: .keyword(keyword, .title))
                 }
             }
@@ -393,8 +434,9 @@ enum BlockingRules {
         guard Set(rangeIDs).count == rangeIDs.count, Set(rangeIDs).isDisjoint(with: Set(document.sessions.map(\.id))) else { return false }
         for list in document.lists {
             guard !list.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  list.sites.allSatisfy({ normalize($0.pattern) != nil }),
-                  (list.exceptions ?? []).allSatisfy({ normalize($0.pattern) == $0.pattern }),
+                  // The parsed patterns of `explain`: a save every 15 s does not normalize every site again (218 ms).
+                  list.sites.allSatisfy({ SiteAddress.of(pattern: $0.pattern) != nil }),
+                  (list.exceptions ?? []).allSatisfy({ SiteAddress.of(pattern: $0.pattern)?.normalized == $0.pattern }),
                   (list.keywords ?? []).count <= 50,
                   (list.keywords ?? []).allSatisfy({ keyword in normalizeKeyword(keyword).map { $0.utf8.elementsEqual(keyword.utf8) } ?? false }),
                   Set((list.keywords ?? []).map(foldKeyword)).count == (list.keywords ?? []).count,

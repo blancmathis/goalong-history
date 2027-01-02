@@ -145,6 +145,8 @@ struct FocusLimits: Codable, Equatable {
     var dailyHours: Int?
     var endMinute: Int?
     var weekdays: Set<Int> = []
+    /// At least one limit is set.
+    var any: Bool { weeklyHours != nil || dailyHours != nil || endMinute != nil }
     var valid: Bool { (weeklyHours.map { (10...80).contains($0) } ?? true)
         && (dailyHours.map { (2...16).contains($0) } ?? true)
         && (endMinute.map { (0..<1440).contains($0) && !weekdays.isEmpty } ?? true)
