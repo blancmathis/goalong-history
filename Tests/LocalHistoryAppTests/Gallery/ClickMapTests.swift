@@ -179,7 +179,8 @@ private final class ClickWatch: @unchecked Sendable {
         if let root = window.contentView { visit(root, 0) }
         return found
     }
-    private static func key(_ node: KeyAudit.Node) -> String { "\(node.role)|\(node.id)|\(node.name)" }
+    /// Without its UUID: it is another one each time the page is made.
+    private static func key(_ node: KeyAudit.Node) -> String { plain("\(node.role)|\(node.id)|\(node.name)", uuid) }
     private static func acts(_ node: KeyAudit.Node) -> Bool {
         node.interacts && node.frame.width > 0 && node.frame.height > 0
             && !["AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow"].contains(node.subrole)
@@ -436,7 +437,7 @@ private final class ClickWatch: @unchecked Sendable {
     /// A real click on the centre of each element. What was held at its five points and then acts is right: the page is kept for the
     /// next one as long as nothing is open above it. Everything else is judged on new pages. False: no time left.
     private func clickAll(_ entry: GalleryEntry, _ held: [(target: Target, answers: [Point: Bool], small: Bool)]) -> Bool {
-        var queue: [(target: Target, answers: [Point: Bool], small: Bool)] = []
+        var queue: [(target: Target, answers: [Point: Bool], small: Bool)] = [], lostOnce: String?
         for one in held {
             let node = one.target.node, name = (node.id + " " + node.name).lowercased()
             if node.isMenu || node.role == "AXDateTimeArea" || node.role == "AXSlider" || Self.careful.contains(where: name.contains)
@@ -468,6 +469,9 @@ private final class ClickWatch: @unchecked Sendable {
                     let after = state(screen), effect = Self.change(before, after, noise)
                     if effect.isEmpty {
                         guard fresh else { return }
+                        // One lost click may come from the page or from the machine: it is tried again on a new page before it counts.
+                        let name = "\(one.target.key)#\(one.target.nth)"
+                        if lostOnce != name { lostOnce = name; return }
                         // Without the redraw, does it act?
                         now("\(entry.id)\t\(one.target.key)\tcentre")
                         click(point, screen.window); GalleryRenderer.pump(0.25)
@@ -483,7 +487,7 @@ private final class ClickWatch: @unchecked Sendable {
                         return
                     }
                     queue.removeFirst()
-                    record("bon", Self.short(effect))
+                    record("bon", (lostOnce == "\(one.target.key)#\(one.target.nth)" ? "second essai : " : "") + Self.short(effect))
                     keysTried += 1
                     if keysTried % 5 == 0 { keyboard(entry, one.target, effect, return: keysTried % 25 == 0); return }
                     if screen.window.attachedSheet != nil || !(screen.window.childWindows ?? []).isEmpty || !traps.count.isEmpty { return }

@@ -47,6 +47,10 @@ for verdict in ["mort", "en partie mort", "perdu au redessin", "couvert", "geste
             failed += 1
         print(f"- {one['screen']}: {one['label'][:90]} {one['w']}x{one['h']} bad={','.join(one['bad'])} held={''.join('1' if one['held'].get(p) else '0' if p in one['held'] else '.' for p in ('centre', 'gauche', 'droite', 'haut', 'bas'))} {one['why'][:200]}{mark}")
 small = [one for one in best.values() if one["small"]]
+second = [one for one in best.values() if one["why"].startswith("second essai")]
+print(f"\n== lost once, right the second time: {len(second)}")
+for one in second:
+    print(f"- {one['screen']}: {one['label'][:90]}")
 print(f"\n== under 24 points: {len(small)}")
 for one in sorted(small, key=lambda row: (row["screen"], row["key"]))[:120]:
     print(f"- {one['screen']}: {one['label'][:90]} {one['w']}x{one['h']}")
