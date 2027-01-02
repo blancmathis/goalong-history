@@ -274,6 +274,8 @@ struct BlocageStopButton: View {
     @State private var passwords: [UUID?: String] = [:]
     @State private var refusal: String?
     @State private var busy = false
+    /// « Jusqu’à la fin » first, as before.
+    @State private var choice = BlocageStop.Choice.stop
     @FocusState private var focused: Field?
 
     enum Field: Hashable { case text, password(UUID?) }
@@ -288,13 +290,14 @@ struct BlocageStopButton: View {
         VStack(alignment: .leading, spacing: 0) {
             BlocageSheetHeader(title: stop.title) { close(false) }.padding(.bottom, 14)
             VStack(alignment: .leading, spacing: 5) {
-                Text(stop.opens).homeText(14, .medium, HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
+                Text(opens).homeText(14, .medium, HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("blocage-stop-opens")
                 ForEach(stop.holds.prefix(Self.linesShown)) { hold in BlocageHelp(hold.words) }
                 if stop.holds.count > Self.linesShown { BlocageHelp("Et \(stop.holds.count - Self.linesShown) de plus") }
                 if let reason = stop.reason { BlocageHelp("Ta raison : \(reason)").accessibilityIdentifier("blocage-stop-reason") }
             }
             .padding(.bottom, 18)
+            if stop.minutes { lasting.padding(.bottom, 18) }
             if stop.asksText {
                 StrictRetypeField(text: text, words: "Recopie ce texte pour arrêter. Le collage est refusé.", typed: $typed, focus: $focused, field: Field.text)
                     .padding(.bottom, 16)
@@ -308,17 +311,10 @@ struct BlocageStopButton: View {
                 if stop.asksPassword { BlocageHelp(BlockingPasswordHelp.forgotten).padding(.bottom, 12) }
             }
             HStack(spacing: 8) {
-                if stop.minutes {
-                    BlocageHelp("Ou seulement")
-                    ForEach(BlockingController.codeReleaseMinutes, id: \.self) { count in
-                        Button("\(count) min") { send(.minutes(count)) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).disabled(!ready)
-                            .accessibilityLabel("Ouvrir \(count) minutes").accessibilityIdentifier("blocage-stop-minutes-\(count)")
-                    }
-                }
                 Spacer(minLength: 0)
                 Button("Annuler") { close(false) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("blocage-stop-cancel")
-                Button("Désactiver") { send(.stop) }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).disabled(!ready)
+                Button("Désactiver") { send(choice) }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).disabled(!ready)
                     .accessibilityIdentifier("blocking-password-prompt-submit")
             }
             .padding(.top, 6)
@@ -330,6 +326,24 @@ struct BlocageStopButton: View {
             DispatchQueue.main.async { focused = stop.asksText ? .text : stop.profiles.first.map(Field.password) }
         }
         .accessibilityElement(children: .contain).accessibilityIdentifier("blocage-stop-sheet")
+    }
+
+    private var opens: String {
+        if case .minutes(let count) = choice { return "Ouvert pendant \(count) min, puis le blocage reprend." }
+        return stop.opens
+    }
+
+    /// For how long, before the proof: the button at the bottom does what is chosen here.
+    private var lasting: some View {
+        HStack(spacing: 6) {
+            Text("Pendant").homeText(12, .medium, HomeTheme.muted).padding(.trailing, 4)
+            ForEach(BlockingController.codeReleaseMinutes, id: \.self) { count in
+                BlocageChip(title: "\(count) min", selected: choice == .minutes(count)) { choice = .minutes(count) }
+                    .accessibilityLabel("Pendant \(count) minutes").accessibilityIdentifier("blocage-stop-minutes-\(count)")
+            }
+            BlocageChip(title: "Jusqu’à la fin", selected: choice == .stop) { choice = .stop }.accessibilityIdentifier("blocage-stop-minutes-end")
+        }
+        .disabled(busy).accessibilityElement(children: .contain).accessibilityLabel("Pendant combien de temps")
     }
 
     private func field(_ profile: UUID?) -> some View {

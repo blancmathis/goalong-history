@@ -191,6 +191,23 @@ struct BlocageNow: Identifiable, Equatable {
     /// The routine that blocks, or will.
     var routine: UUID?
 
+    /// What really changes the screen now, and until when. By hand, nothing ends it: « En cours ».
+    @MainActor static func screen(_ braise: BraiseController) -> (sentence: String, state: String) {
+        let red = ScreenPageContent.RedRow(braise, stored: nil), light = ScreenPageContent.BrightnessRow(braise, stored: 1)
+        var names: [String] = [], ends: [Date?] = []
+        if red.on { names.append("Écran rouge"); ends.append(red.window?.end) }
+        if light.on {
+            let level = GoalongUIFormat.percent(light.level * 100)
+            names.append(names.isEmpty ? "Luminosité à \(level)" : "luminosité à \(level)"); ends.append(light.lock == nil ? light.window?.end : nil)
+        }
+        if names.isEmpty, braise.isPaused {
+            return ("Écran rouge en pause", braise.preferences.pauseUntil.map { "jusqu’à \(BlocageWords.end($0))" } ?? "En pause")
+        }
+        let known = ends.compactMap { $0 }
+        let end = known.count == ends.count ? known.max().flatMap { BlockingFormat.isOpenEnded($0) ? nil : $0 } : nil
+        return ((names.isEmpty ? "Réglages de l’écran" : names.joined(separator: " et ")) + ", aujourd’hui", end.map { "jusqu’à \(BlocageWords.end($0))" } ?? "En cours")
+    }
+
     /// The blocks started by hand, by an app or by a commitment, the whole Mac, the session, the surveillance, the screen
     /// and the planned blocks. A block made by a rule is not here: its rule says it.
     @MainActor static func rows(blocking: BlockingController?, braise: BraiseController?, focus: ConcentrationController?,
@@ -230,7 +247,8 @@ struct BlocageNow: Identifiable, Equatable {
         }
         if let braise, BraisePageContent.hasLive(braise) {
             let lock = braise.protectedWindow?.lock
-            rows.append(.init(id: "screen", sentence: "Écran rouge ou luminosité, aujourd’hui", state: "En cours",
+            let live = screen(braise)
+            rows.append(.init(id: "screen", sentence: live.sentence, state: live.state,
                               level: lock.map { BlocageWords.level($0) }, locked: lock == .locked))
         }
         for block in blocking?.scheduledBlocks ?? [] {

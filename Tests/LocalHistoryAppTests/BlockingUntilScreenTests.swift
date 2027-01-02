@@ -151,14 +151,15 @@ import XCTest
         BlockScreenOffer(listID: games.id, until: BlockUntilOffer(ruleID: UUID(), line: "D’abord, tout ça", canDeclare: false, steps: steps))
     }
 
-    /// Nothing is lost and nothing is new: the main action and the others are exactly the ways of the rule.
+    /// Nothing is lost: the main action and the others are the ways of the rule, « C’est fait » is beside its thing, never for a
+    /// measure that only has to go on.
     func testEveryWayIsKept() throws {
         let id = UUID(), run = BlockUntilThing(kind: .habit, id: "run")
         let asked = things([BlockUntilStep(thing: run, title: "Courir", canDeclare: true),
                             BlockUntilStep(thing: .work(60), title: "1 h de travail", detail: "38 min sur 1 h", canDeclare: true, canResume: true),
                             BlockUntilStep(thing: .init(kind: .routine, id: id.uuidString), title: "Routine du matin", routineID: id, hasBegun: true)])
         let rule = try XCTUnwrap(asked.until).ruleID
-        let ways: Set<BlockScreenMain> = [.act(.declareThing(rule, run)), .act(.declareThing(rule, .work(60))), .act(.resume(rule)), .untilRoutine(id), .act(.check(rule))]
+        let ways: Set<BlockScreenMain> = [.act(.resume(rule)), .untilRoutine(id), .act(.check(rule))]
         // An app is hidden first: every way of the rule waits.
         XCTAssertEqual(BlockScreenMain.of(asked, app: true), .hide); XCTAssertNil(BlockScreenWay.main(asked, app: true))
         XCTAssertEqual(Set(BlockScreenWay.others(asked, app: true).map(\.main)), ways); XCTAssertEqual(BlockScreenWay.others(asked, app: true).count, ways.count)
@@ -166,7 +167,10 @@ import XCTest
         let main = try XCTUnwrap(BlockScreenWay.main(asked, app: false))
         XCTAssertEqual(main.main, .untilRoutine(id)); XCTAssertEqual(main.title, "Continuer la routine")
         XCTAssertEqual(Set(BlockScreenWay.others(asked, app: false).map(\.main)), ways.subtracting([main.main]))
-        XCTAssertEqual(BlockScreenWay.others(asked, app: false).first?.title, "C’est fait : Courir")
+        XCTAssertEqual(asked.until?.steps.map(\.offersDone), [true, false, false])
+        // What broke by itself cannot be measured again: it can still be said.
+        XCTAssertTrue(BlockUntilStep(thing: .work(60), title: "1 h de travail", canDeclare: true).offersDone)
+        XCTAssertFalse(BlockUntilStep(thing: run, title: "Courir", isDone: true, canDeclare: true).offersDone)
     }
 
     /// What Goalong can read comes before « C’est fait ».
@@ -176,7 +180,7 @@ import XCTest
         XCTAssertEqual(BlockScreenWay.main(things([run, hour]), app: false)?.title, "Vérifier maintenant")
         hour.canResume = true; hour.canDeclare = true
         XCTAssertEqual(BlockScreenWay.main(things([run, hour, hour]), app: false)?.title, "Reprendre l’enregistrement")
-        XCTAssertEqual(BlockScreenWay.main(things([run]), app: false)?.title, "C’est fait : Courir")
+        XCTAssertNil(BlockScreenWay.main(things([run]), app: false), "« C’est fait » is in the list; the page can be closed")
         let habit = screen(controller([rule()]))
         XCTAssertEqual(BlockScreenWay.main(habit, app: false)?.title, "C’est fait"); XCTAssertTrue(BlockScreenWay.others(habit, app: false).isEmpty)
         // Counted today, or no rule « tant que »: nothing to do but wait.
@@ -209,12 +213,12 @@ import XCTest
     func testOneLineForEachState() {
         let mine = rule(per: .week, amount: 3, limit: 20 * 60), value = controller([mine], unreadable: 1)
         var row = BlocageUntilRow.rows(value, now: now)[0]
-        XCTAssertEqual(row.sentence, "Bloquer Jeux tant que « Courir » n’est pas fait · 1 passage")
+        XCTAssertEqual(row.sentence, "Bloquer Jeux tant que « Courir » n’est pas fait · 1 fois à passer")
         XCTAssertEqual(row.note, "0 fois sur 3 cette semaine"); XCTAssertEqual(row.state, "jusqu’à 20:00"); XCTAssertTrue(row.running); XCTAssertNotNil(row.stop)
         XCTAssertEqual(value.unreadableUntilRules, 1); XCTAssertEqual(BlocageUntilRow.uses([games.id], value), 1)
         XCTAssertNil(value.takePass(blockID: mine.id))
         row = BlocageUntilRow.rows(value, now: now)[0]
-        XCTAssertTrue(row.state.hasPrefix("Levé jusqu’à demain")); XCTAssertFalse(row.running); XCTAssertNil(row.stop)
+        XCTAssertTrue(row.state.hasPrefix("Arrêtée jusqu’à demain")); XCTAssertFalse(row.running); XCTAssertNil(row.stop)
     }
 
     func testStatesInWords() {

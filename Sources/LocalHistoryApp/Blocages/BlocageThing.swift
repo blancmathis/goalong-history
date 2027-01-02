@@ -310,7 +310,7 @@ extension BlocageThing {
         }
         for verb in verbs {
             let hours = Self.hours(ranges[verb] ?? [])
-            add(hours.isEmpty ? "\(verb) tout le temps" : "\(verb)\(verb.contains(" sauf ") ? "," : "") \(hours)")
+            add(hours.isEmpty ? "\(verb) tout le temps" : "\(verb)\(verb.contains(" sauf ") ? "," : verb.hasPrefix("attente") ? " ·" : "") \(hours)")
         }
         let text = parts.joined(separator: " · ")
         return text.prefix(1).uppercased() + text.dropFirst()

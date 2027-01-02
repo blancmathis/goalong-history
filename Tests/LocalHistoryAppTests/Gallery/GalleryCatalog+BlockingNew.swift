@@ -14,7 +14,9 @@ extension GalleryCatalog {
                 ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
                 return AnyView(CoveredAppShield(presentation: CoveredAppPresentation(
                     appName: "Musique", bundleIdentifier: "com.apple.Music", listName: "Distractions",
-                    end: GalleryFixtures.blockingNow.addingTimeInterval(46 * 60), lock: lock, returnName: returnName)))
+                    end: GalleryFixtures.blockingNow.addingTimeInterval(46 * 60), lock: lock, returnName: returnName,
+                    // « Libre »: its way out in one click is in sight (D74).
+                    screen: BlockScreenOffer(listID: GalleryFixtures.socialID, freeStop: lock == .free))))
             }
         }
         /// Otto at the moments of his gesture and of his moods, as the mock-up draws them. The gallery itself shows less motion.

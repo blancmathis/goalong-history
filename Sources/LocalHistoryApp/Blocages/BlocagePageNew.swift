@@ -15,6 +15,8 @@ import SwiftUI
         case thing(BlocageThing)
         /// One thing and its limits, in one window. Nil = a new rule.
         case limits(BlocageThing?)
+        /// A new rule already filled, from the empty page.
+        case start(BlocageStart)
         /// A rule « tant que je n’ai pas fait… ».
         case until(BlockUntilRule)
 
@@ -26,6 +28,7 @@ import SwiftUI
             case .preview: return "preview"
             case .thing(let thing): return thing.id
             case .limits(let thing): return "limits-\(thing?.id ?? "new")"
+            case .start(let start): return "start-\(start.rawValue)"
             case .until(let rule): return "until-\(rule.id.uuidString)"
             }
         }
@@ -160,6 +163,11 @@ import SwiftUI
                 BlocageLimitsSheet(blocking: blocking, thing: thing, now: now ?? GoalongToday.now, usage: todayUsage, onOther: { sheet = .rule(.new) },
                                    onList: { sheet = .list($0) }) { sheet = nil }
             }
+        case .start(let start):
+            if let blocking {
+                BlocageLimitsSheet(blocking: blocking, thing: nil, now: now ?? GoalongToday.now, usage: todayUsage, start: start.limits,
+                                   onOther: { sheet = .rule(.new) }, onList: { sheet = .list($0) }) { sheet = nil }
+            }
         case .until(let rule):
             if let blocking { BlocageUntilSheet(blocking: blocking, rule: rule, now: now ?? GoalongToday.now) { sheet = nil } }
         case .preview:
@@ -238,7 +246,7 @@ import SwiftUI
                             .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("module-enable-blocking")
                     }
                 } else {
-                    Text("Rien n’est bloqué pour l’instant.").homeText(12, HomeTheme.muted).accessibilityIdentifier("blocages-idle")
+                    BlocageFirstCard(onNew: { open(.limits(nil)) }, onStart: { open(.start($0)) })
                 }
             } else if above > 0 || !titled {
                 VStack(spacing: 0) {

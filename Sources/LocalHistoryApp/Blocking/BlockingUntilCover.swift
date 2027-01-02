@@ -146,23 +146,37 @@ struct BlockingUntilOpens: View {
     }
 }
 
-/// Several things, or a measure: one line each, with how far it is. What to do about them is said under the list.
+extension BlockUntilStep {
+    /// « C’est fait » beside the thing. A measure whose recording is only paused has « Reprendre l’enregistrement » instead:
+    /// Goalong measures it. What Goalong says it cannot read keeps its button: nothing else would open the app.
+    var offersDone: Bool { canDeclare && !isDone && !(thing.kind.isMeasured && canResume) }
+}
+
+/// Several things, or a measure: one line each, with how far it is, and « C’est fait » at the right of what the person says.
 struct BlockingUntilSteps: View {
     let offer: BlockUntilOffer
+    var onAct: (BlockScreenAct) -> Void = { _ in }
 
     var body: some View {
         if !offer.steps.isEmpty {
             VStack(spacing: 0) {
                 ForEach(Array(offer.steps.enumerated()), id: \.offset) { index, step in
                     if index > 0 { HomeLine() }
-                    row(step)
+                    HStack(alignment: .center, spacing: 14) {
+                        row(step, under: step.offersDone)
+                        if step.offersDone {
+                            Button(BlockingUntilWords.done) { onAct(.declareThing(offer.ruleID, step.thing)) }.buttonStyle(HomeSecondaryButtonStyle())
+                                .accessibilityLabel("\(BlockingUntilWords.done) : \(step.title)").accessibilityIdentifier("blocking-cover-until-done-\(index)")
+                        }
+                    }
                 }
             }
             .frame(maxWidth: 440).accessibilityElement(children: .contain).accessibilityIdentifier("blocking-cover-until-steps")
         }
     }
 
-    private func row(_ step: BlockUntilStep) -> some View {
+    /// `under`: how far it is goes under the title, the right side is for the button.
+    private func row(_ step: BlockUntilStep, under: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: step.isDone ? "checkmark" : "circle").font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(step.isDone ? HomeTheme.ink : HomeTheme.muted).frame(width: 16)
@@ -170,8 +184,9 @@ struct BlockingUntilSteps: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(step.title).homeText(14, .medium, step.isDone ? HomeTheme.muted : HomeTheme.ink).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    if let detail = step.detail { Text(detail).homeText(13, HomeTheme.muted).monospacedDigit().multilineTextAlignment(.trailing) }
+                    if !under, let detail = step.detail { Text(detail).homeText(13, HomeTheme.muted).monospacedDigit().multilineTextAlignment(.trailing) }
                 }
+                if under, let detail = step.detail { Text(detail).homeText(12, HomeTheme.muted).monospacedDigit() }
                 if let reason = step.reason { Text(reason).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
