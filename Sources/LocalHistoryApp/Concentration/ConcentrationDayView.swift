@@ -180,7 +180,7 @@ import SwiftUI
     private func agendaReminderSummary(_ agenda: FocusAgenda) -> String {
         guard controller.settings.dayGuideSettings.enabled else {
             return GoalongNewInterface.current ? "Programme consultable. Allume la journée guidée, plus bas, pour ses rappels et ajustements."
-                : "Programme consultable. Activez la journée guidée dans Réglages › Modules pour ses rappels et ajustements."
+                : tu("Programme consultable. Activez la journée guidée dans Réglages › Modules pour ses rappels et ajustements.")
         }
         guard controller.settings.dayGuideSettings.remindersEnabled else {
             return tu("Rappels en pause. Votre programme reste visible.")
