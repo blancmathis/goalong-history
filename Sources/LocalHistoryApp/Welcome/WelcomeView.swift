@@ -205,7 +205,8 @@ struct WelcomeView: View {
     private var mainTitle: String {
         if model.step == .ready { return model.isGuest ? "Créer le fichier JSON" : "Ouvrir Goalong" }
         if model.isReview, model.isChanged(model.step) || model.isProposed(model.step) { return "Enregistrer et continuer" }
-        return model.isReturning ? "C’est bon" : "Continuer"
+        if model.isReturning { return "C’est bon" }
+        return model.step == .rules && model.proposals.allSatisfy { model.state($0) == .offered } ? "Continuer sans règle" : "Continuer"
     }
     private var canContinue: Bool {
         if model.isReview { return true }

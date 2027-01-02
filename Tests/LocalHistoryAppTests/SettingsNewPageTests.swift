@@ -247,7 +247,9 @@ import XCTest
         XCTAssertEqual(SettingsIdle.summary(0), "Absence non détectée")
         XCTAssertEqual(SettingsLeavesFold.summary(together: false, chatGPT: false, jev: false).text, "Rien")
         XCTAssertEqual(SettingsLeavesFold.summary(together: true, chatGPT: true, jev: false).text, "Together · ChatGPT")
-        XCTAssertEqual(SettingsMacFold.summary(bytes: "2,1 Go", update: "À jour", accessLost: false).text, "2,1 Go · À jour")
+        XCTAssertEqual(SettingsMacFold.summary(bytes: "2,1 Go", update: "À jour", accessLost: false).text, "2,1 Go d’historique · À jour")
+        XCTAssertEqual(SettingsMacFold.summary(bytes: "2,1 Go", update: nil, accessLost: true).text, "Un accès manque · 2,1 Go d’historique")
+        XCTAssertEqual(SettingsRow.welcome.title, "Revoir le démarrage", "the name the end of the first run gives")
     }
 
     // MARK: « tu » and « Strict »

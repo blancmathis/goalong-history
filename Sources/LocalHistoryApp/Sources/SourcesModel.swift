@@ -175,12 +175,11 @@ struct SourceWeek: Equatable {
     /// The time of the week that counts for a goal, for the sources where it is known.
     @Published private(set) var uses: [SourceKind: SourceUse] = [:]
     /// Git projects were seen by the agents and the source is off.
-    @Published private(set) var suggestsProjects = false
     /// Reads under way (the gallery waits for them).
     private(set) static var inFlight = 0
     #if DEBUG
     /// Test gallery only: what the readers would have said.
-    struct Gallery { var facts: SourceFacts; var week: SourceWeek; var suggestsProjects = false; var uses: [SourceKind: SourceUse] = [:] }
+    struct Gallery { var facts: SourceFacts; var week: SourceWeek; var uses: [SourceKind: SourceUse] = [:] }
     static var gallery: Gallery?
     #endif
 
@@ -235,7 +234,7 @@ struct SourceWeek: Equatable {
         pass += 1
         let id = pass
         #if DEBUG
-        if let gallery = Self.gallery { week = gallery.week; suggestsProjects = gallery.suggestsProjects; uses = gallery.uses; return }
+        if let gallery = Self.gallery { week = gallery.week; uses = gallery.uses; return }
         #endif
         Self.inFlight += 1; defer { Self.inFlight -= 1 }
         let now = clock(), today = calendar.startOfDay(for: now)
@@ -302,16 +301,6 @@ struct SourceWeek: Equatable {
         }
         guard id == usesPass, !Task.isCancelled else { return }
         if uses != next { uses = next }
-    }
-
-    /// « Si tu connectes tes projets Git… »: only when the agents really worked in one.
-    func lookForProjects(_ developer: GoalongDeveloperModel) async {
-        #if DEBUG
-        if Self.gallery != nil { return }
-        #endif
-        guard facts.enabled.contains(.conversations), !facts.enabled.contains(.projects), !facts.isPaused else { suggestsProjects = false; return }
-        await developer.refresh(day: clock())
-        suggestsProjects = !developer.suggestions.isEmpty && !consents.isEnabled(.developerActivity)
     }
 
     // MARK: Connect and disconnect

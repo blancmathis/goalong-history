@@ -37,13 +37,11 @@ struct SourcesPage: View {
     @StateObject private var sources = SourcesModel()
     @StateObject private var pause: SettingsPause
     @StateObject private var system = GoalongSystemSourcesModel()
-    @StateObject private var developer = GoalongDeveloperModel()
     @State private var sheet: SourcesSheet?
     @State private var revision = 0
     /// The week was read again, or an answer changed: what serves a goal is counted again.
     @State private var usesRevision = 0
     @State private var resuming = false
-    @AppStorage("goalong.sources.gitIdeaDismissed") private var ideaDismissed = false
     @Environment(\.sourceAccessCheck) private var checkAccess
 
     /// What the gallery opens the page on.
@@ -84,7 +82,6 @@ struct SourcesPage: View {
             guard runtimeStore.dashboardIsVisible else { return }
             await sources.load()
             usesRevision += 1
-            if !ideaDismissed { await sources.lookForProjects(developer) }
             if !Task.isCancelled { GoalongSwitchTiming.end(DashboardSection.sources.rawValue, stage: "data", last: true) }
         }
         .taskWhenShown(id: UsesRequest(revision: usesRevision, visible: runtimeStore.dashboardIsVisible, goals: goals.book.goals)) { await loadUses() }
@@ -135,7 +132,6 @@ struct SourcesPage: View {
         VStack(alignment: .leading, spacing: 22) {
             header
             if let kind = sources.removed, facts.state(kind) == .off { removedRow(kind) }
-            if sources.suggestsProjects, !ideaDismissed { idea }
             block("Appareils", note: phones.devices.isEmpty ? nil : "Mêmes règles, séances et limites sur tous") {
                 SourceDevices(devices: phones.devices, mac: macState, seen: isRecent, open: { sheet = $0 })
                 if phones.removalNotSaved {
@@ -195,19 +191,6 @@ struct SourcesPage: View {
         sources.connect(kind, check: checkAccess, needsAccess: { sheet = .activate(kind, $0) }, done: { connected(kind) })
     }
 
-    private var idea: some View {
-        HStack(spacing: 12) {
-            Text("Si tu connectes tes projets Git, je verrai tes commits, pas seulement ton temps de travail.").homeText(13, HomeTheme.body)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Connecter") { sheet = .source(.projects) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityLabel("Connecter les projets Git")
-            Button { ideaDismissed = true } label: { HomeIcon(path: HomeIcons.close, size: 12, stroke: 2) }
-                .buttonStyle(HomeIconButtonStyle()).help("Ne plus proposer").accessibilityLabel("Ne plus proposer")
-        }
-        .padding(.leading, 24).padding(.trailing, 16).padding(.vertical, 12).homeCard()
-        .accessibilityElement(children: .contain).accessibilityIdentifier("sources-idea")
-    }
-
     private func block<Content: View>(_ title: String, note: String? = nil, legend: [SourceServed] = [], @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
@@ -240,10 +223,12 @@ struct SourcesPage: View {
     }
 
     private func tiles(_ layout: HomeLayout) -> some View {
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: layout.isNarrow ? 1 : 3)
+        // One or two fill the width: no thin card beside an empty space.
+        let count = layout.isNarrow ? 1 : min(3, facts.ready.count)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: count)
         return LazyVGrid(columns: columns, spacing: layout.isNarrow ? 12 : 14) {
             ForEach(facts.ready) { kind in
-                SourceTile(kind: kind, isNarrow: layout.isNarrow, isLocked: settingsStore.configLocked) { choose(kind) }
+                SourceTile(kind: kind, isNarrow: count == 1, isLocked: settingsStore.configLocked) { choose(kind) }
             }
         }
     }

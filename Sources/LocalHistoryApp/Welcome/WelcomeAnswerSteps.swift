@@ -256,9 +256,10 @@ extension WelcomeView {
             Spacer(minLength: 0)
             switch state {
             case .offered:
-                Button(flow.isGuest ? "Je la veux" : "Ajouter la règle") { flow.add(proposal) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("welcome-rule-\(proposal.rule.rawValue)")
+                Button(flow.isGuest ? "Je la veux" : "Ajouter") { flow.add(proposal) }.buttonStyle(HomeSecondaryButtonStyle())
+                    .accessibilityLabel(flow.isGuest ? "Je la veux : \(proposal.rule.title)" : "Ajouter la règle : \(proposal.rule.title)").accessibilityIdentifier("welcome-rule-\(proposal.rule.rawValue)")
             case .changed:
-                Button("Mettre à jour") { flow.add(proposal) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("welcome-rule-\(proposal.rule.rawValue)")
+                Button("Mettre à jour") { flow.add(proposal) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("welcome-rule-\(proposal.rule.rawValue)")
                 Button("Enlever") { flow.remove(proposal.rule) }.buttonStyle(HomeLinkButtonStyle())
             case .added:
                 HStack(spacing: 8) {

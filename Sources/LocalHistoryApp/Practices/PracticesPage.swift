@@ -80,8 +80,6 @@ import SwiftUI
                 list(nil, PracticeOrder.topic(topic, weak: false, status: status))
                 list("Populaire, mais pas prouvé", PracticeOrder.topic(topic, weak: true, status: status))
             }
-            Text("Observé : les personnes qui le font vont mieux, sans preuve que ce soit la cause.").homeText(12, HomeTheme.muted)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(width: max(0, min(HomeLayout.column, width - 2 * layout.margin)), alignment: .leading)
         .padding(.top, layout.top).padding(.bottom, 56).frame(maxWidth: .infinity)
@@ -171,8 +169,10 @@ struct PracticeProof: View {
         .accessibilityHidden(true)
     }
 
+    /// People who do it are better off; nothing says it is the cause. Said on the practice itself.
+    static let observed = "Observé, cause pas sûre"
     static func spoken(_ practice: Practice) -> String {
-        practice.weak ? "pas prouvé" : "\((Practice.levels[practice.proof] ?? "").lowercased()), \(practice.proof) sur 3"
+        practice.weak ? "pas prouvé" : "\((Practice.levels[practice.proof] ?? "").lowercased()), \(practice.proof) sur 3" + (practice.observed ? ", \(observed.lowercased())" : "")
     }
 }
 
@@ -188,6 +188,7 @@ private struct PracticeCard: View {
                 Text(practice.title).homeText(16, .semibold, tracking: -0.3, HomeTheme.ink).lineSpacing(1.5)
                 Text(text).homeText(13, HomeTheme.soft).lineSpacing(3.5)
                 Spacer(minLength: 0)
+                if practice.observed, !practice.weak { Text(PracticeProof.observed).homeText(12, HomeTheme.muted).lineLimit(1).padding(.bottom, -6) }
                 HStack {
                     Text(practice.topic.title).homeText(12, HomeTheme.muted)
                     Spacer(minLength: 8)
@@ -221,7 +222,7 @@ private struct PracticeRow: View {
             HStack(spacing: 18) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(practice.title).homeText(14, .medium, HomeTheme.ink).underline(hovered)
-                    Text(practice.gain).homeText(12, HomeTheme.muted)
+                    Text(practice.observed && !practice.weak ? "\(practice.gain) · \(PracticeProof.observed)" : practice.gain).homeText(12, HomeTheme.muted)
                 }
                 .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -14,6 +14,9 @@ struct PhoneLinkPage: View {
     /// T-c1 P: which QR code when both ways listen (Tailscale first: it works away from home too).
     @State private var pairByWifi = false
 
+    /// The plain words of the new interface; the old one keeps its own.
+    static func words(_ former: String, _ plain: String) -> String { GoalongNewInterface.current ? plain : former }
+
     static let subtitle = "Voyez votre journée, vos limites et votre plan sur votre téléphone, et demandez une pause avec votre mot de passe."
 
     var body: some View {
@@ -52,7 +55,7 @@ struct PhoneLinkPage: View {
             Toggle(isOn: Binding(get: { runtime.isEnabled }, set: { runtime.setEnabled($0) })) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Liaison téléphone").font(.system(size: 13, weight: .medium))
-                    Label(Self.statusText(runtime.status, port: runtime.port, wifiListening: wifiListening),
+                    Label(Self.shownStatus(runtime.status, port: runtime.port, wifiListening: wifiListening),
                           systemImage: Self.statusSymbol(runtime.status, wifiListening: wifiListening))
                         .font(.system(size: 12))
                         .foregroundStyle(Self.isWarning(runtime.status, wifiListening: wifiListening) ? LHTheme.warning : LHTheme.secondaryText)
@@ -61,7 +64,7 @@ struct PhoneLinkPage: View {
             }
             .toggleStyle(.goalongSwitch)
             .accessibilityIdentifier("phone-link-switch")
-            Text(tu("Par Tailscale : le téléphone et ce Mac doivent être sur le même réseau Tailscale. Goalong n’envoie rien de lui-même : il répond seulement aux téléphones que vous avez reliés."))
+            Text(Self.words("Par Tailscale : le téléphone et ce Mac doivent être sur le même réseau Tailscale. Goalong n’envoie rien de lui-même : il répond seulement aux téléphones que vous avez reliés.", Self.plainLink))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if runtime.isEnabled { wifiSwitch }
@@ -78,7 +81,7 @@ struct PhoneLinkPage: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(get: { runtime.isWifiEnabled }, set: { runtime.setWifiEnabled($0) })) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Par le Wi-Fi (sans Tailscale)").font(.system(size: 13, weight: .medium))
+                    Text(Self.words("Par le Wi-Fi (sans Tailscale)", "Par le Wi-Fi de la maison")).font(.system(size: 13, weight: .medium))
                     Label(Self.wifiStatusText(runtime.wifiStatus, port: runtime.wifiPort), systemImage: Self.wifiStatusSymbol(runtime.wifiStatus))
                         .font(.system(size: 12))
                         .foregroundStyle(Self.isWifiWarning(runtime.wifiStatus) ? LHTheme.warning : LHTheme.secondaryText)
@@ -87,13 +90,18 @@ struct PhoneLinkPage: View {
             }
             .toggleStyle(.goalongSwitch)
             .accessibilityIdentifier("phone-link-wifi-switch")
-            Text(tu(Self.wifiText)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+            Text(Self.words(Self.wifiText, Self.plainWifi)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 6)
     }
 
     static let wifiText = "Pour un téléphone sans Tailscale, sur le même Wi-Fi que ce Mac. Chiffré : l’app vérifie le certificat de ce Mac grâce au QR code. App Android seulement ; la page web (iPhone) reste par Tailscale. Si le routeur change l’adresse du Mac, reliez de nouveau le téléphone (ou réservez l’adresse du Mac dans le routeur)."
+
+    static let plainLink = "Le téléphone et ce Mac se parlent en privé grâce à Tailscale, une app à installer sur les deux. Goalong n’envoie rien de lui-même : il répond seulement aux téléphones que tu as reliés."
+    static let plainWifi = "Sans Tailscale, quand le téléphone est sur le même Wi-Fi que ce Mac. C’est chiffré. App Android seulement : la page pour iPhone passe par Tailscale. Si ta box donne une autre adresse à ce Mac, relie le téléphone de nouveau."
+    static let plainHTTPSOn = "Adresse chiffrée, visible seulement par tes appareils reliés à Tailscale, jamais sur Internet. Si Tailscale est coupé sur le téléphone, la page ne s’ouvre pas : rien ne part vers un autre appareil."
+    static let plainHTTPSOff = "L’adresse n’est pas encore chiffrée. Ouvre la page seulement quand Tailscale est connecté sur le téléphone : sinon, un autre appareil pourrait recevoir ton mot de passe."
 
     static func wifiStatusText(_ status: PhoneLinkRuntime.WifiStatus, port: UInt16) -> String {
         switch status {
@@ -116,6 +124,16 @@ struct PhoneLinkPage: View {
 
     static func isWifiWarning(_ status: PhoneLinkRuntime.WifiStatus) -> Bool {
         switch status { case .noNetwork, .failed: return true; default: return false }
+    }
+
+    static func shownStatus(_ status: PhoneLinkRuntime.Status, port: UInt16, wifiListening: Bool) -> String {
+        let former = statusText(status, port: port, wifiListening: wifiListening)
+        switch status {
+        case .off: return words(former, "Éteinte.")
+        case .listening(let address): return words(former, "Prête. Adresse de ce Mac : \(address), port \(port).")
+        case .noTailscale where wifiListening: return words(former, "Le téléphone passe par le Wi-Fi.")
+        default: return tu(former)
+        }
     }
 
     /// `wifiListening`: without Tailscale the phone may still come by Wi-Fi, so its absence is no warning then.
@@ -303,20 +321,21 @@ struct PhoneLinkPage: View {
                     Text(tu(PhoneLinkWeb.httpsOrigin(https)) { "Ouvrez \($0) dans Safari." })
                         .font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("phone-link-https-address")
-                    Text(tu(Self.httpsOnText)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    Text(Self.words(Self.httpsOnText, Self.plainHTTPSOn)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button("Retirer l’adresse HTTPS") { Task { await runtime.disableHTTPS() } }
+                    Button(Self.words("Retirer l’adresse HTTPS", "Retirer l’adresse chiffrée")) { Task { await runtime.disableHTTPS() } }
                         .buttonStyle(LHSecondaryButtonStyle()).disabled(runtime.httpsBusy)
                         .accessibilityIdentifier("phone-link-https-off")
                 } else {
-                    Label(tu(Self.httpsOffText), systemImage: "exclamationmark.triangle")
+                    Label(Self.words(Self.httpsOffText, Self.plainHTTPSOff), systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
                     if let target = runtime.httpsTarget {
-                        Text(tu(Self.httpsCommand(httpsPort: runtime.httpsPort, target: target)) { "Goalong lancera : \($0). Réseau Tailscale seulement, jamais Funnel ; vos autres réglages Tailscale ne changent pas. Les navigateurs déjà reliés devront se relier de nouveau." })
+                        Text(tu(Self.httpsCommand(httpsPort: runtime.httpsPort, target: target)) { Self.words("Goalong lancera : \($0). Réseau Tailscale seulement, jamais Funnel ; vos autres réglages Tailscale ne changent pas. Les navigateurs déjà reliés devront se relier de nouveau.",
+                                                                                                                        "Goalong lancera : \($0). La page reste entre tes appareils, jamais sur Internet. Tes autres réglages Tailscale ne changent pas. Les navigateurs déjà reliés devront se relier de nouveau.") })
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
-                    Button("Activer l’adresse HTTPS") { Task { await runtime.enableHTTPS() } }
+                    Button(Self.words("Activer l’adresse HTTPS", "Chiffrer l’adresse")) { Task { await runtime.enableHTTPS() } }
                         .buttonStyle(LHSecondaryButtonStyle()).disabled(runtime.httpsBusy || runtime.httpsTarget == nil)
                         .accessibilityIdentifier("phone-link-https-on")
                 }
@@ -349,10 +368,18 @@ struct PhoneLinkPage: View {
         Right(symbol: "lock", text: PhoneLinkShare.never),
     ]
 
+    static let plainRights: [Right] = [
+        Right(symbol: "sun.max", text: "Ta journée : temps d’écran de tes appareils, blocages en cours, temps qu’il te reste et pauses."),
+        Right(symbol: "list.bullet", text: "Tes listes et leurs règles : il les lit, il ne peut pas les modifier."),
+        Right(symbol: "checklist", text: "Ton plan du jour : choses à faire, agenda et tâches en cours."),
+        Right(symbol: "pause.circle", text: "Une pause de 5 ou 15 min, ou « Arrêter cette fois », sur une règle « Mot de passe » : avec ton mot de passe, mêmes essais et mêmes attentes que l’écran de blocage. Jamais sur une règle « Verrouillé »."),
+        Right(symbol: "arrow.up.circle", text: "Il envoie son temps d’écran du jour : il compte dans tes limites."),
+    ] + rights.suffix(3).map { Right(symbol: $0.symbol, text: GoalongVoice.informal($0.text)) }
+
     private var rightsGroup: some View {
         GoalongSettingsGroup(title: "Ce que le téléphone voit et peut faire") {
-            ForEach(Self.rights, id: \.self) { right in
-                Label { Text(tu(right.text)).fixedSize(horizontal: false, vertical: true) } icon: {
+            ForEach(GoalongNewInterface.current ? Self.plainRights : Self.rights, id: \.self) { right in
+                Label { Text(right.text).fixedSize(horizontal: false, vertical: true) } icon: {
                     Image(systemName: right.symbol).foregroundStyle(LHTheme.secondaryText)
                 }
                 .font(.system(size: 13))

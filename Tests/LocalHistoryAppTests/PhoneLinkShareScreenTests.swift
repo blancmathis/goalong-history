@@ -237,6 +237,12 @@ import XCTest
             + PhoneLinkShare.all.map(\.detail) + PhoneLinkPage.rights.map(\.text) {
             XCTAssertNil(tu(text).range(of: #"\b([Vv]ous|[Vv]otre|[Vv]os|\p{L}+ez)\b"#, options: .regularExpression), tu(text))
         }
+        let plain = PhoneLinkPage.plainRights.map(\.text) + [PhoneLinkPage.plainLink, PhoneLinkPage.plainWifi, PhoneLinkPage.plainHTTPSOn, PhoneLinkPage.plainHTTPSOff]
+        for text in plain {
+            XCTAssertNil(text.range(of: #"\b([Vv]ous|[Vv]otre|[Vv]os|quotas?|plages?|processus|HTTPS|Funnel|certificat|routeur)\b"#, options: .regularExpression), text)
+        }
+        XCTAssertEqual(PhoneLinkPage.plainRights.count, PhoneLinkPage.rights.count, "nothing the phone may do is left out")
+        XCTAssertEqual(PhoneLinkPage.shownStatus(.off, port: 1, wifiListening: false), "Éteinte.")
         XCTAssertEqual(tu(PhoneLinkShare.offer), "L’app complète reçoit aussi ton plan, ton agenda, tes objectifs, tes habitudes, ton journal, tes réponses et tes notes. La santé reste coupée.")
         XCTAssertTrue(tu(PhoneLinkPage.subtitle).hasPrefix("Vois ta journée, tes limites et ton plan sur ton téléphone, et demande une pause"))
         GoalongNewInterface.currentOverride = false
