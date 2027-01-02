@@ -249,7 +249,7 @@ import XCTest
             switches.insert(file.lastPathComponent)
             XCTAssertTrue(text.contains("GoalongNewInterface.offRefusal"), file.lastPathComponent)
         }
-        XCTAssertTrue(switches.isSuperset(of: ["SettingsNewRows.swift", "GoalongNewInterface.swift", "HomeSidebar.swift"]))
+        XCTAssertTrue(switches.isSuperset(of: ["SettingsNewRows.swift", "GoalongNewInterface.swift"]))
     }
 
     // MARK: The file

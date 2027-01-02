@@ -278,7 +278,7 @@ import XCTest
         let rules = RoundRules(book: RoundBook(rounds: [round, sheets]), today: friday)
         XCTAssertEqual(JournalRoundDay.all(rules, on: monday), [.init(id: round.id, title: "Sortir une app · Liste", steps: ["Choisir"], state: "1 sur 3")])
         XCTAssertEqual(JournalRoundDay.all(rules, on: monday + 1).map(\.state), ["2 sur 3", "Fait"])
-        XCTAssertEqual(JournalRoundDay.all(rules, on: monday - 1), [.init(id: round.id, title: "Sortir une app · tour 1", steps: [], state: "Tour terminé")])
+        XCTAssertEqual(JournalRoundDay.all(rules, on: monday - 1), [.init(id: round.id, title: "Sortir une app · 1re fois", steps: [], state: "Fini")])
         XCTAssertTrue(JournalRoundDay.all(rules, on: monday + 2).isEmpty)
     }
     func testARoundLeftBeforeItsEndIsNotSaidDone() {
