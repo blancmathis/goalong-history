@@ -1135,9 +1135,7 @@ struct BlockingLockExplainer: View {
     private func sitesRow(_ on: Bool) -> some View {
         SettingsFoldRow(title: "Lecture des adresses web", detail: on ? nil : "Il faut l’accès Accessibilité pour bloquer des sites.") {
             if on { Text("Autorisée").homeText(12, HomeTheme.muted) } else {
-                Button("Ouvrir Réglages Système…") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
-                }
+                Button("Ouvrir Réglages Système…") { SourceAccessService.openAccess(.accessibility) }
                 .buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("blocking-open-accessibility")
             }
         }
