@@ -1259,7 +1259,8 @@ import LocalHistoryQueryCLI
         }
         let key = block?.passwordProfileID ?? session?.passwordProfileID
         if let session, case .commitment = session.origin {
-            return refusePassword(tu("L’enjeu est verrouillé : utilisez un joker ou une déclaration dans Concentration."))
+            return refusePassword(GoalongNewInterface.current ? "L’enjeu est verrouillé : utilise un raté permis, ou dis que tu as tenu, dans Blocage."
+                                  : tu("L’enjeu est verrouillé : utilisez un joker ou une déclaration dans Concentration."))
         }
         switch lock {
         case .locked: return refusePassword("Ce blocage est verrouillé jusqu’à la fin.")

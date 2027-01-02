@@ -22,16 +22,20 @@
         /// VoiceOver says which settings open; it starts with the visible « Ouvrir ».
         static let openRecordingSettingsAccessibilityLabel = "Ouvrir les réglages d’enregistrement"
 
-        private var proof: ShareProofStatus {
+        var proof: ShareProofStatus {
             ShareProofStatus.make(observedMinutes: snapshotStore.snapshot.activeMinutes,
                                   sealedMinutes: snapshotStore.snapshot.sealedMinutes,
                                   recordingEnabled: consents.isEnabled(.localComputerHistory))
         }
 
         var body: some View {
+            if GoalongNewInterface.current { signedFilePage } else { classicPage }
+        }
+
+        private var classicPage: some View {
             VStack(alignment: .leading, spacing: 12) {
                 PageHeader(
-                    title: GoalongNewInterface.current ? "Fichier signé" : "Partager",
+                    title: "Partager",
                     subtitle:
                         tu("Choisissez ce que le fichier montre de chaque app et site.")
                 ) {
@@ -177,7 +181,7 @@
             }
         }
 
-        private func count(for visibility: SharingVisibility) -> Int {
+        func count(for visibility: SharingVisibility) -> Int {
             snapshotStore.snapshot.trackedUsage.filter {
                 settingsStore.sharingVisibility(for: $0.id) == visibility
             }.count

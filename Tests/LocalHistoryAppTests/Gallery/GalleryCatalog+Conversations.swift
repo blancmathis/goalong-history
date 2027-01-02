@@ -134,8 +134,23 @@ extension GalleryCatalog {
         }
     }
 
+    /// Sources › Conversations of the new interface, at the width of the page in a wide window and at 900.
+    private static func conversationsSource(_ id: String, _ state: Conversations, note: String) -> GalleryEntry {
+        GalleryEntry(id, sizes: [.fixed(1020, 1300), .fixed(680, 1300)], clock: .injected, note: note) { ctx in
+            try GalleryFixtureHome.install(.recordingOn)
+            GoalongNewInterface.currentOverride = true
+            ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
+            let model = try GalleryFixtures.dashboardModel(ctx, .init(section: .agentActivity))
+            installConversations(state, model)
+            return AnyView(AgentActivityPage(agents: model.agentActivityRuntime, presentation: .management)
+                .frame(maxWidth: .infinity, maxHeight: .infinity))
+        }
+    }
+
     static var conversationEntries: [GalleryEntry] {
-        [
+        restyledPageEntries + [
+            conversationsSource("sources/conversations", .filled, note: "Sources › Conversations, nouvelle interface : cinq conversations"),
+            conversationsSource("sources/conversations-illisibles", .unreadable, note: "Sources › Conversations, nouvelle interface : sources illisibles"),
             conversationsHistory("conversations-ia/liste-remplie", .filled,
                                  note: "Historique › Conversations locales : cinq conversations, usage de l’IA, un titre très long, une sans titre"),
             conversationsHistory("conversations-ia/lecture-en-cours", .loading,

@@ -5,6 +5,13 @@ import LocalHistoryQueryCLI
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// A heading inside the sheet: the size of the other sheets in the new interface.
+private struct HealthHeading: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if GoalongNewInterface.current { content.homeText(14, .semibold, tracking: -0.1, HomeTheme.ink) } else { content.font(.headline) }
+    }
+}
+
 struct GoalongHealthImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var host = GoalongWebsiteWindowHost()
@@ -65,9 +72,24 @@ struct GoalongHealthImportSheet: View {
     /// R11-O8: the note on values sits in the header, so the four states (empty, reading, done, error) all carry it.
     nonisolated static var subtitle: String { tu("Sommeil, récupération et activité. Les valeurs sont reprises d’Apple Santé telles quelles. Rien n’est envoyé sans votre accord.") }
 
+    private var isNew: Bool { GoalongNewInterface.current }
+    /// The head of the other sheets of Sources: picture, name, one line.
+    private var newHeader: some View {
+        HStack(spacing: 14) {
+            SourcePicture(kind: .health, tools: [])
+            VStack(alignment: .leading, spacing: 2) {
+                Text(SourceKind.health.name).homeText(16, .semibold, tracking: -0.2, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+                Text("Sommeil, cœur et activité, comme dans Santé. Rien ne part sans ton accord.").homeText(12, HomeTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top) {
+            if isNew { newHeader } else { HStack(alignment: .top) {
                 Image(systemName: "heart.text.clipboard").font(.title).foregroundStyle(LHTheme.secondaryText).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Apple Santé").font(LHTheme.sheetTitleFont).tracking(-0.4).accessibilityAddTraits(.isHeader)
@@ -80,7 +102,7 @@ struct GoalongHealthImportSheet: View {
                     Button("Fermer") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
                         .help(busy ? "Disponible quand la lecture est finie" : "")
                 }
-            }.padding(24)
+            }.padding(24) }
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -114,6 +136,10 @@ struct GoalongHealthImportSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
+                if isNew, !(finished && !busy) {
+                    Button("Fermer") { dismiss() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction).disabled(busy)
+                        .help(busy ? "Disponible quand la lecture est finie" : "")
+                }
                 // Once an outcome is in, closing is the next step: the lime moves here, unless sending is chosen.
                 if !busy, message != nil, finished {
                     Button("Terminé") { dismiss() }.buttonStyle(LHPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
@@ -134,7 +160,7 @@ struct GoalongHealthImportSheet: View {
 
     private var inputSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(tu("Importer depuis votre iPhone")).font(.headline)
+            Text(tu("Importer depuis votre iPhone")).modifier(HealthHeading())
             // UI-14: one sentence on the sheet, the rest in « En savoir plus » (DESIGN §12).
             GoalongHelpText(lead: tu("Dans Santé : Résumé → votre profil → Exporter toutes les données de santé."),
                             more: tu("Envoyez le fichier au Mac par AirDrop, décompressez-le puis sélectionnez export.xml."),
@@ -160,7 +186,7 @@ struct GoalongHealthImportSheet: View {
     private var selectionSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Divider()
-            Text("Choisir les dates et les données").font(.headline)
+            Text("Choisir les dates et les données").modifier(HealthHeading())
             HStack {
                 // The app's day control and date format, as in Activité (UI-12B).
                 Text("Du").font(.system(size: 13))
@@ -189,7 +215,7 @@ struct GoalongHealthImportSheet: View {
     private var previewSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Divider()
-            HStack { Text(tu("Votre sélection")).font(.headline); Spacer(); Text(FrenchCount.count(days.count, "journée", "journées")).font(.subheadline).foregroundStyle(LHTheme.secondaryText) }
+            HStack { Text(tu("Votre sélection")).modifier(HealthHeading()); Spacer(); Text(FrenchCount.count(days.count, "journée", "journées")).font(.subheadline).foregroundStyle(LHTheme.secondaryText) }
             if let result {
                 ForEach(result.warnings, id: \.self) { Text($0).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText) }
             }
@@ -203,7 +229,7 @@ struct GoalongHealthImportSheet: View {
             }
             ForEach(Array(days.filter { $0["date"] as? String == previewDate }.enumerated()), id: \.offset) { _, day in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text((day["date"] as? String).map { GoalongUIFormat.day(key: $0) } ?? "Journée").font(.headline)
+                    Text((day["date"] as? String).map { GoalongUIFormat.day(key: $0) } ?? "Journée").modifier(HealthHeading())
                     let health = day["health"] as? [String: Any] ?? [:]
                     let metrics = health["metrics"] as? [[String: Any]] ?? []
                     ForEach(Array(metrics.enumerated()), id: \.offset) { _, metric in
@@ -244,7 +270,7 @@ struct GoalongHealthImportSheet: View {
                 Text("Conserver remplace uniquement les journées Santé de cette sélection. L’historique d’écran reste conservé.")
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 Divider()
-                Text("Envoyer au site Goalong").font(.headline)
+                Text("Envoyer au site Goalong").modifier(HealthHeading())
                 TextField("Adresse du site Goalong (https://…)", text: $origin).textFieldStyle(GoalongFieldStyle())
                 HStack {
                     Button("Choisir mon fichier de connexion…", action: chooseToken)

@@ -48,7 +48,7 @@ import XCTest
         ("Écran et clavier", ["rétroéclairage", "lumière du clavier", "clavier", "luminosité", "rouge"], .screen, "SettingsNewRows", "selectSection(.braise)"),
         ("Filtre de l’écran rouge", ["luminosité du filtre"], .redSafety, "SettingsWorkFold", "ScreenFilterRow(controller:"),
         ("Fichier signé", ["fichier signé"], .signedFile, "SettingsNewRows", "selectSection(.share)"),
-        ("Apple Santé", ["santé"], .health, "SettingsNewSheets", "GoalongHealthImportSheet()"),
+        ("Santé d’Apple", ["santé"], .health, "SettingsNewSheets", "GoalongHealthImportSheet()"),
         ("Fichier du jour", ["fichier du jour"], .dayFile, "SettingsNewRows", "revealTodayJSON"),
         ("Dossier des données", ["dossier"], .dataFolder, "SettingsNewRows", "openDataFolder"),
         ("Exporter", ["exporter", "csv"], .exportActivity, "SettingsNewSheets", "GoalongActivityExport.save"),
