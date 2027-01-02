@@ -10,7 +10,7 @@ extension GalleryCatalog {
     static var homeEntries: [GalleryEntry] {
         func home(_ id: String, _ state: GalleryHomeFixtures.State, sizes: [GallerySize] = [.window], themes: [GalleryTheme] = GalleryTheme.standard,
                   fixture: GalleryFixtureHome.Kind = .classified, period: HomePeriod = .week, paused: Bool = false, manuallyPaused: Bool = false, note: String? = nil,
-                  damage: Bool = false, workouts: [HomeSummary.Workout]? = nil) -> GalleryEntry {
+                  damage: Bool = false, workouts: [HomeSummary.Workout]? = nil, lateOtto: Bool = false) -> GalleryEntry {
             dashboard(id, section: .home, sizes: sizes, themes: themes, paused: paused, manuallyPaused: manuallyPaused, fixture: fixture, note: note,
                       reached: { HomeModel.inFlight == 0 }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
@@ -28,6 +28,7 @@ extension GalleryCatalog {
                 HomeModel.gallery = try GalleryHomeFixtures.make(state)
                 HomeModel.gallery?.workouts = workouts ?? []
                 HomePage.galleryPeriod = period
+                if lateOtto { HomeOttoPlace.fixed = false; ctx.cleanups.append { HomeOttoPlace.fixed = nil } }
                 ctx.cleanups.append { HomeModel.gallery = nil; HomePage.galleryPeriod = nil; GoalongNewInterface.currentOverride = nil }
             })
         }
@@ -80,6 +81,7 @@ extension GalleryCatalog {
             home("accueil/seance-en-cours-900", .session, sizes: [.full(900)]),
             home("accueil/sans-engagement", .plain, sizes: [.full(1_240)], note: "Ni engagement, ni limite, ni blocage : ces blocs n’existent pas."),
             home("accueil/a-classer", .plain, sizes: [.full(1_240)], fixture: .realistic, note: "La ligne d’Otto : du temps reste à classer."),
+            home("accueil/a-classer-tard", .plain, sizes: [.full(1_240)], fixture: .realistic, note: "Otto n’était pas attendu : il se met sous la carte du jour, rien ne descend.", lateOtto: true),
             home("accueil/a-classer-900", .plain, sizes: [.full(900)], fixture: .realistic),
             home("accueil/jour-incomplet", .plain, sizes: [.full(1_240)], damage: true),
             home("accueil/vide", .empty, sizes: [.full(1_240)], fixture: .recordingOn, note: "Premier matin : rien de mesuré, rien de prévu."),

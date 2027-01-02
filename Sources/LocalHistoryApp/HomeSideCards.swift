@@ -176,6 +176,27 @@ struct HomeActivityCard: View {
     }
 }
 
+/// Where Otto stands on Accueil: a page that opens keeps his place while it reads, if he had something to say last time.
+@MainActor enum HomeOttoPlace {
+    /// His line: two lines of text and its margins.
+    static let height: CGFloat = 62
+    private static let key = "goalong.home.ottoWasThere"
+    #if DEBUG
+    /// Tests only: what the last opening left.
+    static var fixed: Bool?
+    #endif
+    static var wasThere: Bool {
+        #if DEBUG
+        if let fixed { return fixed }
+        #endif
+        return GoalongTestEnvironment.isXCTest ? true : UserDefaults.standard.object(forKey: key) as? Bool ?? true
+    }
+    static func keep(_ value: Bool) {
+        guard !GoalongTestEnvironment.isXCTest, UserDefaults.standard.object(forKey: key) as? Bool != value else { return }
+        UserDefaults.standard.set(value, forKey: key)
+    }
+}
+
 /// Otto speaks only when there is one real thing to decide.
 struct HomeOttoLine: View {
     let seconds: TimeInterval
