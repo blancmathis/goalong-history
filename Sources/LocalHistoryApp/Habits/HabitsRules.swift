@@ -48,7 +48,7 @@ struct HabitRules {
 
     /// Asked on this very day: a count per week never is.
     func isDue(_ habit: Habit, _ day: HabitDay) -> Bool {
-        guard day >= habit.created else { return false }
+        guard day >= habit.created, !habit.isStopped(on: day) else { return false }
         let target = habit.target(on: day)
         switch habit.kind {
         case .count: return target.per == .day
@@ -244,7 +244,7 @@ extension HabitRules {
         guard day <= today else { return nil }
         let asked = book.habits.filter { isDue($0, day) && mark($0, day) != .unmeasured }
         // « Only health » is about the person's habits, not about this one day.
-        let onlyHealth = book.habits.allSatisfy(isHealth), habits = onlyHealth ? asked : asked.filter { !isHealth($0) }
+        let onlyHealth = book.habits.filter { !$0.isStopped(on: day) }.allSatisfy(isHealth), habits = onlyHealth ? asked : asked.filter { !isHealth($0) }
         guard !habits.isEmpty else { return nil }
         // Twenty minutes of reading do not weigh as a day of work: what the person counts weighs as a tick.
         let points = HabitScore.points(habits.map { $0.isByPerson ? .simple : $0.kind })

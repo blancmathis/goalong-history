@@ -10,6 +10,18 @@ struct PracticeState: Codable, Equatable {
     var tried: [String: String] = [:]
     /// Practices tried with a habit the member had before: « Retirer » ends the trial and leaves that habit alone.
     var ownHabit: Set<String>?
+    /// Practices whose two weeks are over and whose habit was kept: the question is not asked again.
+    var kept: Set<String>?
+}
+
+/// A habit created for two weeks, as its row tells it.
+struct PracticeTrial: Equatable {
+    static let length = 14
+    let practice: String
+    /// Today included. Zero: the two weeks are over, and the row asks « Garder » or « Arrêter » until it is answered.
+    let left: Int
+    var isOver: Bool { left == 0 }
+    var text: String { "Essai, encore \(FrenchCount.count(left, "jour", "jours"))" }
 }
 
 @MainActor final class PracticeStore: ObservableObject {
@@ -57,6 +69,7 @@ struct PracticeState: Codable, Equatable {
         guard own || create(name, moment) else { notice = "L’habitude n’a pas pu être créée."; return }
         change {
             $0.tried[practice.id] = GoalongSystemSourceFiles.dayKey(now)
+            $0.kept?.remove(practice.id); $0.ownHabit?.remove(practice.id)
             if own { $0.ownHabit = ($0.ownHabit ?? []).union([practice.id]) }
         }
     }
@@ -64,7 +77,30 @@ struct PracticeState: Codable, Equatable {
     func stopTrying(_ practice: Practice, links: PracticesLinks) {
         guard case .habit(let name, _) = practice.action, let remove = links.removeHabit else { return }
         guard state.ownHabit?.contains(practice.id) == true || remove(name) else { notice = "L’habitude n’a pas pu être retirée."; return }
-        change { $0.tried[practice.id] = nil; $0.ownHabit?.remove(practice.id) }
+        change { $0.tried[practice.id] = nil; $0.ownHabit?.remove(practice.id); $0.kept?.remove(practice.id) }
+    }
+
+    /// The trial of this habit. None for a habit the member had before, one already kept, or one written again later.
+    func trial(_ habit: Habit, today: HabitDay) -> PracticeTrial? {
+        guard habit.kind == .simple else { return nil }
+        for (id, key) in state.tried where state.ownHabit?.contains(id) != true && state.kept?.contains(id) != true {
+            guard case .habit(let name, _)? = Practice.find(id)?.action, let start = HabitDay(key: key), habit.created <= start,
+                  habit.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame else { continue }
+            return PracticeTrial(practice: id, left: min(PracticeTrial.length, max(0, PracticeTrial.length - (today - start))))
+        }
+        return nil
+    }
+    /// « Garder »: the habit goes on, and the question goes. Returns what « Annuler » does; nil: not saved.
+    func keep(_ trial: PracticeTrial) -> (() -> Void)? {
+        change { $0.kept = ($0.kept ?? []).union([trial.practice]) }
+        guard state.kept?.contains(trial.practice) == true else { return nil }
+        return { [weak self] in self?.change { $0.kept?.remove(trial.practice) } }
+    }
+    /// « Arrêter », once the habit is stopped. Returns what « Annuler » does.
+    func end(_ trial: PracticeTrial) -> () -> Void {
+        let day = state.tried[trial.practice]
+        change { $0.tried[trial.practice] = nil }
+        return { [weak self] in self?.change { $0.tried[trial.practice] = day } }
     }
 
     /// The file first: the page never shows a choice that is not kept.

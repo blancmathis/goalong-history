@@ -67,7 +67,7 @@ extension PhoneLinkHabitsPage {
             let found = try open(try action.uuid("habitId"))
             (center, existing) = (found.center, found.habit)
         }
-        if isNew, center.habits.contains(where: { $0.id == action.id }) { return done(center, action.id, applied: false) }
+        if isNew, center.book.habits.contains(where: { $0.id == action.id }) { return done(center, action.id, applied: false) }
         var start = today
         if let raw = args["created"], !(raw is NSNull) {
             guard isNew else { throw PhoneLinkRefusal(.badRequest, "created : pour une nouvelle habitude seulement.") }

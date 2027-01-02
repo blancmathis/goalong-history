@@ -13,6 +13,8 @@ struct HabitsPage: View {
     @ObservedObject private var checkin: CheckinCenter
     @ObservedObject private var questionSets: QuestionSetCenter
     @ObservedObject private var work = GoalongWorkStore.shared
+    /// The habits tried for two weeks.
+    @ObservedObject private var practices = PracticeStore.shared
     @State private var routineSheet: RoutineSheet?
     @State private var roundSheet: RoundSheet?
     @State private var questionSheet: QuestionSheet?
@@ -28,6 +30,8 @@ struct HabitsPage: View {
     /// Test gallery only: the field of « + Nouvelle habitude » open.
     static var galleryAdding = false
     static var gallerySentence = ""
+    /// The habits stopped, unfolded.
+    static var galleryStopped = false
     #endif
 
     init(model: DashboardViewModel) {
@@ -55,6 +59,7 @@ struct HabitsPage: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                     if let notice = center.notice { PageNotice(text: notice) }
+                    if let notice = practices.notice { PageNotice(text: notice) }
                     if let notice = routines.notice { PageNotice(text: notice) }
                     if let notice = rounds.notice { PageNotice(text: notice) }
                     if let notice = checkin.notice { PageNotice(text: notice) }
@@ -66,6 +71,7 @@ struct HabitsPage: View {
                         }
                     }
                     if !isBlank { list(narrow: narrow) }
+                    if !center.stoppedHabits.isEmpty { stopped }
                     if isBlank || adding, routines.routines.isEmpty, !routines.isReadOnly { RoutineStarters(center: routines) }
                     if !checkin.isReadOnly {
                         CheckinQuestionsCard(center: checkin, routines: routines, sets: questionSets, onAsk: { MomentStage.shared.ask($0, go: model.openPage) },
@@ -100,7 +106,7 @@ struct HabitsPage: View {
         }
         // The goals tell the habits their names and their sides: read even when the window reopens here.
         .onAppearWhenShown {
-            _ = GoalsCenter.current; center.refresh(); routines.refresh(); rounds.refresh()
+            _ = GoalsCenter.current; practices.reload(); center.refresh(); routines.refresh(); rounds.refresh()
             // Back from « Blocage »: the sheet left for it. Under a routine or questions, it waits.
             if routineSheet == nil, MomentStage.shared.moment == nil, let parked = routines.takeParked() { routineSheet = .resume(parked) }
         }
@@ -253,9 +259,11 @@ struct HabitsPage: View {
             }.frame(height: 24).padding(.bottom, 10)
             routineRows(first, narrow, after: false)
             ForEach(Array(center.habits.enumerated()), id: \.element.id) { index, habit in
+                let trial = practices.trial(habit, today: rules.today), note = trial.flatMap { $0.isOver ? nil : $0.text }
                 if index > 0 || !first.isEmpty { HomeLine() }
-                HabitRow(habit: habit, center: center, narrow: narrow, note: center.goalNote(habit), onOpen: { editing = HabitDraft(habit) },
+                HabitRow(habit: habit, center: center, narrow: narrow, note: note ?? center.goalNote(habit), onOpen: { editing = HabitDraft(habit) },
                          onClassify: { model.openSettingsPane(.work) })
+                if let trial, trial.isOver, !center.isReadOnly { HabitTrialRow(habit: habit, trial: trial, center: center, store: practices) }
                 if let missed, missed.habit.id == habit.id { MissedSessionRow(missed: missed, center: center) }
                 if let advice, advice.habit.id == habit.id { adviceRow(advice.habit, advice.minutes) }
             }
@@ -273,6 +281,14 @@ struct HabitsPage: View {
             if index > 0 || after { HomeLine() }
             RoutineRow(routine: routine, center: routines, narrow: narrow, onPlay: play, onSheet: { routineSheet = $0 })
         }
+    }
+
+    private var stopped: some View {
+        var isOpen = false
+        #if DEBUG
+        isOpen = Self.galleryStopped
+        #endif
+        return StoppedHabitsSection(center: center, isOpen: isOpen)
     }
 
     private func adviceRow(_ habit: Habit, _ minutes: Int) -> some View {

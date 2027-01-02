@@ -442,6 +442,8 @@ import LocalHistoryCore
 
     /// Accueil says it too, under its grey « Se concentrer ».
     static let resumeToFocus = "Reprenez le suivi pour lancer une séance."
+    /// The recording was never turned on, or was turned off. Accueil says it too.
+    static let recordToFocus = "Activez l’enregistrement dans Réglages."
     private func refreshFocus() {
         let enabled = modules.isEnabled(.concentration)
         concentrationEnabled = enabled
@@ -449,7 +451,7 @@ import LocalHistoryCore
         let controller = enabled ? concentration() : nil
         focusAvailable = enabled && observing && controller != nil
         focusUnavailableReason = !enabled ? "Activez Concentration dans Réglages."
-            : !localHistoryEnabled() ? "Activez l’enregistrement dans Réglages."
+            : !localHistoryEnabled() ? Self.recordToFocus
             : !observing ? Self.resumeToFocus
             : controller == nil ? "Concentration indisponible. Ouvrez l’app." : nil
         focusUnavailableFix = !enabled ? .modules : !localHistoryEnabled() ? .recording

@@ -135,7 +135,7 @@ struct HomePage: View {
                               onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
                               onReturn: { session = .live }, onFocus: { focusing = $0 }, notes: notes,
                               pills: habitPills(layout), moment: moment, only: only, isFirstDay: isBare,
-                              suspended: home.paused || isPausedByHand ? MenuBarPanelModel.resumeToFocus : nil, onResumeRecording: resumeByHand)
+                              suspended: home.paused || isPausedByHand ? MenuBarPanelModel.resumeToFocus : !isRecordingChosen ? MenuBarPanelModel.recordToFocus : nil, onResumeRecording: resumeByHand)
             } else {
                 if let only { HomeOnlyLine(text: only).padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }

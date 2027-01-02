@@ -61,7 +61,7 @@ import Foundation
         let rules = input.habits.map { HabitRules(book: $0, measures: input.measures, today: input.today) }
         let object: [String: Any] = [
             "needsDefinition": input.measures.needsDefinition,
-            "habits": PhoneLinkJSON.orNull(rules.map { rules in rules.book.habits.map { row($0, rules, waits: input.waits) } }),
+            "habits": PhoneLinkJSON.orNull(rules.map { rules in rules.book.habits.filter { $0.stopped == nil }.map { row($0, rules, waits: input.waits) } }),
             "programsReadable": input.hasPrograms,
             // One line at a time, as the Mac: the session missed yesterday, else the advice.
             "missedSession": PhoneLinkJSON.orNull(rules?.missedSession.map {

@@ -115,6 +115,63 @@ import XCTest
         XCTAssertEqual(store.status(todo, links: refusing), .none); XCTAssertNotNil(store.notice)
     }
 
+    /// « Essai, encore N jours », then a question that stays until it is answered.
+    func testTheTwoWeeksAreToldThenAsked() throws {
+        let store = store(), todo = try practice("todo"), links = PracticesLinks(createHabit: { _, _ in true }, hasHabit: { _ in false })
+        guard case .habit(let name, _) = todo.action else { return XCTFail("a practice with a habit") }
+        let start = HabitDay(number: 20_000), noon = start.start().addingTimeInterval(43_200)
+        store.startTrying(todo, links: links, now: noon)
+        let habit = Habit.simple(name, from: start)
+        XCTAssertEqual(store.trial(habit, today: start)?.text, "Essai, encore 14 jours")
+        XCTAssertEqual(store.trial(habit, today: start + 13)?.text, "Essai, encore 1 jour")
+        XCTAssertEqual(store.trial(habit, today: start + 14)?.isOver, true)
+        XCTAssertEqual(store.trial(habit, today: start + 90)?.isOver, true, "no answer: the question stays")
+        XCTAssertNil(store.trial(.simple(name, from: start + 20), today: start + 21), "written again later: not the one tried")
+        XCTAssertNil(store.trial(.simple("Autre chose", from: start), today: start))
+        let over = try XCTUnwrap(store.trial(habit, today: start + 14)), back = try XCTUnwrap(store.keep(over))
+        XCTAssertNil(store.trial(habit, today: start + 14)); XCTAssertNil(self.store().trial(habit, today: start + 15), "kept in the file")
+        back(); XCTAssertEqual(store.trial(habit, today: start + 14), over)
+        let again = store.end(over)
+        XCTAssertNil(store.trial(habit, today: start + 14)); again(); XCTAssertEqual(store.trial(habit, today: start + 14), over)
+        let own = self.store(), had = PracticesLinks(createHabit: { _, _ in true }, hasHabit: { _ in true })
+        own.stopTrying(todo, links: PracticesLinks(removeHabit: { _ in true }))
+        own.startTrying(todo, links: had, now: noon)
+        XCTAssertNil(own.trial(habit, today: start), "the member had it before")
+    }
+
+    /// « Arrêter » asks nothing any more, and erases nothing.
+    func testAStoppedHabitKeepsItsDays() throws {
+        let start = HabitDay(number: 20_000)
+        var today = start + 14
+        func center() -> HabitsCenter {
+            HabitsCenter(store: .init(directory: folder.appendingPathComponent("Habits"), name: "habits"), clock: { today.start().addingTimeInterval(43_200) })
+        }
+        let habits = center(), habit = Habit.simple("Écrire la liste", from: start)
+        XCTAssertTrue(habits.save(habit))
+        habits.change { $0.set(habit.id, on: start, done: true); $0.set(habit.id, on: start + 1, done: true) }
+        let hold = UntilLinks.holdRefusal
+        defer { UntilLinks.holdRefusal = hold }
+        UntilLinks.holdRefusal = { _, _ in "Une règle attend cette habitude." }
+        XCTAssertFalse(habits.stop(habit.id)); XCTAssertEqual(habits.refusal, "Une règle attend cette habitude."); XCTAssertEqual(habits.habits.count, 1)
+        UntilLinks.holdRefusal = nil
+        var undone = false
+        XCTAssertTrue(habits.stop(habit.id) { undone = true })
+        XCTAssertTrue(habits.habits.isEmpty); XCTAssertEqual(habits.stoppedHabits.map(\.stopped), [start + 14])
+        XCTAssertEqual(habits.rules.day.due, 0); XCTAssertEqual(habits.book.ticks(habit.id), [start, start + 1])
+        XCTAssertEqual(center().stoppedHabits.map(\.id), [habit.id], "kept in the file")
+        habits.undo?.restore()
+        XCTAssertTrue(undone); XCTAssertEqual(habits.habits, [habit])
+        XCTAssertTrue(habits.stop(habit.id))
+        today = start + 20
+        habits.refresh()
+        XCTAssertTrue(habits.createSimple(name: "écrire la liste", moment: ""), "the same habit again, not a second one")
+        XCTAssertEqual(habits.book.habits.count, 1)
+        let back = try XCTUnwrap(habits.habits.first)
+        XCTAssertFalse(habits.rules.isMiss(back, start + 16), "stopped that day: not missed")
+        XCTAssertTrue(habits.rules.isMiss(back, start + 5)); XCTAssertTrue(habits.rules.isDue(back, start + 20))
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(habit), as: UTF8.self).contains("stops"), "nothing more in the file of a habit never stopped")
+    }
+
     /// Looking at the page writes nothing; an unreadable file is kept aside, never replaced.
     func testTheFileIsKeptWhateverItHolds() throws {
         XCTAssertEqual(store().state, PracticeState())

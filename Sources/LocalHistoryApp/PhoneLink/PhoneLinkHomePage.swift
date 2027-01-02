@@ -180,10 +180,10 @@ import LocalHistoryCore
     nonisolated private static func habits(_ rules: HabitRules, _ digest: HabitsCenter.Digest, _ period: HomePeriod, isRead: Bool,
                                            routines: (done: Int, due: Int), series: HomeSeries) -> [String: Any] {
         guard isRead else { return ["habits": NSNull(), "habitsToday": NSNull(), "score": NSNull(), "streak": NSNull()] }
-        let has = !rules.book.habits.isEmpty
+        let has = rules.book.habits.contains { $0.stopped == nil }
         let day = has ? digest.series : series.today ?? 0, week = has ? 0 : series.week ?? 0
         return [
-            "habits": rules.book.habits.prefix(habitLimit).map { habit in
+            "habits": rules.book.habits.filter { $0.stopped == nil }.prefix(habitLimit).map { habit in
                 ["id": habit.id.uuidString, "name": habit.name, "kind": habit.kind.rawValue, "session": session(habit, rules, rules.today), "today": PhoneLinkMeasures.mark(rules.mark(habit, rules.today)),
                  "week": rules.today.week.map { PhoneLinkMeasures.mark(rules.mark(habit, $0)) }] as [String: Any]
             },

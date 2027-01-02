@@ -48,7 +48,9 @@ import LocalHistoryCore
     private(set) var isReadOnly = false
 
     var book: HabitBook { rules.book }
-    var habits: [Habit] { rules.book.habits }
+    /// The habits that run. Those stopped stay in the book, with their ticks.
+    var habits: [Habit] { rules.book.habits.filter { $0.stopped == nil } }
+    var stoppedHabits: [Habit] { rules.book.habits.filter { $0.stopped != nil } }
     struct GoalChoice: Identifiable, Equatable { let id: UUID; let name: String }
     /// The goals a habit can serve; empty, the row « Utile pour » is not drawn.
     @Published var goalChoices: [GoalChoice] = []
@@ -152,11 +154,12 @@ import LocalHistoryCore
             if done { book.declare(habit.id, on: day) } else { book.set(habit.id, on: day, done: false) }
         }
     }
-    /// A protected rule that blocks now waits for this habit: it is not deleted, keeps its kind, and loses no day.
+    /// A protected rule that blocks now waits for this habit: it is not deleted nor stopped, keeps its kind, and loses no day.
     private static func held(_ was: HabitBook, _ next: HabitBook) -> String? {
         guard was.habits != next.habits, let refusal = UntilLinks.holdRefusal else { return nil }
         for old in was.habits {
             if let new = next.habits.first(where: { $0.id == old.id }), new.kind == old.kind,
+               new.stopped == nil || old.stopped != nil,
                Set(old.target.weekdays).isSubset(of: new.target.weekdays) { continue }
             if let why = refusal(.habit, old.id.uuidString) { return why }
         }
@@ -235,8 +238,8 @@ import LocalHistoryCore
 
     /// False: it is still there, and `refusal` or `notice` says why.
     @discardableResult func delete(_ id: UUID) -> Bool {
-        guard let index = habits.firstIndex(where: { $0.id == id }) else { return true }
-        let habit = habits[index], checks = book.checks[id.uuidString], declared = book.declared?[id.uuidString], amounts = book.amounts?[id.uuidString]
+        guard let index = book.habits.firstIndex(where: { $0.id == id }) else { return true }
+        let habit = book.habits[index], checks = book.checks[id.uuidString], declared = book.declared?[id.uuidString], amounts = book.amounts?[id.uuidString]
         guard change({ book in
             book.habits.remove(at: index)
             book.checks[id.uuidString] = nil
@@ -255,6 +258,26 @@ import LocalHistoryCore
             }
         }
         return true
+    }
+
+    /// It asks nothing from today on, and nothing is erased. « Annuler » does `onUndo` too. False: `refusal` or `notice` says why.
+    @discardableResult func stop(_ id: UUID, onUndo: @escaping () -> Void = {}) -> Bool {
+        let today = HabitDay(clock())
+        guard let habit = habits.first(where: { $0.id == id }), set(id, { $0.stop(from: today) }) else { return false }
+        undo = PageUndo(text: "« \(habit.name) » : arrêtée. Ses jours cochés sont gardés.") { [weak self] in
+            if self?.set(id, { $0.stops = habit.stops }) == true { onUndo() }
+        }
+        return true
+    }
+    @discardableResult func resume(_ id: UUID) -> Bool {
+        let today = HabitDay(clock())
+        return set(id) { $0.resume(from: today) }
+    }
+    private func set(_ id: UUID, _ edit: (inout Habit) -> Void) -> Bool {
+        change { book in
+            guard let index = book.habits.firstIndex(where: { $0.id == id }) else { return }
+            edit(&book.habits[index])
+        }
     }
 
     func refuseAdvice(_ id: UUID) {
@@ -291,6 +314,10 @@ import LocalHistoryCore
         let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
         guard !name.isEmpty, !isReadOnly else { return false }
         if habits.contains(where: { $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) { return true }
+        // Stopped before: the same habit again, with its days.
+        if let stopped = stoppedHabits.first(where: { $0.kind == .simple && $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) {
+            return resume(stopped.id)
+        }
         return save(.simple(name, anchor: String(moment.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)), from: HabitDay(clock())))
     }
 

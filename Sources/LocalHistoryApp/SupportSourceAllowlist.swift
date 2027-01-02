@@ -302,6 +302,7 @@ enum SupportSourceAllowlist {
         "HabitEditor.swift",
         "HabitPhrase.swift",
         "HabitRow.swift",
+        "HabitTrialViews.swift",
         "HabitsCenter.swift",
         "HabitsLinks.swift",
         "HabitsModel.swift",

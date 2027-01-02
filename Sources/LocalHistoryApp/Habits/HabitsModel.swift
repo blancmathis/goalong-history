@@ -114,6 +114,28 @@ struct Habit: Codable, Identifiable, Equatable {
     var goalIDs: [UUID] = []
     /// The sessions of a programme done another day.
     var moves: [HabitMove]?
+    /// « Arrêter »: the habit asks nothing any more, and keeps its ticks. Nil in the files written before it; an older Goalong shows the habit again.
+    var stops: [Stop]?
+
+    /// From this day, until the day it was taken up again.
+    struct Stop: Codable, Equatable {
+        var from: HabitDay
+        var to: HabitDay?
+    }
+    /// The day it was stopped; nil: it is running.
+    var stopped: HabitDay? { stops?.last.flatMap { $0.to == nil ? $0.from : nil } }
+    func isStopped(on day: HabitDay) -> Bool { stops?.contains { $0.from <= day && ($0.to.map { day < $0 } ?? true) } ?? false }
+    mutating func stop(from day: HabitDay) {
+        guard stopped == nil else { return }
+        stops = (stops ?? []) + [Stop(from: day)]
+    }
+    /// The days between are neither asked nor missed.
+    mutating func resume(from day: HabitDay) {
+        guard let last = stops?.last, last.to == nil else { return }
+        stops?.removeLast()
+        if last.from < day { stops?.append(Stop(from: last.from, to: day)) }
+        if stops?.isEmpty == true { stops = nil }
+    }
 
     static let everyDay = [1, 2, 3, 4, 5, 6, 7], workDays = [1, 2, 3, 4, 5], threeDays = [1, 3, 5]
     static let nameLimit = 54
