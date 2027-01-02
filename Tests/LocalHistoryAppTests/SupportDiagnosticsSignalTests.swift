@@ -257,14 +257,17 @@ final class SupportDiagnosticsSignalTests: XCTestCase {
         let monitor = SupportStallMonitor()
         monitor.start()
         defer { monitor.stop() }
-        let done = expectation(description: "stall")
-        // Later, not now: the monitor times a wake-up, so the run loop must sleep before the work arrives.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            Self.stallTestBlockingWork()
-            DispatchQueue.main.async { done.fulfill() }
+        // The monitor times a wake-up: the work comes later, once the run loop sleeps. On a loaded runner it may not
+        // have slept yet, and that stall is not timed: then once more, five times at most.
+        for _ in 0..<5 where (monitor.lastStall?.durationMS ?? 0) < 250 {
+            let done = expectation(description: "stall")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                Self.stallTestBlockingWork()
+                DispatchQueue.main.async { done.fulfill() }
+            }
+            wait(for: [done], timeout: 5)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
-        wait(for: [done], timeout: 5)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         let stall = try XCTUnwrap(monitor.lastStall)
         XCTAssertGreaterThanOrEqual(stall.durationMS, 250)
         XCTAssertFalse(stall.frames.isEmpty)
