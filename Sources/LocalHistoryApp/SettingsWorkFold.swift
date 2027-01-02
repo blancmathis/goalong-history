@@ -272,7 +272,9 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
         case .plan:
             if let focus {
                 ObservedOptional(object: focus) { _ in
-                    ConcentrationDayView(controller: focus, now: now, onReview: { reviewing = true })
+                    if GoalongNewInterface.current { CalendarPlanSettings(controller: focus) } else {
+                        ConcentrationDayView(controller: focus, now: now, onReview: { reviewing = true })
+                    }
                     FocusSettingsSection(controller: focus, open: .constant(true), part: .reminders)
                 }
             } else { off }

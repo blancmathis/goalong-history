@@ -125,7 +125,8 @@ struct CalendarWeek: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 Color.clear.frame(width: CalendarTheme.hourColumn, height: 1)
-                ForEach(days) { day in CalendarDayHead(day: day, isToday: day.key == calendar.now.key) { onDay(day.date) } }
+                // One day: its name is already in the header of the page.
+                if days.count > 1 { ForEach(days) { day in CalendarDayHead(day: day, isToday: day.key == calendar.now.key) { onDay(day.date) } } }
             }
             .padding(.bottom, 8)
             if days.contains(where: { !$0.anytime.isEmpty }) { anytime }
@@ -181,6 +182,17 @@ struct CalendarWeek: View {
                         .calendarAnchor(true)
                         .offset(x: CalendarTheme.hourColumn + CGFloat(index) * column + 3, y: CalendarLayout.y(draft.start, from: hours.lowerBound))
                 }
+                if let sketch = calendar.sketch, let index = days.firstIndex(where: { $0.date == sketch.date }) {
+                    let height = CalendarLayout.height(sketch.start, sketch.end)
+                    Text(CalendarText.hours(sketch.start, sketch.end)).homeText(12, .medium, HomeTheme.ink).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, 8).padding(.top, height < 26 ? 1 : 5).frame(width: column - 6, height: height, alignment: .topLeading)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.card))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(HomeTheme.ink, lineWidth: 1.5))
+                        .offset(x: CalendarTheme.hourColumn + CGFloat(index) * column + 3, y: CalendarLayout.y(sketch.start, from: hours.lowerBound))
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                    Button("") { calendar.cancelDrag() }.keyboardShortcut(.cancelAction).buttonStyle(.plain).frame(width: 0, height: 0)
+                        .opacity(0).accessibilityHidden(true)
+                }
                 if let drag = calendar.drag, let index = days.firstIndex(where: { $0.date == drag.date }) {
                     CalendarBlockLabel(block: moved(drag), over: false, height: CalendarLayout.height(drag.block.start, drag.block.end), isOpen: true)
                         .frame(width: column - 6, height: CalendarLayout.height(drag.block.start, drag.block.end))
@@ -221,12 +233,12 @@ struct CalendarWeek: View {
         .accessibilityHidden(true).allowsHitTesting(false)
     }
 
-    /// The empty part of a day: a half-hour answers the pointer, a click opens the editor there. With the keyboard and
+    /// The empty part of a day: a half-hour answers the pointer, a click opens the editor there, a drag draws the block. With the keyboard and
     /// VoiceOver, « + Ajouter » does the same.
     private func free(_ day: CalendarDay, index: Int, column: CGFloat, firstHour: Int) -> some View {
         ZStack(alignment: .topLeading) {
             Color.clear.contentShape(Rectangle())
-            if let hover, hover.day == index, calendar.panel == nil, calendar.drag == nil,
+            if let hover, hover.day == index, calendar.panel == nil, calendar.drag == nil, calendar.sketch == nil,
                let offer = CalendarLayout.offer(day, at: hover.half, now: calendar.now) {
                 Text("+ \(GoalongUIFormat.time(minuteOfDay: offer.start))").homeText(11, HomeTheme.soft).monospacedDigit().padding(.horizontal, 7)
                     .frame(width: column - 6, height: 19, alignment: .leading)
@@ -236,14 +248,17 @@ struct CalendarWeek: View {
         }
         .onContinuousHover { phase in
             switch phase {
-            case .active(let point): set(Hover(day: index, half: half(point, firstHour)))
+            case .active(let point): set(Hover(day: index, half: CalendarLayout.half(at: point.y, from: firstHour)))
             case .ended: if hover?.day == index { set(nil) }
             }
         }
-        .gesture(SpatialTapGesture().onEnded { value in calendar.add(on: day, at: half(value.location, firstHour)) })
+        .gesture(DragGesture(minimumDistance: 4)
+            .onChanged { calendar.sketch(on: day, from: CalendarLayout.minute(at: $0.startLocation.y, from: firstHour),
+                                           to: CalendarLayout.minute(at: $0.location.y, from: firstHour)) }
+            .onEnded { _ in calendar.endSketch() }
+            .exclusively(before: SpatialTapGesture().onEnded { value in calendar.add(on: day, at: CalendarLayout.half(at: value.location.y, from: firstHour)) }))
         .accessibilityHidden(true)
     }
-    private func half(_ point: CGPoint, _ firstHour: Int) -> Int { firstHour * 60 + max(0, Int(point.y / (CalendarLayout.hourHeight / 2))) * 30 }
     private func set(_ value: Hover?) { if hover != value { hover = value } }
 
     @ViewBuilder private func nowLine(_ hours: ClosedRange<Int>, column: CGFloat) -> some View {
@@ -379,89 +394,6 @@ struct CalendarBlockLabel: View {
     }
 }
 
-// MARK: Day
-
-struct CalendarDayList: View {
-    @ObservedObject var calendar: CalendarModel
-    @Environment(\.calendarSides) private var sides
-    let day: CalendarDay
-    let focus: FocusState<String?>.Binding
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if day.blocks.isEmpty {
-                HStack(spacing: 12) {
-                    Text(day.hidden > 0 ? "Rien de prévu en plus de ta journée type." : "Rien à heure fixe.").homeText(13, HomeTheme.soft)
-                    Spacer(minLength: 0)
-                    if day.key >= calendar.now.key, !day.isUnreadable {
-                        Button("Ajouter un créneau") { calendar.add() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-first")
-                    }
-                }
-                .frame(minHeight: 46)
-                if day.key == calendar.now.key { nowRow }
-            }
-            ForEach(Array(day.blocks.enumerated()), id: \.element.id) { index, block in
-                if index == nextIndex { nowRow }
-                if index > 0 { HomeLine() } // nothing above the first one: a line there closes nothing
-                row(block)
-            }
-            if nextIndex == day.blocks.count, !day.blocks.isEmpty { nowRow }
-            if !day.anytime.isEmpty {
-                Text("Quand tu veux ce jour-là").homeText(12, .medium, HomeTheme.muted).padding(.top, 26).padding(.bottom, 8)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(day.anytime) { item in
-                    HomeLine()
-                    line(nil, when: "Toute la journée", title: item.title, quiet: false, note: "Vient de ton calendrier")
-                        .help(item.calendarName ?? "").accessibilityElement(children: .combine)
-                }
-            }
-        }
-        .padding(.top, 20).padding(.horizontal, 24).padding(.bottom, 16).homeCard(shadow: true)
-        .accessibilityElement(children: .contain).accessibilityIdentifier("calendar-day")
-    }
-
-    /// The line of now comes before the first block that has not started.
-    private var nextIndex: Int? {
-        guard day.key == calendar.now.key else { return nil }
-        return day.blocks.firstIndex { $0.start > calendar.now.minute } ?? day.blocks.count
-    }
-    private var nowRow: some View {
-        HStack(spacing: 10) {
-            Text(GoalongUIFormat.time(minuteOfDay: calendar.now.minute)).homeText(11, .semibold, HomeTheme.ink).monospacedDigit()
-            Rectangle().fill(HomeTheme.ink).frame(height: 1.5)
-        }
-        .frame(height: 13).accessibilityElement(children: .ignore)
-        .accessibilityLabel("Maintenant, \(GoalongUIFormat.time(minuteOfDay: calendar.now.minute))")
-    }
-
-    private func row(_ block: CalendarBlock) -> some View {
-        let isOpen = calendar.panel == .detail(block.id) || (calendar.panel == .editor && calendar.draft?.editing?.id == block.id)
-        return Button { calendar.open(block) } label: {
-            line(block, when: CalendarText.hours(block.start, block.end), title: (block.isDone ? "✓ " : "") + block.title,
-                 quiet: block.isTypical || block.isDone || block.isOver(calendar.now), note: note(block)).calendarAnchor(isOpen)
-        }
-        .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).focused(focus, equals: block.id)
-        .accessibilityLabel(CalendarText.spoken(block, now: calendar.now) + sides.spoken(block)).accessibilityIdentifier("calendar-row")
-    }
-    private func note(_ block: CalendarBlock) -> String? {
-        switch block.kind {
-        case .agenda: return "Vient de ton calendrier"
-        case .routine: return block.routine == nil ? "Journée type" : "Routine"
-        case .own: return block.isRunning ? "En cours" : block.project
-        }
-    }
-    private func line(_ block: CalendarBlock?, when: String, title: String, quiet: Bool, note: String?) -> some View {
-        HStack(spacing: 0) {
-            Text(when).homeText(12, HomeTheme.soft).monospacedDigit().lineLimit(1).frame(width: 140, alignment: .leading)
-            Group { if let block { CalendarDot(block: block) } else { Circle().fill(HomeTheme.rest).frame(width: 7, height: 7).accessibilityHidden(true) } }.padding(.trailing, 10)
-            Text(title).homeText(14, quiet ? HomeTheme.soft : HomeTheme.ink).lineLimit(2)
-            Spacer(minLength: 16)
-            if let note { Text(note).homeText(12, HomeTheme.soft).lineLimit(1) }
-        }
-        .frame(minHeight: 46).contentShape(Rectangle())
-    }
-}
-
 // MARK: Month
 
 struct CalendarMonth: View {
@@ -470,7 +402,6 @@ struct CalendarMonth: View {
     let days: [CalendarDay]
     let month: Date
     let focus: FocusState<String?>.Binding
-    let onDay: (CalendarDay) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -485,27 +416,34 @@ struct CalendarMonth: View {
                 HomeLine()
                 HStack(alignment: .top, spacing: 0) { ForEach(days[first..<min(first + 7, days.count)]) { day in cell(day) } }
                     .frame(minHeight: 111, alignment: .top)
+                    // The whole cell answers, as high as its row.
+                    .background { HStack(spacing: 0) { ForEach(days[first..<min(first + 7, days.count)]) { day in ground(day) } } }
             }
         }
         .padding(.top, 18).padding(.trailing, 24).padding(.bottom, 20).padding(.leading, 22).homeCard(shadow: true)
         .accessibilityElement(children: .contain).accessibilityIdentifier("calendar-month")
     }
 
+    private func ground(_ day: CalendarDay) -> some View {
+        let isDraft = calendar.panel == .editor && calendar.draft?.isNew == true && calendar.draft?.date == day.date
+        let offers = day.key >= calendar.now.key && !day.isUnreadable
+        return CalendarMonthGround(offers: offers, isOpen: isDraft, help: offers ? "Ajouter ce jour-là" : "Voir ce jour") { calendar.add(on: day) }
+            .calendarAnchor(isDraft)
+    }
     private func cell(_ day: CalendarDay) -> some View {
         let isToday = day.key == calendar.now.key, past = day.key < calendar.now.key
         let outside = !Calendar.current.isDate(day.date, equalTo: month, toGranularity: .month)
         let items = CalendarLayout.monthItems(day)
         return VStack(alignment: .leading, spacing: 0) {
             CalendarMonthNumber(text: HomeDate.text(day.date, "d"), isToday: isToday, quiet: past || outside,
-                                help: past ? "Voir ce jour dans le Journal" : "Voir ce jour",
-                                label: "\(HomeDate.text(day.date, "EEEE d MMMM"))\(past ? ", voir dans le Journal" : "")") { onDay(day) }
+                                help: "Voir ce jour", label: HomeDate.text(day.date, "EEEE d MMMM")) { calendar.showDay(day.date) }
                 .padding(.bottom, 2)
             ForEach(items.shown) { block in item(block) }
             if items.more > 0 {
                 Button { calendar.showDay(day.date) } label: {
                     Text("+\(items.more) de plus").homeText(11.5, HomeTheme.muted).padding(.horizontal, 5).frame(height: 20).contentShape(Rectangle())
                 }
-                .buttonStyle(HomeRowButtonStyle(radius: 4)).disabled(past)
+                .buttonStyle(HomeRowButtonStyle(radius: 4))
                 .accessibilityLabel("\(items.more) de plus le \(HomeDate.text(day.date, "d MMMM"))")
             }
         }
@@ -525,6 +463,22 @@ struct CalendarMonth: View {
         }
         .buttonStyle(HomeRowButtonStyle(radius: 4)).focused(focus, equals: block.id)
         .help("\(block.title)\n\(CalendarText.hours(block.start, block.end))").accessibilityLabel(CalendarText.spoken(block, now: calendar.now) + sides.spoken(block))
+    }
+}
+
+/// The free part of a day of the month. With the keyboard and VoiceOver, its number and « + Ajouter » do the same.
+private struct CalendarMonthGround: View {
+    let offers, isOpen: Bool
+    let help: String
+    let action: () -> Void
+    @State private var hovered = false
+    var body: some View {
+        Button(action: action) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovered || isOpen ? HomeTheme.well : .clear)
+                .overlay(alignment: .topTrailing) { if hovered, offers { Text("+").homeText(14, HomeTheme.soft).padding(.top, 7).padding(.trailing, 9) } }
+                .padding(.horizontal, 1).padding(.vertical, 3).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focusable(false).onHover { hovered = $0 }.help(help).accessibilityHidden(true)
     }
 }
 
@@ -558,7 +512,7 @@ struct CalendarWaitingCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Pas encore prévu").homeText(15, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 12)
-                Button("Tout le plan du jour →", action: onPlan).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-plan")
+                Button("Ta journée →", action: onPlan).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-plan")
             }
             .padding(.bottom, 6)
             ForEach(calendar.waiting) { value in
@@ -583,20 +537,6 @@ struct CalendarWaitingCard: View {
     }
 }
 
-/// What a click did, and « Annuler ».
-struct CalendarDoneLine: View {
-    let done: CalendarModel.Done
-    let onUndo: () -> Void
-    let onHold: (Bool) -> Void
-    var body: some View {
-        HStack(spacing: 14) {
-            Text(done.text).homeText(13, HomeTheme.ink).lineLimit(2)
-            if done.undoes { Button("Annuler", action: onUndo).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-undo") }
-        }
-        .padding(.vertical, 9).padding(.horizontal, 16).calendarPopover().onHover(perform: onHold)
-        .accessibilityElement(children: .contain).accessibilityIdentifier("calendar-done")
-    }
-}
 extension View {
     /// The ground of a popover: card, border, a deeper shadow.
     func calendarPopover() -> some View {

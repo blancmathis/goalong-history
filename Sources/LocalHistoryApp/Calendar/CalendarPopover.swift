@@ -7,7 +7,8 @@ struct CalendarPopover: View {
     static let width: CGFloat = 320
     @ObservedObject var calendar: CalendarModel
     let links: CalendarLinks
-    let onPlan: () -> Void
+    /// Nil: « Ta journée » is already there.
+    let onPlan: (() -> Void)?
     let onJournal: (Date) -> Void
 
     var body: some View {
@@ -48,13 +49,16 @@ struct CalendarPopover: View {
                     if calendar.canFinish(block) {
                         Button("C’est fait") { calendar.finish(block) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("calendar-finish")
                     }
+                    if calendar.canExtend(block) {
+                        Button("15 min de plus") { calendar.extend(block) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-extend")
+                    }
                 }
                 .padding(.top, 16)
             }
             if changes(block, past: past) {
                 HStack(spacing: 14) {
                     Button("Modifier") { calendar.modify(block) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("calendar-modify")
-                    Button("Retirer") { calendar.remove(block) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-remove")
+                    Button("Supprimer") { calendar.remove(block) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-remove")
                 }
                 .padding(.top, acts(block) ? 10 : 16)
             }
@@ -62,7 +66,7 @@ struct CalendarPopover: View {
                 link("Ouvrir la routine →") { calendar.close(); open(id) }
             } else if block.slot != nil, let link = Self.planLink(block.day, today: calendar.now.key, span: calendar.span) {
                 switch link {
-                case .plan: self.link("Tout le plan du jour →") { calendar.close(); onPlan() }
+                case .plan: if let onPlan { self.link("Ta journée →") { calendar.close(); onPlan() } }
                 case .day: self.link("Voir toute cette journée →") { calendar.close(); calendar.showDay(block.date) }
                 }
             }
@@ -72,10 +76,10 @@ struct CalendarPopover: View {
         }
     }
     enum PlanLink { case plan, day }
-    /// The window of the plan is always about today. Another day opens in the page itself; in the view of one day, it is already there.
+    /// « Ta journée » is always about today. Another day opens in the page itself; in the view of one day, it is already there.
     static func planLink(_ day: String, today: String, span: CalendarSpan) -> PlanLink? {
         if day == today { return .plan }
-        return day > today && span != .day ? .day : nil
+        return span != .day ? .day : nil
     }
     private func acts(_ block: CalendarBlock) -> Bool {
         block.day == calendar.now.key && (calendar.canBegin(block) || calendar.canFinish(block))
@@ -96,7 +100,8 @@ struct CalendarPopover: View {
             .padding(.top, 16)
             HStack(spacing: 14) {
                 if !value.isSlot { Button("Reporter à demain") { calendar.postpone(value) }.buttonStyle(HomeLinkButtonStyle()) }
-                Button("Tout le plan du jour →") { calendar.close(); onPlan() }.buttonStyle(HomeLinkButtonStyle())
+                Button("Supprimer") { calendar.remove(value) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-waiting-remove")
+                if let onPlan { Button("Ta journée →") { calendar.close(); onPlan() }.buttonStyle(HomeLinkButtonStyle()) }
             }
             .padding(.top, 10)
         }
@@ -154,15 +159,16 @@ struct CalendarEditor: View {
     var body: some View {
         let value = draft.wrappedValue
         VStack(alignment: .leading, spacing: 0) {
-            TextField("", text: Binding(get: { value.title }, set: { draft.wrappedValue.title = String($0.prefix(70)) }))
+            TextField("", text: Binding(get: { value.title }, set: { draft.wrappedValue.title = $0 }), axis: .vertical)
                 // 17 pt, not the 16 of the mock-up: AppKit gives a 16 pt field another height than its line.
-                .textFieldStyle(.plain).homeText(17, .medium, HomeTheme.ink).fixedSize(horizontal: false, vertical: true).focused($naming)
+                .lineLimit(1...5).textFieldStyle(.plain).homeText(17, .medium, HomeTheme.ink).fixedSize(horizontal: false, vertical: true).focused($naming)
                 .overlay(alignment: .leading) { hint("Que vas-tu faire ?", 17, shown: value.title.isEmpty) }
-                .padding(.horizontal, 12).frame(height: 42)
+                .padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: 42)
                 .background(shape(7).fill(HomeTheme.card))
                 .overlay(shape(7).strokeBorder(naming ? HomeTheme.ink : HomeTheme.border, lineWidth: naming ? 1.5 : 1))
                 .accessibilityLabel("Que vas-tu faire ?").accessibilityIdentifier("calendar-title")
                 .onSubmit(save)
+            tooLong(value.nameOver)
             VStack(spacing: 0) {
                 fold("Quand", CalendarText.when(value.date, value.start, value.end), isOpen: value.showsWhen, id: "calendar-when") { draft.wrappedValue.showsWhen.toggle() }
                 if value.showsWhen { when }
@@ -185,21 +191,30 @@ struct CalendarEditor: View {
             HStack(spacing: 12) {
                 if let block = value.editing {
                     Button("Supprimer") { calendar.remove(block) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-delete")
-                } else {
-                    Button("Annuler") { calendar.close() }.buttonStyle(HomeLinkButtonStyle())
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                Button("Annuler") { calendar.close() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-cancel")
+                if value.isNew { Spacer(minLength: 0) }
                 Button(value.isNew ? "Ajouter" : "Enregistrer", action: save).buttonStyle(HomeMainButtonStyle(small: true))
-                    .keyboardShortcut(.defaultAction).accessibilityIdentifier("calendar-save")
+                    .keyboardShortcut(.defaultAction).disabled(value.nameOver > 0 || value.noteOver > 0).accessibilityIdentifier("calendar-save")
             }
             .padding(.top, 20)
         }
-        .onAppearWhenShown { DispatchQueue.main.async { naming = true } }
+        .takesKeyboardWhenShown($naming, atEnd: true)
+        // What was refused is being put right: the red line goes with the first letter.
+        .onChange(of: value.title) { _ in calendar.clearRefusal() }
+        .onChange(of: value.instructions) { _ in calendar.clearRefusal() }
         .onChange(of: calendar.refusal) { refusal in if refusal == .noName { naming = true } }
     }
 
     private func shape(_ radius: CGFloat) -> RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
     private func save() { Task { await calendar.save() } }
+    @ViewBuilder private func tooLong(_ over: Int) -> some View {
+        if over > 0 {
+            Text(GoalText.tooLong(over)).homeText(12, HomeTheme.error).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                .accessibilityIdentifier("calendar-too-long")
+        }
+    }
     @ViewBuilder private func hint(_ text: String, _ size: CGFloat, shown: Bool) -> some View {
         if shown { Text(text).homeText(size, HomeTheme.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
     }
@@ -258,24 +273,32 @@ struct CalendarEditor: View {
         let value = draft.wrappedValue
         return !value.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || value.reminder != .inherit ? "Choisies" : ""
     }
+    private var reminder: CalendarReminder { .of(draft.wrappedValue, guided: calendar.isGuided(draft.wrappedValue.date)) }
     private var more: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Consigne").homeText(12, HomeTheme.soft).accessibilityHidden(true)
-                TextField("", text: Binding(get: { draft.wrappedValue.instructions }, set: { draft.wrappedValue.instructions = String($0.prefix(500)) }),
+                TextField("", text: Binding(get: { draft.wrappedValue.instructions }, set: { draft.wrappedValue.instructions = $0 }),
                           axis: .vertical)
                     .textFieldStyle(.plain).homeText(13, HomeTheme.ink).lineLimit(1...4)
                     .overlay(alignment: .topLeading) { hint("Par quoi commencer", 13, shown: draft.wrappedValue.instructions.isEmpty) }
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     .background(shape(6).fill(HomeTheme.well)).overlay(shape(6).strokeBorder(HomeTheme.border, lineWidth: 1))
                     .accessibilityLabel("Consigne")
+                tooLong(draft.wrappedValue.noteOver)
             }
             VStack(alignment: .leading, spacing: 5) {
                 Text("Rappel").homeText(12, HomeTheme.soft).accessibilityHidden(true)
-                Picker("Rappel", selection: draft.reminder) {
-                    ForEach(FocusAgendaSlot.Reminder.allCases, id: \.self) { Text($0.title).tag($0) }
+                Picker("Rappel", selection: Binding(get: { reminder }, set: { $0.set(&draft.wrappedValue) })) {
+                    ForEach(CalendarReminder.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                .labelsHidden().pickerStyle(.menu)
+                .labelsHidden().pickerStyle(.menu).accessibilityIdentifier("calendar-reminder")
+                if reminder != .none, calendar.remindersAreOff {
+                    HStack(spacing: 10) {
+                        Text("Les rappels sont éteints.").homeText(12, HomeTheme.soft)
+                        Button("Les allumer") { calendar.turnOnReminders() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-reminders-on")
+                    }
+                }
             }
         }
         .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 14)

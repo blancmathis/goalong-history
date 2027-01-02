@@ -109,25 +109,23 @@ enum CalendarLayout {
     }
     static func monthStart(_ date: Date, _ calendar: Calendar) -> Date { calendar.dateInterval(of: .month, for: date)?.start ?? date }
 
-    /// Where a view starts: the past is in the Journal, so never before today (or the month of today).
-    static func start(_ span: CalendarSpan, showing date: Date, today: Date, calendar: Calendar = .current) -> Date {
+    /// Where a view that shows `date` starts: that day, or the first of its month. The past is there too, to be read only.
+    static func start(_ span: CalendarSpan, showing date: Date, calendar: Calendar = .current) -> Date {
         let day = calendar.startOfDay(for: date)
-        switch span {
-        case .day, .week: return max(day, today)
-        case .month: return max(monthStart(day, calendar), monthStart(today, calendar))
-        }
+        return span == .month ? monthStart(day, calendar) : day
     }
-    static func stepped(_ span: CalendarSpan, from start: Date, by step: Int, today: Date, calendar: Calendar = .current) -> Date {
+    static func stepped(_ span: CalendarSpan, from start: Date, by step: Int, calendar: Calendar = .current) -> Date {
         let next: Date
         switch span {
         case .day: next = add(step, to: start, calendar)
         case .week: next = add(7 * step, to: start, calendar)
         case .month: next = calendar.date(byAdding: .month, value: step, to: start) ?? start
         }
-        return self.start(span, showing: next, today: today, calendar: calendar)
+        return self.start(span, showing: next, calendar: calendar)
     }
+    /// The view is at its place of now: from today, or the month of today.
     static func isAtStart(_ span: CalendarSpan, start: Date, today: Date, calendar: Calendar = .current) -> Bool {
-        start <= self.start(span, showing: today, today: today, calendar: calendar)
+        start == self.start(span, showing: today, calendar: calendar)
     }
 
     /// The days drawn: one, seven from `start`, or the whole weeks (Monday first) of a month.
@@ -216,6 +214,9 @@ enum CalendarLayout {
         return low...min(24, high)
     }
     static func y(_ minute: Int, from firstHour: Int) -> CGFloat { CGFloat(minute - firstHour * 60) * hourHeight / 60 }
+    /// The minute and the half-hour under the pointer.
+    static func minute(at y: CGFloat, from firstHour: Int) -> Int { firstHour * 60 + Int((y * 60 / hourHeight).rounded()) }
+    static func half(at y: CGFloat, from firstHour: Int) -> Int { firstHour * 60 + max(0, Int(y / (hourHeight / 2))) * 30 }
     static func height(_ start: Int, _ end: Int) -> CGFloat { max(18, CGFloat(end - start) * hourHeight / 60 - 2) }
     /// The lines the name may take in a block of this height, the hour under it.
     static func nameLines(_ height: CGFloat) -> Int { max(1, Int((height - 15 - 7) / 15)) }
@@ -266,6 +267,25 @@ enum CalendarLayout {
         guard start < half + 30, clash(day.blocks, start: start, end: start + 15) == nil else { return nil }
         let next = day.blocks.filter { $0.occupies && $0.start >= start + 15 }.map(\.start).min() ?? dayMinutes
         return (start, min(start + 60, next, dayMinutes))
+    }
+
+    /// What a drag over the free part of a day draws, on quarters of an hour: never before now nor over a block, a quarter at
+    /// least. `from`: the minute where the button went down. Nil: that place is not free.
+    static func stretch(_ day: CalendarDay, from: Int, to: Int, now: CalendarNow) -> (start: Int, end: Int)? {
+        guard day.key >= now.key, !day.isUnreadable else { return nil }
+        func quarter(_ minute: Int) -> Int { min(dayMinutes, max(0, (minute + 7) / 15 * 15)) }
+        let anchor = quarter(from), other = quarter(to), taken = day.blocks.filter(\.occupies)
+        guard !taken.contains(where: { $0.start <= from && from < $0.end || $0.start < anchor && anchor < $0.end }) else { return nil }
+        let open = day.key == now.key ? now.nextQuarter : 0
+        guard max(anchor, other) >= open else { return nil }
+        let low = max(open, taken.filter { $0.end <= anchor }.map(\.end).max() ?? 0)
+        let high = taken.filter { $0.start >= anchor }.map(\.start).min() ?? dayMinutes
+        guard high - low >= 15 else { return nil }
+        var start = max(low, min(anchor, other)), end = min(high, max(anchor, other))
+        if end - start < 15 {
+            if other < anchor, end - 15 >= low { start = end - 15 } else if start + 15 <= high { end = start + 15 } else { start = end - 15 }
+        }
+        return start >= low && end <= high ? (start, end) : nil
     }
 
     // MARK: Month

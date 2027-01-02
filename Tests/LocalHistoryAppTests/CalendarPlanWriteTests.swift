@@ -233,6 +233,120 @@ import XCTest
         XCTAssertEqual(model.waiting.map(\.title), ["Rapport"])
     }
 
+    /// D12: the days before are there, to be read only.
+    func testThePastShowsAndIsNeverChanged() async throws {
+        let real = now
+        now = at(8, 0, day: -3)
+        let old = FocusCalendar.dayKey(now, calendar: calendar)
+        _ = try ConcentrationController(store: FocusStore(directory: root.appendingPathComponent("Focus")), clock: { [unowned self] in now }, calendar: calendar)
+        focus = nil
+        focus = try ConcentrationController(store: FocusStore(directory: root.appendingPathComponent("Focus")), clock: { [unowned self] in now }, calendar: calendar)
+        _ = try writer.add(fields("Dentiste", 600, 660), day: old)
+        now = real
+        let model = await page()
+        model.step(-1); await model.load()
+        XCTAssertEqual(model.days?.map(\.key).last, "2026-10-22")
+        XCTAssertFalse(model.isAtStart)
+        let past = try XCTUnwrap(model.days?.first { $0.key == old }), block = try XCTUnwrap(past.blocks.first)
+        XCTAssertEqual(block.title, "Dentiste")
+        XCTAssertFalse(model.canMove(block)); XCTAssertFalse(model.canBegin(block)); XCTAssertFalse(model.canFinish(block))
+        model.add(on: past, at: 840); XCTAssertNil(model.draft)
+        model.sketch(on: past, from: 840, to: 900); XCTAssertNil(model.sketch)
+        model.show(.month); model.step(-1); await model.load()
+        XCTAssertEqual(model.start, calendar.date(from: DateComponents(year: 2_026, month: 9, day: 1)))
+        model.showToday(); XCTAssertTrue(model.isAtStart)
+    }
+
+    /// D4: Otto keeps his place after the first block.
+    func testTheWelcomeStaysAfterTheFirstBlock() async throws {
+        let model = await page()
+        XCTAssertTrue(model.opensEmpty)
+        model.draft = CalendarDraft(title: "Lire", date: day(1), start: 600, end: 660)
+        await model.save(); await model.load()
+        XCTAssertFalse(model.isEmpty); XCTAssertTrue(model.opensEmpty)
+        model.step(1); await model.load(); model.step(-1); await model.load()
+        XCTAssertFalse(model.opensEmpty)
+    }
+
+    /// D1: over the limit nothing is cut, and nothing is written.
+    func testALongNameIsSaidAndNeverCut() async throws {
+        let model = await page(), name = String(repeating: "a", count: 130), tooLong = String(repeating: "b", count: 152)
+        model.draft = CalendarDraft(title: tooLong, date: day(1), start: 600, end: 660)
+        XCTAssertEqual(model.draft?.nameOver, 12)
+        await model.save()
+        XCTAssertEqual(model.draft?.title, tooLong); XCTAssertEqual(try slots(tomorrow), [])
+        XCTAssertEqual(model.refusal, .engine(GoalText.tooLong(12)))
+        model.draft?.title = name
+        await model.save()
+        XCTAssertEqual(try slots(tomorrow).map(\.title), [name])
+    }
+
+    /// D3: « 10 min avant » is kept, moves with the block, and an older file reads as before.
+    func testTheReminderIsKeptWithItsMinutes() async throws {
+        let model = await page()
+        var draft = CalendarDraft(title: "Train", date: day(1), start: 600, end: 660)
+        XCTAssertEqual(CalendarReminder.of(draft, guided: false), .none); XCTAssertEqual(CalendarReminder.of(draft, guided: true), .onTime)
+        CalendarReminder.before.set(&draft)
+        XCTAssertEqual(CalendarReminder.of(draft, guided: false), .before)
+        model.draft = draft
+        await model.save()
+        let block = try XCTUnwrap(model.days?[1].blocks.first)
+        XCTAssertEqual(block.slot?.reminderMinute, 590)
+        model.move(block, dayOffset: 0, minutes: 60); model.drop()
+        XCTAssertEqual(try slots(tomorrow).map(\.reminderMinute), [650])
+        let text = try XCTUnwrap(String(data: JSONEncoder().encode(slots(tomorrow)[0]), encoding: .utf8))
+        func read(_ value: String) throws -> FocusAgendaSlot { try JSONDecoder().decode(FocusAgendaSlot.self, from: Data(value.utf8)) }
+        XCTAssertEqual(try read(text).reminderLead, 10)
+        XCTAssertNil(try read(text.replacingOccurrences(of: "\"reminderLead\":10", with: "\"reminderLead\":9000")).reminderLead)
+        XCTAssertNil(try read(text.replacingOccurrences(of: "\"reminderLead\":10", with: "\"autre\":1")).reminderLead)
+    }
+
+    /// Not tried by the walk of the 2nd: « Annuler » after a drag.
+    func testUndoPutsADraggedBlockBack() async throws {
+        _ = try writer.add(fields("Lire", 720, 780), day: today)
+        let model = await page(), block = try XCTUnwrap(model.days?.first?.blocks.first)
+        model.move(block, dayOffset: 1, minutes: 60); model.drop(); await model.load()
+        XCTAssertEqual(try slots(tomorrow).map(\.startMinute), [780]); XCTAssertEqual(model.done?.undoes, true)
+        model.undo()
+        XCTAssertEqual(try slots(today).map(\.startMinute), [720]); XCTAssertEqual(try slots(tomorrow), [])
+        XCTAssertEqual(model.days?.first?.blocks.map(\.title), ["Lire"]); XCTAssertNil(model.done)
+    }
+
+    // MARK: « Ta journée »
+
+    /// D11: « Commencer » for what runs now or starts in less than a quarter of an hour.
+    func testStartIsOfferedOnlyWhenItIsTime() async throws {
+        _ = try writer.add(fields("Bientôt", 595, 615), day: today) // 09:55, it is 09:41
+        _ = try writer.add(fields("Plus tard", 840, 900), day: today)
+        let model = await page(.day), blocks = try XCTUnwrap(model.today?.blocks)
+        XCTAssertEqual(blocks.map(model.canBegin), [true, false])
+        XCTAssertEqual(blocks.map(model.canFinish), [false, false])
+        now = at(9, 39); model.tick()
+        XCTAssertFalse(model.canBegin(blocks[0]))
+    }
+    func testAThingWithoutAnHourIsWrittenDoneReopenedAndRemoved() async throws {
+        let model = await page(.day)
+        XCTAssertFalse(model.addLoose("  ")); XCTAssertFalse(model.addLoose(String(repeating: "a", count: 141)))
+        XCTAssertTrue(model.addLoose("Appeler la mairie")); XCTAssertTrue(model.addLoose("Ranger"))
+        XCTAssertEqual(model.waiting.map(\.title), ["Appeler la mairie", "Ranger"])
+        model.finish(model.waiting[0]); await model.load()
+        XCTAssertEqual(model.finished.map(\.title), ["Appeler la mairie"]); XCTAssertEqual(model.waiting.map(\.title), ["Ranger"])
+        model.reopen(try XCTUnwrap(model.finished.first))
+        XCTAssertEqual(model.finished, []); XCTAssertEqual(model.waiting.count, 2)
+        model.remove(try XCTUnwrap(model.waiting.first { $0.title == "Ranger" }))
+        XCTAssertEqual(model.waiting.map(\.title), ["Appeler la mairie"]); XCTAssertEqual(model.done?.undoes, true)
+        model.undo()
+        XCTAssertEqual(Set(model.waiting.map(\.title)), ["Appeler la mairie", "Ranger"])
+    }
+    func testAnAgentGetsItsAnswer() async throws {
+        var plan = focus.plan
+        plan.processes = [FocusAgentProcess(title: "Essai", status: .waitingForYou, question: "A ou B ?")]
+        try focus.applyDayPlan(plan, expectedRevision: plan.effectiveRevision)
+        let model = await page(.day), agent = try XCTUnwrap(model.agents.first)
+        XCTAssertFalse(model.answer(agent, " ")); XCTAssertTrue(model.answer(agent, "A"))
+        XCTAssertEqual(try focus.plan(on: today).processes?.first?.answer, "A"); XCTAssertEqual(model.agents.first?.needsAnswer, false)
+    }
+
     func testMidnightMovesThePageToTheNewDay() async throws {
         let model = await page()
         now = at(0, 1, day: 1)

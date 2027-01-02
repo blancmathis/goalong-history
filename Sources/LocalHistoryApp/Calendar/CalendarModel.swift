@@ -16,6 +16,7 @@ struct CalendarDraft: Equatable {
     var end: Int
     var instructions = ""
     var reminder = FocusAgendaSlot.Reminder.inherit
+    var reminderLead: Int?
     var showsWhen = false
     var showsOptions = false
 
@@ -26,7 +27,37 @@ struct CalendarDraft: Equatable {
         end = min(CalendarLayout.dayMinutes, start + length)
     }
     var isNew: Bool { editing == nil }
-    var cleanTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// A name is one line: a pasted one may hold several.
+    var cleanTitle: String { title.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// What the plan keeps. Over it nothing is cut: the editor says how much to take out.
+    static let nameLimit = 140, noteLimit = 1_200
+    var nameOver: Int { GoalText.over(title, Self.nameLimit) }
+    var noteOver: Int { GoalText.over(instructions, Self.noteLimit) }
+}
+
+/// « Rappel », in the words of the editor.
+enum CalendarReminder: CaseIterable, Hashable {
+    case none, onTime, before
+    static let lead = 10
+    var title: String {
+        switch self {
+        case .none: return "Aucun"
+        case .onTime: return "À l’heure"
+        case .before: return "\(Self.lead) min avant"
+        }
+    }
+    /// `guided`: what a block that says nothing does that day.
+    static func of(_ draft: CalendarDraft, guided: Bool) -> CalendarReminder {
+        switch draft.reminder {
+        case .silent: return .none
+        case .notify: return draft.reminderLead == nil ? .onTime : .before
+        case .inherit: return guided ? .onTime : .none
+        }
+    }
+    func set(_ draft: inout CalendarDraft) {
+        draft.reminder = self == .none ? .silent : .notify
+        draft.reminderLead = self == .before ? Self.lead : nil
+    }
 }
 
 /// Why nothing was written, in the words of the page.
@@ -63,6 +94,8 @@ enum CalendarRefusal: Equatable {
     /// Checks a draft against its day. A block whose time did not change is not refused for being past.
     static func check(_ draft: CalendarDraft, in day: CalendarDay, now: CalendarNow) -> CalendarRefusal? {
         if draft.cleanTitle.isEmpty { return .noName }
+        if draft.nameOver > 0 { return .engine(GoalText.tooLong(draft.nameOver)) }
+        if draft.noteOver > 0 { return .engine("Consigne : \(GoalText.tooLong(draft.noteOver))") }
         if draft.end <= draft.start { return .endBeforeStart }
         let unchanged = draft.editing.map { $0.day == day.key && $0.start == draft.start && $0.end == draft.end } ?? false
         if unchanged { return nil }
@@ -85,6 +118,8 @@ enum CalendarRefusal: Equatable {
     struct Done: Equatable { let id: Int; let text: String; let undoes: Bool }
     /// A block under the pointer, before it is dropped.
     struct Drag: Equatable { let block: CalendarBlock; var date: Date; var start: Int; var refused: Bool }
+    /// A block being drawn in the free part of a day.
+    struct Sketch: Equatable { let date: Date; let start: Int; let end: Int }
 
     @Published private(set) var span: CalendarSpan
     @Published private(set) var start: Date
@@ -105,6 +140,15 @@ enum CalendarRefusal: Equatable {
     @Published private(set) var refusal: CalendarRefusal?
     @Published private(set) var done: Done?
     @Published private(set) var drag: Drag?
+    @Published private(set) var sketch: Sketch?
+    /// « Ta journée »: today's actions done that had no hour, and the agents of the day.
+    @Published private(set) var finished: [FocusPlanItem] = []
+    @Published private(set) var agents: [FocusAgentProcess] = []
+    /// Nothing was planned when these days came on screen: Otto says so, and keeps his place after the first block, so the
+    /// grid does not move under the pointer.
+    @Published private(set) var opensEmpty = false
+    private var judged: Place?
+    private struct Place: Equatable { let span: CalendarSpan; let start: Date }
     /// Grows when something outside asks for another read.
     @Published private(set) var revision = 0
     /// « Prévoir » of another page: the name of the block to add when the calendar shows.
@@ -170,7 +214,7 @@ enum CalendarRefusal: Equatable {
         self.defaults = kept
         storeDirectory = { folder ?? FocusStore.standard.directory }
         self.span = first; showsTypical = shows
-        start = CalendarLayout.start(first, showing: now.date, today: now.date, calendar: calendar)
+        start = CalendarLayout.start(first, showing: now.date, calendar: calendar)
         if standsAlone { follow(given) } else {
             ConcentrationRuntime.shared.$controller.sink { [weak self] in self?.follow($0) }.store(in: &subscriptions)
         }
@@ -227,7 +271,8 @@ enum CalendarRefusal: Equatable {
             return (plans, missing, unreadable)
         }.value
         reading.plans = found.0; reading.unreadable = found.2
-        for key in found.1 {
+        // A past day without a file had no plan: nothing is invented there.
+        for key in found.1 where key >= now.key {
             guard let plan = try? controller?.plan(on: key) else { continue }
             reading.plans[key] = plan; reading.repeated.insert(key)
         }
@@ -255,6 +300,8 @@ enum CalendarRefusal: Equatable {
         if agenda != status { agenda = status }
         if isReading { isReading = false }
         rebuild()
+        let place = Place(span: span, start: start)
+        if judged != place || (done == nil && panel == nil) { judged = place; if opensEmpty != isEmpty { opensEmpty = isEmpty } }
         #if DEBUG
         if let gallery = Self.gallery, let opens = gallery.opens { Self.gallery?.opens = nil; opens(self) }
         #endif
@@ -278,6 +325,10 @@ enum CalendarRefusal: Equatable {
         let left = CalendarLayout.waiting(plans[now.key], running: controller?.currentSession?.planItemId,
                                           hidden: showsTypical ? [] : Set(template.map(\.id)))
         if waiting != left { waiting = left }
+        let plan = plans[now.key], placed = Set(plan?.agenda?.slots.compactMap(\.itemID) ?? [])
+        let over = plan?.items.filter { $0.status == .done && !placed.contains($0.id) } ?? [], followed = plan?.processes ?? []
+        if finished != over { finished = over }
+        if agents != followed { agents = followed }
         switch panel {
         case .detail(let id) where block(id) == nil: close()
         case .waiting(let id) where !left.contains { $0.id == id }: close()
@@ -289,13 +340,12 @@ enum CalendarRefusal: Equatable {
     func tick() {
         let next = CalendarNow(clock(), calendar: calendar)
         guard next != now else { return }
-        let changedDay = next.key != now.key
+        let changedDay = next.key != now.key, followed = isAtStart
         now = next
         guard changedDay else { return }
-        close(); drag = nil
-        // The view keeps its place unless that place is now in the past.
-        let fits = CalendarLayout.start(span, showing: start, today: next.date, calendar: calendar)
-        if fits != start { start = fits }
+        close(); drag = nil; sketch = nil
+        // The view of today follows it; another one keeps its place.
+        if followed, !isAtStart { start = CalendarLayout.start(span, showing: next.date, calendar: calendar) }
         revision += 1
     }
     func refresh() { tick(); revision += 1 }
@@ -321,24 +371,24 @@ enum CalendarRefusal: Equatable {
     /// The new days take their place at once, with what is already in memory; the read that follows fills them.
     private func moved() { isReading = true; dates = visibleDates; rebuild() }
     func step(_ direction: Int) {
-        let next = CalendarLayout.stepped(span, from: start, by: direction, today: now.date, calendar: calendar)
+        let next = CalendarLayout.stepped(span, from: start, by: direction, calendar: calendar)
         guard next != start else { return }
         close(); start = next; moved()
     }
     func showToday() {
         guard !isAtStart else { return }
-        close(); start = CalendarLayout.start(span, showing: now.date, today: now.date, calendar: calendar); moved()
+        close(); start = CalendarLayout.start(span, showing: now.date, calendar: calendar); moved()
     }
     func show(_ value: CalendarSpan) {
         guard value != span else { return }
         // A month left at another place than today keeps that place in days: its first day.
         let place = span == .month && calendar.isDate(start, equalTo: now.date, toGranularity: .month) ? now.date : start
         close(); span = value
-        start = CalendarLayout.start(value, showing: place, today: now.date, calendar: calendar); moved()
+        start = CalendarLayout.start(value, showing: place, calendar: calendar); moved()
     }
     func showDay(_ date: Date) {
         close(); span = .day
-        start = CalendarLayout.start(.day, showing: date, today: now.date, calendar: calendar); moved()
+        start = CalendarLayout.start(.day, showing: date, calendar: calendar); moved()
     }
 
     // MARK: Panels
@@ -368,6 +418,30 @@ enum CalendarRefusal: Equatable {
             self.edit(CalendarDraft(date: day.date, start: offer.start, end: offer.end))
         }
     }
+    /// A click on a day of the month: its first free hour, in the day first.
+    func add(on day: CalendarDay) {
+        guard day.key >= now.key, !day.isUnreadable else { showDay(day.date); return }
+        planning { [weak self] in
+            guard let self else { return }
+            let open = day.key == self.now.key ? self.now.nextQuarter : 0, blocks = day.blocks
+            let hour = CalendarLayout.free(blocks, from: max(9 * 60, open), length: 60, until: 20 * 60) ?? CalendarLayout.free(blocks, from: open, length: 60)
+            if let start = hour { self.edit(CalendarDraft(date: day.date, start: start, end: start + 60)) } else { self.close(); self.tell("Ce jour est plein.") }
+        }
+    }
+    /// A drag over the free part of a day, from one minute to another.
+    func sketch(on day: CalendarDay, from: Int, to: Int) {
+        guard !ignoresDrag else { return }
+        if panel != nil { close() }
+        let next = CalendarLayout.stretch(day, from: from, to: to, now: now).map { Sketch(date: day.date, start: $0.start, end: $0.end) }
+        if sketch != next { sketch = next }
+    }
+    /// The button goes up: the editor opens on what was drawn.
+    func endSketch() {
+        ignoresDrag = false
+        guard let drawn = sketch else { return }
+        sketch = nil
+        planning { [weak self] in self?.edit(CalendarDraft(date: drawn.date, start: drawn.start, end: drawn.end)) }
+    }
     /// « + Ajouter »: the first free hour, between 9 h and 20 h, in the next 14 days.
     func add() {
         if panel == .editor { close(); return }
@@ -377,10 +451,10 @@ enum CalendarRefusal: Equatable {
     func addWanted() {
         guard let title = Self.wanted else { return }
         Self.wanted = nil
-        planning { [weak self] in Task { await self?.addAtFirstFree(title: String(title.prefix(70))) } }
+        planning { [weak self] in Task { await self?.addAtFirstFree(title: title) } }
     }
     func addAtFirstFree(title: String = "") async {
-        let from = span == .day ? start : now.date
+        let from = span == .day ? max(start, now.date) : now.date
         let found = await firstFree(length: 60, days: 14, startingOn: from, hours: 9...20)
         let fallback = (date: CalendarLayout.add(1, to: now.date, calendar), start: 9 * 60)
         let place = found ?? fallback
@@ -389,7 +463,17 @@ enum CalendarRefusal: Equatable {
     func modify(_ block: CalendarBlock) {
         guard block.kind != .agenda, let slot = block.slot else { return }
         edit(CalendarDraft(editing: block, title: block.title, date: block.date, start: block.start, end: block.end,
-                           instructions: slot.instructions ?? "", reminder: slot.reminder))
+                           instructions: slot.instructions ?? "", reminder: slot.reminder, reminderLead: slot.reminderLead))
+    }
+    /// A block that says nothing about its reminder warns that day.
+    func isGuided(_ date: Date) -> Bool { plans[key(date)]?.agenda?.guided ?? controller?.settings.agendaTemplate?.guided ?? false }
+    /// No reminder of the day is shown on this Mac.
+    var remindersAreOff: Bool { controller.map { !($0.settings.dayGuideSettings.enabled && $0.settings.dayGuideSettings.remindersEnabled) } ?? false }
+    func turnOnReminders() {
+        guard let controller else { return }
+        var next = controller.settings.dayGuideSettings
+        next.enabled = true; next.remindersEnabled = true
+        do { try controller.updateDayGuideSettings(next); objectWillChange.send() } catch { refusal = .of(error) }
     }
 
     private func day(_ date: Date) async -> CalendarDay? {
@@ -418,7 +502,7 @@ enum CalendarRefusal: Equatable {
         if let problem = CalendarRefusal.check(draft, in: day, now: now) { refusal = problem; return }
         let note = draft.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         let fields = CalendarPlanWriter.Fields(title: draft.cleanTitle, start: draft.start, end: draft.end,
-                                               instructions: note.isEmpty ? nil : note, reminder: draft.reminder)
+                                               instructions: note.isEmpty ? nil : note, reminder: draft.reminder, reminderLead: draft.reminderLead)
         do {
             if let block = draft.editing, let slot = block.slot {
                 let change = try writer.update(slot.id, on: block.day, to: day.key, fields: fields)
@@ -437,7 +521,7 @@ enum CalendarRefusal: Equatable {
     }
     func remove(_ block: CalendarBlock) {
         guard let slot = block.slot, let writer else { return }
-        attempt { wrote(try writer.remove(slot.id, on: block.day), "« \(block.title) » : retiré.") }
+        attempt { wrote(try writer.remove(slot.id, on: block.day), "« \(block.title) » : supprimé.") }
     }
     /// « Trouver un créneau »: the first gap of the next three weeks.
     func find(_ value: CalendarWaiting) async {
@@ -460,7 +544,7 @@ enum CalendarRefusal: Equatable {
 
     /// The existing actions of the day plan, on today's blocks.
     func canBegin(_ block: CalendarBlock) -> Bool {
-        block.slot?.state == .planned && block.day == now.key && block.start <= now.minute && now.minute < block.end && controller?.currentSession == nil
+        block.slot?.state == .planned && block.day == now.key && block.start - now.minute < 15 && now.minute < block.end && controller?.currentSession == nil
     }
     func canFinish(_ block: CalendarBlock) -> Bool {
         block.day == now.key && !block.isDone && block.slot != nil && (block.isRunning || block.start <= now.minute)
@@ -485,6 +569,40 @@ enum CalendarRefusal: Equatable {
         }
     }
 
+    // MARK: « Ta journée »
+
+    var today: CalendarDay? { days?.first { $0.key == now.key } }
+    /// A thing to do today, without an hour. False: nothing was written, the text stays in its field.
+    func addLoose(_ title: String) -> Bool {
+        let name = title.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, GoalText.over(name, CalendarDraft.nameLimit) == 0 else { return false }
+        guard let controller else { planning {}; return false }
+        do { _ = try controller.addPlanItem(title: name, day: now.key) } catch { tell(CalendarRefusal.of(error).text); return false }
+        reread([now.key])
+        return true
+    }
+    func remove(_ value: CalendarWaiting) {
+        guard let writer else { return }
+        attempt { wrote(try value.isSlot ? writer.remove(value.id, on: now.key) : writer.removeItem(value.id, on: now.key), "« \(value.title) » : supprimé.") }
+    }
+    func reopen(_ item: FocusPlanItem) {
+        guard let controller else { return }
+        attempt { try controller.reopenPlanItem(item.id, day: now.key); reread([now.key]); tell("« \(item.title) » : à refaire.") }
+    }
+    func canExtend(_ block: CalendarBlock) -> Bool { block.isRunning && block.day == now.key && block.slot != nil }
+    /// A quarter of an hour more for what runs.
+    func extend(_ block: CalendarBlock) {
+        guard let slot = block.slot, let controller else { return }
+        attempt { try controller.shiftAgendaSlot(slot.id, minutes: 15); close(); tell("« \(block.title) » : 15 min de plus.") }
+    }
+    func answer(_ agent: FocusAgentProcess, _ text: String) -> Bool {
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !said.isEmpty, let controller else { return false }
+        do { try controller.answerProcess(agent.id, answer: said) } catch { tell(CalendarRefusal.of(error).text); return false }
+        reread([now.key]); tell("Réponse gardée. L’agent la lira à sa reprise.")
+        return true
+    }
+
     // MARK: Drag
 
     func canMove(_ block: CalendarBlock) -> Bool {
@@ -498,12 +616,12 @@ enum CalendarRefusal: Equatable {
         let unmoved = day.key == block.day && start == block.start
         let taken = CalendarLayout.clash(day.blocks, start: start, end: start + length, except: block.id) != nil
         let next = Drag(block: block, date: day.date, start: start,
-                        refused: !unmoved && (day.isUnreadable || taken || (day.key == now.key && start < now.minute)))
+                        refused: !unmoved && (day.isUnreadable || taken || day.key < now.key || (day.key == now.key && start < now.minute)))
         if panel != nil { close() }
         if drag != next { drag = next }
     }
     /// Échap: the block goes back, and the rest of the gesture does nothing.
-    func cancelDrag() { drag = nil; ignoresDrag = true }
+    func cancelDrag() { drag = nil; sketch = nil; ignoresDrag = true }
     func drop() {
         ignoresDrag = false
         guard let drag else { return }
@@ -518,7 +636,7 @@ enum CalendarRefusal: Equatable {
         }
         attempt {
             let change = try writer.update(slot.id, on: block.day, to: target, fields: .init(title: slot.title, start: drag.start, end: end,
-                                                                                            instructions: slot.instructions, reminder: slot.reminder))
+                                                                                            instructions: slot.instructions, reminder: slot.reminder, reminderLead: slot.reminderLead))
             wrote(change, "Déplacé au \(CalendarText.shortDay(drag.date, calendar)), \(CalendarText.hours(drag.start, end)).")
         }
     }

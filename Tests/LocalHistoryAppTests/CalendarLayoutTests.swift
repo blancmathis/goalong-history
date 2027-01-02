@@ -20,13 +20,15 @@ final class CalendarLayoutTests: XCTestCase {
         GoalongCalendarEvent(id: id, start: start, end: end, allDay: allDay, availability: (free ? EKEventAvailability.free : .busy).rawValue, title: id, calendarName: "Travail", attendeeCount: 0)
     }
 
-    func testTheViewsNeverStartInThePast() {
+    func testTheViewsGoBackInThePast() {
         let today = date(10, 23)
-        XCTAssertEqual(CalendarLayout.start(.week, showing: date(10, 1), today: today, calendar: calendar), today)
-        XCTAssertEqual(CalendarLayout.stepped(.week, from: today, by: -1, today: today, calendar: calendar), today)
-        XCTAssertEqual(CalendarLayout.stepped(.week, from: today, by: 1, today: today, calendar: calendar), date(10, 30))
-        XCTAssertEqual(CalendarLayout.stepped(.month, from: date(10, 1), by: -1, today: today, calendar: calendar), date(10, 1))
-        XCTAssertEqual(CalendarLayout.stepped(.month, from: date(12, 1), by: 1, today: today, calendar: calendar), date(1, 1, year: 2_027))
+        XCTAssertEqual(CalendarLayout.start(.week, showing: date(10, 1), calendar: calendar), date(10, 1))
+        XCTAssertEqual(CalendarLayout.start(.month, showing: date(9, 12), calendar: calendar), date(9, 1))
+        XCTAssertEqual(CalendarLayout.stepped(.week, from: today, by: -1, calendar: calendar), date(10, 16))
+        XCTAssertEqual(CalendarLayout.stepped(.week, from: today, by: 1, calendar: calendar), date(10, 30))
+        XCTAssertEqual(CalendarLayout.stepped(.month, from: date(10, 1), by: -1, calendar: calendar), date(9, 1))
+        XCTAssertEqual(CalendarLayout.stepped(.month, from: date(12, 1), by: 1, calendar: calendar), date(1, 1, year: 2_027))
+        XCTAssertFalse(CalendarLayout.isAtStart(.week, start: date(10, 16), today: today, calendar: calendar))
         XCTAssertTrue(CalendarLayout.isAtStart(.month, start: date(10, 1), today: today, calendar: calendar))
         XCTAssertFalse(CalendarLayout.isAtStart(.day, start: date(10, 24), today: today, calendar: calendar))
     }
@@ -69,6 +71,22 @@ final class CalendarLayoutTests: XCTestCase {
         XCTAssertEqual(CalendarLayout.free(blocks, from: 541, length: 15), 615)
         XCTAssertEqual(CalendarLayout.free(blocks, from: 541, length: 60), 705)
         XCTAssertNil(CalendarLayout.free(blocks, from: 1_400, length: 60))
+    }
+
+    func testADragDrawsQuartersNeverBeforeNowNorOverABlock() {
+        let now = CalendarNow(date(10, 23, 9, 41), calendar: calendar)
+        let later = CalendarDay(key: "2026-10-24", date: date(10, 24), blocks: [block("a", 660, 720)])
+        func drawn(_ day: CalendarDay, _ from: Int, _ to: Int) -> [Int]? { CalendarLayout.stretch(day, from: from, to: to, now: now).map { [$0.start, $0.end] } }
+        XCTAssertEqual(drawn(later, 780, 901), [780, 900])
+        XCTAssertEqual(drawn(later, 900, 783), [780, 900], "upwards")
+        XCTAssertEqual(drawn(later, 600, 800), [600, 660], "it stops at the block")
+        XCTAssertEqual(drawn(later, 780, 600), [720, 780])
+        XCTAssertEqual(drawn(later, 780, 782), [780, 795], "a quarter at least")
+        XCTAssertNil(drawn(later, 690, 800), "from a block")
+        let today = CalendarDay(key: "2026-10-23", date: date(10, 23))
+        XCTAssertEqual(drawn(today, 540, 660), [585, 660])
+        XCTAssertNil(drawn(today, 480, 540))
+        XCTAssertNil(drawn(CalendarDay(key: "2026-10-22", date: date(10, 22)), 600, 700))
     }
 
     func testAClickOffersAnHourNeverBeforeNowNorOverABlock() {
@@ -131,7 +149,7 @@ final class CalendarLayoutTests: XCTestCase {
         let today = "2026-10-23"
         for span in CalendarSpan.allCases {
             XCTAssertEqual(CalendarPopover.planLink(today, today: today, span: span), .plan)
-            XCTAssertNil(CalendarPopover.planLink("2026-10-22", today: today, span: span))
+            XCTAssertEqual(CalendarPopover.planLink("2026-10-22", today: today, span: span), span == .day ? nil : .day)
             let later: CalendarPopover.PlanLink? = span == .day ? nil : .day
             XCTAssertEqual(CalendarPopover.planLink("2026-10-25", today: today, span: span), later)
         }
