@@ -1,4 +1,5 @@
 #if os(macOS)
+import LocalHistoryCore
 import SwiftUI
 
 /// Right of the time card: today's and this week's commitments. Never drawn without one.
@@ -189,11 +190,11 @@ struct HomeActivityCard: View {
         #if DEBUG
         if let fixed { return fixed }
         #endif
-        return GoalongTestEnvironment.isXCTest ? true : UserDefaults.standard.object(forKey: key) as? Bool ?? true
+        return GoalongTestEnvironment.isXCTest ? true : GoalongDefaults.standard.object(forKey: key) as? Bool ?? true
     }
     static func keep(_ value: Bool) {
-        guard !GoalongTestEnvironment.isXCTest, UserDefaults.standard.object(forKey: key) as? Bool != value else { return }
-        UserDefaults.standard.set(value, forKey: key)
+        guard !GoalongTestEnvironment.isXCTest, GoalongDefaults.standard.object(forKey: key) as? Bool != value else { return }
+        GoalongDefaults.standard.set(value, forKey: key)
     }
 }
 

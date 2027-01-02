@@ -56,7 +56,8 @@ import XCTest
         XCTAssertNotNil(grey.toClassify)
         XCTAssertEqual(JournalCount(row, day: grey, verdicts: .init())?.isSeveralToClassify, true)
 
-        let all = GoalongWorkVerdicts(Dictionary(uniqueKeysWithValues: short.map { ($0.app, .init(verdict: .other, byOwner: true)) }))
+        let all = GoalongWorkVerdicts(["Notes": .init(verdict: .other, byOwner: true), "Mail": .init(verdict: .other, byOwner: true),
+                                       "Figma": .init(verdict: .other, byOwner: true), "Finder": .init(verdict: .other, byOwner: true)])
         let done = day(short, all)
         XCTAssertNil(done.toClassify, "Nothing is left: no button")
         XCTAssertFalse(done.blocks.blocks.contains { JournalCount($0, day: done, verdicts: all)?.isSeveralToClassify == true })
