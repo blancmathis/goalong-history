@@ -52,7 +52,7 @@ final class NewInterfaceKeyboardTripTests: XCTestCase {
     /// A field that takes the place of its button: Escape gives it up, and the button comes back.
     static let fields: Set = ["home-note", "goal-add-action", "goal-foot-child", "journal-search-open", "journal-away-row"]
     /// The page itself changes (a line opens, another page, another room): Escape has nothing to close.
-    static let unfolds: Set = ["routine-row-Matin", "checkin-answers-morning", "goals-why", "goal-row", "journal-row", "training-day-6", "calendar-plan",
+    static let unfolds: Set = ["routine-row-Matin", "goals-why", "goal-row", "journal-row", "training-day-6", "calendar-plan",
                                "blocking-list-more", "menubar-more", "menubar-note", "Lumière", "Sons"]
     // Not here: « checkin-open-… » opens over the window of the app (MomentStage), which the gallery does not have. By hand.
     /// What to press on each screen: an identifier or the start of a label; a longer path goes on in what opened.

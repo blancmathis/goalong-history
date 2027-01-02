@@ -23,6 +23,7 @@ enum SupportSourceAllowlist {
         "AmbianceWave.swift",
         "AnalysisEvidenceCapsuleStore.swift",
         "AnalysisProofStore.swift",
+        "AnswersSheet.swift",
         "AppAppearance.swift",
         "AppAttestManager.swift",
         "AppDelegate.swift",
