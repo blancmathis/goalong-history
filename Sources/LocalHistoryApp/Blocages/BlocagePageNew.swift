@@ -356,9 +356,10 @@ import SwiftUI
         let stopping = BlocageStop.of(thing, blocking: blocking, now: now)
         let note = ([thing.limits(short: short)] + Set(thing.rules.compactMap { $0.pauseBudget(blocking: blocking) }).sorted()).joined(separator: " · ")
         let words = thing.state(blocking: blocking, now: now), stopped = thing.stopped(blocking)
-        let quiet = short && (thing.waits || words == "En cours"), title = short ? thing.name : thing.title
+        // Under a title of moment, « En cours » repeats the lime dot; at rest the row says when it comes back.
+        let said = BlocageWords.comesBack(BlockRules.combined(thing.rules.map(\.state)), now: now) ?? (short && words == "En cours" ? nil : words), title = short ? thing.name : thing.title
         return Button { open(thing) } label: {
-            BlocageRow(sentence: title, note: note, state: quiet ? nil : words, level: short && thing.waits && held?.lock != .locked ? nil : level, locked: held?.lock == .locked, running: thing.runsNow, stop: stopping,
+            BlocageRow(sentence: title, note: note, state: said, level: short && thing.waits && held?.lock != .locked ? nil : level, locked: held?.lock == .locked, running: thing.runsNow, stop: stopping,
                        resumes: !stopped.isEmpty)
         }
         .buttonStyle(HomeRowButtonStyle(spread: 12))

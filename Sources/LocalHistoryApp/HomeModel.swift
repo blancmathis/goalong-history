@@ -9,6 +9,8 @@ import SwiftUI
 @MainActor final class HomeModel: ObservableObject {
     let analytics: GoalongAnalyticsModel
     @Published private(set) var summary: HomeSummary?
+    /// A whole week or month was read and holds nothing: a first day. Today alone proves nothing.
+    @Published private(set) var isNew = false
     @Published private(set) var paused = false
     @Published private(set) var readError: String?
     @Published private(set) var today: HomeToday?
@@ -103,8 +105,9 @@ import SwiftUI
                 HomeSummary.make(payload.current, previous: payload.comparisonPending ? nil : payload.previous, workouts: workouts, now: now)
             }.value
             Self.inFlight -= 1
-            guard let self, id == self.build, self.summary != value else { return }
-            self.summary = value
+            guard let self, id == self.build else { return }
+            self.set(\.isNew, value.isEmpty && (value.period != .today || self.isNew))
+            self.set(\.summary, value)
         }
     }
 

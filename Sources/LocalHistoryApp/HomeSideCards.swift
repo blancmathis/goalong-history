@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppleScreenTime
 import SwiftUI
 
 /// Right of the time card: today's and this week's commitments. Never drawn without one.
@@ -173,6 +174,27 @@ struct HomeActivityCard: View {
         case .other: return HomeTheme.rest
         default: return HomeTheme.unclassified
         }
+    }
+}
+
+/// Where Otto stands on Accueil: a page that opens keeps his place while it reads, if he had something to say last time.
+@MainActor enum HomeOttoPlace {
+    /// His line: two lines of text and its margins.
+    static let height: CGFloat = 62
+    private static let key = "goalong.home.ottoWasThere"
+    #if DEBUG
+    /// Tests only: what the last opening left.
+    static var fixed: Bool?
+    #endif
+    static var wasThere: Bool {
+        #if DEBUG
+        if let fixed { return fixed }
+        #endif
+        return GoalongTestEnvironment.isXCTest ? true : GoalongDefaults.standard.object(forKey: key) as? Bool ?? true
+    }
+    static func keep(_ value: Bool) {
+        guard !GoalongTestEnvironment.isXCTest, GoalongDefaults.standard.object(forKey: key) as? Bool != value else { return }
+        GoalongDefaults.standard.set(value, forKey: key)
     }
 }
 

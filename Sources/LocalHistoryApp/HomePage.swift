@@ -30,6 +30,8 @@ struct HomePage: View {
     @State private var classifying = false
     @State private var lastReadSeconds: TimeInterval = 0
     @State private var lastAutomaticRefresh = Date.distantPast
+    /// Otto is at the top from the opening of the page, or under the day when he comes later: nothing is pushed under the mouse.
+    @State private var ottoHasPlace = HomeOttoPlace.wasThere
     private let refreshTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     #if DEBUG
@@ -55,7 +57,7 @@ struct HomePage: View {
 
     var body: some View {
         GeometryReader { area in
-            ScrollView { content(HomeLayout(width: area.size.width)) }
+            ScrollView { followingOtto(content(HomeLayout(width: area.size.width))) }
         }
         .background(HomeTheme.canvas)
         .overlay(alignment: .top) {
@@ -65,7 +67,7 @@ struct HomePage: View {
         .sheet(isPresented: $scoreIsOpen) { HomeScoreSheet(center: habits, period: period) { scoreIsOpen = false }.goalongControls() }
         .sheet(isPresented: $notes.sheetIsOpen) { QuickNotesSheet(notes: notes, plan: home.plan) { notes.sheetIsOpen = false }.goalongControls() }
         .modifier(HomeSessionSheets(model: model, home: home, focusing: $focusing, session: $session))
-        .onAppearWhenShown { followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh(); less.refresh() }
+        .onAppearWhenShown { placeOtto(); followDay(); home.tick(); habits.refresh(); goals.refresh(); routines.refresh(); rounds.refresh(); less.refresh() }
         .taskWhenShown(id: request) {
             let request = request
             guard request.permitsLoading else { return }
@@ -80,7 +82,7 @@ struct HomePage: View {
         .taskWhenShown(id: "\(day)|\(isPausedByHand)|\(runtimeStore.runtime.manualPause)") { await home.readPause(isPausedByHand, window: runtimeStore.runtime.manualPause) }
         .taskWhenShown(id: "\(day)|\(home.today?.sessionRuns == true)|\(runtimeStore.dashboardIsVisible)|\(checkin.book.records.count)") { await home.readTomorrow() }
         .onChange(of: work.verdicts) { _ in revision += 1; habits.refresh() }
-        .onChange(of: runtimeStore.dashboardIsVisible) { visible in if visible { refresh() } }
+        .onChange(of: runtimeStore.dashboardIsVisible) { visible in if visible { placeOtto(); refresh() } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
             if navigationStore.selectedSection == .home { refresh() }
         }
@@ -117,11 +119,8 @@ struct HomePage: View {
     private func content(_ layout: HomeLayout) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             header
-            if asks {
-                HomeOttoQuestion(center: questions, onYes: home.answerYes, onNo: home.answerNo, onUndo: home.undoAnswer)
-            } else if let summary = home.summary, let seconds = summary.toClassify, home.today?.sessionRuns != true, !home.paused {
-                HomeOttoLine(seconds: seconds, total: summary.parts.total, period: summary.period,
-                             isReady: home.analytics.payload != nil, onClassify: { classifying = true })
+            if ottoHasPlace, ottoSpeaks || isFirstRead {
+                otto.frame(maxWidth: .infinity, minHeight: HomeOttoPlace.height, alignment: .leading)
             }
             // « Tout suspendre » has its own banner above the page.
             if isPausedByHand, !home.paused { HomePauseRow(text: home.pauseText, onResume: model.resumeRecording) }
@@ -135,13 +134,14 @@ struct HomePage: View {
                               controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
                               onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
                               onReturn: { session = .live }, onFocus: { focusing = $0 }, notes: notes,
-                              pills: habitPills(layout), moment: moment, only: only)
+                              pills: habitPills(layout), moment: moment, only: only, isFirstDay: isBare)
             } else {
                 if let only { HomeOnlyLine(text: only).padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 HomeNoteBar(notes: notes)
             }
+            if !ottoHasPlace { otto }
             if !goals.rules.tops.isEmpty {
                 HomeGoalsCard(center: goals, period: period, limits: home.limits, limitColumns: layout.limitColumns, less: lessToday,
                               onOpen: { goals.open($0); model.selectSection(.goals) }, onLimits: { model.selectSection(.blocking) }, onLess: openLess)
@@ -156,8 +156,32 @@ struct HomePage: View {
         .frame(maxWidth: .infinity)
     }
 
+    @ViewBuilder private var otto: some View {
+        if asks {
+            HomeOttoQuestion(center: questions, onYes: home.answerYes, onNo: home.answerNo, onUndo: home.undoAnswer)
+        } else if let summary = home.summary, let seconds = toClassify {
+            HomeOttoLine(seconds: seconds, total: summary.parts.total, period: summary.period,
+                         isReady: home.analytics.payload != nil, onClassify: { classifying = true })
+        }
+    }
+    private var toClassify: TimeInterval? { home.today?.sessionRuns != true && !home.paused ? home.summary?.toClassify : nil }
+    private var ottoSpeaks: Bool { asks || toClassify != nil }
+    /// Nothing is known yet: his place waits for him, if he was there last time.
+    private var isFirstRead: Bool { home.summary == nil && home.readError == nil && !home.paused && home.today?.sessionRuns != true }
+    private func followingOtto(_ page: some View) -> some View {
+        page.onChange(of: ottoSpeaks) { speaks in HomeOttoPlace.keep(speaks) }
+            .onChange(of: ottoSpeaks || isFirstRead) { held in if !held { ottoHasPlace = false; HomeOttoPlace.keep(false) } }
+    }
+    private func placeOtto() {
+        let speaks = ottoSpeaks
+        ottoHasPlace = speaks || (isFirstRead && HomeOttoPlace.wasThere)
+        if speaks { HomeOttoPlace.keep(true) }
+    }
+
     /// One thing at a time: his question first, the time to classify when he has none.
     private var asks: Bool { HomeOttoQuestion.hasSomething(questions) && home.today?.sessionRuns != true && !home.paused && !isPausedByHand }
+    /// A first day: no measure at all, and nothing that keeps it from being read.
+    private var isBare: Bool { home.isNew && !home.paused && home.readError == nil }
     private var isRecordingChosen: Bool { consents.isEnabled(.localComputerHistory) }
     private var isPausedByHand: Bool {
         isRecordingChosen && [.paused, .suppressed(.manualPause)].contains(runtimeStore.runtime.state)
@@ -188,19 +212,21 @@ struct HomePage: View {
         let tall: CGFloat = rows > 7 ? 238 : rows == 7 ? 205 : rows == 6 ? 162 : 150
         let time = HomeTimeCard(summary: home.summary, period: period, series: series,
                                 score: hasHabits ? HomeScoreRow(value: score, period: period) { scoreIsOpen = true } : nil, paused: home.paused, error: home.readError,
-                                chartHeight: layout.isWide ? tall : 136) { date in
+                                chartHeight: layout.isWide ? tall : 136, isBare: isBare) { date in
             model.selectDay(date)
             model.selectSection(.history)
         }
         let commitments = HomeCommitmentsCard(values: home.commitments) { model.openWorkFold(.commitments) }
+        // One line has nothing to put beside it: the habits go in the card of the day.
+        let isWide = layout.isWide && !isBare
         if hasCard {
-            if layout.isWide {
+            if isWide {
                 HStack(alignment: .top, spacing: 20) {
                     time.focusSection() // Tab reads this card to its end before the next one
                     HomeHabitsCard(center: habits, routines: routines, rounds: rounds) { model.selectSection(.habits) }.frame(width: 264)
                 }.fixedSize(horizontal: false, vertical: true)
             } else { time.fixedSize(horizontal: false, vertical: true) }
-        } else if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
+        } else if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if isWide {
             HStack(alignment: .top, spacing: 20) { time.focusSection(); commitments.frame(width: 264) }.fixedSize(horizontal: false, vertical: true)
         } else {
             time.fixedSize(horizontal: false, vertical: true)
@@ -227,7 +253,7 @@ struct HomePage: View {
 
     /// Under 1 240 pt the habits have no card: the ones of today are a line of the card « Aujourd’hui ».
     private func habitPills(_ layout: HomeLayout) -> HomeHabitPills? {
-        layout.isWide || (HomeHabitPills.shown(habits.rules).isEmpty && rounds.rules.due.isEmpty) ? nil : HomeHabitPills(center: habits, rounds: rounds) { model.selectSection(.habits) }
+        (layout.isWide && !isBare) || (HomeHabitPills.shown(habits.rules).isEmpty && rounds.rules.due.isEmpty) ? nil : HomeHabitPills(center: habits, rounds: rounds) { model.selectSection(.habits) }
     }
 
     /// The days of « Il reste … à classer ».

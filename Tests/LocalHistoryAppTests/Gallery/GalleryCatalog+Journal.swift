@@ -65,6 +65,7 @@ extension GalleryCatalog {
             journal("journal/recherche", widths: [900, 1_240], day: -1, hook: .init(query: "Discord"), prepare: full),
             journal("journal/recherche-rien", day: -1, hook: .init(query: "Spotify"), prepare: full),
             journal("journal/a-classer", fixture: .realistic, day: -1, note: "Rien n’est encore classé : aucun temps n’est dit « travail »."),
+            journal("journal/a-classer-menu", widths: [], windows: [.window, .minimum], fixture: .realistic, day: -1, hook: .init(mixed: true), note: "Un bloc mélangé : « Classer ces apps… » ouvre la feuille."),
             journal("journal/matin-vide", widths: [900, 1_240], fixture: .recordingOn, note: "Aucun jour avant celui-ci : « Voir hier » n’existe pas."),
             journal("journal/jour-vide", widths: [900, 1_240], day: -60, note: "Un jour passé sans activité."),
             journal("journal/premier-jour", widths: [900, 1_240, 1_720], fixture: .empty),

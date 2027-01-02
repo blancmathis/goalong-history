@@ -144,8 +144,16 @@ extension MenuBarPanelModel {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// The prepared session that runs now: the main room names it, its buttons are in « Aujourd’hui ».
-    var runningPrepared: LiveItem? { live.first(where: \.extendable) }
+    /// What is blocked now, in one line: the main room says it, its buttons are in « Aujourd’hui ». One block gives its own
+    /// name; several give their number, and the last hour when every one of them has one.
+    var blocksNow: (title: String, detail: String)? {
+        let running = live.filter(\.blocks)
+        guard let first = running.first else { return nil }
+        guard running.count > 1 else { return (first.title, first.detail) }
+        let ends = running.compactMap(\.end)
+        let last = ends.count == running.count ? ends.max() : nil
+        return ("\(running.count) blocages en cours", last.map { "Jusqu’à \(BlockingFormat.endTime($0)) au plus tard" } ?? "Voir jusqu’à quand")
+    }
 
     // MARK: Moving in the panel
 

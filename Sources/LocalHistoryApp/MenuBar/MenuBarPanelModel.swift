@@ -158,9 +158,15 @@ import LocalHistoryCore
         var extendable = false
         /// A running Jev watch (« Surveillance »): shown with its own eye and what Jev does, never as a block.
         var jevWatch: String? = nil
+        /// Something is really blocked: a watch or a red screen alone is not.
+        var blocks = true
+        /// Nil when no hour is sure (« Préparer la démo d’abord »).
+        var end: Date? = nil
     }
     @Published var blockingEnabled = false
     @Published var live: [LiveItem] = []
+    /// What the session that runs blocks: « Bloque Réseaux sociaux ».
+    @Published var sessionBlocks: String?
     /// The rules behind `live`, kept to stop a « Libre » one with the page's own call.
     private var liveRules: [String: BlockRule] = [:]
     /// The « Surveillance » blocks of the rules: a rule that carries one has no single stop (the page hides its switch).
@@ -713,6 +719,7 @@ import LocalHistoryCore
         let controller = blockingEnabled ? blocking() : nil
         controller?.refresh(enforceLast: false)
         let screen = braise(), now = clock()
+        sessionBlocks = nil
         guard controller != nil || screen != nil else { live = []; liveRules = [:]; return }
         let rules = BlockRules.current(blocking: controller, braise: screen, jev: surveillanceRanges(), now: now, calendar: calendar)
             .filter { if case .running = $0.state { return true }; return false }
@@ -724,7 +731,8 @@ import LocalHistoryCore
             default: stop = rule.lock == .locked ? .none : .page
             }
             var item = LiveItem(id: rule.id, title: rule.summary, detail: rule.stateText(now: now), lock: rule.lock, stop: stop,
-                                pauses: rule.pauseBudget(blocking: controller))
+                                pauses: rule.pauseBudget(blocking: controller), blocks: !rule.lists.isEmpty)
+            if case .running(let end) = rule.state { item.end = end }
             if let part = rule.jev {
                 item.jevWatch = Self.jevWatchText(part.settings)
                 if rule.lists.isEmpty && rule.red == nil { item.title = "Jev surveille" }
@@ -739,26 +747,30 @@ import LocalHistoryCore
         // Blocks started outside a rule (a prepared session, a commitment…). A session's own blocks show with the session.
         guard let controller else { return }
         let names = Dictionary(controller.lists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        var inSession: [String] = []
         for block in controller.activeBlocks where block.end > now {
             switch block.origin {
-            case .program, .focus: continue
+            case .program: continue
+            case .focus: inSession += block.listIDs.compactMap { names[$0] }.filter { !inSession.contains($0) }; continue
             case .manual, .commitment, .trigger, .routine, .until: break
             }
             let what = BlockRule.joined(block.listIDs.compactMap { names[$0] })
             var item = LiveItem(id: block.id.uuidString, title: what.isEmpty ? "Blocage" : "Bloque \(what)",
                                 detail: "En cours jusqu’à \(BlockingFormat.endTime(block.end))", lock: block.lock,
-                                stop: block.lock == .locked ? .none : .page, extendable: controller.canExtend(block.id))
+                                stop: block.lock == .locked ? .none : .page, extendable: controller.canExtend(block.id), end: controller.wallFrame(block.end))
             if case .routine(let id) = block.origin {
                 item.detail = Self.routineDetail(controller.routineTitle(id), end: controller.wallFrame(block.end))
             }
             if case .until(let id) = block.origin {
                 let limited = controller.untilRule(id)?.limitMinute != nil
                 item.detail = Self.untilDetail(controller.untilTitle(id), limit: limited ? controller.wallFrame(block.end) : nil)
+                if !limited { item.end = nil }
             }
             item.pauses = block.listIDs.lazy.compactMap { controller.pauseBudget(listID: $0) }.first
             Self.offerPause(&item, blocks: [block], controller: controller)
             live.append(item)
         }
+        if !inSession.isEmpty { sessionBlocks = "Bloque \(BlockRule.joined(inSession))" }
     }
 
     /// Without a limit hour nothing opens by itself: no hour is said.

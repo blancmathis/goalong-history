@@ -12,6 +12,8 @@ struct HomeTimeCard: View {
     let paused: Bool
     let error: String?
     var chartHeight: CGFloat = 238
+    /// Nothing was ever measured: one line, no legend and no empty chart.
+    var isBare = false
     let onOpen: (Date) -> Void
 
     /// The card keeps its shape in every state: scale, tubes, days. What changes is the total and one line under the chart.
@@ -56,8 +58,13 @@ struct HomeTimeCard: View {
                 }.accessibilityElement(children: .combine).layoutPriority(score == nil ? 0 : 1)
                 if score == nil { Spacer(minLength: 0) }
             }
-            legend(summary)
-            HomeChart(summary: summary, period: period, height: chartHeight, onOpen: onOpen)
+            if isBare {
+                Text("Ton temps se remplit tout seul pendant que tu travailles.").homeText(13, HomeTheme.soft).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("home-time-bare")
+            } else {
+                legend(summary)
+                HomeChart(summary: summary, period: period, height: chartHeight, onOpen: onOpen)
+            }
             if let note { Text(note).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).homeCard(shadow: true)

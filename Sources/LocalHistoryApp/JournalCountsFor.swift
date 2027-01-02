@@ -27,6 +27,8 @@ struct JournalCount: Equatable, Identifiable {
     let taskWindows: [Window]
     /// The only place of the row this answer is for: the others keep theirs. Nil when it is for all the row.
     var onlyPlace: String?
+    /// A row of several applications or sites nobody classified: one answer here names only one of them.
+    var isSeveralToClassify = false
 
     static func id(_ block: GoalongDayBlocks.Block) -> String { "row-\(block.start.timeIntervalSinceReferenceDate)" }
     static func id(_ visit: GoalongDayBlocks.Visit) -> String { "window-\(visit.start.timeIntervalSinceReferenceDate)" }
@@ -39,6 +41,7 @@ struct JournalCount: Equatable, Identifiable {
         if Set(own.map(\.place)).count == 1, Set(block.visits.map(\.place)).count > 1, let first = own.first {
             onlyPlace = JournalText.name(application: first.application, host: first.host)
         }
+        isSeveralToClassify = block.isMixed && Set(block.visits.filter { $0.kind == .unclassified }.map(\.place)).count > 1
     }
     /// The places that lead the row: its own ones, never its detours. « Divers » has no single one: its longest.
     private static func leading(_ block: GoalongDayBlocks.Block) -> Set<String> {
@@ -218,6 +221,8 @@ struct JournalCountMenu: View {
     let onChoose: (JournalCount.Choice, _ always: Bool) -> Void
     let onAlways: (Bool) -> Void
     let onGoal: () -> Void
+    /// « Classer ces apps… ». Nil when the row is one thing, or when nothing is left to classify.
+    let onClassify: (() -> Void)?
     let onClose: () -> Void
     @State private var always: Bool
     @State private var pointed: Int?
@@ -227,9 +232,9 @@ struct JournalCountMenu: View {
 
     init(count: JournalCount, tasks: [String], isToday: Bool, hasRule: Bool, showsGoal: Bool, goal: String?,
          onChoose: @escaping (JournalCount.Choice, Bool) -> Void, onAlways: @escaping (Bool) -> Void, onGoal: @escaping () -> Void,
-         onClose: @escaping () -> Void) {
+         onClassify: (() -> Void)? = nil, onClose: @escaping () -> Void) {
         self.count = count; self.isToday = isToday; self.hasRule = hasRule; self.showsGoal = showsGoal; self.goal = goal
-        self.onChoose = onChoose; self.onAlways = onAlways; self.onGoal = onGoal; self.onClose = onClose
+        self.onChoose = onChoose; self.onAlways = onAlways; self.onGoal = onGoal; self.onClassify = onClassify; self.onClose = onClose
         self.tasks = Self.shown(tasks, current: count.task)
         _always = State(initialValue: hasRule)
     }
@@ -244,12 +249,13 @@ struct JournalCountMenu: View {
     /// Enough to know on which side of the pill it opens.
     static func height(_ count: JournalCount, tasks: [String], showsGoal: Bool) -> CGFloat {
         let rows = CGFloat(shown(tasks, current: count.task).count + 3) * 28, always: CGFloat = count.place != nil ? 44 : 0, goal: CGFloat = showsGoal ? 41 : 0
-        return rows + 96 + always + goal
+        return rows + 96 + always + goal + (count.isSeveralToClassify ? 28 : 0)
     }
 
     private var showsAlways: Bool { (count.place?.visits ?? 0) > 1 || hasRule }
-    /// Tasks, « Sans tâche », « Autre tâche… », « Hors travail », then « Toujours ».
-    private var choices: Int { tasks.count + 3 + (showsAlways ? 1 : 0) }
+    /// Tasks, « Sans tâche », « Autre tâche… », « Hors travail », then « Toujours » and « Classer ces apps… ».
+    private var choices: Int { classifyIndex + (onClassify == nil ? 0 : 1) }
+    private var classifyIndex: Int { tasks.count + 3 + (showsAlways ? 1 : 0) }
     /// The row of the goal, above them all.
     private static let goalIndex = -1
 
@@ -272,6 +278,9 @@ struct JournalCountMenu: View {
             row(tasks.count + 2, "Hors travail", HomeTheme.rest, on: count.choice == .other) { onChoose(.other, always) }
             HomeLine().padding(.vertical, 5)
             if showsAlways, let place = count.place { alwaysRow(place) }
+            if let onClassify {
+                row(classifyIndex, "Classer ces apps…", nil, on: false, action: onClassify).accessibilityIdentifier("journal-count-classify")
+            }
             Text(Self.reach(count))
                 .homeText(11, HomeTheme.muted).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.vertical, 5)
         }
@@ -335,6 +344,7 @@ struct JournalCountMenu: View {
         case tasks.count: onChoose(.work(task: nil), always)
         case tasks.count + 1: startNaming()
         case tasks.count + 2: onChoose(.other, always)
+        case classifyIndex: onClassify?()
         case tasks.count + 3: toggleAlways()
         default: break
         }

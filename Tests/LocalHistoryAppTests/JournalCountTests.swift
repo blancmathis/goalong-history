@@ -49,6 +49,22 @@ import XCTest
         XCTAssertEqual(one.windows.map(\.key), ["salon"]); XCTAssertEqual(one.choice, .other)
     }
 
+    /// « Classer » in the header, and « Classer ces apps… » in the menu of a row of several things.
+    func testTheSheetIsOfferedWhileAnApplicationOrASiteIsLeft() throws {
+        let short = ["Notes", "Mail", "Figma", "Finder"].map { (app: $0, host: String?.none, key: String?.some($0), minutes: 1.0) }
+        let grey = day(short, .init()), row = try XCTUnwrap(grey.blocks.blocks.first(where: \.isMixed))
+        XCTAssertNotNil(grey.toClassify)
+        XCTAssertEqual(JournalCount(row, day: grey, verdicts: .init())?.isSeveralToClassify, true)
+
+        let all = GoalongWorkVerdicts(["Notes": .init(verdict: .other, byOwner: true), "Mail": .init(verdict: .other, byOwner: true),
+                                       "Figma": .init(verdict: .other, byOwner: true), "Finder": .init(verdict: .other, byOwner: true)])
+        let done = day(short, all)
+        XCTAssertNil(done.toClassify, "Nothing is left: no button")
+        XCTAssertFalse(done.blocks.blocks.contains { JournalCount($0, day: done, verdicts: all)?.isSeveralToClassify == true })
+        let one = day([("Notes", nil, "idees", 20)], .init()), only = try XCTUnwrap(one.blocks.blocks.first)
+        XCTAssertNotNil(one.toClassify); XCTAssertEqual(JournalCount(only, day: one, verdicts: .init())?.isSeveralToClassify, false)
+    }
+
     func testAChoiceReachesTheWindowsOfTheRowOnly() throws {
         let store = store(), day = day(visits, answered), block = try XCTUnwrap(day.blocks.blocks.first)
         try XCTUnwrap(JournalCount(block, day: day, verdicts: answered)).apply(.other, always: false, day: midnight, titles: ["accueil": "Accueil v3"], store: store)

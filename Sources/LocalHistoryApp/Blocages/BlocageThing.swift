@@ -273,7 +273,7 @@ enum BlocageMoment: String, CaseIterable {
 // MARK: - Words
 
 extension BlocageThing {
-    /// Under a title of moment, « Commence ce soir à 22:00 » repeats the hours, and « En cours » the lime dot.
+    /// At rest, with a start to come: the row says when, without « Commence ».
     var waits: Bool { if case .next = BlockRules.combined(rules.map(\.state)) { return true } else { return false } }
 
     /// « Tout fermé sauf Musique et Podcasts », « Tout fermé sauf 9 apps et sites ».
@@ -371,8 +371,7 @@ extension BlocageThing {
         case .running(let end): return BlockingFormat.isOpenEnded(end) ? "En cours" : "jusqu’à \(BlocageWords.end(end))"
         case .stopped(let end): return "Arrêté jusqu’à \(BlocageWords.end(end))"
         case .next(let start): return "Commence \(BlockingFormat.moment(start, now: now))"
-        case .paused: return "Désactivé"
-        case .idle: return "Inactif"
+        case .paused, .idle: return BlocageWords.off
         }
     }
 
