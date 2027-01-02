@@ -136,8 +136,7 @@ struct GoalDetail: View {
         HStack(spacing: 12) {
             Text("Compte comme").homeText(13, HomeTheme.muted).accessibilityHidden(true)
             GoalSegment(label: "Compte comme", values: GoalSide.allCases.map { ($0, $0.title) }, selected: goal.side, id: "goal-side") { center.count(goal.id, as: $0) }
-            Text(goal.side == .time ? "Ce que je fais avancer. Il fait mon score." : "Ce qui me garde en forme, à part de mon score.")
-                .homeText(13, HomeTheme.muted).lineLimit(1).minimumScaleFactor(0.85)
+            Text(goal.side.effect).homeText(13, HomeTheme.muted).lineLimit(1).accessibilityIdentifier("goal-side-effect")
         }.frame(height: 31)
     }
 

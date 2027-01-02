@@ -62,13 +62,7 @@ struct HabitsPage: View {
                     if !center.isReadOnly {
                         if adding || isBlank {
                             field
-                            if !routines.isReadOnly || !rounds.isReadOnly { orLonger.padding(.top, -8) }
-                        }
-                        if isBlank {
-                            Text("Tes habitudes s’affichent ici. Écris la première ci-dessus, avec tes mots.")
-                                .homeText(13, HomeTheme.soft).frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 24).padding(.vertical, 22).homeCard()
-                                .accessibilityIdentifier("habits-empty")
+                            if offersRoutine || !rounds.isReadOnly { orLonger.padding(.top, -8) }
                         }
                     }
                     if !isBlank { list(narrow: narrow) }
@@ -139,10 +133,12 @@ struct HabitsPage: View {
     private var isBlank: Bool { center.habits.isEmpty && routines.routines.isEmpty && rounds.rounds.isEmpty }
     private func play(_ id: UUID, _ again: Bool) { MomentStage.shared.play(id, again: again, go: model.openPage) }
 
+    /// On an empty page, the card « Commence par une routine » is enough.
+    private var offersRoutine: Bool { !routines.isReadOnly && !isBlank }
     private var orLonger: some View {
         HStack(spacing: 18) {
             Text("Ou").homeText(12, HomeTheme.muted).accessibilityHidden(true)
-            if !routines.isReadOnly {
+            if offersRoutine {
                 Button("+ Une routine, en étapes") { adding = false; routineSheet = .new }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("habits-new-routine")
             }
             if !rounds.isReadOnly {

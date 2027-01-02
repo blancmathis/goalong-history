@@ -51,6 +51,14 @@ final class CalendarLayoutTests: XCTestCase {
         XCTAssertEqual(days.map { $0.anytime.map(\.title) }, [[], ["fete"]])
     }
 
+    func testANarrowBlockKeepsItsName() {
+        XCTAssertEqual(CalendarLayout.face(word: 60, hours: 68, width: 110, height: 78), .init(dot: true, hours: true, lines: 3))
+        XCTAssertEqual(CalendarLayout.face(word: 72, hours: 68, width: 93, height: 78), .init(dot: false, hours: true, lines: 3), "the dot leaves before a word is cut")
+        XCTAssertEqual(CalendarLayout.face(word: 36, hours: 68, width: 52, height: 38), .init(dot: false, hours: false, lines: 2), "the name takes the line of the hour")
+        XCTAssertEqual(CalendarLayout.face(word: 60, hours: 68, width: 52, height: 78).lines, 1, "a word too long is never cut onto a second line")
+        XCTAssertEqual(CalendarLayout.face(word: 20, hours: 68, width: 110, height: 28), .init(dot: true, hours: false, lines: 1))
+    }
+
     func testBlocksOfTheSameHourSitSideBySide() {
         let lanes = CalendarLayout.lanes([block("a", 540, 660), block("b", 600, 660), block("c", 660, 720), block("d", 800, 805), block("e", 810, 840)])
         XCTAssertEqual(lanes["a"], .init(index: 0, count: 2))

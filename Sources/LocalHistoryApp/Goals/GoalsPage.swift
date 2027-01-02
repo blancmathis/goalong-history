@@ -5,7 +5,7 @@ import SwiftUI
 /// « Objectifs »: every goal with what serves it, what Otto would put first, and the lists with a time a day.
 struct GoalsPage: View {
     let model: DashboardViewModel
-    /// Calendrier: opens a new slot with this name. Nil: Otto's line has no « Prévoir ».
+    /// Calendrier: opens a new slot with this name. Nil: Otto's line has no « Trouver un créneau ».
     private let plan: ((_ title: String) -> Void)?
     @ObservedObject private var navigationStore: DashboardNavigation
     @ObservedObject private var runtimeStore: DashboardRuntimeState
@@ -127,14 +127,12 @@ struct GoalsPage: View {
         if !center.isReadOnly {
             if let first = rules.first { otto(first, rules, narrow: narrow) }
             if adding || tops.isEmpty {
-                GoalAdd(center: center, takesFocus: true, onLess: less.isReadOnly ? nil : { sheet = .less($0) }, onOpen: { center.open($0) },
-                        onAdded: { adding = true }, onClose: { adding = false })
-                    .padding(.horizontal, 24).padding(.vertical, 20).homeCard(shadow: true)
-            }
-            if tops.isEmpty, limits.values.isEmpty, less.book.limits.isEmpty, rules.drawer(.paused).isEmpty, rules.drawer(.finished).isEmpty {
-                Text("Tes objectifs s’affichent ici, dès le premier.")
-                    .homeText(13, HomeTheme.soft).frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 24).padding(.vertical, 22).homeCard().accessibilityIdentifier("goals-empty")
+                VStack(alignment: .leading, spacing: 18) {
+                    GoalAdd(center: center, takesFocus: true, onLess: less.isReadOnly ? nil : { sheet = .less($0) }, onOpen: { center.open($0) },
+                            onAdded: { adding = true }, onClose: { adding = false })
+                    if tops.isEmpty, rules.drawer(.paused).isEmpty, rules.drawer(.finished).isEmpty { GoalExamples(drafts: center.drafts) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 20).homeCard(shadow: true)
             }
             let sides = GoalSide.allCases.filter { side in tops.contains { $0.side == side } }
             let linked = linkedSides
@@ -151,7 +149,7 @@ struct GoalsPage: View {
         if let notice = less.notice { PageNotice(text: notice) }
         if !limits.values.isEmpty || !less.book.limits.isEmpty || !less.isReadOnly {
             head("Réduire", HomeTheme.rest)
-            GoalLimitsCard(values: limits.values, less: less.book.limits.map { ($0, less.day($0)) }, narrow: narrow, onOpen: { model.selectSection(.blocking) },
+            GoalLimitsCard(values: limits.values, blocked: limits.blocked, less: less.book.limits.map { ($0, less.day($0)) }, narrow: narrow, onOpen: { model.selectSection(.blocking) },
                            onLess: { sheet = .less(LessDraft(limitID: $0)) }, onNew: less.isReadOnly ? nil : { sheet = .less(LessDraft()) })
         }
         if !center.isReadOnly { drawers(rules) }
@@ -199,7 +197,7 @@ struct GoalsPage: View {
             }
             Spacer(minLength: 0)
             if let plan {
-                Button("Prévoir") { plan(goal.title) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("goals-plan")
+                Button("Trouver un créneau") { plan(goal.title) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityHint("Ouvre Calendrier").accessibilityIdentifier("goals-plan")
             }
             Button("Pas maintenant") { center.quiet() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("goals-quiet")
         }
@@ -225,7 +223,7 @@ struct GoalsPage: View {
     private func card(_ goal: Goal, _ rules: GoalRules, narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(lines(goal, rules)) { line in
-                let indent = max(0, line.level - 1)
+                let indent = line.level
                 if let more = line.more {
                     Button("Tout voir (\(more))") { full.insert(line.goal.id) }.buttonStyle(HomeLinkButtonStyle())
                         .padding(.leading, CGFloat(indent) * 24).frame(height: 36)
@@ -336,6 +334,8 @@ struct GoalFinishedRow: View {
         return BlockingRuntime.shared.controller
     }
     @Published private(set) var values: [HomeLimit] = []
+    /// The lists whose time is over and that Blocage holds right now.
+    @Published private(set) var blocked: Set<UUID> = []
     private var controller: BlockingController?
     private var subscription: AnyCancellable?, change: AnyCancellable?
 
@@ -352,14 +352,25 @@ struct GoalFinishedRow: View {
         refresh()
     }
     func refresh() {
-        let next = controller.map { HomeLimit.make($0.lists, usage: $0.todayUsage()) } ?? []
+        let usage = controller?.todayUsage(), next = controller.flatMap { found in usage.map { HomeLimit.make(found.lists, usage: $0) } } ?? []
         if next != values { values = next }
+        let held = controller.flatMap { found in usage.map { Self.blocked(next, by: found.activeBlocks, usage: $0, at: GoalongToday.now) } } ?? []
+        if held != blocked { blocked = held }
+    }
+    /// Not during a break, nor during the minutes a list still gives once its time is over.
+    static func blocked(_ values: [HomeLimit], by blocks: [BlockingActiveBlock], usage: BlockDayUsage, at now: Date) -> Set<UUID> {
+        Set(values.filter { value in
+            value.isOver && !BlockingRules.graceRunning(value.list, usage: usage, at: now)
+                && blocks.contains { $0.listIDs.contains(value.id) && ($0.breakEnds[value.id].map { $0 <= now } ?? true) }
+        }.map(\.id))
     }
 }
 
 /// What the person wants less of: the times of Blocage, then those that only speak.
 struct GoalLimitsCard: View {
     let values: [HomeLimit]
+    /// Of them, those that hold right now.
+    let blocked: Set<UUID>
     let less: [(limit: LessLimit, day: LessRules.Day)]
     let narrow: Bool
     let onOpen: () -> Void
@@ -386,12 +397,12 @@ struct GoalLimitsCard: View {
                         HomeBar(fraction: value.fraction, color: value.isOver ? HomeTheme.muted : HomeTheme.rest, height: 6).frame(width: 84)
                         HabitFigure(got: value.usedText, of: value.limitText).frame(width: 112, alignment: .trailing)
                         Text(Self.rest(value)).homeText(13, HomeTheme.muted).lineLimit(1).frame(width: narrow ? 110 : 136, alignment: .leading)
-                        if !narrow { LessKind(blocks: true) }
+                        if !narrow { LessKind(end: blocked.contains(value.id) ? .blocked : .blocks) }
                     }
                     .monospacedDigit().padding(.trailing, narrow ? 0 : 28).frame(height: 44)
                 }
                 .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { onOpen() }
-                .accessibilityLabel(value.list.name).accessibilityValue("\(value.usedText) sur \(value.limitText) aujourd’hui, \(Self.rest(value)), bloqué ensuite")
+                .accessibilityLabel(value.list.name).accessibilityValue("\(value.usedText) sur \(value.limitText) aujourd’hui, \(Self.rest(value)), \((blocked.contains(value.id) ? LessKind.End.blocked : .blocks).rawValue.lowercased())")
                 .accessibilityHint("Ouvre Blocage")
             }
             ForEach(less, id: \.limit.id) { value in LessRow(limit: value.limit, day: value.day, narrow: narrow) { onLess(value.limit.id) } }

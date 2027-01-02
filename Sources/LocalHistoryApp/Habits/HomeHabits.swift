@@ -113,11 +113,11 @@ struct HomeHabitsCard: View {
         let session = rules.session(habit, rules.today)
         return session.isEmpty ? habit.name : session
     }
-    /// « 5 h 25 / 6 h », « 11 / 12 par semaine », « ou 2 min ».
+    /// « 5 h 25 / 6 h », « 11 / 12 par semaine », « au minimum 2 min ».
     static func note(_ habit: Habit, _ rules: HabitRules) -> String? {
         switch habit.kind {
-        case .simple: return habit.mini.isEmpty ? nil : "ou \(habit.mini)"
-        case .plan: return !rules.isDue(habit, rules.today) ? "Repos" : habit.mini.isEmpty ? nil : "ou \(habit.mini)"
+        case .simple: return habit.mini.isEmpty ? nil : "au minimum \(habit.mini)"
+        case .plan: return !rules.isDue(habit, rules.today) ? "Repos" : habit.mini.isEmpty ? nil : "au minimum \(habit.mini)"
         case .time:
             guard habit.isByPerson || rules.measures.isLoaded else { return nil }
             if habit.isMeasured, rules.measures.needsDefinition { return "À classer" }

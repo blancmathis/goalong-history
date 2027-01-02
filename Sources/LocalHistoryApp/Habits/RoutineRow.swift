@@ -47,15 +47,19 @@ struct RoutineRow: View {
     let onSheet: (RoutineSheet) -> Void
 
     private var isOpen: Bool { center.unfolded == routine.id }
+    private var gap: CGFloat { narrow ? 14 : 20 }
+    private var figureWidth: CGFloat { narrow ? 104 : 124 }
 
     var body: some View {
         let rules = center.rules, state = rules.circle(routine)
+        // At its time, one click starts it. Unfolded, its button is just under.
+        let start = !isOpen && rules.due?.routine.id == routine.id ? rules.startTitle(routine) : nil
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 HabitCircle(fraction: state.fraction, done: state.done, size: 20, quiet: state.quiet)
                     .help("Se coche quand tu la suis").accessibilityHidden(true)
                 Button { center.unfolded = isOpen ? nil : routine.id } label: {
-                    HStack(spacing: narrow ? 14 : 20) {
+                    HStack(spacing: gap) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(alignment: .center, spacing: 8) {
                                 Text(RoutineText.title(routine)).homeText(13, .medium, HomeTheme.active).lineLimit(1).truncationMode(.tail).layoutPriority(1)
@@ -65,13 +69,22 @@ struct RoutineRow: View {
                             Text(RoutineText.detail(routine)).homeText(12, HomeTheme.muted).lineLimit(1).truncationMode(.tail)
                         }
                         Spacer(minLength: 0)
+                        // The room of the button, as wide as it.
+                        if let start { Text(start).homeText(12, .medium).lineLimit(1).fixedSize().padding(.horizontal, 11).hidden() }
                         week(rules)
-                        figure(rules).frame(width: narrow ? 104 : 124, alignment: .trailing)
+                        figure(rules).frame(width: figureWidth, alignment: .trailing)
                     }
                     .padding(.leading, 18).frame(height: 63)
                 }
                 .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6))
                 .accessibilityValue(isOpen ? "Ouverte" : "Fermée").accessibilityHint("Montre ses étapes").accessibilityIdentifier("routine-row-\(routine.name)")
+                // Over the row, not in it: a button in the label of another one does not always get its click.
+                .overlay(alignment: .trailing) {
+                    if let start {
+                        Button(start) { onPlay(routine.id, false) }.buttonStyle(HomeMainButtonStyle(small: true)).padding(.trailing, figureWidth + 192 + gap * 2)
+                            .accessibilityLabel("\(start) : \(RoutineText.title(routine))").accessibilityIdentifier("routine-start-now")
+                    }
+                }
             }
             .frame(height: 63)
             if isOpen { RoutineSteps(routine: routine, center: center, onPlay: onPlay, onSheet: onSheet).padding(.leading, 38).padding(.bottom, 18) }
@@ -127,7 +140,6 @@ private struct RoutineSteps: View {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
                 Text("Durée").frame(width: 90, alignment: .trailing)
-                Text("Validé par").frame(width: 106, alignment: .trailing)
             }.homeText(11, HomeTheme.muted).frame(height: 30).accessibilityHidden(true)
             HomeLine()
             ForEach(Array(routine.steps.enumerated()), id: \.element.id) { index, step in
@@ -154,8 +166,9 @@ private struct RoutineSteps: View {
                 }.frame(width: 36, alignment: .leading)
                 Text(step.name).homeText(13, HomeTheme.active).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
+                // Who ticks it is in its sheet; here, only that it was skipped.
+                if let result, result.by == nil { Text(RoutineText.by(result.by)).homeText(12, HomeTheme.muted) }
                 Text(RoutineText.length(step.seconds)).homeText(12, HomeTheme.soft).monospacedDigit().frame(width: 90, alignment: .trailing)
-                Text(result.map { RoutineText.by($0.by) } ?? RoutineText.by(step)).homeText(12, HomeTheme.muted).frame(width: 106, alignment: .trailing)
             }.frame(height: 46)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)

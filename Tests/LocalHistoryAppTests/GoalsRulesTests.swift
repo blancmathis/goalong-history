@@ -159,6 +159,25 @@ final class GoalsRulesTests: XCTestCase {
         XCTAssertEqual(GoalPhrase.after(day("2026-08-31"), months: 6).key, "2027-02-28")
     }
 
+    func testTheExamplesAreRead() {
+        let read = GoalExamples.all.map { GoalPhrase.read($0, today: day("2027-01-02")) }
+        XCTAssertEqual(read.map(\.target), [12, 10, 3_000]); XCTAssertEqual(read.map(\.unit), ["livres", "km", "€"])
+        XCTAssertEqual(read.map { $0.due?.key }, ["2027-12-31", "2027-06-30", "2027-12-31"]); XCTAssertEqual(read.map(\.kind), [.finish, .finish, .finish])
+        XCTAssertTrue(GoalExamples.shows(" ")); XCTAssertTrue(GoalExamples.shows(GoalExamples.all[1])); XCTAssertFalse(GoalExamples.shows("lire"))
+    }
+
+    @MainActor func testBlockedOnlyWhenItHolds() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000), list = BlockList(name: "Actualités", sites: [.init(pattern: "example.com")], quotaMinutesPerDay: 15)
+        let usage = BlockDayUsage(day: BlockingController.dayKey(now))
+        func held(used: Double, _ blocks: [BlockingActiveBlock]) -> Bool {
+            !GoalsLimits.blocked([HomeLimit(list: list, used: used, limit: 900)], by: blocks, usage: usage, at: now).isEmpty
+        }
+        var block = BlockingActiveBlock(id: UUID(), listIDs: [list.id], start: now - 60, end: now + 3_600, lock: .free, origin: .manual)
+        XCTAssertTrue(held(used: 900, [block])); XCTAssertFalse(held(used: 600, [block]), "some time is left"); XCTAssertFalse(held(used: 900, []), "nothing holds it")
+        block.breakEnds[list.id] = now + 300
+        XCTAssertFalse(held(used: 900, [block]), "a break is running")
+    }
+
     func testThePlanHasNoFalsePrecision() {
         XCTAssertEqual(GoalText.plan(508_123, "€"), GoalText.value(508_000, "€")); XCTAssertEqual(GoalText.plan(56.12, "%"), GoalText.value(56, "%"))
         XCTAssertEqual(GoalText.plan(3.4444, "articles"), GoalText.value(3.4, "articles")); XCTAssertEqual(GoalText.plan(1_234.5, "Elo"), GoalText.value(1_235, "Elo"))

@@ -307,7 +307,7 @@ enum HabitText {
         let target = habit.target
         switch habit.kind {
         case .simple:
-            let parts = [habit.anchor.isEmpty ? days(target.weekdays) : habit.anchor, habit.mini.isEmpty ? "" : "ou \(habit.mini)"]
+            let parts = [habit.anchor.isEmpty ? days(target.weekdays) : habit.anchor, habit.mini.isEmpty ? "" : "au minimum \(habit.mini)"]
             return parts.filter { !$0.isEmpty }.joined(separator: " · ")
         case .time:
             let time = "\(amount(habit, Double(target.minutes ?? 0))) par jour"

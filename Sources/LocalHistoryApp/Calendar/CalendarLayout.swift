@@ -223,6 +223,15 @@ enum CalendarLayout {
     /// Under this height, the name alone, on one line.
     static let shortHeight: CGFloat = 34
 
+    /// What a block shows in its column. `word`: its longest word, `hours`: « 14:00–16:00 », both as drawn.
+    struct Face: Equatable { let dot, hours: Bool; let lines: Int }
+    /// The name comes first: the dot, then the hour leave when they do not fit. A word is never cut onto a second line.
+    static func face(word: CGFloat, hours: CGFloat, width: CGFloat, height: CGFloat) -> Face {
+        let room = width - 14, showsHours = height >= shortHeight && hours <= room
+        return Face(dot: word + 11 <= room, hours: showsHours,
+                    lines: height < shortHeight || word > room ? 1 : showsHours ? nameLines(height) : max(1, Int((height - 7) / 15)))
+    }
+
     struct Lane: Equatable { let index, count: Int }
     /// Blocks that share a moment sit side by side. A block is drawn at least 18 pt high: it counts for half an hour.
     static func lanes(_ blocks: [CalendarBlock]) -> [String: Lane] {

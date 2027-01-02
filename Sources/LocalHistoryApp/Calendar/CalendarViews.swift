@@ -94,6 +94,8 @@ struct CalendarOttoLine: View {
     let title: String
     let text: String?
     var action: String?
+    /// The button takes the place of « + Ajouter » of the header, with its keys.
+    var adds = false
     var perform: () -> Void = {}
     var body: some View {
         HStack(alignment: .center, spacing: 20) {
@@ -104,7 +106,12 @@ struct CalendarOttoLine: View {
             }
             .fixedSize(horizontal: false, vertical: true).accessibilityElement(children: .combine)
             Spacer(minLength: 0)
-            if let action { Button(action, action: perform).buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("calendar-otto-action") }
+            if let action {
+                let button = Button(action, action: perform).buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("calendar-otto-action")
+                if adds {
+                    button.keyboardShortcut("n", modifiers: [.command, .shift]).help("Prévoir quelque chose (⇧⌘N)").calendarAnchor(true, CalendarAnchors.add)
+                } else { button }
+            }
         }
         .padding(.top, 12).padding(.bottom, 10)
         .accessibilityElement(children: .contain).accessibilityIdentifier("calendar-otto")
@@ -139,7 +146,7 @@ struct CalendarWeek: View {
 
     private var anytime: some View {
         HStack(alignment: .top, spacing: 0) {
-            Text("Quand\ntu veux").homeText(11, HomeTheme.muted).multilineTextAlignment(.trailing).lineSpacing(1)
+            Text("Sans\nheure").homeText(11, HomeTheme.muted).multilineTextAlignment(.trailing).lineSpacing(1)
                 .padding(.trailing, 8).padding(.top, 5).frame(width: CalendarTheme.hourColumn, alignment: .trailing)
             ForEach(days) { day in
                 VStack(alignment: .leading, spacing: 0) {
@@ -173,10 +180,11 @@ struct CalendarWeek: View {
                         .frame(width: column, height: height)
                         .offset(x: CalendarTheme.hourColumn + CGFloat(index) * column)
                 }
-                nowLine(hours, column: column)
                 ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
                     dayBlocks(day, x: CalendarTheme.hourColumn + CGFloat(index) * column, column: column, firstHour: hours.lowerBound)
                 }
+                // Over the blocks: during one, the line still says where the day is. It takes no click.
+                nowLine(hours, column: column)
                 if let draft, draft.isNew, let index = days.firstIndex(where: { $0.date == draft.date }) {
                     draftBlock(draft).frame(width: column - 6, height: CalendarLayout.height(draft.start, draft.end))
                         .calendarAnchor(true)
@@ -194,7 +202,7 @@ struct CalendarWeek: View {
                         .opacity(0).accessibilityHidden(true)
                 }
                 if let drag = calendar.drag, let index = days.firstIndex(where: { $0.date == drag.date }) {
-                    CalendarBlockLabel(block: moved(drag), over: false, height: CalendarLayout.height(drag.block.start, drag.block.end), isOpen: true)
+                    CalendarBlockLabel(block: moved(drag), over: false, width: column - 6, height: CalendarLayout.height(drag.block.start, drag.block.end), isOpen: true)
                         .frame(width: column - 6, height: CalendarLayout.height(drag.block.start, drag.block.end))
                         .shadow(color: HomeTheme.cardShadow, radius: 8, y: 4)
                         .opacity(drag.refused ? 0.4 : 1)
@@ -265,7 +273,7 @@ struct CalendarWeek: View {
         let now = calendar.now
         if let index = days.firstIndex(where: { $0.key == now.key }), now.minute >= hours.lowerBound * 60, now.minute < hours.upperBound * 60 {
             ZStack(alignment: .leading) {
-                Rectangle().fill(HomeTheme.ink).frame(width: column - 4, height: 1.5).offset(x: 4)
+                Rectangle().fill(HomeTheme.ink).frame(width: column - 4, height: 1).offset(x: 4)
                 Circle().fill(HomeTheme.ink).frame(width: 8, height: 8)
             }
             .frame(height: 8)
@@ -281,8 +289,9 @@ struct CalendarWeek: View {
             ForEach(day.blocks) { block in
                 let lane = lanes[block.id] ?? .init(index: 0, count: 1)
                 let share = (column - 6) / CGFloat(lane.count), height = CalendarLayout.height(block.start, block.end)
-                CalendarBlockButton(calendar: calendar, block: block, height: height, column: column, focus: focus)
-                    .frame(width: max(8, share - (lane.count > 1 ? 2 : 0)), height: height)
+                let width = max(8, share - (lane.count > 1 ? 2 : 0))
+                CalendarBlockButton(calendar: calendar, block: block, width: width, height: height, column: column, focus: focus)
+                    .frame(width: width, height: height)
                     .offset(x: 3 + CGFloat(lane.index) * share, y: CalendarLayout.y(block.start, from: firstHour))
             }
         }
@@ -332,6 +341,7 @@ struct CalendarBlockButton: View {
     @ObservedObject var calendar: CalendarModel
     @Environment(\.calendarSides) private var sides
     let block: CalendarBlock
+    let width: CGFloat
     let height: CGFloat
     let column: CGFloat
     let focus: FocusState<String?>.Binding
@@ -341,7 +351,7 @@ struct CalendarBlockButton: View {
     }
     var body: some View {
         let label = Button { calendar.open(block) } label: {
-            CalendarBlockLabel(block: block, over: block.isOver(calendar.now), height: height, isOpen: isOpen)
+            CalendarBlockLabel(block: block, over: block.isOver(calendar.now), width: width, height: height, isOpen: isOpen)
         }
         .buttonStyle(.plain)
         .focused(focus, equals: block.id)
@@ -365,23 +375,39 @@ struct CalendarBlockButton: View {
 struct CalendarBlockLabel: View {
     let block: CalendarBlock
     let over: Bool
+    let width: CGFloat
     let height: CGFloat
     let isOpen: Bool
     @State private var hovered = false
 
+    /// The widths of the words already drawn: the week is redrawn while the pointer moves.
+    @MainActor private static var widths: [String: CGFloat] = [:]
+    @MainActor private static func width(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight) -> CGFloat {
+        let key = "\(size) \(text)"
+        if let known = widths[key] { return known }
+        let font = size < 12 ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight) : NSFont.systemFont(ofSize: size, weight: weight)
+        let value = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 1
+        if widths.count > 1_000 { widths = [:] }
+        widths[key] = value
+        return value
+    }
+
     var body: some View {
         let quiet = block.isTypical || over || block.isDone, shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let title = (block.isDone ? "✓ " : "") + block.title, hours = CalendarText.hours(block.start, block.end)
+        let face = CalendarLayout.face(word: title.split(separator: " ").map { Self.width(String($0), 12, .medium) }.max() ?? 0,
+                                       hours: Self.width(hours, 11, .regular), width: width, height: height)
         let name = HStack(alignment: .firstTextBaseline, spacing: 5) {
-            if !block.isTypical { CalendarDot(block: block, size: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
-            Text((block.isDone ? "✓ " : "") + block.title).homeText(12, block.isTypical ? .regular : .medium, quiet ? HomeTheme.soft : HomeTheme.ink)
+            if !block.isTypical, face.dot { CalendarDot(block: block, size: 6).alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1 } }
+            Text(title).homeText(12, block.isTypical ? .regular : .medium, quiet ? HomeTheme.soft : HomeTheme.ink)
         }
         Group {
             if height < CalendarLayout.shortHeight {
                 name.lineLimit(1).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    name.lineLimit(CalendarLayout.nameLines(height)).fixedSize(horizontal: false, vertical: true)
-                    Text(CalendarText.hours(block.start, block.end)).homeText(11, quiet ? HomeTheme.soft : HomeTheme.body).monospacedDigit().lineLimit(1)
+                    name.lineLimit(face.lines).fixedSize(horizontal: false, vertical: true)
+                    if face.hours { Text(hours).homeText(11, quiet ? HomeTheme.soft : HomeTheme.body).monospacedDigit().lineLimit(1) }
                 }
                 .padding(.vertical, 4).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }

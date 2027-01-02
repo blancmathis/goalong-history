@@ -105,9 +105,13 @@ struct CalendarPage: View {
 
     @ViewBuilder private func header(_ layout: HomeLayout) -> some View {
         let picker = CalendarSpanPicker(span: calendar.span, onSelect: calendar.show)
-        let add = Button("+ Ajouter") { calendar.add() }.buttonStyle(HomeSecondaryButtonStyle())
-            .keyboardShortcut("n", modifiers: [.command, .shift]).help("Prévoir quelque chose (⇧⌘N)")
-            .calendarAnchor(true, CalendarAnchors.add).accessibilityLabel("Ajouter").accessibilityIdentifier("calendar-add")
+        let add = Group {
+            if !ottoAdds {
+                Button("+ Ajouter") { calendar.add() }.buttonStyle(HomeSecondaryButtonStyle())
+                    .keyboardShortcut("n", modifiers: [.command, .shift]).help("Prévoir quelque chose (⇧⌘N)")
+                    .calendarAnchor(true, CalendarAnchors.add).accessibilityLabel("Ajouter").accessibilityIdentifier("calendar-add")
+            }
+        }
         let typical = Group { if calendar.hasTypical || calendar.showsTypical { CalendarTypicalSwitch(calendar: calendar) } }
         let twoLines = VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) { title; Spacer(minLength: 0); typical; picker }.frame(height: HomeLayout.titleHeight)
@@ -138,16 +142,19 @@ struct CalendarPage: View {
         }
     }
 
+    /// The big message of the first day has its own button: « + Ajouter » waits.
+    private var ottoAdds: Bool { calendar.agenda != .denied && calendar.span != .day && calendar.opensEmpty && calendar.isAtStart }
+
     /// One line at most: what stops the page, else the first day.
     @ViewBuilder private var otto: some View {
         if calendar.agenda == .denied {
             CalendarOttoLine(title: "macOS ne laisse pas Goalong lire tes agendas.", text: "Autorise-le une fois, et tes rendez-vous arrivent ici.",
                              action: "Ouvrir Réglages Système…") { GoalongCalendarSettings.open() }
-        } else if calendar.span != .day, calendar.opensEmpty, calendar.isAtStart {
+        } else if ottoAdds {
             CalendarOttoLine(title: !calendar.isEmpty ? "C’est posé." : calendar.hasTypical ? "Rien de prévu en plus de ta journée type." : "Tes journées sont libres pour l’instant.",
                              text: !calendar.isEmpty ? "Un clic pour le changer. Glisse-le pour le déplacer."
                                 : "Un rendez-vous, une chose à faire : ajoute-les ici, à l’heure que tu veux.",
-                             action: "Ajouter un créneau") { calendar.add() }
+                             action: "Ajouter un créneau", adds: true) { calendar.add() }
         }
     }
     @ViewBuilder private var notices: some View {

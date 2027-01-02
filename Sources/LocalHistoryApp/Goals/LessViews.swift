@@ -20,21 +20,22 @@ struct LessRow: View {
                 HomeBar(fraction: day.isKnown ? day.fraction : 0, color: day.mark == .over ? HomeTheme.muted : HomeTheme.rest, height: 6).frame(width: 84)
                 HabitFigure(got: day.isKnown ? LessText.minutes(day.minutes) : "–", of: LessText.minutes(day.maximum)).frame(width: 112, alignment: .trailing)
                 Text(LessText.rest(day)).homeText(13, HomeTheme.muted).lineLimit(1).frame(width: narrow ? 110 : 136, alignment: .leading)
-                if !narrow { LessKind(blocks: false) }
+                if !narrow { LessKind(end: .warns) }
             }
             .monospacedDigit().padding(.trailing, narrow ? 0 : 28).frame(height: 44)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12)).accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { onOpen() }
-        .accessibilityLabel(limit.thing.name).accessibilityValue(LessText.today(day) + ", message seulement").accessibilityHint("Ouvre ce maximum")
+        .accessibilityLabel(limit.thing.name).accessibilityValue(LessText.today(day) + ", te prévient seulement").accessibilityHint("Ouvre ce maximum")
         .accessibilityIdentifier("less-row-\(limit.thing.key)")
     }
 }
 
 /// At the end of a line: what happens when the time is over.
 struct LessKind: View {
-    let blocks: Bool
+    enum End: String { case warns = "Te prévient", blocks = "Bloque après", blocked = "Bloqué" }
+    let end: End
     var body: some View {
-        Text(blocks ? "Bloqué ensuite" : "Message").homeText(12, HomeTheme.faint).lineLimit(1).frame(width: 106, alignment: .leading)
+        Text(end.rawValue).homeText(12, HomeTheme.faint).lineLimit(1).frame(width: GoalRow.restWidth, alignment: .leading)
     }
 }
 
