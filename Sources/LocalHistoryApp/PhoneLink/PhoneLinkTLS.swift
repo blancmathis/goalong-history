@@ -16,7 +16,14 @@ enum PhoneLinkTLSError: Error, Equatable {
     case keychain(String)
 
     var message: String {
-        switch self { case .keychain(let step): return "Certificat du Mac indisponible (trousseau : \(step))." }
+        switch self {
+        case .keychain(let step):
+            return GoalongNewInterface.current ? "Goalong n’a pas pu chiffrer le Wi-Fi (trousseau : \(step)). Éteins « Par le Wi-Fi de la maison », puis rallume-le."
+                : "Certificat du Mac indisponible (trousseau : \(step))."
+        }
+    }
+    static var unavailable: String {
+        GoalongNewInterface.current ? "Goalong n’a pas pu chiffrer le Wi-Fi. Éteins « Par le Wi-Fi de la maison », puis rallume-le." : "Certificat du Mac indisponible."
     }
 }
 

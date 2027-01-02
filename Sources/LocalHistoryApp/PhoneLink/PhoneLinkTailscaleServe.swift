@@ -105,7 +105,20 @@ struct PhoneLinkTailscaleServe: Sendable {
     enum Failure: Error, Equatable {
         case missing, notConnected, portTaken(UInt16), funnel(UInt16), othersChanged, command(String)
 
-        var message: String {
+        var message: String { GoalongNewInterface.current ? plain : former }
+
+        /// What happened, then what to do.
+        private var plain: String {
+            switch self {
+            case .missing: return "Tailscale n’est pas dans le dossier Applications. Installe-le, puis réessaie. Rien n’a changé."
+            case .notConnected: return "Tailscale n’est pas connecté, ou ce Mac n’y a pas encore de nom en .ts.net. Ouvre Tailscale, connecte-toi, puis réessaie. Rien n’a changé."
+            case .portTaken(let port): return "Tailscale utilise déjà le port \(port) pour autre chose : Goalong n’y touche pas. Libère ce port dans Tailscale, puis réessaie."
+            case .funnel(let port): return "Le port \(port) est ouvert à tout Internet : Goalong ne s’en sert pas. Retire « Funnel » de ce port dans Tailscale, puis réessaie."
+            case .othersChanged: return "Les réglages de Tailscale ont changé en même temps. Vérifie-les dans le Terminal avec « tailscale serve status », puis réessaie."
+            case .command(let text): return "Tailscale a refusé\(text.isEmpty ? "" : " : \(text)"). Vérifie qu’il est ouvert et connecté, puis réessaie."
+            }
+        }
+        private var former: String {
             switch self {
             case .missing: return "Tailscale introuvable dans /Applications : rien n’a été changé."
             case .notConnected: return "Tailscale n’est pas connecté, ou ce Mac n’a pas de nom en .ts.net : rien n’a été changé."

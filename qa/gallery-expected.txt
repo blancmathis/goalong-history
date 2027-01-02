@@ -3362,3 +3362,6 @@ routines/fiche-etape   # T-portage A1 : champ « Phrase d’aide »
 tant-que-ecran/   # D70 : « Débloquer avec le mot de passe… » en vue sur l'écran de blocage, hors de « Autres choix » ; nouvelles scènes
 accueil/blocage-   # D70 : « Tout arrêter… » à côté de « + Nouvelle règle », et sa fenêtre
 onboarding/   # T-portage : le premier lancement refait d’après la maquette start.html ; les scènes « etape-N » n’existent plus
+telephone/nouveau-   # R13b : page Téléphone au dessin de la nouvelle interface
+sante/nouveau-   # R13b : champs et boutons de la feuille Santé d'Apple
+sources/feuille-   # R13b : « Lu : … » à la place de « N choses », textes du partage

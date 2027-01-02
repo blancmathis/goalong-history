@@ -136,7 +136,7 @@ struct SourcesPage: View {
                 SourceDevices(devices: phones.devices, mac: macState, seen: isRecent, open: { sheet = $0 })
                 if phones.removalNotSaved {
                     HStack(spacing: 12) {
-                        Text(tu(PhoneLinkPage.removalNotSavedText)).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true)
+                        Text("Retrait pas encore enregistré. " + PhoneLinkPage.plainRemovalNotSaved).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                         Button("Réessayer") { phones.retrySave() }.buttonStyle(HomeSecondaryButtonStyle())
                     }

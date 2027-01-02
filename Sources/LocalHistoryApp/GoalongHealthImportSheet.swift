@@ -12,6 +12,15 @@ private struct HealthHeading: ViewModifier {
     }
 }
 
+/// The buttons of the sheet: one main at a time, in the look of the interface.
+private struct HealthAction: ViewModifier {
+    var primary = false
+    @ViewBuilder func body(content: Content) -> some View {
+        if !GoalongNewInterface.current { content.modifier(GoalongMainActionStyle(primary: primary)) }
+        else if primary { content.buttonStyle(HomeMainButtonStyle()) } else { content.buttonStyle(HomeSecondaryButtonStyle(tall: true)) }
+    }
+}
+
 struct GoalongHealthImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var host = GoalongWebsiteWindowHost()
@@ -103,9 +112,9 @@ struct GoalongHealthImportSheet: View {
                         .help(busy ? "Disponible quand la lecture est finie" : "")
                 }
             }.padding(24) }
-            Divider()
+            if isNew { HomeLine() } else { Divider() }
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                if isNew { newBody } else { VStack(alignment: .leading, spacing: 22) {
                     inputSection
                     if !savedDates.isEmpty {
                         HStack {
@@ -119,7 +128,7 @@ struct GoalongHealthImportSheet: View {
                     }
                     if file != nil { selectionSection }
                     if !days.isEmpty { previewSection }
-                }.padding(24).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(24).frame(maxWidth: .infinity, alignment: .leading) }
             }.disabled(busy)
             // The visible scroller says « more below » when the footer covers the selection (R7, UI-17A, 14).
             .scrollIndicators(.visible)
@@ -129,8 +138,16 @@ struct GoalongHealthImportSheet: View {
                     // Never truncated: the reading can take minutes, the line must stay whole (UI-59).
                     Text(readTask != nil ? "Lecture locale de l’export…" : "Opération en cours…").font(.system(size: 12))
                         .lineLimit(1).fixedSize().layoutPriority(1)
-                    if readTask != nil { Button("Annuler la lecture") { readTask?.cancel() } }
+                    if readTask != nil {
+                        if isNew { Button("Annuler la lecture") { readTask?.cancel() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)) }
+                        else { Button("Annuler la lecture") { readTask?.cancel() } }
+                    }
                 // The outcome stays in sight in the footer: the buttons that cause it sit far down the scroll.
+                } else if let message, isNew {
+                    HStack(spacing: 8) {
+                        HomeIcon(path: HomeIcons.check, size: 14, stroke: 2).foregroundStyle(HomeTheme.ink).accessibilityHidden(true)
+                        Text(message).homeText(13, HomeTheme.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
                 } else if let message {
                     Label(message, systemImage: "checkmark.circle").foregroundStyle(LHTheme.success).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -142,7 +159,7 @@ struct GoalongHealthImportSheet: View {
                 }
                 // Once an outcome is in, closing is the next step: the lime moves here, unless sending is chosen.
                 if !busy, message != nil, finished {
-                    Button("Terminé") { dismiss() }.buttonStyle(LHPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
+                    Button("Terminé") { dismiss() }.modifier(HealthAction(primary: true)).keyboardShortcut(.defaultAction)
                 }
             }
         }
@@ -284,11 +301,192 @@ struct GoalongHealthImportSheet: View {
                 GoalongHelpText(lead: tu("Créez cet accès depuis Sources et connexions sur le site."),
                                 more: tu("Seules les mesures de cet aperçu seront transmises ; vos autorisations Santé explicites sur le site détermineront leur visibilité."))
                 Toggle("J’autorise l’envoi de ces données Santé au site indiqué.", isOn: $consent)
-                // One caller of the send action (scripts/audit_site_submission.py): the style varies, not the button.
-                Button("Envoyer les données relues", action: sendReviewedHealth)
-                    .modifier(GoalongMainActionStyle(primary: !keepIsNextStep && !finished))
-                    .disabled(!consent || origin.isEmpty || tokenFilePath.isEmpty)
+                sendButton
             }
+        }
+    }
+    /// One caller of the send action (scripts/audit_site_submission.py): the style varies, not the button.
+    private var sendButton: some View {
+        Button("Envoyer les données relues", action: sendReviewedHealth)
+            .modifier(HealthAction(primary: !keepIsNextStep && !finished))
+            .disabled(!consent || origin.isEmpty || tokenFilePath.isEmpty)
+    }
+
+    // MARK: The new interface: same steps, same actions, its fields and its buttons
+
+    private var newBody: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            newInput
+            if !savedDates.isEmpty { newSaved }
+            if file != nil { HomeLine(); newSelection }
+            if !days.isEmpty { HomeLine(); newPreview }
+        }
+        .padding(24).frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func newHeading(_ text: String) -> some View {
+        Text(text).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+    }
+    private func newNote(_ text: String) -> some View {
+        Text(text).homeText(12, HomeTheme.muted).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+    }
+    private func newLine<Control: View>(_ title: String, _ detail: String = "", @ViewBuilder control: () -> Control) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).homeText(13, .medium, HomeTheme.ink)
+                if !detail.isEmpty { Text(detail).homeText(12, HomeTheme.muted).lineLimit(1) }
+            }
+            Spacer(minLength: 12)
+            control()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 42)
+    }
+
+    private var newInput: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            newHeading("Importer depuis ton iPhone")
+            Text("Sur l’iPhone, dans Santé : Résumé, ton profil, puis « Exporter toutes les données de santé ». Envoie le fichier à ce Mac par AirDrop, décompresse-le, puis choisis export.xml ici.")
+                .homeText(13, HomeTheme.body).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                let first = file == nil || fileRefused
+                Button(first ? "Choisir export.xml…" : "Choisir un autre fichier…", action: chooseFile).modifier(HealthAction(primary: first))
+                if let file {
+                    Text(file.lastPathComponent).homeText(13, HomeTheme.soft).lineLimit(1).truncationMode(.middle).padding(.leading, 4)
+                    Button("Oublier ce fichier") { self.file = nil; sourceChoices = [:]; preferred = [:]; invalidate() }.buttonStyle(HomeLinkButtonStyle())
+                }
+            }
+            if let error {
+                Text(error).homeText(13, HomeTheme.error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("health-import-error")
+            }
+            newNote("Le fichier complet est lu sur ce Mac. Dossiers médicaux, médicaments, trajets GPS et données non proposées ici sont exclus.")
+        }
+    }
+
+    private var newSaved: some View {
+        SourceLines {
+            newLine("Déjà sur ce Mac") {
+                HStack(spacing: 8) {
+                    BlocageMenu(title: savedDate.isEmpty ? "Choisir une journée" : GoalongUIFormat.day(key: savedDate), label: "Déjà sur ce Mac", placeholder: savedDate.isEmpty) {
+                        ForEach(savedDates, id: \.self) { day in Button(GoalongUIFormat.day(key: day)) { savedDate = day } }
+                    }
+                    Button("Afficher") { readSaved() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).disabled(savedDate.isEmpty)
+                    Button("Mettre à la corbeille") { trashSavedDay() }.buttonStyle(HomeLinkButtonStyle()).disabled(savedDate.isEmpty)
+                }
+            }
+        }
+    }
+
+    private var newSelection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            newHeading("Choisir les dates et les données")
+            HStack(spacing: 8) {
+                Text("Du").homeText(13, HomeTheme.soft)
+                DateSelectionControl(date: from, onChange: { from = $0 }, previousLabel: "Début : jour précédent", nextLabel: "Début : jour suivant", showsToday: false)
+                Text("au").homeText(13, HomeTheme.soft)
+                DateSelectionControl(date: through, onChange: { through = $0 }, previousLabel: "Fin : jour précédent", nextLabel: "Fin : jour suivant", showsToday: false)
+            }
+            SourceLines {
+                ForEach(GoalongHealthGroup.allCases) { group in
+                    if group != GoalongHealthGroup.allCases.first { HomeLine() }
+                    newLine(group.title) {
+                        HStack(spacing: 10) {
+                            if selected.contains(group), let choices = sourceChoices[group], choices.count > 1 {
+                                BlocageMenu(title: preferred[group] ?? "Une source par jour", label: "Source pour \(group.title)") {
+                                    Button("Automatique : une source par jour") { preferred[group] = nil }
+                                    ForEach(choices, id: \.self) { choice in Button(choice) { preferred[group] = choice } }
+                                }
+                            }
+                            SettingsSwitch(group.title, isOn: Binding(get: { selected.contains(group) }, set: { if $0 { selected.insert(group) } else { selected.remove(group) } }),
+                                           id: "health-group-\(group.rawValue)")
+                        }
+                    }
+                }
+            }
+            newNote("Le sommeil est coupé à minuit, heure de ce Mac : une nuit peut apparaître sur deux jours. Une valeur absente reste inconnue.")
+            Button("Préparer l’aperçu", action: prepare).modifier(HealthAction(primary: payload == nil && error == nil))
+                .disabled(selected.isEmpty || fileRefused).accessibilityIdentifier("health-prepare")
+            if selected.isEmpty { newNote("Choisis au moins une sorte de données.") }
+        }
+    }
+
+    private var newPreview: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                newHeading("Ta sélection")
+                Text(FrenchCount.count(days.count, "journée", "journées")).homeText(12, HomeTheme.muted)
+                Spacer(minLength: 12)
+                BlocageMenu(title: previewDate.isEmpty ? "Journée" : GoalongUIFormat.day(key: previewDate), label: "Journée") {
+                    ForEach(days.compactMap { $0["date"] as? String }, id: \.self) { day in Button(GoalongUIFormat.day(key: day)) { previewDate = day } }
+                }
+            }
+            if let result { ForEach(result.warnings, id: \.self) { newNote($0) } }
+            ForEach(Array(days.filter { $0["date"] as? String == previewDate }.enumerated()), id: \.offset) { _, day in
+                let health = day["health"] as? [String: Any] ?? [:]
+                let metrics = health["metrics"] as? [[String: Any]] ?? []
+                let workouts = health["workouts"] as? [[String: Any]] ?? []
+                if metrics.isEmpty, workouts.isEmpty { newNote("Rien à montrer ce jour-là.") } else {
+                    SourceLines {
+                        ForEach(Array(metrics.enumerated()), id: \.offset) { index, metric in
+                            if index > 0 { HomeLine() }
+                            newLine(Self.metricNames[metric["key"] as? String ?? ""] ?? "Mesure", metric["source"] as? String ?? "") {
+                                Text(Self.formatted(metric)).homeText(13, .medium, HomeTheme.ink).monospacedDigit()
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                        ForEach(Array(workouts.enumerated()), id: \.offset) { index, workout in
+                            if index > 0 || !metrics.isEmpty { HomeLine() }
+                            newLine(Self.sport(workout["sport"] as? String ?? ""), "Séance") {
+                                Text(([Self.duration(workout["durationSeconds"] as? Double ?? 0)] + ((workout["distanceMeters"] as? Double).map { [Self.kilometres($0)] } ?? [])).joined(separator: " · "))
+                                    .homeText(13, .medium, HomeTheme.ink).monospacedDigit()
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                }
+            }
+            newNote("Les moyennes du cœur portent sur les mesures disponibles. Une séance compte aussi dans l’activité du jour : n’additionne pas les deux.")
+            if let payload {
+                GoalongDisclosureGroup("Voir les données exactes", isExpanded: $exactData) {
+                    ScrollView([.vertical, .horizontal]) {
+                        Text(String(decoding: payload, as: UTF8.self)).font(.system(size: 12, design: .monospaced)).foregroundStyle(HomeTheme.body).textSelection(.enabled).padding(10)
+                    }
+                    .frame(height: 220).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(HomeTheme.well))
+                }
+                HStack(spacing: 8) {
+                    if result != nil { Button("Conserver sur ce Mac", action: saveLocally).modifier(HealthAction(primary: keepIsNextStep)) }
+                    Button("Exporter pour Goalong…", action: exportFile).modifier(HealthAction())
+                }
+                newNote("Conserver remplace seulement les journées Santé de cette sélection. L’historique d’écran ne change pas.")
+                HomeLine()
+                newSend
+            }
+        }
+    }
+
+    /// Nothing leaves without the address, the access file and the consent, on the preview above.
+    private var newSend: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            newHeading("Envoyer au site Goalong")
+            BlocageField(label: "Adresse du site Goalong", placeholder: "Adresse du site Goalong (https://…)", text: $origin)
+            HStack(spacing: 8) {
+                Button("Choisir mon fichier de connexion…", action: chooseToken).modifier(HealthAction())
+                if !tokenFilePath.isEmpty {
+                    Text(URL(fileURLWithPath: tokenFilePath).lastPathComponent).homeText(13, HomeTheme.soft).lineLimit(1).truncationMode(.middle).padding(.leading, 4)
+                    Button("Oublier") { confirmsForget = true }.buttonStyle(HomeLinkButtonStyle())
+                        .help(GoalongWebsiteConnectionCard.disconnectMessage(tokenPath: tokenFilePath))
+                        .alert("Déconnecter ce compte ?", isPresented: $confirmsForget) {
+                            Button("Annuler", role: .cancel) {}
+                            Button("Déconnecter") { GoalongWebsitePairingCoordinator.forgetStoredToken(path: tokenFilePath); tokenFilePath = "" }
+                        } message: { Text(GoalongWebsiteConnectionCard.disconnectMessage(tokenPath: tokenFilePath)) }
+                }
+            }
+            newNote("Crée ce fichier sur le site, dans Sources et connexions. Seules les mesures de cet aperçu partent. Sur le site, tes autorisations Santé décident qui les voit.")
+            SourceLines {
+                newLine("J’autorise l’envoi de ces données Santé au site indiqué") {
+                    SettingsSwitch("J’autorise l’envoi de ces données Santé au site indiqué", isOn: $consent, id: "health-send-consent")
+                }
+            }
+            sendButton
         }
     }
 

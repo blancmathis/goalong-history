@@ -72,8 +72,9 @@ struct SourceLineLink: View {
         .buttonStyle(HomeRowButtonStyle(radius: 0)).accessibilityIdentifier(id)
     }
 }
-/// « Ce que lit Goalong »: how many things, and the list on demand.
+/// « Lu : événements et rappels »: each thing by its name, and the detail on demand.
 struct SourceReads: View {
+    let line: String
     let reads: [String]
     @State var open = false
     @Environment(\.goalongReduceMotion) private var reduceMotion
@@ -82,9 +83,8 @@ struct SourceReads: View {
         VStack(alignment: .leading, spacing: 0) {
             Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { open.toggle() } } label: {
                 HStack(spacing: 10) {
-                    Text("Ce que lit Goalong").homeText(13, HomeTheme.soft)
+                    Text(line).homeText(13, HomeTheme.body).lineLimit(1)
                     Spacer(minLength: 12)
-                    Text(FrenchCount.count(reads.count, "chose", "choses")).homeText(13, .medium, HomeTheme.ink)
                     HomeIcon(path: HomeIcons.chevron, size: 14, stroke: 1.6).foregroundStyle(HomeTheme.faint).rotationEffect(.degrees(open ? 90 : 0))
                 }
                 .padding(.horizontal, 14).frame(height: 42)
@@ -138,7 +138,7 @@ struct SourceReads: View {
                         }
                     }
                 }
-                SourceReads(reads: kind.reads, open: !state.isLinked)
+                SourceReads(line: kind.readsLine, reads: kind.reads, open: !state.isLinked)
                 if let way, state.isLinked { HomeLine(); SourceLineLink(title: way, id: "source-open", action: onOpen) }
             }
             if let problem = sources.problem { Text(problem).homeText(12, HomeTheme.error) }

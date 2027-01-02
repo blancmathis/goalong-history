@@ -11,7 +11,7 @@ extension GalleryCatalog {
         let all: Set<SourceKind> = [.calendar, .conversations, .screenTime]
         let full = SourceFacts(enabled: all, access: [.conversations: .ready, .screenTime: .ready], lastHealthDay: "2026-10-22")
         let week = SourceWeek(meetings: 14, slots: 6, sleep: [7.2 * 3_600], conversations: [.claudeCode: 8, .codex: 3])
-        func phones(_ ctx: GalleryContext, linked: Bool, code: Bool = false, platform: String = "android", shares: Bool = false) {
+        func phones(_ ctx: GalleryContext, linked: Bool, code: Bool = false, platform: String = "android", shares: Bool = false, tailscale: Bool = true) {
             let now = GoalongToday.now
             var environment = PhoneLinkService.Environment()
             environment.wallClock = { now }; environment.macName = { "Mac" }; environment.usageRoot = ctx.home
@@ -20,7 +20,7 @@ extension GalleryCatalog {
                 PhoneLinkDevice(id: "3f2b8c1e-5d4a-4b6e-9f00-1234567890ab", name: platform == "web" ? "iPhone (Safari)" : "Pixel 11", platform: platform, appVersion: "0.1.0", tokenHash: "",
                                 pairedAt: now.addingTimeInterval(-86_400), lastSeen: now.addingTimeInterval(-300), sharing: shares ? PhoneLinkSharing(allowedAt: now) : nil),
             ] : [])
-            PhoneLinkRuntime.shared.showForGallery(address: "100.101.102.103", service: service)
+            PhoneLinkRuntime.shared.showForGallery(address: tailscale ? "100.101.102.103" : nil, service: service)
             ctx.cleanups.append { PhoneLinkRuntime.shared.resetAfterGallery() }
         }
         func page(_ id: String, _ facts: SourceFacts, week: SourceWeek = SourceWeek(), linked: Bool = true, sizes: [GallerySize] = [.full(1_240)],
@@ -41,7 +41,7 @@ extension GalleryCatalog {
             })
         }
         /// « Téléphone », opened from Réglages: off, then a code, then a linked phone.
-        func phone(_ id: String, sizes: [GallerySize] = [.full(1_240)], _ show: (@MainActor (GalleryContext) -> Void)? = nil) -> GalleryEntry {
+        func phone(_ id: String, sizes: [GallerySize] = [.full(1_240), .full(900)], _ show: (@MainActor (GalleryContext) -> Void)? = nil) -> GalleryEntry {
             dashboard("telephone/nouveau-" + id, section: .phone, sizes: sizes, fixture: .recordingOn, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
@@ -76,7 +76,8 @@ extension GalleryCatalog {
                  serves: ("Lancer la plateforme", "Retrouver la forme")),
             page("objectifs-900", full, week: week, sizes: [.full(900)], note: "Étroit : la barre sans l’étiquette", serves: ("Lancer la plateforme", "Retrouver la forme")),
             page("objectifs-long", full, week: week, serves: ("Lancer la plateforme", GalleryGoals.longTitle)),
-            phone("page", sizes: [.full(1_240), .full(900)]), phone("code") { phones($0, linked: false, code: true) }, phone("relie") { phones($0, linked: true, shares: true) },
+            phone("page"), phone("pret") { phones($0, linked: false) }, phone("sans-tailscale") { phones($0, linked: false, tailscale: false) },
+            phone("code") { phones($0, linked: false, code: true) }, phone("a-autoriser") { phones($0, linked: true) }, phone("relie") { phones($0, linked: true, shares: true) },
             page("premier-jour", first, linked: false, sizes: [.full(1_240), .full(900)]),
             page("arretee", stopped, week: week, note: "macOS refuse l’agenda : la ligne et le compte le disent"),
             page("rappels-refuses", reminders, week: week, note: "L’agenda est lu, macOS refuse les rappels : la ligne le dit, le compte ne change pas"),

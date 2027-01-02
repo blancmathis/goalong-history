@@ -21,11 +21,20 @@ struct PhoneLinkShare: Identifiable {
     static let simple = "Votre journée en résumé, vos limites, vos listes et votre plan du jour."
     /// The actions of the v2 (`PhoneLinkActions`): allowing the app also lets the phone change things on this Mac.
     static let acts = "Le téléphone peut aussi agir : plan, objectifs, habitudes, journal, réponses, notes, séances et blocages. Ses courses arrivent dans votre journal, sans leur tracé. Il n’ouvre jamais une liste verrouillée."
-    static let never = "Ne sort jamais : titres de fenêtres, adresses de pages, texte tapé ou lu, captures, conversations avec l’IA, liens et consignes du plan, comptes, chemins de fichiers, clés, preuves, mots de passe en clair."
-    static let browser = "Un navigateur garde la page simple : il protège sa clé moins bien qu’une app."
+    /// Same list in both: only the words change.
+    static var never: String { GoalongNewInterface.current
+        ? "Ne sort jamais de ce Mac : titres de fenêtres, adresses de pages, texte tapé ou lu, captures, conversations avec l’IA, liens et consignes du plan, comptes, emplacements de fichiers, clés, preuves, mots de passe lisibles."
+        : "Ne sort jamais : titres de fenêtres, adresses de pages, texte tapé ou lu, captures, conversations avec l’IA, liens et consignes du plan, comptes, chemins de fichiers, clés, preuves, mots de passe en clair." }
+    static var browser: String { GoalongNewInterface.current
+        ? "Dans un navigateur, le téléphone garde la page simple : c’est moins bien protégé qu’une app."
+        : "Un navigateur garde la page simple : il protège sa clé moins bien qu’une app." }
     static let stopHelp = "Le téléphone efface ses copies. Il garde la page simple et ses blocages."
-    static let notGiven = "Pas enregistré sur le disque (disque plein ?) : rien de plus ne part."
-    static let notWritten = "Coupé, mais pas encore enregistré (disque plein ?). Goalong réessaie."
+    static var notGiven: String { GoalongNewInterface.current
+        ? "Ton choix n’est pas enregistré : rien de plus ne part. Le disque est peut-être plein : libère de la place, puis réessaie."
+        : "Pas enregistré sur le disque (disque plein ?) : rien de plus ne part." }
+    static var notWritten: String { GoalongNewInterface.current
+        ? "C’est coupé, mais pas encore enregistré. Goalong réessaie seul. Le disque est peut-être plein : libère de la place."
+        : "Coupé, mais pas encore enregistré (disque plein ?). Goalong réessaie." }
 
     /// The name is the phone's own: a long one is cut.
     static func allow(_ name: String) -> String { "Autoriser l’app complète sur " + (name.count > 26 ? name.prefix(25) + "…" : name) }

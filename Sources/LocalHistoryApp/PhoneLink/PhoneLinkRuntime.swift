@@ -178,12 +178,25 @@ import LocalHistoryQueryCLI
             let web = service.devices.filter { $0.platform == "web" }
             for device in web { service.removeDevice(device.id) }
             retryUnsavedRemoval()
-            httpsMessage = web.isEmpty ? nil : (web.count == 1
-                ? "Le navigateur relié en HTTP a été retiré : reliez-le de nouveau à l’adresse HTTPS."
-                : "\(web.count) navigateurs reliés en HTTP ont été retirés : reliez-les de nouveau à l’adresse HTTPS.")
+            httpsMessage = web.isEmpty ? nil : Self.browsersRemoved(web.count)
         case .failure(let failure):
             httpsMessage = failure.message
         }
+    }
+
+    static func browsersRemoved(_ count: Int) -> String {
+        if GoalongNewInterface.current {
+            return count == 1 ? "L’adresse est chiffrée. Le navigateur relié avant a été retiré : relie-le de nouveau avec la nouvelle adresse."
+                : "L’adresse est chiffrée. Les \(count) navigateurs reliés avant ont été retirés : relie-les de nouveau avec la nouvelle adresse."
+        }
+        return count == 1 ? "Le navigateur relié en HTTP a été retiré : reliez-le de nouveau à l’adresse HTTPS."
+            : "\(count) navigateurs reliés en HTTP ont été retirés : reliez-les de nouveau à l’adresse HTTPS."
+    }
+    /// A listener that did not start.
+    static func cannotListen(_ host: String, wifi: Bool = false) -> String {
+        guard GoalongNewInterface.current else { return "Écoute impossible sur \(host)." }
+        return wifi ? "Le Wi-Fi ne répond pas sur \(host). Éteins « Par le Wi-Fi de la maison », puis rallume-le."
+            : "La liaison ne démarre pas sur \(host). Éteins-la, puis rallume-la."
     }
 
     /// « Retirer l’adresse HTTPS »: removes Goalong's entry only; the plain address serves browsers again.
@@ -249,11 +262,12 @@ import LocalHistoryQueryCLI
 
     #if DEBUG
     /// Gallery only: a ready link without any listener (a picture never opens the network), then back to normal.
-    func showForGallery(address: String, service: PhoneLinkService) {
+    /// `address` nil: the link is on, without Tailscale.
+    func showForGallery(address: String?, service: PhoneLinkService) {
         service.onChange = { [weak self] in self?.revision += 1 }
         serviceStorage = service
         isEnabled = true
-        status = .listening(address: address)
+        status = address.map { .listening(address: $0) } ?? .noTailscale
         revision += 1
     }
     func resetAfterGallery() {
@@ -340,7 +354,7 @@ import LocalHistoryQueryCLI
     private func makeWifiServer(host: String) -> PhoneLinkServer? {
         let identity: PhoneLinkTLSIdentity
         do { identity = try tlsIdentity() } catch {
-            wifiState = .failed((error as? PhoneLinkTLSError)?.message ?? "Certificat du Mac indisponible.")
+            wifiState = .failed((error as? PhoneLinkTLSError)?.message ?? PhoneLinkTLSError.unavailable)
             return nil
         }
         wifiFingerprint = identity.fingerprint
@@ -355,7 +369,7 @@ import LocalHistoryQueryCLI
             }
         }
         do { try server.start() } catch {
-            wifiState = .failed("Écoute impossible sur \(host).")
+            wifiState = .failed(Self.cannotListen(host, wifi: true))
             return nil
         }
         return server
@@ -393,7 +407,7 @@ import LocalHistoryQueryCLI
             }
         }
         do { try server.start() } catch {
-            if tailscale { tailscaleState = .failed("Écoute impossible sur \(host).") } else { loopbackState = .failed("Écoute impossible sur \(host).") }
+            if tailscale { tailscaleState = .failed(Self.cannotListen(host)) } else { loopbackState = .failed(Self.cannotListen(host)) }
             updateStatus()
             return nil
         }
@@ -432,7 +446,7 @@ import LocalHistoryQueryCLI
     }
 
     private func answer(_ request: PhoneLinkRequest) async -> PhoneLinkResponse {
-        guard isEnabled else { return .error(.disabled, "La liaison téléphone est coupée sur le Mac.") }
+        guard isEnabled else { return .error(.disabled, GoalongNewInterface.current ? "La liaison est éteinte sur le Mac. Rallume-la dans Goalong : Réglages, puis Téléphone." : "La liaison téléphone est coupée sur le Mac.") }
         if let moved = Self.movedPage(request, https: httpsHost) { return moved }
         let response = await service.handle(request)
         retryUnsavedRemoval()

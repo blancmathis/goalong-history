@@ -176,7 +176,7 @@
                     model.returnFromSecondaryPage()
                 }
             case .phone:
-                PhoneLinkPage()
+                Group { if GoalongNewInterface.current { PhoneLinkPageNew() } else { PhoneLinkPage() } }
                     .safeAreaInset(edge: .top, spacing: 0) { secondaryReturnBar }
             case .ambiance:
                 if GoalongNewInterface.current { SoundsPage(model: model) } else { AmbiancePage(model: model) }

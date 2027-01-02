@@ -38,7 +38,17 @@ enum SourceKind: String, CaseIterable, Identifiable {
         case .projects: return "Commits et fichiers modifiés, sans lire le code"
         }
     }
-    /// « Ce que lit Goalong », as the code reads it.
+    /// What is read, by its name, in one line. The detail is `reads`.
+    var readsLine: String {
+        switch self {
+        case .calendar: return "Lu : événements et rappels"
+        case .health: return "Lu : sommeil, cœur, pas, énergie et séances"
+        case .conversations: return "Lu : outil, heure, nombre de messages et texte"
+        case .screenTime: return "Lu : temps par app et par site"
+        case .projects: return "Lu : actions Git et nombre de fichiers modifiés"
+        }
+    }
+    /// The same, in full, as the code reads it.
     var reads: [String] {
         switch self {
         case .calendar:

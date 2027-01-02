@@ -65,4 +65,27 @@ struct SourceShareNever: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+
+/// Réglages › Téléphone, before a code: what will leave, with its switches. The code comes after the click, with these choices.
+@MainActor struct SourcePairChoice: View {
+    @ObservedObject var phones: PhoneLinkRuntime
+    /// Given when a phone is already linked: the member may change their mind.
+    var onCancel: (() -> Void)?
+    @State private var sharing = PhoneLinkSharing(allowedAt: GoalongToday.now)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Ce qui partira vers le téléphone").homeText(13, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+            SourceShareLines(sharing: $sharing, id: "phone-link-pair-share")
+            SourceShareActs()
+            SourceShareNever()
+            Text(PhoneLinkShare.browser).homeText(12, HomeTheme.muted).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("Relier un téléphone") { phones.startPairing(sharing: PhoneLinkSharing(allowedAt: GoalongToday.now, journal: sharing.journal, checkins: sharing.checkins, health: sharing.health)) }
+                    .buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("phone-link-pair")
+                if let onCancel { Button("Annuler", action: onCancel).buttonStyle(HomeSecondaryButtonStyle(tall: true)) }
+            }
+        }
+    }
+}
 #endif

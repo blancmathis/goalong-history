@@ -64,7 +64,7 @@ struct PhoneLinkPage: View {
             }
             .toggleStyle(.goalongSwitch)
             .accessibilityIdentifier("phone-link-switch")
-            Text(Self.words("Par Tailscale : le téléphone et ce Mac doivent être sur le même réseau Tailscale. Goalong n’envoie rien de lui-même : il répond seulement aux téléphones que vous avez reliés.", Self.plainLink))
+            Text("Par Tailscale : le téléphone et ce Mac doivent être sur le même réseau Tailscale. Goalong n’envoie rien de lui-même : il répond seulement aux téléphones que vous avez reliés.")
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             if runtime.isEnabled { wifiSwitch }
@@ -81,7 +81,7 @@ struct PhoneLinkPage: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(get: { runtime.isWifiEnabled }, set: { runtime.setWifiEnabled($0) })) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(Self.words("Par le Wi-Fi (sans Tailscale)", "Par le Wi-Fi de la maison")).font(.system(size: 13, weight: .medium))
+                    Text("Par le Wi-Fi (sans Tailscale)").font(.system(size: 13, weight: .medium))
                     Label(Self.wifiStatusText(runtime.wifiStatus, port: runtime.wifiPort), systemImage: Self.wifiStatusSymbol(runtime.wifiStatus))
                         .font(.system(size: 12))
                         .foregroundStyle(Self.isWifiWarning(runtime.wifiStatus) ? LHTheme.warning : LHTheme.secondaryText)
@@ -90,7 +90,7 @@ struct PhoneLinkPage: View {
             }
             .toggleStyle(.goalongSwitch)
             .accessibilityIdentifier("phone-link-wifi-switch")
-            Text(Self.words(Self.wifiText, Self.plainWifi)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+            Text(Self.wifiText).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.top, 6)
@@ -268,6 +268,8 @@ struct PhoneLinkPage: View {
 
     static let removalNotSavedText = "Retrait pas encore enregistré sur le disque (disque plein ?). L’appareil est déjà refusé ; Goalong réessaie toutes les 30 s. Si Goalong quitte avant, l’appareil sera de nouveau relié."
 
+    static let plainRemovalNotSaved = "L’appareil est déjà refusé, et Goalong réessaie toutes les 30 secondes. Si Goalong quitte avant, l’appareil sera de nouveau relié. Le disque est peut-être plein : libère de la place sur ce Mac."
+
     private var removalNotSaved: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Label(Self.removalNotSavedText, systemImage: "exclamationmark.triangle")
@@ -321,21 +323,20 @@ struct PhoneLinkPage: View {
                     Text(tu(PhoneLinkWeb.httpsOrigin(https)) { "Ouvrez \($0) dans Safari." })
                         .font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("phone-link-https-address")
-                    Text(Self.words(Self.httpsOnText, Self.plainHTTPSOn)).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+                    Text(Self.httpsOnText).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button(Self.words("Retirer l’adresse HTTPS", "Retirer l’adresse chiffrée")) { Task { await runtime.disableHTTPS() } }
+                    Button("Retirer l’adresse HTTPS") { Task { await runtime.disableHTTPS() } }
                         .buttonStyle(LHSecondaryButtonStyle()).disabled(runtime.httpsBusy)
                         .accessibilityIdentifier("phone-link-https-off")
                 } else {
-                    Label(Self.words(Self.httpsOffText, Self.plainHTTPSOff), systemImage: "exclamationmark.triangle")
+                    Label(Self.httpsOffText, systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
                     if let target = runtime.httpsTarget {
-                        Text(tu(Self.httpsCommand(httpsPort: runtime.httpsPort, target: target)) { Self.words("Goalong lancera : \($0). Réseau Tailscale seulement, jamais Funnel ; vos autres réglages Tailscale ne changent pas. Les navigateurs déjà reliés devront se relier de nouveau.",
-                                                                                                                        "Goalong lancera : \($0). La page reste entre tes appareils, jamais sur Internet. Tes autres réglages Tailscale ne changent pas. Les navigateurs déjà reliés devront se relier de nouveau.") })
+                        Text(tu(Self.httpsCommand(httpsPort: runtime.httpsPort, target: target)) { "Goalong lancera : \($0). Réseau Tailscale seulement, jamais Funnel ; vos autres réglages Tailscale ne changent pas. Les navigateurs déjà reliés devront se relier de nouveau." })
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
-                    Button(Self.words("Activer l’adresse HTTPS", "Chiffrer l’adresse")) { Task { await runtime.enableHTTPS() } }
+                    Button("Activer l’adresse HTTPS") { Task { await runtime.enableHTTPS() } }
                         .buttonStyle(LHSecondaryButtonStyle()).disabled(runtime.httpsBusy || runtime.httpsTarget == nil)
                         .accessibilityIdentifier("phone-link-https-on")
                 }
@@ -357,7 +358,7 @@ struct PhoneLinkPage: View {
     // MARK: Rights
 
     struct Right: Hashable { var symbol: String; var text: String }
-    static let rights: [Right] = [
+    static var rights: [Right] { [
         Right(symbol: "sun.max", text: "Votre journée : temps d’écran des appareils, listes en cours, quotas restants et pauses."),
         Right(symbol: "list.bullet", text: "Vos listes et leurs plages, en lecture seule : il ne peut pas les modifier."),
         Right(symbol: "checklist", text: "Votre plan du jour : choses à faire, agenda et processus en cours."),
@@ -366,19 +367,19 @@ struct PhoneLinkPage: View {
         Right(symbol: "iphone", text: "L’app complète, seulement si vous l’autorisez : agenda, objectifs, habitudes, journal, réponses et notes. La santé, seulement si vous l’allumez."),
         Right(symbol: "hand.tap", text: PhoneLinkShare.acts),
         Right(symbol: "lock", text: PhoneLinkShare.never),
-    ]
+    ] }
 
-    static let plainRights: [Right] = [
+    static var plainRights: [Right] { [
         Right(symbol: "sun.max", text: "Ta journée : temps d’écran de tes appareils, blocages en cours, temps qu’il te reste et pauses."),
         Right(symbol: "list.bullet", text: "Tes listes et leurs règles : il les lit, il ne peut pas les modifier."),
         Right(symbol: "checklist", text: "Ton plan du jour : choses à faire, agenda et tâches en cours."),
         Right(symbol: "pause.circle", text: "Une pause de 5 ou 15 min, ou « Arrêter cette fois », sur une règle « Mot de passe » : avec ton mot de passe, mêmes essais et mêmes attentes que l’écran de blocage. Jamais sur une règle « Verrouillé »."),
         Right(symbol: "arrow.up.circle", text: "Il envoie son temps d’écran du jour : il compte dans tes limites."),
-    ] + rights.suffix(3).map { Right(symbol: $0.symbol, text: GoalongVoice.informal($0.text)) }
+    ] + rights.suffix(3).map { Right(symbol: $0.symbol, text: GoalongVoice.informal($0.text)) } }
 
     private var rightsGroup: some View {
         GoalongSettingsGroup(title: "Ce que le téléphone voit et peut faire") {
-            ForEach(GoalongNewInterface.current ? Self.plainRights : Self.rights, id: \.self) { right in
+            ForEach(Self.rights, id: \.self) { right in
                 Label { Text(right.text).fixedSize(horizontal: false, vertical: true) } icon: {
                     Image(systemName: right.symbol).foregroundStyle(LHTheme.secondaryText)
                 }

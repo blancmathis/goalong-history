@@ -152,13 +152,17 @@
                 )
             }
             .sheet(item: $editingFolder) { folder in
-                AgentFolderEditorSheet(folder: folder) { updated in
-                    agents.applyFolder(updated)
-                    editingFolder = nil
-                } onCancel: {
-                    editingFolder = nil
-                }
-                .goalongControls()
+                folderEditor(folder)
+            }
+        }
+
+        @ViewBuilder private func folderEditor(_ folder: AgentWatchedFolder) -> some View {
+            let save: (AgentWatchedFolder) -> Void = { agents.applyFolder($0); editingFolder = nil }
+            let cancel: () -> Void = { editingFolder = nil }
+            if GoalongNewInterface.current {
+                AgentFolderEditorNew(folder: folder, onSave: save, onCancel: cancel).goalongControls()
+            } else {
+                AgentFolderEditorSheet(folder: folder, onSave: save, onCancel: cancel).goalongControls()
             }
         }
 

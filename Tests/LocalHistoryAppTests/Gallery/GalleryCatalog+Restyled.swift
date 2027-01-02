@@ -1,4 +1,5 @@
 #if os(macOS)
+import AgentActivity
 import Foundation
 import SwiftUI
 @testable import LocalHistoryApp
@@ -31,6 +32,23 @@ extension GalleryCatalog {
             panel("sante/nouveau-vide", width: 800, scrolling: true, clock: .injected, note: "feuille Santé d’Apple, nouvelle interface, aucun fichier") { ctx in
                 showNew(ctx)
                 return AnyView(GoalongHealthImportSheet())
+            },
+            panel("sante/nouveau-vide-900", width: 690, scrolling: true, clock: .injected, note: "feuille Santé d’Apple au plus étroit, fenêtre de 900") { ctx in
+                showNew(ctx)
+                return AnyView(GoalongHealthImportSheet())
+            },
+            panel("sante/nouveau-lecture", width: 800, scrolling: true, clock: .injected, note: "feuille Santé d’Apple, nouvelle interface, lecture en cours") { ctx in
+                showNew(ctx)
+                return AnyView(GoalongHealthImportSheet(gallery: .reading))
+            },
+            panel("sante/nouveau-erreur", width: 690, scrolling: true, clock: .injected, note: "feuille Santé d’Apple, nouvelle interface, fichier refusé, fenêtre de 900") { ctx in
+                showNew(ctx)
+                return AnyView(GoalongHealthImportSheet(gallery: .failed("Ce fichier n’a pas pu être lu.")))
+            },
+            panel("conversations-ia/nouveau-dossier", width: 480, clock: .injected, note: "Modifier un dossier de conversations, nouvelle interface") { ctx in
+                showNew(ctx)
+                return AnyView(AgentFolderEditorNew(folder: AgentWatchedFolder(id: "galerie", displayName: "Claude Code", path: "/Users/lea/.claude/projects", provider: .claudeCode,
+                                                                              addedAt: GalleryClock.today), onSave: { _ in }, onCancel: {}))
             },
             panel("sante/nouveau-reussi", width: 800, scrolling: true, clock: .injected, note: "feuille Santé d’Apple, nouvelle interface, journée gardée") { ctx in
                 showNew(ctx)

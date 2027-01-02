@@ -93,6 +93,11 @@ final class PhoneLinkServer: @unchecked Sendable {
     }
 
     static func describe(_ error: NWError) -> String {
+        if GoalongNewInterface.current {
+            if case .posix(.EADDRINUSE) = error { return "Une autre app, ou une autre Goalong, occupe déjà cette liaison. Ferme-la, puis éteins et rallume la liaison." }
+            if case .posix(.EADDRNOTAVAIL) = error { return "Ce Mac a changé d’adresse. Vérifie sa connexion, puis éteins et rallume la liaison." }
+            return "La liaison ne démarre pas (\(error.localizedDescription)). Éteins-la, puis rallume-la."
+        }
         if case .posix(let code) = error, code == .EADDRINUSE { return "Port déjà utilisé (une autre Goalong ?)." }
         if case .posix(let code) = error, code == .EADDRNOTAVAIL { return "Adresse indisponible." }
         return "Écoute impossible (\(error.localizedDescription))."
