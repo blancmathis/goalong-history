@@ -15,6 +15,8 @@ struct JournalDay: Equatable, Sendable {
     let isIncomplete: Bool
     /// The windows of the day are still on this Mac (an old day keeps only its summary).
     let hasDetail: Bool
+    /// The day as the sheet « Classer » reads it. Nil when nothing is left that an application or a site can answer for.
+    let toClassify: GoalongTrendDay?
 
     init(_ day: GoalongLocalAnalytics.Day) {
         date = day.date
@@ -23,6 +25,8 @@ struct JournalDay: Equatable, Sendable {
         eventCount = day.eventCount
         isIncomplete = day.state == .incomplete
         hasDetail = day.origin == .journal && day.hasDetailedSource
+        let trend = unclassified >= 60 ? GoalongTrendDay(day) : nil
+        toClassify = trend.flatMap { JournalClassify([$0]).places.isEmpty ? nil : $0 }
     }
 
     var isEmpty: Bool { blocks.rows.isEmpty }

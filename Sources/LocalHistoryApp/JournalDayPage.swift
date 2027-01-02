@@ -32,6 +32,7 @@ struct JournalDayPage: View {
     @State private var counting: JournalCount?
     /// Its menu shows the goals.
     @State private var choosingGoal = false
+    @State private var classifying = false
     /// The times away being named, by their start.
     @State private var naming: [Date: JournalAwayDraft] = [:]
     @State private var undo: PageUndo?
@@ -44,7 +45,7 @@ struct JournalDayPage: View {
 
     #if DEBUG
     /// Test gallery only: what a click would have opened.
-    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String?, counts: Int?, goals = false, checks = false, names = false, opensRuns = false }
+    struct Gallery { var opensLongest = false, calendar = false, query: String?, loading = false, error: String?, counts: Int?, goals = false, checks = false, names = false, opensRuns = false, mixed = false }
     static var gallery: Gallery?
     #endif
 
@@ -87,6 +88,9 @@ struct JournalDayPage: View {
         .overlayPreferenceValue(JournalDateAnchor.self) { anchor in calendar(anchor) }
         .overlayPreferenceValue(JournalCountAnchor.self) { anchor in countMenu(anchor) }
         .background(HomeTheme.canvas)
+        .sheet(isPresented: $classifying) {
+            JournalClassifySheet(days: [shown?.toClassify].compactMap { $0 }) { classifying = false }.goalongControls().goalongDismissOnOutsideClick()
+        }
         // One bar for both: the last thing taken off.
         .overlay(alignment: .bottom) { if runs.undo != nil { PageUndoBar(undo: $runs.undo) } else { PageUndoBar(undo: $undo) } }
         .onChange(of: undo?.id) { id in if id != nil { runs.undo = nil } }
@@ -120,7 +124,7 @@ struct JournalDayPage: View {
             lastAutomaticRefresh = Date()
             revision += 1
         }
-        .onDisappear { calendarOpen = false; counting = nil }
+        .onDisappear { calendarOpen = false; counting = nil; classifying = false }
     }
 
     private func refresh() { now = GoalongToday.now; revision += 1 }
@@ -131,6 +135,8 @@ struct JournalDayPage: View {
         if gallery.opensLongest, let longest = shown?.blocks.blocks.max(by: { $0.visits.count < $1.visits.count }) { expanded = [longest.id] }
         if gallery.calendar { calendarOpen = true }
         if let index = gallery.counts, let shown, let block = shown.blocks.blocks.dropFirst(index).first { count(block, nil); choosingGoal = gallery.goals }
+        if gallery.mixed, counting == nil, let shown,
+           let block = shown.blocks.blocks.first(where: { JournalCount($0, day: shown, verdicts: work.verdicts)?.isSeveralToClassify == true }) { count(block, nil) }
         if gallery.checks, checking == nil { checkNext() }
         if gallery.names, naming.isEmpty, let shown, let gap = JournalAway.gaps(shown.blocks.rows).first { openAway(gap) }
         if let text = gallery.query { searching = true; query = text }
@@ -222,6 +228,7 @@ struct JournalDayPage: View {
                 else if let choice = counting.choice { counting.apply(choice, always: true, day: date, titles: journal.titles) }
             },
             onGoal: { choosingGoal = true },
+            onClassify: counting.isSeveralToClassify && shown?.toClassify != nil ? { closeCount(); classifying = true } : nil,
             onClose: closeCount)
     }
     private func goalMenu(_ counting: JournalCount) -> some View {
@@ -418,6 +425,10 @@ struct JournalDayPage: View {
                              onStep: step, onToday: { model.selectDay(now) })
                 .offset(x: shift)
         } trailing: {
+            if state == .day, shown?.toClassify != nil {
+                Button("Classer") { classifying = true }.buttonStyle(HomeLinkButtonStyle()).padding(.trailing, 8)
+                    .help("Une réponse par app ou par site, pour tous les jours.").accessibilityIdentifier("journal-classify")
+            }
             toCheck
             toName
             if state != .firstTime {
