@@ -35,6 +35,8 @@ import XCTest
             guard let point = point(id, last: last) else { return XCTFail("\(id) is not on screen: \(ids)", line: line) }
             if let up = mouse(.leftMouseUp, point) { NSApp.postEvent(up, atStart: false) }
             if let down = mouse(.leftMouseDown, point) { window.sendEvent(down) }
+            // A field that did not wait for it: left in the queue, the next button pressed would take it, and its click would be lost.
+            while let up = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) { window.sendEvent(up) }
             pump()
         }
         func type(_ text: String, code: UInt16 = 0, line: UInt = #line) {
@@ -92,10 +94,12 @@ import XCTest
             hands.clickField("welcome-goal-why", last: true)
             hands.type("Parce que oui")
             hands.click("welcome-back")
+            XCTAssertTrue(hands.shows("welcome-question-hello"))
             XCTAssertEqual(goals.book.goals.map(\.title), titles); XCTAssertEqual(goals.book.goals.last?.why, "Parce que oui")
             hands.click("welcome-continue")
             XCTAssertTrue(hands.shows("welcome-question-goals"))
             hands.click("welcome-skip"); hands.click("welcome-skip"); hands.click("welcome-continue")
+            XCTAssertTrue(hands.shows("welcome-question-blocks"))
             hands.clickField("welcome-site-field"); hands.type("lequipe.fr")
         }
         first.flush() // what quitting does
