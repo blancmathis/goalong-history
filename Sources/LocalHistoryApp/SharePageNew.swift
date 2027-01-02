@@ -13,7 +13,9 @@ extension SharePage {
                     Text("Choisis ce que le fichier montre de chaque app et de chaque site.").homeText(13, HomeTheme.body)
                     Text("Ces choix servent aussi aux prochains partages. Le choix d’un site passe avant celui du navigateur. « Afficher le nom » montre le nom du site, jamais la page ni son adresse.")
                         .homeText(12, HomeTheme.muted)
-                    Text(counts).homeText(12, .medium, HomeTheme.soft).monospacedDigit().padding(.top, 4)
+                    if !snapshotStore.snapshot.trackedUsage.isEmpty {
+                        Text(counts).homeText(12, .medium, HomeTheme.soft).monospacedDigit().padding(.top, 4)
+                    }
                 }
                 .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 UsageRulesList(model: model, showsDefaultRule: true, recordingEnabled: consents.isEnabled(.localComputerHistory),

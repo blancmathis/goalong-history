@@ -20,8 +20,12 @@ extension GalleryCatalog {
             }
         }
         return [
-            dashboard("reglages/fichier-signe", section: .share, sizes: [.full(1_240), .full(900)], themes: GalleryTheme.standard,
-                      fixture: .recordingOn, note: "Réglages › Export › Fichier signé, nouvelle interface", prepare: { ctx in showNew(ctx) }),
+            dashboard("reglages/fichier-signe", section: .share, sizes: [.full(1_240)], fixture: .realistic,
+                      note: "Réglages › Export › Fichier signé, nouvelle interface, des apps et des sites", prepare: { ctx in showNew(ctx) }),
+            dashboard("reglages/fichier-signe-900", section: .share, sizes: [.full(900)], fixture: .realistic,
+                      note: "Fichier signé à 900 : sans la colonne des gestes", prepare: { ctx in showNew(ctx) }),
+            dashboard("reglages/fichier-signe-vide", section: .share, sizes: [.full(900)], fixture: .recordingOn,
+                      note: "Fichier signé, rien ce jour-là", prepare: { ctx in showNew(ctx) }),
             access("temps-ecran", .fullDiskAccess, .appleScreenTime, note: "Temps d’écran sans accès : une phrase, un bouton"),
             access("temps-ecran-900", .screenTimeSetup, .appleScreenTime, width: 680, note: "Temps d’écran éteint sur le Mac, fenêtre de 900"),
             panel("sante/nouveau-vide", width: 800, scrolling: true, clock: .injected, note: "feuille Santé d’Apple, nouvelle interface, aucun fichier") { ctx in

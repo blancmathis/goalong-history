@@ -264,7 +264,7 @@
             }
         }
 
-        private var sourceHealth: AgentConversationSourceHealth {
+        var sourceHealth: AgentConversationSourceHealth {
             AgentConversationSourceHealth(indexIsValid: agents.indexIsValid, scan: agents.lastScanResult)
         }
 
