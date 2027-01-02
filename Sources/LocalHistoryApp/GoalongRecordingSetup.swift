@@ -165,12 +165,15 @@ struct GoalongCompleteRecordingButton: View {
 /// The global privacy stop and storage failures keep their own banners.
 struct GoalongRecordingStateNotice: View {
     let model: DashboardViewModel
+    /// The white card of the Journal, for a page of the new interface. The tinted banner otherwise.
+    var isCard = false
     @ObservedObject var navigationStore: DashboardNavigation
     @ObservedObject var settingsStore: DashboardSettingsState
     @ObservedObject var runtimeStore: DashboardRuntimeState
 
-    init(model: DashboardViewModel) {
+    init(model: DashboardViewModel, isCard: Bool = false) {
         self.model = model
+        self.isCard = isCard
         _navigationStore = ObservedObject(wrappedValue: model.navigationStore)
         _settingsStore = ObservedObject(wrappedValue: model.settingsStore)
         _runtimeStore = ObservedObject(wrappedValue: model.runtimeStore)
@@ -204,7 +207,9 @@ struct GoalongRecordingStateNotice: View {
 
     var body: some View {
         Group {
-            if let kind {
+            if let kind, isCard {
+                card(kind).accessibilityElement(children: .contain).accessibilityIdentifier("activity-recording-state")
+            } else if let kind {
                 // The shared banner (DESIGN §9): tinted block, no border, one action on the right (UI-12C, screens 24/44).
                 GoalongBanner(symbol: symbol(kind), title: title(kind), detail: detail(kind),
                               tone: kind == .permissions || kind == .input ? .warning : .neutral) {
@@ -224,6 +229,20 @@ struct GoalongRecordingStateNotice: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .goalongGlobalPauseDidChange)) { _ in globalPause = .load() }
+    }
+
+    /// The words and the action of « Tendances », the page before this one.
+    @ViewBuilder private func card(_ kind: Kind) -> some View {
+        switch kind {
+        case .paused: HomePauseRow(text: "Rien de nouveau ne s’ajoute à tes chiffres.", onResume: model.resumeRecording)
+        case .off:
+            JournalNotice(title: "L’enregistrement est coupé", text: "Tes chiffres restent. Rien ne s’y ajoute tant que Goalong ne voit pas ce Mac.",
+                          action: "Autoriser…") { perform(kind) }
+        case .permissions:
+            let missing = JournalText.missingAccess(titles: JournalText.missesTitles(runtimeStore.runtime))
+            JournalNotice(title: missing.title, text: missing.text, action: "Autoriser…") { perform(kind) }
+        case .input: JournalNotice(title: title(kind), text: detail(kind), action: actionTitle(kind)) { perform(kind) }
+        }
     }
 
     private func symbol(_ kind: Kind) -> String {

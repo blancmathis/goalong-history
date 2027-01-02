@@ -53,6 +53,19 @@ import XCTest
         XCTAssertEqual(facts.stopped, 0, "suspended is not broken")
     }
 
+    /// « Voir le temps d’écran » never leads to a page that only says how to give the access.
+    func testTheLineOfScreenTimeSaysWhereItLeads() {
+        func way(_ status: SourceAccessStatus) -> String? {
+            let facts = SourceFacts(enabled: [.screenTime], access: [.screenTime: status])
+            guard case .stopped(let stop) = facts.state(.screenTime) else { return SourceSheet.way(.screenTime, stop: nil) }
+            return SourceSheet.way(.screenTime, stop: stop)
+        }
+        XCTAssertEqual(way(.ready), "Voir le temps d’écran")
+        XCTAssertEqual(way(.fullDiskAccess), "Comment donner l’accès")
+        XCTAssertEqual(way(.screenTimeSetup), "Comment l’allumer")
+        XCTAssertNil(way(.unavailable("Illisible")), "« Réessayer » is the one thing to do")
+    }
+
     func testTheAgendaSaysWhatMacOSAnswered() {
         var facts = SourceFacts(enabled: [.calendar])
         XCTAssertEqual(facts.state(.calendar), .connected)

@@ -144,7 +144,7 @@ struct GoalongAnalyticsPage: View {
                     LazyVStack(alignment: .leading, spacing: 24) {
                         Color.clear.frame(height: 0).id("activity-top")
                         if !previewActive {
-                            GoalongRecordingStateNotice(model: model)
+                            GoalongRecordingStateNotice(model: model, isCard: GoalongNewInterface.current)
                             ConcentrationActivityMarks(day: selection.day)
                         }
                         if developerMode && !previewActive { previewControl }
@@ -196,7 +196,7 @@ struct GoalongAnalyticsPage: View {
                             EmptyView()
                         } else if analytics.error == nil && !loadRequest.permitsLoading {
                             HStack(alignment: .center, spacing: 12) {
-                                GoalongNote("Lecture en attente : les lectures privées restent suspendues lorsque vous utilisez une autre application.",
+                                GoalongNote(tu("Lecture en attente : les lectures privées restent suspendues lorsque vous utilisez une autre application."),
                                             symbol: "pause.circle")
                                     .accessibilityIdentifier("activity-read-waiting-for-focus")
                                 Button("Lire maintenant") { readNow() }
@@ -205,7 +205,7 @@ struct GoalongAnalyticsPage: View {
                             }
                         } else if analytics.error == nil {
                             GoalongPageLoadingView(title: "Lecture des observations locales…",
-                                message: "Les durées sont calculées sur ce Mac, sans envoyer votre historique.")
+                                message: tu("Les durées sont calculées sur ce Mac, sans envoyer votre historique."))
                                 .accessibilityIdentifier("analytics-primary-loading-motion")
                         }
                         if !previewActive {
@@ -503,7 +503,7 @@ struct GoalongAnalyticsPage: View {
                         + GoalongCodeDay.count(t3.projects.count, "projet", "projets") + "."
                         + (t3.status == .partial ? " Lecture partielle : certaines activités T3 n’ont pas pu être lues en entier." : "")
                 case .noData: detail = "Aucune demande ce jour-là."
-                case .unsupported: detail = "Cette version de T3 Code n’est pas encore prise en charge. Mettez T3 Code à jour ou attendez la prochaine version de Goalong."
+                case .unsupported: detail = tu("Cette version de T3 Code n’est pas encore prise en charge. Mettez T3 Code à jour ou attendez la prochaine version de Goalong.")
                 case .failed(let reason): detail = reason
                 default: detail = "Demandes et tours par projet, sans lire les messages."
                 }

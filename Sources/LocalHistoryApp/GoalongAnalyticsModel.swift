@@ -659,8 +659,8 @@ actor GoalongAnalyticsReader {
         } catch {
             guard operation == id else { return }
             self.error = payload == nil
-                ? "Impossible de lire cette période. Réessayez ; vos enregistrements n’ont pas été modifiés."
-                : "Actualisation impossible. Les derniers chiffres lus restent affichés avec leur heure de mise à jour. Réessayez."
+                ? tu("Impossible de lire cette période. Réessayez ; vos enregistrements n’ont pas été modifiés.")
+                : tu("Actualisation impossible. Les derniers chiffres lus restent affichés avec leur heure de mise à jour. Réessayez.")
             busy = false
         }
     }

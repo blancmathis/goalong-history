@@ -277,6 +277,14 @@
 
         override var isFlipped: Bool { true }
 
+        /// A workout or a question covers the window and hides the other layers from VoiceOver. AppKit would still give the
+        /// children of a hidden layer in its place: they are left out here.
+        override func accessibilityChildren() -> [Any]? {
+            let covered = subviews.filter { !$0.isHidden && $0.isAccessibilityHidden() }
+            guard !covered.isEmpty else { return super.accessibilityChildren() }
+            return NSAccessibility.unignoredChildren(from: subviews.filter { view in !view.isHidden && !covered.contains { $0 === view } })
+        }
+
         func setRootView<Root: View>(_ rootView: Root) {
             root.rootView = AnyView(rootView.environment(\.dashboardToastsAbovePages, true))
         }

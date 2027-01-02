@@ -384,7 +384,7 @@ enum SettingsIdle {
     @State private var selection = GoalongAnalysisSelection.load()
 
     var body: some View {
-        SettingsFoldRow(title: SettingsRow.guidance.title, detail: "Avec tes mots, pour le bilan de ta journée.", first: context.filter.first(.guidance, true)) {
+        SettingsFoldRow(title: SettingsRow.guidance.title, detail: "Ce que ChatGPT doit dire ou laisser de côté, avec tes mots.", first: context.filter.first(.guidance, true)) {
             Button(selection.outputGuidance?.isEmpty == false ? "Modifier…" : "Écrire…") {
                 // Nothing chosen for ChatGPT yet: the sheet of the data keeps the text with the consent.
                 context.sheet(selection.scope == nil ? .analysis(tab: 2) : .guidance)

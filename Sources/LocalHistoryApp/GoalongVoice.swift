@@ -23,6 +23,7 @@ enum GoalongVoice {
         ("Vous vérifiez puis confirmez", "Tu vérifies puis confirmes"),
         ("Vous ou un agent choisissez", "Tu choisis, ou ton agent,"),
         ("Dites ce", "Dis ce"),
+        ("et terminez vers", "et termines vers"),
         ("vous explique et", "t’explique et"),
         ("vous explique", "t’explique"), ("vous l’indiquera", "te l’indiquera"),
         ("vous rappelle", "te rappelle"), ("vous guide", "te guide"), ("vous propose", "te propose"),
@@ -47,13 +48,13 @@ enum GoalongVoice {
     /// Nouns that take « ta »; every other one takes « ton ».
     static let feminine: Set<String> = [
         "clé", "confirmation", "connexion", "demande", "définition", "fin", "journée", "limite", "note", "pause", "place",
-        "préférence", "relecture", "reprise", "réponse", "session", "sélection", "version", "règle", "liste", "séance", "plage",
+        "préférence", "relecture", "reprise", "réponse", "session", "sélection", "version", "règle", "liste", "séance", "plage", "part", "validation",
     ]
 
     /// After « vous »: what the verb becomes after « tu ». A verb in -ez that is not here takes -es.
     static let present: [String: String] = [
         "êtes": "es", "avez": "as", "aviez": "avais", "faites": "fais", "pouvez": "peux", "voulez": "veux",
-        "gérez": "gères", "relisez": "relis", "choisissez": "choisis", "répondez": "réponds", "écrivez": "écris",
+        "gérez": "gères", "relisez": "relis", "choisissez": "choisis", "répondez": "réponds", "écrivez": "écris", "excluez": "exclus",
         "attendiez": "attendais", "faisiez": "faisais", "supprimiez": "supprimes", "arrêtiez": "arrêtes", "reprenez": "reprends",
     ]
 
@@ -62,7 +63,7 @@ enum GoalongVoice {
         "choisissez": "choisis", "définissez": "définis", "réduisez": "réduis", "raccourcissez": "raccourcis", "mettez": "mets",
         "reprenez": "reprends", "saisissez": "saisis", "écrivez": "écris", "décrivez": "décris", "relisez": "relis",
         "partez": "pars", "revenez": "reviens", "reproduisez": "reproduis", "produisez": "produis", "essayez": "essaie",
-        "réessayez": "réessaie", "voyez": "vois", "envoyez": "envoie", "libérez": "libère", "régénérez": "régénère",
+        "réessayez": "réessaie", "voyez": "vois", "envoyez": "envoie", "libérez": "libère", "régénérez": "régénère", "attendez": "attends",
     ]
     /// Words in -ez that are not verbs.
     static let kept: Set<String> = ["chez", "assez", "nez", "rendez"]

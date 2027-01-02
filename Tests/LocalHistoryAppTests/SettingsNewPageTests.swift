@@ -263,6 +263,8 @@ import XCTest
             ("Choisissez vos apps.", "Choisis tes apps."), ("Votre définition du travail", "Ta définition du travail"), ("Vous n’êtes pas connecté.", "Tu n’es pas connecté."),
             ("Réessayez dans un instant.", "Réessaie dans un instant."), ("Rien ne part sans votre accord.", "Rien ne part sans ton accord."),
             ("Un rendez-vous chez Paul", "Un rendez-vous chez Paul"), ("Rendez-vous à 14:00", "Rendez-vous à 14:00"), ("Vous pouvez arrêter à tout moment.", "Tu peux arrêter à tout moment."),
+            ("En général, vous commencez vers 9:00 et terminez vers 18:00.", "En général, tu commences vers 9:00 et termines vers 18:00."),
+            ("Si vous excluez un moment", "Si tu exclus un moment"), ("sans activité de votre part", "sans activité de ta part"), ("attendez la prochaine version", "attends la prochaine version"),
             ("Connectez-vous, puis réessayez.", "Connecte-toi, puis réessaie."), ("Difficile à arrêter", "Strict à arrêter"),
         ] { XCTAssertEqual(tu(old), new) }
     }
@@ -282,10 +284,15 @@ import XCTest
                      "ChatGPT/ChatGPTAccountConnectionCard", "Concentration/ConcentrationPage", "Concentration/ConcentrationDayView", "Concentration/ConcentrationCommitmentViews", "GoalongAnalysisSelectionSheet",
                      "GoalongApplicationsSettings", "GoalongChatGPTSettings", "GoalongHealthImportSheet", "GoalongModulesSettings", "GoalongRetentionSheet", "GoalongSiteAnalysisSheet", "GoalongWebsiteConnectionCard",
                      "GoalongWebsiteSettings", "GoalongWorkPage", "HistoryRetentionSettings", "JevMonitoringPage", "PermissionExperience", "RecordingChoicesView", "SourceActivation", "SupportDiagnosticsView", "SupportRequest",
-                     "VisibleContextControl", "Screen/ScreenPage", "Screen/ScreenRules", "Screen/ScreenRuleSheet", "ExtraPages", "Breathe/BreathePage", "Breathe/BreathePattern", "Breathe/BreatheRules", "Breathe/BreatheRuleSheet", "Food/FoodJournal", "Food/FoodPage", "Food/FoodReading", "Food/FoodTargetsSheet", "SettingsKit", "SettingsNewModel", "SettingsNewPage", "SettingsNewRows", "SettingsNewSheets", "SettingsWorkFold"]
+                     "VisibleContextControl", "Screen/ScreenPage", "Screen/ScreenRules", "Screen/ScreenRuleSheet", "ExtraPages", "Breathe/BreathePage", "Breathe/BreathePattern", "Breathe/BreatheRules", "Breathe/BreatheRuleSheet", "Food/FoodJournal", "Food/FoodPage", "Food/FoodReading", "Food/FoodTargetsSheet", "SettingsKit", "SettingsNewModel", "SettingsNewPage", "SettingsNewRows", "SettingsNewSheets", "SettingsWorkFold",
+                     "GoalongActivityAppleCard", "GoalongActivityContent", "GoalongActivityDepth", "GoalongActivityFocusChart", "GoalongActivityHeader", "GoalongActivityLanes", "GoalongActivitySummary",
+                     "GoalongActivitySystemLanes", "GoalongActivityUsageDetail", "GoalongActivityUsageList", "GoalongAnalyticsModel", "GoalongAnalyticsPage"]
         let literal = try NSRegularExpression(pattern: #"(tu\((?:[^()]|\([^()]*\))*\) \{ |tu\()?"((?:[^"\\\n]|\\\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\\.)*)""#)
         let old = try NSRegularExpression(pattern: #"\b(?:[Vv]ous|[Vv]otre|[Vv]os|(?!(?:[Cc]hez|[Aa]ssez|[Rr]endez)\b)\p{L}{2,}ez)\b|Difficile"#)
-        func has(_ text: String) -> Bool { old.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
+        func has(_ raw: String) -> Bool {
+            let text = raw.replacingOccurrences(of: "rendez-vous", with: "")
+            return old.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+        }
         for file in files {
             for (number, line) in try source(file).components(separatedBy: "\n").enumerated() where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                 let line = line.replacingOccurrences(of: ".formatted(.number.locale(Locale(identifier: \"fr_FR\")))", with: "")

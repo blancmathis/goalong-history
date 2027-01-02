@@ -2,7 +2,7 @@
 import AppleScreenTime
 import SwiftUI
 
-/// « Arrêt des nouvelles règles »: the stop level a new rule starts with, chosen once in Réglages (T-deblocage D2). It is
+/// « Comment arrêter une nouvelle règle »: the stop level a new rule starts with, chosen once in Réglages (T-deblocage D2). It is
 /// copied into the draft of a new rule only: no rule already written ever changes.
 enum BlockDefaultLock {
     static let key = "goalong.blocking.defaultLock"
@@ -15,10 +15,10 @@ enum BlockDefaultLock {
     static func current(_ defaults: UserDefaults = store) -> BlockLock { read(defaults.string(forKey: key)) }
 }
 
-/// The line of « Travail et concentration ».
+/// The line of « Blocage et surveillance ».
 struct BlockDefaultLockRow: View {
-    static let title = "Arrêt des nouvelles règles"
-    static let detail = "Le niveau proposé quand tu crées une règle. Les règles déjà là ne changent pas."
+    static let title = "Comment arrêter une nouvelle règle"
+    static let detail = "Le choix proposé quand tu crées une règle. Les règles déjà là ne changent pas."
 
     let hasPassword: Bool
     var first = false

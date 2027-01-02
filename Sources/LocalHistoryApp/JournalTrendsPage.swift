@@ -245,7 +245,9 @@ struct JournalTrendsPage: View {
     }
     /// « Entraînement » counts by week: it has no year yet.
     private var range: JournalTrendsRange { choice.topic == .training && choice.range == .year ? .twelve : choice.range }
-    private var ranges: [JournalTrendsRange] { choice.topic == .training ? [.four, .twelve] : JournalTrendsRange.allCases }
+    static let weeksOnly = "Entraînement compte par semaine, 12 au plus."
+    /// The bar keeps its three choices, and its place, from one topic to the next.
+    static func greyed(_ topic: JournalTrendsTopic) -> [JournalTrendsRange: String] { topic == .training ? [.year: weeksOnly] : [:] }
 
     /// The measures of « Sommeil » or « Santé » that have data.
     private func options(_ topic: JournalTrendsTopic) -> [JournalTrendData] {
@@ -377,11 +379,18 @@ struct JournalTrendsPage: View {
     }
 
     private var choices: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            choiceBars
+            // « Année » was chosen for another topic: why this one shows twelve weeks.
+            if choice.range != range { Text(Self.weeksOnly).homeText(12, HomeTheme.muted).accessibilityIdentifier("trends-range-note") }
+        }
+    }
+    private var choiceBars: some View {
         HStack(spacing: 12) {
             JournalSegments(label: "Sujet", values: topics, selected: choice.topic, title: \.title) { choice.topic = $0 }
                 .accessibilityIdentifier("trends-topic")
             Spacer(minLength: 0)
-            JournalSegments(label: "Durée", values: ranges, selected: range, title: \.title) {
+            JournalSegments(label: "Durée", values: JournalTrendsRange.allCases, selected: range, title: \.title, greyed: Self.greyed(choice.topic)) {
                 choice.range = $0; choice.week = nil; choice.training.run = nil
             }
             .accessibilityIdentifier("trends-range")

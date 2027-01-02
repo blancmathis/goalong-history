@@ -9,12 +9,14 @@ struct JournalSegments<Value: Hashable & Identifiable>: View {
     let values: [Value]
     let selected: Value
     let title: (Value) -> String
+    /// What cannot be chosen now, with the reason: grey, at its place.
+    var greyed: [Value: String] = [:]
     let onSelect: (Value) -> Void
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(values) { value in
-                let on = value == selected
+                let on = value == selected, why = greyed[value]
                 Button { if !on { onSelect(value) } } label: {
                     Text(title(value)).homeText(12, .medium, on ? HomeTheme.ink : HomeTheme.muted).lineLimit(1).fixedSize()
                         .padding(.horizontal, 11).frame(height: 25)
@@ -27,6 +29,7 @@ struct JournalSegments<Value: Hashable & Identifiable>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                .disabled(why != nil).opacity(why == nil ? 1 : 0.45).help(why ?? "")
             }
         }
         .padding(3).background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(HomeTheme.sidebar))

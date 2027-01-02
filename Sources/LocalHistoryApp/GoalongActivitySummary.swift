@@ -215,7 +215,7 @@ struct GoalongActivitySummary {
                 text: "Première activité à \(Self.time(bounds.start)), dernière à \(Self.time(bounds.end)), amplitude de \(Self.duration(span))."))
         } else if let bounds = typicalBounds {
             result.append(Insight(id: "bounds", symbol: "sunrise",
-                text: "En général, vous commencez vers \(Self.clock(bounds.start)) et terminez vers \(Self.clock(bounds.end))."))
+                text: tu("En général, vous commencez vers \(Self.clock(bounds.start)) et terminez vers \(Self.clock(bounds.end)).")))
         }
         if let best = bestDay, observedDays.count >= 2 {
             result.append(Insight(id: "best-day", symbol: "star",
@@ -232,8 +232,8 @@ struct GoalongActivitySummary {
         if let work = workPeak {
             let label = "\(work.hour) h et \(work.hour + work.length) h"
             result.append(Insight(id: "work-peak", symbol: "briefcase",
-                text: isDay ? "Votre travail se concentre entre \(label) (\(Self.duration(work.averageSeconds)))."
-                    : "Vous travaillez surtout entre \(label), \(Self.duration(work.averageSeconds)) par jour en moyenne.",
+                text: isDay ? tu("Votre travail se concentre entre \(label) (\(Self.duration(work.averageSeconds))).")
+                    : tu("Vous travaillez surtout entre \(label), \(Self.duration(work.averageSeconds)) par jour en moyenne."),
                 tone: .positive))
         }
         if let top = topUsage, activeSeconds > 0 {
@@ -246,7 +246,7 @@ struct GoalongActivitySummary {
             // Under one change an hour the rate rounds to « 0 fois » (T-045 H1-05): the interval says it alone.
             let rate = Int(perHour.rounded()) >= 1 ? " (\(Int(perHour.rounded())) fois par heure active)" : ""
             result.append(Insight(id: "switches", symbol: "arrow.left.arrow.right",
-                text: "Vous changez d’app ou de site toutes les \(Self.shortInterval(every)) en moyenne\(rate).",
+                text: tu("Vous changez d’app ou de site toutes les \(Self.shortInterval(every)) en moyenne\(rate)."),
                 tone: every < 60 ? .attention : .neutral))
         }
         if let comparison, abs(comparison.delta) >= 300 {
@@ -267,7 +267,7 @@ struct GoalongActivitySummary {
             result.append(Insight(id: "work", symbol: "briefcase", text: text + ".", tone: .positive))
         } else if unclassifiedShare >= 0.3 {
             result.append(Insight(id: "classify", symbol: "tag",
-                text: "\(GoalongUIFormat.percent(unclassifiedShare * 100)) de votre temps n’est pas encore classé. Décrivez votre travail dans « Définition du travail » pour le mesurer.",
+                text: tu("\(GoalongUIFormat.percent(unclassifiedShare * 100)) de votre temps n’est pas encore classé. Décrivez votre travail dans « Définition du travail » pour le mesurer."),
                 tone: .attention))
         }
         return result

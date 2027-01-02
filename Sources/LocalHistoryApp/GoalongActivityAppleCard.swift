@@ -64,7 +64,7 @@ struct GoalongActivityAppleCard: View {
             screenTime.setAccessEnabled(false)
             if !saved {
                 alertStore.alert = DashboardAlert(kind: .error, title: "Accès Temps d’écran indisponible",
-                    message: "La lecture a été arrêtée, mais le réglage n’a pas pu être enregistré. Vérifiez Temps d’écran dans les réglages.")
+                    message: tu("La lecture a été arrêtée, mais le réglage n’a pas pu être enregistré. Vérifiez Temps d’écran dans les réglages."))
             }
         }
     }
@@ -94,7 +94,7 @@ struct GoalongActivityAppleCard: View {
                     }.buttonStyle(LHSecondaryButtonStyle()).controlSize(.small)
                 }
                 if accessDenied || screenTime.needsFullDiskAccess {
-                    Label("Lecture Apple arrêtée : accès indisponible. Vérifiez les autorisations pour cette source.", systemImage: "exclamationmark.triangle")
+                    Label(tu("Lecture Apple arrêtée : accès indisponible. Vérifiez les autorisations pour cette source."), systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12)).foregroundStyle(LHTheme.warning)
                 } else if !consents.isEnabled(.appleScreenTime) {
                     Text("Source facultative désactivée. Les observations Goalong restent disponibles indépendamment.")
@@ -106,7 +106,7 @@ struct GoalongActivityAppleCard: View {
                         Label("Données partielles, ce n’est pas le total officiel des Réglages Apple.", systemImage: "info.circle")
                             .font(.system(size: 12)).foregroundStyle(LHTheme.warning)
                     }
-                    Text("Source indépendante, jamais additionnée au temps actif Goalong. Consultez le détail pour vérifier le périmètre et les limites.")
+                    Text(tu("Source indépendante, jamais additionnée au temps actif Goalong. Consultez le détail pour vérifier le périmètre et les limites."))
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                 } else if !screenTime.isBusy {
                     Text("Pas de données Apple disponibles pour cette journée. Ce n’est pas un total à zéro.")

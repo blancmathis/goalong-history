@@ -82,7 +82,7 @@ enum SettingsRow: String, CaseIterable {
         case .start, .plan, .commitments, .past, .surveillance, .words, .level, .passwords, .redSafety: return workPart?.title ?? ""
         case .browsers: return "Navigateurs pris en charge"
         case .modules: return "Allumer ou éteindre le blocage"
-        case .guidance: return "Tes consignes"
+        case .guidance: return "Consignes pour ton bilan"
         case .motion: return "Animations"
         case .newInterface: return "Nouvelle interface"
         case .exportActivity: return "Exporter l’activité"

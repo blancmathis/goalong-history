@@ -406,19 +406,19 @@ struct GoalongCodeSection: View {
             let projects = code.projects.filter { $0.runningSeconds > 0 }.count
             let away = GoalongIntervals.seconds(code.running, outside: GoalongIntervals.presence(day))
             var text = "T3 Code a travaillé pendant \(GoalongAnalyticsFormatting.duration(running)) sur \(GoalongCodeDay.count(projects, "projet", "projets"))"
-            if away >= 300 { text += ", dont \(GoalongAnalyticsFormatting.duration(away)) sans activité de votre part sur ce Mac" }
-            return text + ". Ce temps ne s’ajoute jamais à votre temps actif."
+            if away >= 300 { text += tu(", dont \(GoalongAnalyticsFormatting.duration(away)) sans activité de votre part sur ce Mac") }
+            return text + tu(". Ce temps ne s’ajoute jamais à votre temps actif.")
         }
-        guard !code.projects.isEmpty else { return "Ce que vos outils de développement ont fait ce jour-là." }
+        guard !code.projects.isEmpty else { return tu("Ce que vos outils de développement ont fait ce jour-là.") }
         return code.activeProjectsSentence
     }
 
     private var followNote: (text: String, action: String)? {
         if !code.followsProjects {
-            return ("Pour voir aussi les commits et les fichiers modifiés de vos projets, activez « Activité de développement ».", "Réglages…")
+            return (tu("Pour voir aussi les commits et les fichiers modifiés de vos projets, activez « Activité de développement »."), "Réglages…")
         }
         if code.followedProjects == 0 {
-            return ("Aucun projet suivi : choisissez vos projets pour voir leurs commits et leurs fichiers modifiés.", "Choisir les projets…")
+            return (tu("Aucun projet suivi : choisissez vos projets pour voir leurs commits et leurs fichiers modifiés."), "Choisir les projets…")
         }
         return nil
     }
@@ -434,7 +434,7 @@ struct GoalongCodeSection: View {
     private func rows(_ shown: [GoalongCodeDay.Project]) -> [GoalongLaneMatrix.Row] {
         var rows: [GoalongLaneMatrix.Row] = []
         if day.segments.contains(where: { $0.kind.isActive }) {
-            rows.append(.init(id: "you", label: "Vous", segments: day.segments))
+            rows.append(.init(id: "you", label: tu("Vous"), segments: day.segments))
         }
         for project in shown {
             rows.append(.init(id: project.id, label: project.name, solid: project.running, faint: project.spans, ticks: project.commits))

@@ -135,7 +135,7 @@ struct GoalongActivityTextureSection: View {
                 if period.days.count == 1, breakdown.hours.contains(where: { $0.totalSeconds >= 60 }) {
                     hours(breakdown)
                 }
-                Text("Chaque minute active prend le signal le plus fort : appel, média, écran gardé allumé, clavier, puis souris. Sans aucun de ces signaux, elle compte comme sans saisie. Ces signaux décrivent le Mac, pas votre attention.")
+                Text(tu("Chaque minute active prend le signal le plus fort : appel, média, écran gardé allumé, clavier, puis souris. Sans aucun de ces signaux, elle compte comme sans saisie. Ces signaux décrivent le Mac, pas votre attention."))
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }

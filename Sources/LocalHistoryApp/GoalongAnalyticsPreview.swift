@@ -33,7 +33,7 @@ enum GoalongAnalyticsPreview {
         let cards = examples.enumerated().map { index, example in
             GoalongAnalyticsCard(id: "preview-\(dayLabel)-\(index)", day: dayLabel,
                 module: example.0, title: example.1, summary: example.2, status: example.3,
-                caveat: "Donnée fictive de démonstration, sans lien avec votre activité réelle.")
+                caveat: tu("Donnée fictive de démonstration, sans lien avec votre activité réelle."))
         }
         return GoalongAnalyticsPayload(current: GoalongLocalAnalytics.Period(days: Array(days.suffix(count))).applying(verdicts),
             previous: GoalongLocalAnalytics.Period(days: Array(days.prefix(count))).applying(verdicts), cards: cards, archiveNotice: nil,

@@ -32,6 +32,12 @@ import LocalHistoryQueryCLI
     }
     private func sentence(_ series: JournalTrendSeries) -> String? { plain(series.sentence.map { $0.before + $0.figure + $0.after }) }
 
+    /// The bar of the durations is the same under every topic: what cannot be chosen is grey and says why.
+    func testOnlyTheYearOfTheWorkoutsIsGrey() {
+        XCTAssertEqual(JournalTrendsPage.greyed(.training), [.year: "Entraînement compte par semaine, 12 au plus."])
+        for topic in JournalTrendsTopic.allCases where topic != .training { XCTAssertTrue(JournalTrendsPage.greyed(topic).isEmpty, topic.title) }
+    }
+
     // MARK: The year
 
     func testAYearIsTwelveCalendarMonths() {

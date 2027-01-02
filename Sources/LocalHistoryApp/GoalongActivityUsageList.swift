@@ -23,7 +23,7 @@ struct GoalongActivityUsageList: View {
         return GoalongSection(title: "Applications et sites") {
             HStack(spacing: 10) {
                 GoalongHelpButton(text: grouping == .sites
-                    ? "Un site remplace le temps de son navigateur : aucune minute n’est comptée deux fois. Cliquez sur un usage pour voir ses horaires et les tâches qu’il a servies."
+                    ? tu("Un site remplace le temps de son navigateur : aucune minute n’est comptée deux fois. Cliquez sur un usage pour voir ses horaires et les tâches qu’il a servies.")
                     : "Les sites sont inclus dans leur navigateur. Le total reste identique ; seule la répartition change.")
                 groupingPicker
                 exportButton
@@ -47,7 +47,7 @@ struct GoalongActivityUsageList: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(search.isEmpty ? "Aucun usage attribuable pour le moment" : "Aucun usage ne correspond à cette recherche")
                                 .font(.system(size: 13, weight: .medium))
-                            Text(search.isEmpty ? "Les périodes privées et sans observation restent séparées." : "Essayez le nom d’une application ou un domaine.")
+                            Text(search.isEmpty ? "Les périodes privées et sans observation restent séparées." : tu("Essayez le nom d’une application ou un domaine."))
                                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(LHTheme.cardInset)
                     } else {

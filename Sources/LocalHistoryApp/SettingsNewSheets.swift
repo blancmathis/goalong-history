@@ -291,7 +291,7 @@ struct SettingsSheetCross: ViewModifier {
 
     var body: some View {
         SettingsAskFrame(title: SettingsRow.guidance.title, isDirty: { text != saved }, onClose: onClose) {
-            Text("Pour le bilan de ta journée, avec tes mots.").homeText(13, HomeTheme.soft)
+            Text("Ce que ChatGPT doit dire ou laisser de côté, avec tes mots.").homeText(13, HomeTheme.soft)
             GoalongTextArea(text: Binding(get: { text }, set: { text = String($0.prefix(4000)) }), placeholder: "Par exemple : va droit au but, et ne parle pas de mes messages.", minHeight: 96)
                 .accessibilityLabel(SettingsRow.guidance.title).accessibilityIdentifier("settings-guidance-text")
             if text.count > 3500 { BlocageHelp("\(text.count) sur 4 000 caractères") }

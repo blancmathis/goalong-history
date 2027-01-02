@@ -316,7 +316,7 @@ struct GoalongAnalyticsContent: View {
             figure(GoalongActivityClassStyle.label(.other), value: otherKnown ? duration(other) : "—",
                    unit: otherKnown ? unit : nil, mark: GoalongActivityClassStyle.color(.other),
                    detail: otherKnown ? share(other) : "Pas encore classé",
-                   help: "Temps actif que votre définition ne compte pas comme travail.", maxWidth: column)
+                   help: tu("Temps actif que votre définition ne compte pas comme travail."), maxWidth: column)
             if figures.pending == nil {
                 figure(GoalongActivityClassStyle.label(.unclassified), value: duration(unclassified), unit: unit,
                        mark: GoalongActivityClassStyle.color(.unclassified),
@@ -440,17 +440,18 @@ struct GoalongAnalyticsContent: View {
         .accessibilityHint(help ?? "")
     }
 
+    private var refreshAdvice: String { GoalongNewInterface.current ? "Actualise ou ouvre l’onglet Jour." : tu("Actualisez ou consultez l’historique.") }
     /// Only what changes how the figures should be read; nothing when the period is complete.
     @ViewBuilder private var coverage: some View {
         let restored = current.days.filter { $0.observedSeconds > 0 && !$0.hasDetailedSource }.count
         if current.incompleteDays > 0 {
-            GoalongNote("\(FrenchCount.count(current.incompleteDays, "jour illisible ou incomplet, exclu", "jours illisibles ou incomplets, exclus")) des totaux. \(GoalongPageName.choose("Actualisez ou consultez l’historique.", "Actualisez ou ouvrez l’onglet Jour."))",
+            GoalongNote("\(FrenchCount.count(current.incompleteDays, "jour illisible ou incomplet, exclu", "jours illisibles ou incomplets, exclus")) des totaux. \(refreshAdvice)",
                         tone: .warning)
         } else if restored > 0 {
             GoalongNote(isDay ? "Détail effacé après la durée de conservation. Cette journée est relue depuis son résumé : durées, apps et sites, sans titres de fenêtre."
                         : "\(restored) jour\(restored > 1 ? "s" : "") relu\(restored > 1 ? "s" : "") depuis leur résumé : leur détail a été effacé après la durée de conservation.")
         } else if sparse {
-            GoalongNote("Vos premières observations sont déjà visibles. Le graphique adapte son échelle aux petites durées.")
+            GoalongNote(tu("Vos premières observations sont déjà visibles. Le graphique adapte son échelle aux petites durées."))
         } else if !isDay && current.daysWithObservations < current.days.count {
             GoalongNote("\(GoalongUIFormat.count(current.daysWithObservations, "jour")) sur \(current.days.count) \(current.daysWithObservations > 1 ? "ont" : "a") une activité mesurée. Les jours sans données restent vides : ils ne comptent pas comme des journées à zéro.")
         }
@@ -628,12 +629,12 @@ struct GoalongAnalyticsContent: View {
                 .padding(.top, 8)
         }
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("Votre travail par projet, quelles que soient les applications.")
+            Text(tu("Votre travail par projet, quelles que soient les applications."))
                 .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
             if !payload.isPreview {
                 // « Définition du travail » opens over Activité: the definition changes where its effect shows.
                 Button("Définition du travail…", action: onWork).buttonStyle(LHQuietButtonStyle()).font(.system(size: 12))
-                    .help("Changer ce qui compte comme travail pour vous")
+                    .help(tu("Changer ce qui compte comme travail pour vous"))
                     .accessibilityIdentifier("activity-tasks-definition")
             }
         }
@@ -837,7 +838,7 @@ struct GoalongAnalyticsContent: View {
     private var rhythmSection: some View {
         GoalongSection(title: isDay ? "Heure par heure" : "Jour par jour",
                        subtitle: isDay ? (hourly || sparse ? nil : "Quelle app ou quel site, à quel moment")
-                           : "Cliquez sur un jour pour l’ouvrir") {
+                           : tu("Cliquez sur un jour pour l’ouvrir")) {
             if isDay {
                 HStack(spacing: 14) {
                     // R-91 (R4d-11): the box says what it changes, and is off when the hours shown are already the whole day.
@@ -997,7 +998,7 @@ struct GoalongAnalyticsContent: View {
                         .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
                     if blocks.isEmpty {
                         Text(current.workSeconds > 0 ? "Aucune séance de 25 minutes ou plus sur cette période."
-                             : "Décrivez votre travail dans « Définition du travail » pour voir apparaître vos séances.")
+                             : tu("Décrivez votre travail dans « Définition du travail » pour voir apparaître vos séances."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     }
                     ForEach(blocks.sorted { $0.workSeconds > $1.workSeconds }.prefix(5)) { block in
@@ -1069,7 +1070,7 @@ struct GoalongAnalyticsContent: View {
                     ForEach(GoalongAgendaSection.readingNotes, id: \.self) { Text($0) }
                 }
                 Text("Temps actif = Travail + Hors travail + À classer. Le travail et le focus sont inclus dans l’actif ; ce ne sont pas des heures supplémentaires.")
-                Text("Goalong ne décide jamais qu’une app ou un site est productif. Le classement automatique (ChatGPT) applique votre définition du travail à chaque contexte — app, site et titre de fenêtre — et vos corrections priment. Sans verdict, le temps reste en attente ou « à préciser », pas à zéro. Hors travail ne signifie pas procrastination.")
+                Text(tu("Goalong ne décide jamais qu’une app ou un site est productif. Le classement automatique (ChatGPT) applique votre définition du travail à chaque contexte — app, site et titre de fenêtre — et vos corrections priment. Sans verdict, le temps reste en attente ou « à préciser », pas à zéro. Hors travail ne signifie pas procrastination."))
                 Text("Les moyennes par jour ne comptent que les jours observés. Aujourd’hui est comparé à hier à la même heure ; une période, à la moyenne de la précédente.")
                 Text("La plus longue séance de travail suit une même tâche, même en changeant d’application. Sans tâche connue, Goalong montre à la place la plus longue séance dans une même app ou un même site. Aucune des deux ne mesure l’attention ni l’efficacité.")
                 Text("Un écart de plus de deux minutes entre observations ou une interruption de collecte coupe la continuité. Les appels, lectures et présentations observés au premier plan comptent même sans clavier ni souris. Les périodes sans saisie et sans signal d’usage, privées ou non observées restent distinctes. Rien n’est prolongé avant la première trace ou après la dernière.")
@@ -1078,7 +1079,7 @@ struct GoalongAnalyticsContent: View {
                 Text("Le Temps d’écran Apple garde ses propres sources et appareils. Il n’est jamais additionné aux observations Goalong. Les conversations et le temps machine ne s’ajoutent pas non plus au temps actif.")
                 Text("Les bilans et projets sont des analyses déjà enregistrées. "
                      + (workStatus.classifiesOnOpen
-                        ? "Le classement en arrière-plan est activé : deux envois par jour au plus vers votre compte ChatGPT, selon vos choix de données. Consulter cette page n’envoie rien. "
+                        ? tu("Le classement en arrière-plan est activé : deux envois par jour au plus vers votre compte ChatGPT, selon vos choix de données. Consulter cette page n’envoie rien. ")
                         : "Consulter cette page ne lance ni classement ni bilan. ")
                      + "Sport, sommeil et travail hors ordinateur ne sont pas déduits de l’activité du Mac.")
             }.font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
@@ -1242,7 +1243,7 @@ enum GoalongActivityEmptyCopy {
         }
         if isDay && isToday {
             return Copy(title: "Pas encore d’activité aujourd’hui",
-                message: "Vos durées, vos apps et votre rythme apparaissent ici dès les premières minutes d’utilisation de ce Mac.",
+                message: tu("Vos durées, vos apps et votre rythme apparaissent ici dès les premières minutes d’utilisation de ce Mac."),
                 offersHistory: false)
         }
         return Copy(title: "Pas encore d’enregistrement",
@@ -1260,9 +1261,9 @@ enum GoalongActivityEmptyCopy {
 
     private static func stoppedReason(_ kind: GoalongRecordingStateNotice.Kind) -> String? {
         switch kind {
-        case .off: return "L’enregistrement de ce Mac est désactivé : vos durées, vos apps et votre rythme apparaîtront ici une fois qu’il sera activé."
+        case .off: return tu("L’enregistrement de ce Mac est désactivé : vos durées, vos apps et votre rythme apparaîtront ici une fois qu’il sera activé.")
         case .paused: return "L’enregistrement est suspendu : rien de nouveau n’arrive ici avant la reprise."
-        case .permissions: return "Une autorisation macOS manque : vos durées apparaîtront ici une fois l’accès rétabli."
+        case .permissions: return tu("Une autorisation macOS manque : vos durées apparaîtront ici une fois l’accès rétabli.")
         case .input: return nil
         }
     }

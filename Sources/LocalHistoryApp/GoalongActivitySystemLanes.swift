@@ -139,11 +139,11 @@ struct GoalongAgendaSection: View {
     }
 
     /// What Goalong reads here. R-96 (R4d-15): it sits in the page's one help disclosure, « Comment lire ces chiffres ? ».
-    static let readingNotes = [
+    static var readingNotes: [String] { [
         "Un appel n’est pas la preuve d’une réunion. Goalong ne lit ni le son ni l’image.",
-        "Si vous excluez tout un moment de l’enregistrement, la caméra n’est pas lue et la journée reste incomplète.",
+        tu("Si vous excluez tout un moment de l’enregistrement, la caméra n’est pas lue et la journée reste incomplète."),
         "Les titres de l’agenda s’affichent ici sans jamais être enregistrés.",
-    ]
+    ] }
 
     /// One sentence on the page; what Goalong reads waits in the page's help disclosure.
     private var explanation: some View {
@@ -183,7 +183,7 @@ struct GoalongAgendaSection: View {
 
     private var rows: [GoalongLaneMatrix.Row] {
         var rows: [GoalongLaneMatrix.Row] = []
-        if day.segments.contains(where: { $0.kind.isActive }) { rows.append(.init(id: "you", label: "Vous", segments: day.segments)) }
+        if day.segments.contains(where: { $0.kind.isActive }) { rows.append(.init(id: "you", label: tu("Vous"), segments: day.segments)) }
         if agenda.calendarOn { rows.append(.init(id: "agenda", label: "Agenda", outlined: agenda.events.map(\.interval))) }
         if agenda.callsOn { rows.append(.init(id: "calls", label: "Appels", solid: agenda.calls)) }
         return rows
@@ -273,14 +273,14 @@ struct GoalongAgendaSection: View {
     private var notes: [(text: String, action: String, perform: () -> Void)] {
         var notes: [(text: String, action: String, perform: () -> Void)] = []
         if !agenda.callsOn {
-            notes.append(("Pour voir vos appels, activez « Appels » dans Réglages › Enregistrement.", "Réglages…", onSettings))
+            notes.append((tu("Pour voir vos appels, activez « Appels » dans Réglages › Enregistrement."), "Réglages…", onSettings))
         }
         if !agenda.calendarOn {
-            notes.append(("Pour comparer avec ce qui était prévu, activez « Agenda et rappels ».", "Réglages…", onSettings))
+            notes.append((tu("Pour comparer avec ce qui était prévu, activez « Agenda et rappels »."), "Réglages…", onSettings))
         } else if agenda.calendarAccess == .notAsked {
             notes.append(("macOS n’a pas encore donné l’accès à l’agenda et aux rappels.", "Autoriser…", onAllowCalendar))
         } else if agenda.calendarAccess == .denied {
-            notes.append(("macOS refuse l’accès à l’agenda ou aux rappels. Vous pouvez le donner dans Réglages Système.", "Ouvrir Réglages Système…", onAllowCalendar))
+            notes.append((tu("macOS refuse l’accès à l’agenda ou aux rappels. Vous pouvez le donner dans Réglages Système."), "Ouvrir Réglages Système…", onAllowCalendar))
         }
         return notes
     }
@@ -412,7 +412,7 @@ struct GoalongOtherDevicesSection: View {
         let seconds = value.duringGapsSeconds
         guard seconds >= 60 else { return "Aucun autre appareil allumé pendant les trous du Mac." }
         let estimated = value.devices.contains { $0.estimated } ? ", en partie estimé" : ""
-        return "Quand le Mac était inactif ou sans observation, vos autres appareils ont eu l’écran allumé \(GoalongAnalyticsFormatting.duration(seconds))\(estimated)."
+        return tu("Quand le Mac était inactif ou sans observation, vos autres appareils ont eu l’écran allumé \(GoalongAnalyticsFormatting.duration(seconds))\(estimated).")
     }
 }
 
@@ -461,7 +461,7 @@ struct GoalongDayNoteSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Note du \(GoalongUIFormat.day(day))").font(LHTheme.sheetTitleFont)
-            Text("Ce qui a marqué la journée, ou ce que les chiffres ne montrent pas. La note reste sur ce Mac. Elle n’est envoyée que si vous cochez « Note du jour » dans les sources du bilan : elle sert alors au bilan et à l’agent qui classe votre travail.")
+            Text(tu("Ce qui a marqué la journée, ou ce que les chiffres ne montrent pas. La note reste sur ce Mac. Elle n’est envoyée que si vous cochez « Note du jour » dans les sources du bilan : elle sert alors au bilan et à l’agent qui classe votre travail."))
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText).fixedSize(horizontal: false, vertical: true)
             GoalongTextArea(text: $text, placeholder: "Par exemple : journée coupée par deux rendez-vous.", minHeight: 96)
                 .accessibilityIdentifier("activity-note-text")

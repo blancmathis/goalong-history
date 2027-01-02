@@ -174,12 +174,18 @@ struct SourceReads: View {
             return kind == .health ? "Depuis le fichier que tu importes" : "Connecté · lu sur ce Mac"
         }
     }
-    private var way: String? {
+    private var way: String? { Self.way(kind, stop: stop) }
+    /// The line that leads on from a linked source, by its name.
+    static func way(_ kind: SourceKind, stop: SourceStop?) -> String? {
         switch kind {
         case .calendar: return "Voir le calendrier"
         case .health: return "Importer un autre fichier, revoir les journées gardées"
         case .conversations: return "Voir les conversations et leurs dossiers"
-        case .screenTime: return "Voir le temps d’écran"
+        case .screenTime:
+            guard let stop else { return "Voir le temps d’écran" }
+            // The page shows no time then, only how to give the access; without a setting to open, it says nothing more.
+            if case .access(.unavailable) = stop.repair { return nil }
+            return stop.repair == .access(.screenTimeSetup) ? "Comment l’allumer" : "Comment donner l’accès"
         case .projects: return "Choisir les projets"
         }
     }

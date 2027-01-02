@@ -84,7 +84,7 @@ struct GoalongActivityUsageDetail: View {
                 stat("Évolution", (delta >= 0 ? "+" : "−") + duration(abs(delta)), "vs période précédente (\(duration(before)))")
             }
             if item.workSeconds + item.otherSeconds > 0 {
-                stat("Travail", duration(item.workSeconds), item.otherSeconds > 0 ? "\(duration(item.otherSeconds)) hors travail" : "selon votre définition")
+                stat("Travail", duration(item.workSeconds), item.otherSeconds > 0 ? "\(duration(item.otherSeconds)) hors travail" : tu("selon votre définition"))
             }
         }
     }

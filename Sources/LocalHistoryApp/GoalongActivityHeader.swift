@@ -143,7 +143,7 @@ struct GoalongActivityHeader: View {
                 Label(selection.period == 1 ? "Partager cette journée…" : "Partager cette période…", systemImage: "square.and.arrow.up")
             }
             .modifier(GoalongHeaderButtonState(enabled: !isPreview && shareReason == nil))
-            .help(shareReason ?? "Partager la journée du \(shortDate(selection.day)). Rien n’est envoyé sans votre validation.")
+            .help(shareReason ?? tu("Partager la journée du \(shortDate(selection.day)). Rien n’est envoyé sans votre validation."))
             .accessibilityHint(shareReason ?? "")
             if let reason = isPreview ? "Aperçu fictif : rien à partager" : shareReason {
                 GoalongDisabledReason(text: reason).accessibilityIdentifier("activity-share-reason")

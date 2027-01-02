@@ -130,7 +130,7 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
 
     private var surveillanceDetail: String {
         guard consents.isEnabled(.jevMonitoring) else { return "Éteinte. Un rappel quand une distraction dure : elle demande d’abord ton accord." }
-        return jev.hasKey ? "Allumée. Ce qui part, la connexion et les rappels, pour toutes tes règles." : "En attente : Jev n’est pas connecté, aucun rappel ne part."
+        return jev.hasKey ? "Allumée. Jev repère les distractions : ses rappels, ce qu’il reçoit et sa connexion." : "En attente : Jev n’est pas connecté, aucun rappel ne part."
     }
 
     @ViewBuilder private var blockingRows: some View {
@@ -146,10 +146,10 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
         }
         group("Surveillance", first: true)
         row(.surveillance, surveillanceDetail, "Régler…", first: true)
-        row(.words, "Tes exemples de ce qui te distrait.", "Modifier…")
+        row(.words, "Des exemples de ce qui te distrait, pour que la surveillance le reconnaisse.", "Modifier…")
         group("Protection")
         protection
-        row(.redSafety, "Le raccourci ⌃ ⌥ ⌘ R, l’ouverture de session et la confidentialité de l’écran rouge.", "Voir…")
+        row(.redSafety, "⌃ ⌥ ⌘ R te rend les couleurs normales. Ici aussi : lancer Goalong à l’ouverture de session.", "Voir…")
         if filter.shows(.modules) {
             // Off, « Blocage · Allumer » is just above: this line keeps only what that one does not do. A search finds the full line.
             let onlyData = blocking == nil && !filter.searching
@@ -196,13 +196,13 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
 
     @ViewBuilder private var protection: some View {
         if let blocking {
-            row(.level, "\(BlockingProtectionDetails.levelLabel(blocking.protection)). Relance en cas de fermeture forcée, accès, ce qui reste contournable.",
+            row(.level, "\(BlockingProtectionDetails.levelLabel(blocking.protection)). Ce que Goalong fait si on le ferme de force, et ce qui reste contournable.",
                 "Voir…", first: true)
             if filter.shows(.browsers) {
                 SettingsFoldRow(title: SettingsRow.browsers.title,
                                 detail: blocking.browsers.isEmpty ? "Aucun navigateur trouvé." : Self.browsers(blocking.browsers), first: filter.first(.browsers)) { EmptyView() }
             }
-            row(.passwords, blocking.hasPassword || !blocking.passwordProfiles.isEmpty ? "Défini. Impossible de le retrouver." : "Non défini.",
+            row(.passwords, blocking.hasPassword || !blocking.passwordProfiles.isEmpty ? "Défini. Il protège l’arrêt de tes règles. Goalong ne peut pas te le redonner." : "Aucun. Il sert à protéger l’arrêt d’une règle.",
                 blocking.hasPassword ? "Changer…" : "Choisir…")
             if filter.shows(.passwords) { BlockDefaultLockRow(hasPassword: blocking.hasPassword) }
         } else if filter.shows([.level, .browsers, .passwords]) {

@@ -68,6 +68,8 @@ extension GalleryCatalog {
         stopped.calendar = .permissionDenied
         var reminders = full
         reminders.reminders = .permissionDenied
+        var dark = full
+        dark.enabled.insert(.screenTime); dark.access[.screenTime] = .fullDiskAccess
         let first = SourceFacts()
         return [
             page("page", full, week: week, sizes: [.window, .full(1_240)]),
@@ -82,6 +84,7 @@ extension GalleryCatalog {
             page("rappels-refuses", reminders, week: week, note: "L’agenda est lu, macOS refuse les rappels : la ligne le dit, le compte ne change pas"),
             sheet("calendrier-rappels", source(.calendar, reminders)),
             sheet("calendrier", source(.calendar, full)), sheet("calendrier-arretee", source(.calendar, stopped)), sheet("calendrier-connecter", source(.calendar, first)),
+            sheet("temps-ecran-arretee", source(.screenTime, dark)),
             sheet("sante", source(.health, full)), sheet("conversations", source(.conversations, full)), sheet("projets-connecter", source(.projects, full)),
             sheet("mac") { ctx in
                 let model = try GalleryFixtures.dashboardModel(ctx, .init(section: .sources))

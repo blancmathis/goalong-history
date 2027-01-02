@@ -70,6 +70,7 @@ extension GalleryCatalog {
             journal("journal/jour-vide", widths: [900, 1_240], day: -60, note: "Un jour passé sans activité."),
             journal("journal/premier-jour", widths: [900, 1_240, 1_720], fixture: .empty),
             journal("journal/permission-retiree", environment: { $0.permissions = .galleryMissing }),
+            journal("journal/tendances-detail-acces", section: .overview, widths: [900, 1_240], trends: .init(detail: true), environment: { $0.permissions = .galleryMissing }),
             journal("journal/disque-plein", widths: [900, 1_240], environment: { $0.storageFailure = .diskFull }),
             journal("journal/ecriture-refusee", environment: { $0.storageFailure = .permissionDenied }),
             journal("journal/en-pause", widths: [900, 1_240], manuallyPaused: true),

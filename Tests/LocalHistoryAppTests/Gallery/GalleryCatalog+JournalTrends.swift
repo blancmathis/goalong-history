@@ -82,6 +82,8 @@ extension GalleryCatalog {
             training("-semaine", weeksAgo: 3), training("-duree", widths: [900, 1_240], .init(metric: .time)), training("-effort", .init(metric: .effort)),
             training("-un-type", .init(name: "Course 8 km")), training("-seance", widths: [900, 1_240], .init(run: GalleryTrendsFixtures.openRun)),
             training("-vide", runs: false),
+            trends("journal/tendances-entrainement-annee", widths: [900, 1_240], choice: .init(topic: .training, range: .year), note: "« Année » choisie ailleurs : grise, et la page dit pourquoi.",
+                   prepare: { try GalleryTrendsFixtures.writeTraining(runs: true) }),
             trends("journal/tendances-avec-seances", prepare: { try GalleryTrendsFixtures.writeWeeks(); try GalleryTrendsFixtures.writeTraining() }),
         ].joined())
     }
