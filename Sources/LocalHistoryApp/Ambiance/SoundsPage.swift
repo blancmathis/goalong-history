@@ -229,9 +229,9 @@ struct SoundsActions {
             Text(GoalongPageName.sounds).homeText(26, .medium, tracking: -0.6, HomeTheme.ink).accessibilityAddTraits(.isHeader)
                 .frame(height: 34).padding(.bottom, 20)
             player(stacked: stacked)
-            section("Concentration", pieces: SoundsCatalog.focus, stacked: stacked, failure: "orchestra")
+            section("Concentration", phrase: taken("Les \(SoundsCatalog.focus.count + SoundsCatalog.relax.count) musiques, Détente comprise", SoundsCatalog.focus), pieces: SoundsCatalog.focus, stacked: stacked, failure: "orchestra")
             section("Détente", pieces: SoundsCatalog.relax, stacked: stacked)
-            section("Textures", phrase: "Des sons continus, sans mélodie.", pieces: SoundsCatalog.textures, stacked: stacked, failure: "textures")
+            section("Textures", phrase: ["Des sons continus, sans mélodie.", taken("Les \(SoundsCatalog.textures.count) textures", SoundsCatalog.textures)].compactMap { $0 }.joined(separator: " "), pieces: SoundsCatalog.textures, stacked: stacked, failure: "textures")
             ownMusic
         }
         .frame(width: ScreenPageContent.contentWidth(page), alignment: .leading).padding(.top, HomeLayout(width: page).top).padding(.bottom, 56).frame(maxWidth: .infinity)
@@ -336,7 +336,7 @@ struct SoundsActions {
         if state == .loading { return "Préparation…" }
         guard case .piece(let piece) = shown else { return kind }
         switch tileState(piece) {
-        case .absent(let bytes): return "\(kind) · \(AmbiancePageContent.megabytes(bytes))"
+        case .absent: return "\(kind) · à télécharger"
         case .downloading(let progress, let bytes): return Self.progressText(progress, bytes)
         case .ready, .playing, .failed, .unknown: return kind
         }
@@ -367,14 +367,19 @@ struct SoundsActions {
     /// The session plays the last « Concentration » sound that is on this Mac, not the one shown above.
     private var sessions: some View {
         let source = AmbianceFocusSessionAudio.focusSource(in: ordered, last: lastSource)
-        let detail = source.map { "\(SoundsCatalog.name(of: $0)), ton dernier son de Concentration, démarre avec la séance et s’arrête aux pauses. Pour en changer, lance un autre son de Concentration." }
-            ?? "Un son de Concentration démarre avec la séance, une fois sur ce Mac, et s’arrête aux pauses."
+        let change = "Pour en changer, lance un autre son de Concentration."
+        let detail = source.map { "\(SoundsCatalog.name(of: $0)) démarre avec la séance et s’arrête aux pauses." }
+            ?? "Une fois téléchargé, le son démarre avec la séance et s’arrête aux pauses."
         return HStack(spacing: 20) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Lancer avec les séances").homeText(13, HomeTheme.ink)
-                Text(detail).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true)
+                // One line in every case: nothing moves below when a sound is chosen.
+                ViewThatFits(in: .horizontal) {
+                    if source != nil { Text("\(detail) \(change)").homeText(12, HomeTheme.muted).lineLimit(1).fixedSize() }
+                    Text(detail).homeText(12, HomeTheme.muted).lineLimit(1)
+                }
             }
-            .accessibilityElement(children: .combine).frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine).frame(maxWidth: .infinity, alignment: .leading).help(source == nil ? "" : change)
             Toggle("Lancer avec les séances", isOn: Binding(get: { withSessions }, set: { value in
                 withSessions = value
                 if value { actions.withSessions() }
@@ -388,10 +393,16 @@ struct SoundsActions {
 
     // MARK: Tiles
 
+    /// A click takes the whole pack: its size is said once, beside the title, while it is not on this Mac.
+    func taken(_ what: String, _ pieces: [SoundsCatalog.Piece]) -> String? {
+        guard let first = pieces.first, case .absent(let bytes) = tileState(first) else { return nil }
+        return "\(what), \(AmbiancePageContent.megabytes(bytes)) en une fois."
+    }
+
     private func title(_ text: String, phrase: String? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(text).homeText(14, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
-            if let phrase { Text(phrase).homeText(12, HomeTheme.muted) }
+            if let phrase { Text(phrase).homeText(12, HomeTheme.muted).lineLimit(1) }
         }
     }
 
@@ -553,7 +564,7 @@ private struct SoundTile: View {
 
     @ViewBuilder private func trailing(playing: Bool, short: Bool) -> some View {
         switch state {
-        case .absent(let bytes): size(AmbiancePageContent.megabytes(bytes))
+        case .absent: if hovered { Image(systemName: "arrow.down").font(.system(size: 11, weight: .medium)).foregroundStyle(HomeTheme.ink) }
         case .downloading(let progress, let bytes):
             size(short ? GoalongUIFormat.percent(SoundsPageContent.downloaded(progress) * 100) : SoundsPageContent.progressText(progress, bytes))
         case .failed where short: Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .medium)).foregroundStyle(HomeTheme.ink)

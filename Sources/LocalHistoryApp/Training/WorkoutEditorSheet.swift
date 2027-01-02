@@ -164,7 +164,7 @@ import SwiftUI
                 if nameWasCut { Text("60 caractères au plus : la suite n’est pas gardée.").homeText(12, HomeTheme.muted) }
             }
             if isNew { writing("La décrire") }
-            if !isNew || !steps.isEmpty { stepList }
+            stepList
             VStack(spacing: 0) {
                 row("Jours", days.isEmpty ? "Pas encore de jour" : days.sorted().map { TrainingText.shortDays[$0 - 1] }.joined(separator: ", "), strong: true, isOpen: openPart == .days, id: "workout-days") {
                     openPart = openPart == .days ? nil : .days

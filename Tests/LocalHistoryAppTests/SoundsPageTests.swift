@@ -84,6 +84,8 @@ import XCTest
         let absent = page(Catalog.soundSources(textures: false), Catalog.soundPacks(.installed, .notInstalled), calls)
         for texture in SoundsCatalog.textures { XCTAssertEqual(absent.tileState(texture), .absent(83_363_840)) }
         XCTAssertEqual(absent.tileState(try piece("orbit")), .ready)
+        XCTAssertEqual(absent.taken("Les 5 textures", SoundsCatalog.textures), "Les 5 textures, 83 Mo en une fois.")
+        XCTAssertNil(absent.taken("Les 15 musiques", SoundsCatalog.focus), "already on this Mac: no size")
         absent.press(try piece("aube")); absent.press(try piece("orbit"))
         XCTAssertEqual(calls.log, ["get aube", "play orbit"])
         XCTAssertEqual(SoundsPageContent.spoken(try piece("aube"), .absent(83_363_840)), "Télécharger Aube, 83 Mo")

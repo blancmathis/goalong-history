@@ -197,8 +197,9 @@ struct SourceReads: View {
     var onAccess: () -> Void = {}
     let onClose: () -> Void
 
-    static func reads(_ settings: DashboardSettingsDraft) -> [String] {
-        ["Les apps devant toi et leur durée"] + RecordingSignal.allCases.filter { settings[keyPath: $0.keyPath] }.map(\.title)
+    /// « Lu : apps et temps, clics »: each thing by its name.
+    static func named(_ settings: DashboardSettingsDraft) -> String {
+        "Lu : " + (["apps et temps"] + RecordingSignal.allCases.filter { settings[keyPath: $0.keyPath] }.map { $0.title.lowercased() }).joined(separator: ", ")
     }
     private var line: String {
         if state.isOff { return "Rien n’est enregistré sur ce Mac" }
@@ -209,8 +210,19 @@ struct SourceReads: View {
     var body: some View {
         SourceSheetFrame(title: "Mac", state: line, onClose: onClose) { SourceGlyph(path: SourceIcons.laptop) } content: {
             SourceLines {
-                if !state.isOff { SourceReads(reads: Self.reads(settingsStore.appliedSettings)); HomeLine() }
-                SourceLineLink(title: state.isOff || state.needsAccess ? "Voir les réglages de l’enregistrement" : "Choisir ce qui est lu", id: "source-mac-choose", action: onChoose)
+                if state.isOff || state.needsAccess {
+                    SourceLineLink(title: "Voir les réglages de l’enregistrement", id: "source-mac-choose", action: onChoose)
+                } else {
+                    Button(action: onChoose) {
+                        HStack(spacing: 12) {
+                            Text(Self.named(settingsStore.appliedSettings)).homeText(13, HomeTheme.body).lineSpacing(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 12)
+                            Text("Choisir…").homeText(13, .medium, HomeTheme.ink).fixedSize()
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 42)
+                    }
+                    .buttonStyle(HomeRowButtonStyle(radius: 0)).accessibilityHint("Choisir ce qui est lu").accessibilityIdentifier("source-mac-choose")
+                }
             }
         } footer: {
             if !state.isOff {

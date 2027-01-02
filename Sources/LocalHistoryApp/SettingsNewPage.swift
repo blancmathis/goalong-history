@@ -196,8 +196,16 @@ import SwiftUI
                     .frame(maxWidth: .infinity).frame(height: 82).homeCard(shadow: true).accessibilityIdentifier("settings-search-empty")
             }
             if filter.shows(.phone) {
-                Button("\(SettingsRow.phone.title) →") { model.selectSection(.phone) }.buttonStyle(HomeLinkButtonStyle())
-                    .frame(maxWidth: .infinity).padding(.top, 14).accessibilityIdentifier("settings-phone")
+                Button { model.selectSection(.phone) } label: {
+                    HStack(spacing: 12) {
+                        Text(SettingsRow.phone.title).homeText(15, .semibold, tracking: -0.2, HomeTheme.strong)
+                        Spacer(minLength: 12)
+                        Text("Voir ta journée sur ton téléphone").homeText(12, HomeTheme.muted).lineLimit(1)
+                        HomeIcon(path: HomeIcons.chevron, size: 14, stroke: 1.6).foregroundStyle(HomeTheme.faint)
+                    }
+                    .padding(.horizontal, 24).frame(height: 55)
+                }
+                .buttonStyle(HomeRowButtonStyle(radius: HomeTheme.cardRadius)).homeCard(shadow: true).accessibilityIdentifier("settings-phone")
             }
         }
     }
@@ -212,6 +220,7 @@ import SwiftUI
 
     @ViewBuilder private func fold(_ fold: SettingsFold, filter: SettingsFilter) -> some View {
         let context = SettingsFoldContext(model: model, filter: filter, locked: settingsStore.configLocked, accessLost: access == .permissions || access == .input,
+                                          missingAccess: access == .input ? "Surveillance de l’entrée" : "Accessibilité",
                                           open: { isOpen($0, filter) }, sheet: { sheet = $0 }, fail: { failure = $0 })
         switch fold {
         case .extras: SettingsExtrasFold(context: context)

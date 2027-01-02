@@ -13,6 +13,8 @@ import SwiftUI
     var locked = false
     /// macOS took back an access the recording needs.
     var accessLost = false
+    /// Its name in Réglages Système: what is missing, never « tes apps », which are still noted.
+    var missingAccess = "Accessibilité"
     let open: (SettingsFold) -> Binding<Bool>
     let sheet: (SettingsSheet) -> Void
     let fail: (String) -> Void
@@ -96,7 +98,7 @@ enum SettingsIdle {
         if pause.title != nil { return SettingsSummary(strong: pause.title) }
         if context.locked { return SettingsSummary(strong: "Suspendu") }
         guard recording else { return SettingsSummary("Enregistrement éteint") }
-        return SettingsSummary(strong: "Enregistrement", SettingsIdle.summary(settingsStore.appliedSettings.foregroundIdleSeconds))
+        return SettingsSummary(strong: "Enregistrement actif", SettingsIdle.summary(settingsStore.appliedSettings.foregroundIdleSeconds))
     }
 
     var body: some View {
@@ -280,7 +282,7 @@ enum SettingsIdle {
         let filter = context.filter
         if filter.shows(.together) {
             SettingsFoldRow(title: SettingsRow.together.title,
-                            detail: ["Seulement ce que tu choisis.", sender.lastSuccess.map { "Dernière journée reçue : \(GoalongUIFormat.day(key: $0))." }].compactMap { $0 }.joined(separator: " "),
+                            detail: ["Partager ta journée avec tes proches. Seulement ce que tu choisis.", sender.lastSuccess.map { "Dernière journée reçue : \(GoalongUIFormat.day(key: $0))." }].compactMap { $0 }.joined(separator: " "),
                             warning: sender.enabled ? nil : sender.pauseReason.map { tu($0) },
                             links: [SettingsLink("Choisir ce qui part →", id: "settings-together-open") { context.sheet(.together) }], first: filter.first(.together)) {
                 // On: the sheet, where each send is read then confirmed. Off: at once.
@@ -299,7 +301,7 @@ enum SettingsIdle {
             .disabled(context.inert(.chatGPT))
         }
         if filter.shows(.jev) {
-            SettingsFoldRow(title: SettingsRow.jev.title, detail: "Un rappel quand tu te disperses. Il envoie un court extrait de ce que tu fais à api.typesafe.ai.",
+            SettingsFoldRow(title: SettingsRow.jev.title, detail: "Un rappel quand tu te disperses. Il envoie un court extrait de ce que tu fais à TypeSafe, le service d’IA de Jev.",
                             links: [SettingsLink("Régler…", id: "settings-jev-open") { context.sheet(.work(.jev)) }], first: filter.first(.jev)) {
                 SettingsSwitch(SettingsRow.jev.title, isOn: Binding(get: { jev }, set: { turnJev($0) }), id: "settings-jev")
             }
@@ -434,7 +436,7 @@ enum SettingsIdle {
     }
 
     static func summary(bytes: String, update: String?, accessLost: Bool) -> SettingsSummary {
-        SettingsSummary(strong: accessLost ? "Pas d’accès à tes apps" : nil, [bytes, update].compactMap { $0 }.joined(separator: " · "))
+        SettingsSummary(strong: accessLost ? "Un accès manque" : nil, ["\(bytes) d’historique", update].compactMap { $0 }.joined(separator: " · "))
     }
     private var update: String? {
         if let version = updates.availableVersion { return "Version \(version) prête" }
@@ -459,8 +461,8 @@ enum SettingsIdle {
             if filter.shows(.storage) { SettingsStorageRow(context: context) }
             if filter.shows(.soundFiles) { SettingsSoundFilesRow(context: context) }
             if filter.shows(.welcome) {
-                SettingsFoldRow(title: SettingsRow.welcome.title, detail: "Revoir les questions, faire répondre quelqu’un d’autre, ou tout remettre en place depuis un fichier JSON.", first: filter.first(.welcome)) {
-                    Button("Recommencer") { navigationStore.showWelcome = true }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-welcome")
+                SettingsFoldRow(title: SettingsRow.welcome.title, detail: "Tes réponses, celles de quelqu’un d’autre, ou tout remettre en place depuis un fichier JSON.", first: filter.first(.welcome)) {
+                    Button("Revoir") { navigationStore.showWelcome = true }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-welcome")
                     Button("Autres personnes") { WelcomePeople.current.sheet = .init() }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-welcome-people")
                     Button("Depuis un fichier") { WelcomePeople.current.pickSetup() }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-welcome-file")
                 }
@@ -487,11 +489,12 @@ enum SettingsIdle {
         let missing = context.accessLost || asked.contains { $0.1.result.map { $0 != .ready } == true }
         let waiting = !missing && asked.contains { $0.1.result == nil }
         SettingsFoldRow(title: SettingsRow.permissions.title,
-                        detail: context.accessLost ? "macOS a retiré l’accès à tes apps." : missing ? "Un accès manque pour ce que tu as activé." : "Accessibilité, Surveillance de l’entrée, Accès complet au disque.",
+                        detail: context.accessLost ? "Il manque l’accès \(context.missingAccess)." : missing ? "Un accès manque pour ce que tu as activé." : "Accessibilité, Surveillance de l’entrée, Accès complet au disque.",
                         links: missing ? [] : [SettingsLink("Voir chaque accès →", id: "settings-permissions-open") { context.sheet(.permissions) }],
                         first: context.filter.first(.permissions, true)) {
             if missing {
-                Button("Rétablir l’accès") { context.sheet(context.accessLost ? .access : .permissions) }.buttonStyle(HomeMainButtonStyle(small: true))
+                // White: when macOS took an access back, the card at the top has the black one.
+                Button("Rétablir l’accès") { context.sheet(context.accessLost ? .access : .permissions) }.buttonStyle(HomeSecondaryButtonStyle())
                     .accessibilityIdentifier("settings-permissions-repair")
             } else {
                 Text(asked.isEmpty ? "Aucun accès demandé" : waiting ? "Vérification…" : "Tout est activé").homeText(13, HomeTheme.body)

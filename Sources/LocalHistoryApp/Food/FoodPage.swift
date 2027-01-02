@@ -121,22 +121,26 @@ import SwiftUI
 
     private func dayCard(_ day: FoodDay, columns: Int) -> some View {
         let targets = journal.document.targets, total = day.total
+        // Four zeros say nothing: the figures come with the first meal, or with a chosen figure to reach.
+        let counts = !day.lines.isEmpty || !targets.isEmpty
         return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text("Aujourd’hui").homeText(14, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Text(day.unknownCount == 0 ? "Estimations" : "Estimations, sans " + FrenchCount.count(day.unknownCount, "aliment non compté", "aliments non comptés"))
-                    .homeText(12, HomeTheme.muted).lineLimit(1).help(FoodTable.source).accessibilityIdentifier("food-estimates")
+                if !day.lines.isEmpty { Text(day.unknownCount == 0 ? "Estimations" : "Estimations, sans " + FrenchCount.count(day.unknownCount, "aliment non compté", "aliments non comptés"))
+                    .homeText(12, HomeTheme.muted).lineLimit(1).help(FoodTable.source).accessibilityIdentifier("food-estimates") }
                 Button(targets.isEmpty ? "Fixer un repère…" : "Mes repères…") { targetsOpen = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("food-targets")
             }
             .frame(height: 17)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 28, alignment: .topLeading), count: columns), alignment: .leading, spacing: 28) {
-                FoodFigure(name: "Énergie", unit: "kcal", value: total.energy, target: targets.energy)
-                FoodFigure(name: "Protéines", unit: "g", value: total.protein, target: targets.protein)
-                FoodFigure(name: "Glucides", unit: "g", value: total.carbs, target: targets.carbs)
-                FoodFigure(name: "Fibres", unit: "g", value: total.fiber, target: targets.fiber)
+            if counts {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 28, alignment: .topLeading), count: columns), alignment: .leading, spacing: 28) {
+                    FoodFigure(name: "Énergie", unit: "kcal", value: total.energy, target: targets.energy)
+                    FoodFigure(name: "Protéines", unit: "g", value: total.protein, target: targets.protein)
+                    FoodFigure(name: "Glucides", unit: "g", value: total.carbs, target: targets.carbs)
+                    FoodFigure(name: "Fibres", unit: "g", value: total.fiber, target: targets.fiber)
+                }
             }
-            VStack(spacing: 14) { HomeLine(); coffee(day) }.padding(.top, 20)
+            VStack(spacing: 14) { HomeLine(); coffee(day) }.padding(.top, counts ? 20 : 0)
         }
         .padding(.vertical, 22).padding(.horizontal, 24).homeCard(shadow: true)
         .accessibilityElement(children: .contain).accessibilityIdentifier("food-day")
@@ -146,7 +150,7 @@ import SwiftUI
         let count = Text("\(day.coffees.count)").fontWeight(.medium).foregroundColor(HomeTheme.ink)
         let last = day.coffees.last.map { " · dernier à \(GoalongUIFormat.time($0))" + (day.lateCoffee ? ". Il peut raccourcir ta nuit." : "") } ?? ""
         return HStack(spacing: 12) {
-            (Text("Café ") + count + Text(last)).homeText(13, HomeTheme.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            (day.coffees.isEmpty ? Text("Pas encore de café") : Text("Café ") + count + Text(last)).homeText(13, HomeTheme.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("food-coffee")
             Spacer(minLength: 0)
             Button(cup == nil ? "+ Café" : "Annuler") {
@@ -165,9 +169,14 @@ import SwiftUI
 
     private func meals(_ day: FoodDay) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Repas").homeText(14, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+            Text("Ce que tu as mangé").homeText(14, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
             if day.lines.isEmpty {
-                Text("Encore rien aujourd’hui.").homeText(13, HomeTheme.muted).accessibilityIdentifier("food-none")
+                // The example goes in the field: nothing is written before « Ajouter ».
+                HStack(spacing: 6) {
+                    Text("Écris-le en haut avec tes mots, par exemple :").homeText(13, HomeTheme.muted).accessibilityIdentifier("food-none")
+                    Button("« \(Self.example) »") { if text.isEmpty { text = Self.example }; typing = true }.buttonStyle(HomeLinkButtonStyle())
+                        .help("Mettre cet exemple dans le champ").accessibilityLabel("Essayer l’exemple : \(Self.example)").accessibilityIdentifier("food-example")
+                }
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(day.lines.enumerated()), id: \.element.id) { index, line in
@@ -186,6 +195,8 @@ import SwiftUI
             }
         }
     }
+
+    static let example = "2 œufs, pain, café"
 
     private func toggle(_ id: UUID) {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { if open.contains(id) { open.remove(id) } else { open.insert(id) } }

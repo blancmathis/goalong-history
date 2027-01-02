@@ -23,12 +23,12 @@ extension GalleryCatalog {
             PhoneLinkRuntime.shared.showForGallery(address: "100.101.102.103", service: service)
             ctx.cleanups.append { PhoneLinkRuntime.shared.resetAfterGallery() }
         }
-        func page(_ id: String, _ facts: SourceFacts, week: SourceWeek = SourceWeek(), linked: Bool = true, idea: Bool = false, sizes: [GallerySize] = [.full(1_240)],
+        func page(_ id: String, _ facts: SourceFacts, week: SourceWeek = SourceWeek(), linked: Bool = true, sizes: [GallerySize] = [.full(1_240)],
                   themes: [GalleryTheme] = GalleryTheme.standard, note: String? = nil, serves: (calendar: String, conversations: String)? = nil) -> GalleryEntry {
             dashboard("sources/" + id, section: .sources, sizes: sizes, themes: themes, fixture: .recordingOn, note: note, reached: { SourcesModel.inFlight == 0 }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
-                SourcesModel.gallery = .init(facts: facts, week: week, suggestsProjects: idea)
+                SourcesModel.gallery = .init(facts: facts, week: week)
                 if let serves {
                     let goals = try GalleryGoals.show(ctx)
                     if let first = GalleryGoals.id(serves.calendar, in: goals), let second = GalleryGoals.id(serves.conversations, in: goals) {
@@ -38,6 +38,15 @@ extension GalleryCatalog {
                 }
                 if linked { phones(ctx, linked: true) }
                 ctx.cleanups.append { SourcesModel.gallery = nil; GoalongNewInterface.currentOverride = nil }
+            })
+        }
+        /// « Téléphone », opened from Réglages: off, then a code, then a linked phone.
+        func phone(_ id: String, sizes: [GallerySize] = [.full(1_240)], _ show: (@MainActor (GalleryContext) -> Void)? = nil) -> GalleryEntry {
+            dashboard("telephone/nouveau-" + id, section: .phone, sizes: sizes, fixture: .recordingOn, prepare: { ctx in
+                ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                GoalongNewInterface.currentOverride = true
+                ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
+                show?(ctx)
             })
         }
         func sheet(_ id: String, width: CGFloat = 480, _ view: @escaping @MainActor (GalleryContext) throws -> AnyView) -> GalleryEntry {
@@ -61,12 +70,13 @@ extension GalleryCatalog {
         reminders.reminders = .permissionDenied
         let first = SourceFacts()
         return [
-            page("page", full, week: week, idea: true, sizes: [.window, .full(1_240)]),
-            page("page-900", full, week: week, idea: true, sizes: [.full(900)]), page("page-1720", full, week: week, idea: true, sizes: [.full(1_720)]),
+            page("page", full, week: week, sizes: [.window, .full(1_240)]),
+            page("page-900", full, week: week, sizes: [.full(900)]), page("page-1720", full, week: week, sizes: [.full(1_720)]),
             page("objectifs", full, week: week, note: "L’objectif servi, la barre et sa légende ; Santé et Temps d’écran n’ont pas de lien, donc pas de barre",
                  serves: ("Lancer la plateforme", "Retrouver la forme")),
             page("objectifs-900", full, week: week, sizes: [.full(900)], note: "Étroit : la barre sans l’étiquette", serves: ("Lancer la plateforme", "Retrouver la forme")),
             page("objectifs-long", full, week: week, serves: ("Lancer la plateforme", GalleryGoals.longTitle)),
+            phone("page", sizes: [.full(1_240), .full(900)]), phone("code") { phones($0, linked: false, code: true) }, phone("relie") { phones($0, linked: true, shares: true) },
             page("premier-jour", first, linked: false, sizes: [.full(1_240), .full(900)]),
             page("arretee", stopped, week: week, note: "macOS refuse l’agenda : la ligne et le compte le disent"),
             page("rappels-refuses", reminders, week: week, note: "L’agenda est lu, macOS refuse les rappels : la ligne le dit, le compte ne change pas"),

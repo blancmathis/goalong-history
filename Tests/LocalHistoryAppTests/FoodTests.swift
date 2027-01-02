@@ -97,6 +97,13 @@ import XCTest
 
     // MARK: The day
 
+    func testTheExampleOfTheFirstDayIsWhollyCounted() {
+        var document = FoodDocument()
+        document.meals = [FoodMeal(at: at(8), text: FoodPageContent.example)]
+        let day = FoodDay(document, now: at(16), calendar: calendar)
+        XCTAssertEqual(day.unknownCount, 0); XCTAssertGreaterThan(day.total.protein, 0)
+    }
+
     func testADayHoldsItsOwnMealsAndTheLastCup() {
         var document = FoodDocument()
         document.meals = [FoodMeal(at: at(12, 45), text: "Riz"), FoodMeal(at: at(8, 25), text: "Banane, kimchi"), FoodMeal(at: at(23, 50, day: 16), text: "Pizza")]
