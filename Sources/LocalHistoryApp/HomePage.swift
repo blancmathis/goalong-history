@@ -124,24 +124,10 @@ struct HomePage: View {
             }
             // « Tout suspendre » has its own banner above the page.
             if isPausedByHand, !home.paused { HomePauseRow(text: home.pauseText, onResume: model.resumeRecording) }
-            timeRow(layout)
-            if home.today != nil || !home.blocks.isEmpty {
-                HomeTodayCard(today: home.today, tomorrow: home.tomorrow, blocks: home.blocks, refusal: home.refusal,
-                              onAction: home.perform, onFinish: home.finish, onReplan: home.replan,
-                              onPlan: { home.openPlan(); model.selectSection(.concentration) },
-                              onTomorrow: { model.openWorkFold(.plan) },
-                              onBlocks: { model.selectSection(.blocking) },
-                              controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
-                              onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
-                              onReturn: { session = .live }, onFocus: { focusing = $0 }, notes: notes,
-                              pills: habitPills(layout), moment: moment, only: only, isFirstDay: isBare)
-            } else {
-                if let only { HomeOnlyLine(text: only).padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
-                if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
-                if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
-                HomeNoteBar(notes: notes)
-            }
+            // What to do now comes first; the measured time is under it.
+            dayRow(layout)
             if !ottoHasPlace { otto }
+            timeRow(layout)
             if !goals.rules.tops.isEmpty {
                 HomeGoalsCard(center: goals, period: period, limits: home.limits, limitColumns: layout.limitColumns, less: lessToday,
                               onOpen: { goals.open($0); model.selectSection(.goals) }, onLimits: { model.selectSection(.blocking) }, onLess: openLess)
@@ -200,6 +186,25 @@ struct HomePage: View {
                 .accessibilityLabel(HomeDate.text(day.start(), "EEEE d MMMM"))
             HomePeriodPicker(period: $period)
         }.frame(height: HomeLayout.titleHeight)
+    }
+
+    @ViewBuilder private func dayRow(_ layout: HomeLayout) -> some View {
+        if home.today != nil || !home.blocks.isEmpty {
+            HomeTodayCard(today: home.today, tomorrow: home.tomorrow, blocks: home.blocks, refusal: home.refusal,
+                          onAction: home.perform, onFinish: home.finish, onReplan: home.replan,
+                          onPlan: { home.openPlan(); model.selectSection(.concentration) },
+                          onTomorrow: { model.openWorkFold(.plan) },
+                          onBlocks: { model.selectSection(.blocking) },
+                          controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
+                          onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
+                          onReturn: { session = .live }, onFocus: { focusing = $0 }, notes: notes,
+                          pills: habitPills(layout), moment: moment, only: only, isFirstDay: isBare)
+        } else {
+            if let only { HomeOnlyLine(text: only).padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
+            if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
+            if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
+            HomeNoteBar(notes: notes)
+        }
     }
 
     @ViewBuilder private func timeRow(_ layout: HomeLayout) -> some View {
