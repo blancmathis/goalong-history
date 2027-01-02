@@ -1075,7 +1075,7 @@ import AppleScreenTime
             panel.message =
                 "Exporte les empreintes signées, les engagements des sources et le résultat en cinq lignes. Le contenu des conversations, la consigne complète et la réponse chiffrée sont exclus."
             panel.prompt = "Exporter la preuve"
-            guard panel.runModal() == .OK, let destination = panel.url else { return }
+            guard panel.runInSight() == .OK, let destination = panel.url else { return }
             do {
                 let report = try proofStore.export(reference: proof, to: destination)
                 alert = ChatGPTRecapAlert(

@@ -90,7 +90,7 @@ import SwiftUI
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true
         panel.prompt = "Suivre"; panel.message = tu("Choisissez le dossier d’un dépôt Git.")
-        guard panel.runModal() == .OK else { return }
+        guard panel.runInSight() == .OK else { return }
         let developer = developer
         problem = Self.outcome(panel.urls.map { url in { try developer.addProject(url) } }); revision += 1
     }
@@ -107,7 +107,7 @@ import SwiftUI
             do { try change() }
             catch GoalongDeveloperFileIO.Failure.tooLarge { problem = problem ?? "Limite atteinte : 64 projets au plus." }
             catch GoalongDeveloperFileIO.Failure.invalid { problem = problem ?? "Ce dossier n’est pas un dépôt Git." }
-            catch { problem = problem ?? "Ce choix n’a pas pu être enregistré." }
+            catch { problem = problem ?? "Ce choix n’a pas pu être enregistré. Vérifie l’espace libre de ton Mac, puis réessaie." }
         }
         return problem
     }

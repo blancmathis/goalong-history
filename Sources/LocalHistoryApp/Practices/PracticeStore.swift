@@ -15,7 +15,7 @@ struct PracticeState: Codable, Equatable {
 @MainActor final class PracticeStore: ObservableObject {
     static let shared = PracticeStore()
     static let damagedText = "Tes choix de Bonnes pratiques étaient illisibles. L’ancien fichier est gardé à côté."
-    static let saveFailedText = "Ton choix n’a pas pu être enregistré. Rien n’a changé."
+    static let saveFailedText = "Ton choix n’a pas pu être enregistré. Rien n’a changé. Vérifie l’espace libre de ton Mac, puis réessaie."
 
     @Published private(set) var state = PracticeState()
     @Published var notice: String?

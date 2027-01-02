@@ -119,6 +119,16 @@ import LocalHistoryCore
         paused && step != .allow && wasProtected == false
     }
 
+    /// True: `grant` holds a proof as strong as this stop, the blocking password itself for « Mot de passe ».
+    @MainActor static func isProved(_ step: Step, by grant: RuleStopGrant) -> Bool {
+        switch step {
+        case .allow: return true
+        case .refused: return false
+        case .typing: return grant.covers(.typing)
+        case .password: return grant.covers(.password, keys: [nil])
+        }
+    }
+
     /// Asks for the stop of what runs now in its window. True = Jev may be cut.
     @MainActor static func confirm(action: String, monitor: JevMonitor = .shared,
                                    verify: ((String) -> BlockingPasswordResult)? = nil) -> Bool {

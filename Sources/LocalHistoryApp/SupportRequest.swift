@@ -149,7 +149,7 @@ enum SupportReportStore {
         panel.title = "Enregistrer une copie du diagnostic"
         panel.nameFieldStringValue = url.lastPathComponent
         panel.allowedContentTypes = [.json]; panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        guard panel.runInSight() == .OK, let destination = panel.url else { return }
         let data: Data
         do {
             data = try SupportDiagnostics.readPrivateFile(url, maximum: Self.maximumReportBytes)

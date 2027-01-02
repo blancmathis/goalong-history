@@ -852,7 +852,7 @@ import AppleScreenTime
             panel.canCreateDirectories = true
             panel.allowedContentTypes = [.json]
             panel.nameFieldStringValue = "\(AppPaths.localDayString(for: selectedDay)).signed-share.json"
-            guard panel.runModal() == .OK, let destination = panel.url else { return }
+            guard panel.runInSight() == .OK, let destination = panel.url else { return }
             startShareExport(to: destination)
         }
 

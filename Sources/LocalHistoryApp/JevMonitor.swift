@@ -216,7 +216,7 @@ struct JevRecentCheck: Identifiable {
     func setEnabled(_ value: Bool) {
         if !value { JevWarningPanel.shared.hide(resetPosition: true) }
         if !consents.set(.jevMonitoring, enabled: value, surface: .settings) {
-            error = "Le réglage de Jev n’a pas pu être enregistré."; errorIsTransient = false
+            error = "Le réglage de Jev n’a pas pu être enregistré. Vérifie l’espace libre de ton Mac, puis réessaie."; errorIsTransient = false
         }
         reconfigure()
     }

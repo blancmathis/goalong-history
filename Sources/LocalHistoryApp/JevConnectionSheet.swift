@@ -19,7 +19,7 @@ import SwiftUI
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Clé d’accès Jev").font(.callout.weight(.medium))
-            SecureField("", text: $key)
+            SecureField("", text: $key).withoutSavedPasswords()
                 .labelsHidden()
                 .textFieldStyle(GoalongFieldStyle())
                 .goalongPlaceholder(tu("Collez votre clé"), isEmpty: key.isEmpty)

@@ -104,7 +104,7 @@ enum BlockRuleSwitchAction {
             for id in ids { if let refusal = passwordWords(blocking.unlockWithPassword(password, blockID: id)) { return refusal } }
         default: return "L’arrêt de cette règle est demandé d’abord."
         }
-        return blockIDs(rule, blocking: blocking).isEmpty ? nil : "L’arrêt n’a pas pu être enregistré."
+        return blockIDs(rule, blocking: blocking).isEmpty ? nil : "L’arrêt n’a pas pu être enregistré." + BlockingController.unsavedAdvice
     }
 
     @MainActor static func passwordWords(_ result: BlockingPasswordResult) -> String? {

@@ -1437,9 +1437,13 @@ enum FocusUIFormat {
 }
 
 enum FocusUIError {
+    static var failed: String { tu("L’action n’a pas abouti. Réessayez ; si cela continue, relancez Goalong.") }
+
     static func message(_ error: Error) -> String {
         if let failure = error as? FocusFailure { return message(raw: failure.rawValue) }
-        return tu("L’action n’a pas abouti. Réessayez ; si cela continue, relancez Goalong.")
+        // A full disk, a refused access, an unreadable file: the words exist, they were hidden here.
+        let reason = GoalongUserFacingError.message(error)
+        return reason == GoalongUserFacingError.genericMessage ? failed : reason
     }
 
     /// The controller also stores finished French sentences. A bare case name (`unsafePath`) or a debug dump
@@ -1464,7 +1468,7 @@ enum FocusUIError {
         case .storageFailed: return "Enregistrement impossible. Les données déjà enregistrées restent intactes ; Goalong réessaie chaque minute."
         case .moduleDisabled: return tu("Activez \(GoalongPageName.blocking) dans Réglages › Modules pour bloquer pendant une séance.")
         case .appNotRunning: return tu("Goalong ne répond pas. Réessayez ; si cela continue, relancez Goalong.")
-        case nil: return isReadableSentence(raw) ? raw : tu("L’action n’a pas abouti. Réessayez.")
+        case nil: return isReadableSentence(raw) ? raw : failed
         }
     }
 }

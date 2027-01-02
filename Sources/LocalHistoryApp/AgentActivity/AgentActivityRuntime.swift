@@ -308,7 +308,7 @@
             panel.canCreateDirectories = false
             panel.message = "Choisissez des dossiers contenant des conversations ou des journaux d’agents."
             panel.prompt = "Surveiller"
-            guard panel.runModal() == .OK else { return }
+            guard panel.runInSight() == .OK else { return }
             addFolders(panel.urls)
         }
 

@@ -121,7 +121,7 @@ extension GalleryCatalog {
             },
             sheet("preuve-mots-de-passe", width: ProofSheet.width) { _ in
                 AnyView(ProofSheet(title: "Quitter Goalong", words: "Une règle est protégée (« Mot de passe »). Entre son mot de passe pour continuer.",
-                                   proof: .passwords([nil]), capsLock: true, check: { _ in nil }, onDone: { _ in }))
+                                   proof: .passwords([nil]), confirm: "Quitter", other: .init(title: "Arrêter le blocage", keys: [nil]), capsLock: true, check: { _ in nil }, onDone: { _ in }))
             },
             sheet("preuve-verrouillee", width: ProofSheet.width) { _ in
                 AnyView(ProofSheet(title: "Affaiblir la règle", words: RuleStopGrant.lockedText, proof: .none, check: { _ in nil }, onDone: { _ in }))

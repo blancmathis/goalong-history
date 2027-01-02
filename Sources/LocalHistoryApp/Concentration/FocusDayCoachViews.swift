@@ -89,7 +89,7 @@ import SwiftUI
         var next = settings; change(&next)
         if next.provider == .chatGPT && (next.model == nil || next.reasoningEffort == nil) { next.enabled = false }
         do { try controller.updateCoachSettings(next); error = nil; runtime.invalidatePreview() }
-        catch { self.error = "Le réglage du coach n’a pas pu être enregistré." }
+        catch { self.error = "Le réglage du coach n’a pas pu être enregistré. Vérifie l’espace libre de ton Mac, puis réessaie." }
     }
     private func chooseModel(_ id: String) {
         update { value in

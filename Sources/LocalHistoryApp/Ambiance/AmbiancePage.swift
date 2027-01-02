@@ -280,7 +280,7 @@ struct AmbiancePageContent: View {
         panel.allowedContentTypes = [.audio]
         panel.prompt = "Ajouter"
         panel.message = "Choisissez des fichiers audio ou un dossier. Goalong les lit là où ils sont."
-        guard panel.runModal() == .OK else { return }
+        guard panel.runInSight() == .OK else { return }
         actions.addFiles(panel.urls)
     }
 
@@ -293,7 +293,7 @@ struct AmbiancePageContent: View {
         panel.allowedContentTypes = [.audio]
         panel.prompt = "Localiser"
         panel.message = "Où se trouve « \(Self.fileTitle(file.title)) » ? Goalong le lit là où il est."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runInSight() == .OK, let url = panel.url else { return }
         actions.addFiles([url])
         actions.removeFile(file)
     }

@@ -167,7 +167,7 @@ struct BlockingOpenActionsRow: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            SecureField("Mot de passe de blocage", text: $password)
+            SecureField("Mot de passe de blocage", text: $password).withoutSavedPasswords()
                 .textFieldStyle(GoalongFieldStyle()).focused($focused).frame(width: 280)
                 .onSubmit { send(.stop) }
                 .accessibilityLabel("Mot de passe de blocage")

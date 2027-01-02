@@ -5,9 +5,14 @@ import LocalHistoryCore
 
 /// Observes an object that may be absent (a module that is off): the content is drawn again on each of its
 /// changes, and still draws without it.
+///
+/// Several are often nested, and a change of the outer object must draw the innermost content. SwiftUI compares the two
+/// closures by what they capture: the same engines, so « nothing changed », and a stopped session stayed on the screen
+/// (2026-12-30, hosted Mac). `drawn` is new each time the parent draws: the content always follows.
 struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     let object: Object?
     let content: (Object?) -> Content
+    private let drawn = UUID()
 
     init(object: Object?, @ViewBuilder content: @escaping (Object?) -> Content) {
         self.object = object
@@ -15,12 +20,13 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     }
 
     var body: some View {
-        if let object { Present(object: object, content: content) } else { content(nil) }
+        if let object { Present(object: object, content: content, drawn: drawn) } else { content(nil) }
     }
 
     private struct Present: View {
         @ObservedObject var object: Object
         let content: (Object?) -> Content
+        let drawn: UUID
         var body: some View { content(object) }
     }
 }

@@ -458,7 +458,7 @@ struct GoalongSiteAnalysisSheet: View {
                 do {
                     try GoalongSiteAnalysisExportWriter.write(data, to: file)
                     model.status = tu("Brouillon exporté. Vous pouvez maintenant l’importer sur le site.")
-                } catch { model.error = "Le brouillon n’a pas pu être enregistré dans le fichier choisi." }
+                } catch { model.error = "Le brouillon n’a pas pu être enregistré. Choisis un autre dossier." }
             }
         } catch { model.error = tu("Vérifiez les limites : titre 160 caractères, résumé 3 000 caractères, et 12 résultats de 300 caractères maximum.") }
     }

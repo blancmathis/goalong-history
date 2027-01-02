@@ -165,9 +165,12 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
     @State private var name = ""
     @State private var message: String?
     @State private var deriving = false
+    /// The last try was a wrong password: the sheet also says what « oublié » means.
+    @State private var refusedPassword = false
+    @State private var closed = false
     @FocusState private var focused: Field?
 
-    enum Field: Hashable { case old, new, name }
+    enum Field: Hashable { case old, new, again, name }
 
     /// Long enough that it is not guessed, short enough that a friend types it without a fuss.
     static let minimumLength = 6
@@ -191,7 +194,7 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                 }
                 if needsOld {
                     GoalongFormField(title: oldTitle) {
-                        SecureField("", text: $old)
+                        SecureField("", text: $old).withoutSavedPasswords()
                             .textFieldStyle(GoalongFieldStyle()).focused($focused, equals: .old)
                             .accessibilityLabel(oldTitle)
                             .accessibilityIdentifier("blocking-password-field")
@@ -199,14 +202,14 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
                 }
                 if needsNew {
                     GoalongFormField(title: isChange ? "Nouveau mot de passe" : "Mot de passe") {
-                        SecureField("", text: $new)
+                        SecureField("", text: $new).withoutSavedPasswords()
                             .textFieldStyle(GoalongFieldStyle()).focused($focused, equals: .new)
                             .accessibilityLabel(isChange ? "Nouveau mot de passe" : "Mot de passe")
                             .accessibilityIdentifier("blocking-password-new")
                     }
                     GoalongFormField(title: "Confirmer le mot de passe") {
-                        SecureField("", text: $again)
-                            .textFieldStyle(GoalongFieldStyle())
+                        SecureField("", text: $again).withoutSavedPasswords()
+                            .textFieldStyle(GoalongFieldStyle()).focused($focused, equals: .again)
                             .accessibilityLabel("Confirmer le mot de passe")
                             .accessibilityIdentifier("blocking-password-again")
                     }
@@ -215,14 +218,15 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
             }
             if let message {
                 GoalongNote(message, tone: .warning).accessibilityIdentifier("blocking-password-message")
+                if needsOld, refusedPassword { Text(BlockingPasswordHelp.forgotten).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText) }
             }
             HStack {
                 Spacer()
-                Button(cancelTitle) { clear(); onClose() }.keyboardShortcut(.cancelAction)
+                Button(cancelTitle) { closed = true; clear(); onClose() }.keyboardShortcut(.cancelAction)
                 Button(actionTitle, action: submit)
                     .buttonStyle(LHPrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!ready || deriving)
+                    .disabled(deriving)
                     .accessibilityIdentifier("blocking-password-submit")
             }
         }
@@ -338,31 +342,39 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
     private var needsNew: Bool { purpose == .create || purpose == .createProfile || isChange }
     private var needsName: Bool { purpose == .createProfile || profileID != nil && !needsOld }
 
-    private var ready: Bool {
-        (!needsOld || !old.isEmpty) && (!needsNew || new.count >= Self.minimumLength)
-            && (!needsName || BlockPasswordProfile.normalizedName(name) != nil)
+    /// What is still missing, in the order of the fields, and the field to fill. Nil = the sheet can be sent.
+    private var missing: (words: String, field: Field)? {
+        if needsName, BlockPasswordProfile.normalizedName(name) == nil { return ("Le nom doit contenir de 1 à 40 caractères.", .name) }
+        if needsOld, old.isEmpty { return (profileID == nil && !isChange ? BlockingController.emptyPasswordText : "Entre le mot de passe actuel.", .old) }
+        if needsNew, new.count < Self.minimumLength { return ("Le mot de passe doit avoir \(Self.minimumLength) caractères au moins.", .new) }
+        if needsNew, new != again { return (again.isEmpty ? "Confirme le mot de passe." : "Les deux mots de passe sont différents.", .again) }
+        return nil
     }
 
     private func submit() {
-        // Enter in a field runs even when the button is disabled: nothing is sent before the sheet is ready (T-063).
-        guard ready, !deriving else { return }
-        if needsNew {
-            guard new == again else { message = "Les deux mots de passe sont différents."; return }
+        guard !deriving else { return }
+        refusedPassword = false
+        // Nothing is sent before the sheet is ready (T-063), and no click is without an answer (D71).
+        if let missing {
+            if missing.field == .again { again = "" }
+            message = missing.words; focused = missing.field
+            return
+        }
+        if case .renameProfile(let id) = purpose {
+            // Renaming asks no password: nothing to derive.
+            if let refusal = controller.renamePasswordProfile(id, to: name) { message = refusal; focused = .name } else { clear(); onClose() }
+            return
         }
         // The slow key derivation runs off the main actor; the checks and counters run in `apply()` right after.
         deriving = true
         let oldText = needsOld ? old : nil, newText = needsNew ? new : nil
         var profile = profileID
         if case .unlock(let id, _) = purpose { profile = controller.passwordProfileID(forBlock: id) }
-        if case .renameProfile(let id) = purpose {
-            // Renaming asks no password: nothing to derive.
-            if let refusal = controller.renamePasswordProfile(id, to: name) { message = refusal } else { clear(); onClose() }
-            return
-        }
         Task { @MainActor in
             await controller.prepareDerivations(old: oldText, new: newText, profile: profile)
             deriving = false
-            apply()
+            // « Annuler » during the check: nothing is applied, no try is counted.
+            if !closed { apply() }
             controller.discardPreparedDerivations()
         }
     }
@@ -388,11 +400,11 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
             clear(); onClose()
         case .wrong(let remaining):
             controller.error = nil
-            old = ""
+            old = ""; refusedPassword = true; focused = .old
             message = Self.wrongMessage(remaining: remaining, purpose: purpose)
         case .wait(let until):
             controller.error = nil
-            old = ""
+            old = ""; refusedPassword = true; focused = .old
             message = tu("Trop d’essais. Réessayez \(BlockingFormat.moment(until)).")
         case .refused(let reason):
             controller.error = nil
@@ -436,7 +448,7 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
             }
             VStack(alignment: .leading, spacing: 10) {
                 GoalongFormField(title: "Mot de passe de blocage") {
-                    SecureField("", text: $password)
+                    SecureField("", text: $password).withoutSavedPasswords()
                         .textFieldStyle(GoalongFieldStyle()).focused($focused)
                         .onSubmit(send)
                         .accessibilityLabel("Mot de passe de blocage")
@@ -540,6 +552,8 @@ private func stronger(_ a: BlockLock, _ b: BlockLock) -> BlockLock { a.strength 
 @MainActor enum BlockingPasswordHelp {
     static let capsLockText = "Verr. Maj activé"
     static let caseHint = "Attention aux majuscules."
+    /// After a refusal: the way out, without opening one.
+    static let forgotten = "Oublié ? Goalong ne peut pas le retrouver. Le blocage en cours finit à son heure."
 
     /// « Mot de passe incorrect. Attention aux majuscules. Encore 4 essais avant une attente. »
     static func wrongMessage(remaining: Int, lead: String = "Mot de passe incorrect") -> String {

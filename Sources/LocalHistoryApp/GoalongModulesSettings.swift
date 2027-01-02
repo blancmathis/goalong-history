@@ -140,7 +140,9 @@ import SwiftUI
         guard case .go(let stops, _) = plan else { return }
         var answers: [Bool] = []
         for stop in stops {
-            let accepted = JevStopGate.confirm(action: "Désactiver \(module.title)", step: stop)
+            // The proof just given for the rules is the same one: never asked twice for one switch.
+            let proved = askedRuleStop && JevStopGate.isProved(stop, by: .shared)
+            let accepted = proved || JevStopGate.confirm(action: "Désactiver \(module.title)", step: stop)
             answers.append(accepted)
             if !accepted { return }
         }

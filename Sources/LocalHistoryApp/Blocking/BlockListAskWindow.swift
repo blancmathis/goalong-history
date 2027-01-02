@@ -43,6 +43,7 @@ import SwiftUI
         let decline = alert.addButton(withTitle: "Refuser")
         decline.keyEquivalent = "\u{1b}"; decline.target = self; decline.action = #selector(declinePressed)
         alert.window.initialFirstResponder = field
+        if #available(macOS 14.0, *) { field.contentType = .newPassword }
         alert.window.collectionBehavior.insert([.fullScreenAuxiliary, .moveToActiveSpace])
         alert.window.level = .floating
         alert.layout()
@@ -142,6 +143,8 @@ import SwiftUI
         banner?.orderOut(nil); banner = nil
         NSApplication.shared.activate(ignoringOtherApps: true)
         alert.window.center()
+        // Over a block screen too: the question stayed under it, and waited for an answer nobody could give.
+        ProofWindow.keepInSight(alert.window)
         alert.window.makeKeyAndOrderFront(nil)
         alert.window.makeFirstResponder(field)
     }

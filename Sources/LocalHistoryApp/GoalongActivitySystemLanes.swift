@@ -474,7 +474,7 @@ struct GoalongDayNoteSheet: View {
                     Button("Supprimer", role: .destructive) { attempt(failure: "La note n’a pas pu être supprimée.") { try onDelete() } }.buttonStyle(LHQuietButtonStyle())
                 }
                 Button("Annuler") { dismiss() }.buttonStyle(LHSecondaryButtonStyle()).keyboardShortcut(.cancelAction)
-                Button("Enregistrer") { attempt(failure: "La note n’a pas pu être enregistrée.") { try onSave(trimmed) } }.buttonStyle(LHPrimaryButtonStyle())
+                Button("Enregistrer") { attempt(failure: "La note n’a pas pu être enregistrée. Vérifie l’espace libre de ton Mac, puis réessaie.") { try onSave(trimmed) } }.buttonStyle(LHPrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
                     .disabled(trimmed.isEmpty || trimmed.count > Self.limit || trimmed == initial)
             }

@@ -1273,7 +1273,7 @@ import LocalHistoryQueryCLI
         }
         markEnded(id, block: block)
         commit()
-        return storeFailed ? refusePassword("L’arrêt n’a pas pu être enregistré.") : .ok
+        return storeFailed ? refusePassword("L’arrêt n’a pas pu être enregistré." + Self.unsavedAdvice) : .ok
     }
 
     /// Ends the block this time, in the document only. The caller checked its lock and writes.
@@ -1332,7 +1332,7 @@ import LocalHistoryQueryCLI
         guard result == .ok else { return result }
         guard let credential = newCredential(new) else { return refusePassword(tu("Choisissez un mot de passe non vide (environ 1 000 caractères maximum).")) }
         document.passwordLock = credential; commit()
-        return storeFailed ? refusePassword("Le mot de passe n’a pas pu être enregistré.") : .ok
+        return storeFailed ? refusePassword("Le mot de passe n’a pas pu être enregistré." + Self.unsavedAdvice) : .ok
     }
 
     @discardableResult
@@ -1342,7 +1342,7 @@ import LocalHistoryQueryCLI
         let result = verifyPassword(old)
         guard result == .ok else { return result }
         document.passwordLock = nil; quitAuthorization = nil; commit()
-        return storeFailed ? refusePassword("Le retrait du mot de passe n’a pas pu être enregistré.") : .ok
+        return storeFailed ? refusePassword("Le retrait du mot de passe n’a pas pu être enregistré." + Self.unsavedAdvice) : .ok
     }
 
     // MARK: Password profiles (T-060 L2)
@@ -1388,7 +1388,7 @@ import LocalHistoryQueryCLI
         guard result == .ok else { return result }
         guard let credential = newCredential(new) else { return refusePassword(tu("Choisissez un mot de passe non vide (environ 1 000 caractères maximum).")) }
         setCredential(id, credential); commit()
-        return storeFailed ? refusePassword("Le mot de passe n’a pas pu être enregistré.") : .ok
+        return storeFailed ? refusePassword("Le mot de passe n’a pas pu être enregistré." + Self.unsavedAdvice) : .ok
     }
 
     /// Deletes a profile no rule names any more; its password is asked first.
@@ -1406,7 +1406,7 @@ import LocalHistoryQueryCLI
         document.passwordProfiles?.removeAll { $0.id == id }
         if document.passwordProfiles?.isEmpty == true { document.passwordProfiles = nil }
         commit()
-        return storeFailed ? refusePassword("Le retrait du mot de passe n’a pas pu être enregistré.") : .ok
+        return storeFailed ? refusePassword("Le retrait du mot de passe n’a pas pu être enregistré." + Self.unsavedAdvice) : .ok
     }
 
     /// T-c1 MP: the verifiers this Mac keeps (the general password, then each named one), for a linked phone that
@@ -1479,7 +1479,7 @@ import LocalHistoryQueryCLI
         }
         for block in blocks { markEnded(block.id, block: block) }
         commit()
-        return storeFailed ? "L’arrêt n’a pas pu être enregistré." : nil
+        return storeFailed ? "L’arrêt n’a pas pu être enregistré." + Self.unsavedAdvice : nil
     }
     func offersCodeRelease(listID: UUID) -> Bool { codeBlocks(listID: listID) != nil }
 
@@ -1513,14 +1513,14 @@ import LocalHistoryQueryCLI
         case .stop:
             for block in blocks { markEnded(block.id, block: block) }
             commit()
-            return storeFailed ? refusePassword("L’arrêt n’a pas pu être enregistré.") : .ok
+            return storeFailed ? refusePassword("L’arrêt n’a pas pu être enregistré." + Self.unsavedAdvice) : .ok
         case .minutes(let minutes):
             let now = clock()
             var passes = (document.passwordPasses ?? [:]).filter { $0.value > now }
             for block in blocks { passes[block.id] = min(block.end, now.addingTimeInterval(TimeInterval(minutes * 60))) }
             document.passwordPasses = passes
             commit()
-            return storeFailed ? refusePassword("La pause n’a pas pu être enregistrée.") : .ok
+            return storeFailed ? refusePassword("La pause n’a pas pu être enregistrée." + Self.unsavedAdvice) : .ok
         }
     }
 
@@ -1638,6 +1638,8 @@ import LocalHistoryQueryCLI
     /// « wrong » through an error (`block-list --ask`).
     private(set) var lastWrongPasswordRemaining: Int?
 
+    /// After « … n’a pas pu être enregistré. »: nothing else works until then, so it says what to do.
+    nonisolated static let unsavedAdvice = " Vérifie l’espace libre de ton Mac, puis relance Goalong."
     private func refusePassword(_ reason: String) -> BlockingPasswordResult {
         error = reason; return .refused(reason: reason)
     }
@@ -1666,7 +1668,7 @@ import LocalHistoryQueryCLI
         setCredential(key, credential)
         if matches, !commitsMatch { return .ok }
         commit()
-        guard !storeFailed else { return refusePassword("L’essai de mot de passe n’a pas pu être enregistré.") }
+        guard !storeFailed else { return refusePassword("L’essai de mot de passe n’a pas pu être enregistré." + Self.unsavedAdvice) }
         if matches { return .ok }
         if let until = credential.retryAfter { error = tu("Trop d’essais. Réessayez dans \(max(1, Int((until.timeIntervalSince(clock()) / 60).rounded(.up)))) min."); return .wait(until: until) }
         error = "Le mot de passe ne correspond pas."

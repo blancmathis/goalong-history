@@ -8,7 +8,7 @@ protocol GoalongFrenchDescribable {
 
 /// A short French message for an alert, never a Swift or NSError debug dump.
 enum GoalongUserFacingError {
-    static let genericMessage = "Une erreur inattendue s’est produite."
+    nonisolated static var genericMessage: String { tu("Une erreur inattendue s’est produite. Réessayez ; si cela continue, relancez Goalong.") }
 
     nonisolated static var unreadableFileMessage: String { tu("Un fichier de Goalong est illisible. Réessayez ; si cela continue, ouvrez l’aide.") }
 

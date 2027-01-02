@@ -475,6 +475,7 @@ enum SupportSourceAllowlist {
         "QuestionSetModel.swift",
         "QuickNoteViews.swift",
         "QuickNotes.swift",
+        "QuitProof.swift",
         "RecordingChoicesView.swift",
         "RecordingPause.swift",
         "RedScreenGuardKeeper.swift",

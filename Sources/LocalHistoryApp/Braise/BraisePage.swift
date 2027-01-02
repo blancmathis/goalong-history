@@ -494,7 +494,7 @@ private struct RedScreenChallenge: Identifiable {
             Text(title).font(LHTheme.sheetTitleFont).tracking(-0.4)
             Text(prompt).foregroundStyle(LHTheme.secondaryText)
             VStack(alignment: .leading, spacing: 10) {
-                SecureField("Mot de passe", text: $password).textFieldStyle(.roundedBorder).onSubmit(submit)
+                SecureField("Mot de passe", text: $password).withoutSavedPasswords().textFieldStyle(.roundedBorder).onSubmit(submit)
                     .focused($passwordFocused)
                     .accessibilityIdentifier("braise-stop-password")
                 CapsLockNotice(fixed: capsLock)

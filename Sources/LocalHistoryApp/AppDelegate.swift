@@ -669,23 +669,27 @@ import AppleScreenTime
 
         /// The lists and red-screen ranges first, then a protected « Surveillance » (T-050 B1): quitting stops Jev too.
         private func confirmBlockingQuitIfNeeded(consumeAuthorization: Bool) -> Bool {
-            var passwordGiven = false
-            return confirmListsQuitIfNeeded(consumeAuthorization: consumeAuthorization, passwordGiven: &passwordGiven)
-                && confirmJevQuitIfNeeded(consumeAuthorization: consumeAuthorization, passwordGiven: passwordGiven)
-                && confirmRulesQuitIfNeeded(consumeAuthorization: consumeAuthorization, passwordGiven: passwordGiven)
+            // The passwords typed so far: none is asked twice for one quit.
+            var proved: Set<UUID?> = []
+            guard confirmListsQuitIfNeeded(consumeAuthorization: consumeAuthorization, proved: &proved),
+                  confirmJevQuitIfNeeded(consumeAuthorization: consumeAuthorization, proved: &proved) else { return false }
+            return confirmRulesQuitIfNeeded(consumeAuthorization: consumeAuthorization, proved: proved)
         }
 
         /// T-059 lot 2: quitting stops every protected rule until the next launch, a range that has not begun included
         /// (lists, sessions, red-screen ranges): their strongest stop, unless the lists' prompt already proved as much.
         /// « Verrouillé » keeps Goalong open and offers to close the window.
-        private func confirmRulesQuitIfNeeded(consumeAuthorization: Bool, passwordGiven: Bool) -> Bool {
+        private func confirmRulesQuitIfNeeded(consumeAuthorization: Bool, proved: Set<UUID?>) -> Bool {
             MainActor.assumeIsolated {
                 if consumeAuthorization, ruleQuitAuthorized { ruleQuitAuthorized = false; return true }
                 guard let lock = BlockingRuntime.shared.protectedRuleStop() else { return true }
-                // T-060 L2: the lists' prompt proved only the passwords of the running blocks.
-                let given = passwordGiven ? Set(BlockingRuntime.shared.controller?.quitPasswordKeys ?? [nil]) : []
-                let missing = BlockingRuntime.shared.protectedRuleKeys().subtracting(given)
-                guard Self.ruleQuitNeedsStop(lock, passwordGiven: passwordGiven) || (lock == .password && !missing.isEmpty) else { return true }
+                // T-060 L2: only the passwords typed are proved.
+                let missing = BlockingRuntime.shared.protectedRuleKeys().subtracting(proved)
+                guard Self.ruleQuitNeedsStop(lock, passwordGiven: !proved.isEmpty) || (lock == .password && !missing.isEmpty) else {
+                    // The terminate call after the menu's quit has no proof in hand: it consumes this answer.
+                    ruleQuitAuthorized = !consumeAuthorization
+                    return true
+                }
                 if lock == .locked {
                     let alert = NSAlert()
                     alert.messageText = "Une règle est verrouillée"
@@ -712,10 +716,10 @@ import AppleScreenTime
 
         /// Same conduct as the lists: « Verrouillé » refuses and offers to close the window, « Taper » and « Mot de passe »
         /// ask once (`JevStopGate.quitStep`); the terminate call after the menu's quit only consumes that answer.
-        private func confirmJevQuitIfNeeded(consumeAuthorization: Bool, passwordGiven: Bool) -> Bool {
+        private func confirmJevQuitIfNeeded(consumeAuthorization: Bool, proved: inout Set<UUID?>) -> Bool {
             MainActor.assumeIsolated {
                 if consumeAuthorization, jevQuitAuthorized { jevQuitAuthorized = false; return true }
-                let step = JevStopGate.quitStep(JevStopGate.protectedStep(), passwordGiven: passwordGiven)
+                let step = JevStopGate.quitStep(JevStopGate.protectedStep(), passwordGiven: !proved.isEmpty)
                 guard JevStopGate.needsAsking(step) else { return true }
                 if case .refused(let reason) = step {
                     let alert = NSAlert()
@@ -730,13 +734,14 @@ import AppleScreenTime
                 quitAlertIsVisible = true
                 defer { quitAlertIsVisible = false }
                 guard JevStopGate.confirm(action: quitAction, step: step) else { return false }
+                if step == .password { proved.insert(nil) }
                 jevQuitAuthorized = !consumeAuthorization
                 return true
             }
         }
 
-        /// `passwordGiven` turns true when the blocking password was typed (now, or for the authorization consumed here).
-        private func confirmListsQuitIfNeeded(consumeAuthorization: Bool, passwordGiven: inout Bool) -> Bool {
+        /// `proved` gets the passwords typed now, or those of the authorization consumed here.
+        private func confirmListsQuitIfNeeded(consumeAuthorization: Bool, proved: inout Set<UUID?>) -> Bool {
             MainActor.assumeIsolated {
             switch Self.quitPrompt(runtime: BlockingRuntime.shared) {
             case .quit: return true
@@ -759,54 +764,25 @@ import AppleScreenTime
             case .password: break
             }
             guard let controller = BlockingRuntime.shared.controller else { return true }
-            if consumeAuthorization, controller.consumeQuitAuthorization() { passwordGiven = true; return true }
+            let keys = controller.quitPasswordKeys
+            if consumeAuthorization, controller.consumeQuitAuthorization() { proved.formUnion(keys); return true }
             guard !quitAlertIsVisible else { return false }
             quitAlertIsVisible = true
             defer { quitAlertIsVisible = false }
-            // T-060 L2: one prompt per password the running blocks need, the global password first.
-            while true {
-            let key = controller.quitPasswordKeysMissing.first ?? nil
-            let alert = NSAlert()
-            alert.messageText = quitForInstall ? "Une installation demande de quitter Goalong" : "Mot de passe de blocage exigé"
-            alert.informativeText = (quitForInstall ? "Goalong se rouvre à la fin de l’installation. " : "")
-                + (key == nil ? "Quitter Goalong suspend le blocage jusqu’au prochain lancement. Le mot de passe choisi pour le blocage est nécessaire."
-                   : "Quitter Goalong suspend le blocage jusqu’au prochain lancement. Entrez \(RuleStopGrant.passwordWords(key)).")
-            let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-            field.placeholderString = key.flatMap { controller.passwordProfileName($0) } ?? "Mot de passe de blocage"
-            alert.accessoryView = BlockingPasswordHelp.accessory(field)
-            alert.addButton(withTitle: "Quitter")
-            alert.addButton(withTitle: "Annuler")
-            // Mathis (2026-11-21): the password ends a block « Mot de passe », not only this quit.
-            let braise = BraiseRuntime.shared.controller
-            let offersEnd = PasswordDisengagement.hasSomething(blocking: controller, braise: braise)
-            if offersEnd { alert.addButton(withTitle: "Arrêter le blocage") }
-            alert.window.initialFirstResponder = field
-            let answer = show(alert)
-            if offersEnd, answer == .alertThirdButtonReturn {
-                let refusal = PasswordDisengagement.end(password: field.stringValue, key: key, blocking: controller, braise: braise)
-                field.stringValue = ""
+            // One window for every password this quit needs, those of the rules that do not run now included.
+            let rules = BlockingRuntime.shared
+            let ruleKeys = rules.protectedRuleStop() == .password ? rules.protectedRuleKeys() : []
+            switch QuitProof.ask(blocking: controller, braise: BraiseRuntime.shared.controller, ruleKeys: ruleKeys, forInstall: quitForInstall) {
+            case .kept: return false
+            case .ended:
                 let done = NSAlert()
-                done.messageText = refusal == nil ? "Blocage arrêté" : "Le blocage continue"
-                done.informativeText = refusal ?? "Les blocages protégés par mot de passe sont arrêtés. Goalong reste ouvert."
+                done.messageText = "Blocage arrêté"
+                done.informativeText = "Les blocages protégés par mot de passe sont arrêtés. Goalong reste ouvert."
                 done.addButton(withTitle: "OK"); _ = show(done)
                 return false
-            }
-            guard answer == .alertFirstButtonReturn else { field.stringValue = ""; return false }
-            let result = controller.authorizeQuit(password: field.stringValue, profile: key)
-            field.stringValue = ""
-            guard result == .ok else {
-                let failure = NSAlert(); failure.messageText = "Goalong reste ouvert"
-                switch result {
-                case .wrong(let remaining): failure.informativeText = BlockingPasswordHelp.wrongMessage(remaining: remaining)
-                case .wait(let until): failure.informativeText = "Réessayez \(BlockingFormat.moment(until))."
-                case .refused(let reason): failure.informativeText = reason
-                case .ok: break
-                }
-                failure.addButton(withTitle: "OK"); _ = show(failure); return false
-            }
-            if !controller.quitPasswordKeysMissing.isEmpty { continue }
-            passwordGiven = true
-            return !consumeAuthorization || controller.consumeQuitAuthorization()
+            case .quit(let keys):
+                proved.formUnion(keys)
+                return !consumeAuthorization || controller.consumeQuitAuthorization()
             }
             }
         }

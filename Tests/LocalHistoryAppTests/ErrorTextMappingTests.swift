@@ -5,7 +5,7 @@ import XCTest
 
 /// R56: a person never reads a case name, a Swift debug dump or a bare error code.
 final class ErrorTextMappingTests: XCTestCase {
-    private let fallback = "L’action n’a pas abouti. Réessayez."
+    private let fallback = FocusUIError.failed
 
     func testFocusFallbackHidesCaseNamesAndDumps() {
         XCTAssertEqual(FocusUIError.message(raw: "unsafePath"), fallback)

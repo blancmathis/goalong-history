@@ -53,7 +53,7 @@ enum GoalongActivityExport {
         let range = [days.first, days.last].compactMap { $0.map { formatter.string(from: $0.date) } }
         panel.nameFieldStringValue = "Goalong-activite-\(Set(range).sorted().joined(separator: "_au_")).csv"
         NSApplication.shared.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard panel.runInSight() == .OK, let url = panel.url else { return nil }
         // A BOM lets Excel read accents correctly; Numbers and scripts ignore it.
         let data = Data([0xEF, 0xBB, 0xBF]) + Data(csv(period: period, grouping: grouping).utf8)
         do {

@@ -360,7 +360,7 @@ struct GoalongHealthImportSheet: View {
         panel.beginSheetModal(for: window) { response in
             guard response == .OK, let url = panel.url else { return }
             do { try GoalongSiteAnalysisExportWriter.write(payload, to: url); message = tu("Sélection exportée. Le fichier complet Apple Santé reste sur votre Mac.") }
-            catch { self.error = "Le fichier sélectionné n’a pas pu être enregistré." }
+            catch { self.error = "Le fichier n’a pas pu être enregistré. Choisis un autre dossier." }
         }
     }
     private func chooseToken() {

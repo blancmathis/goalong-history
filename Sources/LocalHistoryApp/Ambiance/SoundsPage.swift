@@ -459,7 +459,7 @@ struct SoundsActions {
         panel.allowedContentTypes = [.audio]
         panel.prompt = "Ajouter"
         panel.message = "Choisis des fichiers audio ou un dossier. Goalong les lit là où ils sont."
-        guard panel.runModal() == .OK else { return }
+        guard panel.runInSight() == .OK else { return }
         actions.addFiles(panel.urls)
     }
 
@@ -472,7 +472,7 @@ struct SoundsActions {
         panel.allowedContentTypes = [.audio]
         panel.prompt = "Choisir"
         panel.message = "Où se trouve « \(SoundsCatalog.name(of: file)) » ? Goalong le lit là où il est."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runInSight() == .OK, let url = panel.url else { return }
         actions.addFiles([url])
         actions.removeFile(file)
     }

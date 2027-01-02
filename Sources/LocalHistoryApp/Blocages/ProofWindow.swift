@@ -13,13 +13,19 @@ import SwiftUI
         /// One field per password (nil = the blocking password).
         case passwords([UUID?])
     }
-    struct Answer { var typed = ""; var passwords: [UUID?: String] = [:] }
+    /// `other`: sent by the second action (`Other`), not by the main button.
+    struct Answer { var typed = ""; var passwords: [UUID?: String] = [:]; var other = false }
+    /// A second action on the same proof (« Arrêter le blocage » beside « Quitter »): one window, one typing.
+    /// `keys`: the passwords it needs, when the main button needs more.
+    struct Other: Equatable { let title: String; let keys: [UUID?] }
 
     /// True while a program, not the member, asks Goalong to quit (an install, a script). A window may then show, but it
     /// never takes the keyboard: the keys typed in another app went into it (seen 2026-12-30).
     static var askedByAnotherProgram = false
     /// Then, left alone this long, the window closes and nothing changes.
     static let patience: TimeInterval = 60
+    /// A file is often looked for in another app first.
+    static let filePatience: TimeInterval = 600
 
     static func mayTakeKeyboard(askedByAnotherProgram: Bool, isActive: Bool) -> Bool { !askedByAnotherProgram || isActive }
 
@@ -34,7 +40,7 @@ import SwiftUI
 
     /// `check` receives the proof: nil = passed, words = a refusal shown in the window, which stays open.
     /// Tests never show it (nor take focus): no proof = refused.
-    static func ask(title: String, words: String, proof: Proof, check: @escaping @MainActor (Answer) -> String? = { _ in nil }) -> Bool {
+    static func ask(title: String, words: String, proof: Proof, confirm: String = "Continuer", other: Other? = nil, check: @escaping @MainActor (Answer) -> String? = { _ in nil }) -> Bool {
         if NSClassFromString("XCTestCase") != nil, !opensInTests { return false }
         comeForward()
         var passed = false
@@ -45,7 +51,7 @@ import SwiftUI
         // A panel hides with its app by default: asked by another program, Goalong is not in front.
         panel.hidesOnDeactivate = false
         for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(button)?.isHidden = true }
-        let sheet = ProofSheet(title: title, words: words, proof: proof, check: check) { done in
+        let sheet = ProofSheet(title: title, words: words, proof: proof, confirm: confirm, other: other, check: check) { done in
             passed = done
             NSApplication.shared.stopModal()
             // Pressed through accessibility, no event follows: the modal loop needs one to end.
@@ -86,6 +92,11 @@ import SwiftUI
         comeForward()
         return inSight(alert.window) { alert.runModal() }
     }
+    /// « Ouvrir » and « Enregistrer » of macOS, with the same manners.
+    static func show(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
+        comeForward()
+        return inSight(panel, patience: filePatience) { panel.runModal() }
+    }
 
     // MARK: In sight
 
@@ -112,7 +123,7 @@ import SwiftUI
 
     /// Runs the modal window and looks at it twice a second. Left alone for `patience` with another app in front, it closes and
     /// answers no button: Goalong never stays held by a question nobody reads.
-    private static func inSight(_ window: NSWindow, _ run: () -> NSApplication.ModalResponse) -> NSApplication.ModalResponse {
+    private static func inSight(_ window: NSWindow, patience: TimeInterval = ProofWindow.patience, _ run: () -> NSApplication.ModalResponse) -> NSApplication.ModalResponse {
         var aloneSince: TimeInterval?
         let timer = Timer(timeInterval: 0.5, repeats: true) { _ in
             MainActor.assumeIsolated {
@@ -195,8 +206,9 @@ private struct ModalPress: NSViewRepresentable {
     }
 }
 
-private extension View {
-    /// The saved passwords of macOS have nothing to do here, and their list covered the buttons (D75).
+extension View {
+    /// Every secret field of Goalong: the saved passwords of macOS have nothing to do here, and their list covered the
+    /// buttons (D75).
     @ViewBuilder func withoutSavedPasswords() -> some View {
         if #available(macOS 14.0, *) { textContentType(.newPassword) } else { self }
     }
@@ -222,10 +234,16 @@ private extension View {
         if !password.isEmpty { refusal = nil }
     }
 
-    func send() {
+    /// `other`: the second action, with the passwords it needs.
+    func send(other: ProofWindow.Other? = nil) {
         if proof == .none { onDone(false); return }
-        guard ProofSheet.isReady(proof, answer) else { return }
-        let given = answer
+        guard ProofSheet.isReady(other.map { .passwords($0.keys) } ?? proof, answer) else {
+            // No click is without an answer (D71).
+            if case .passwords = proof { refusal = BlockingController.emptyPasswordText; onRefused() }
+            return
+        }
+        var given = answer
+        given.other = other != nil
         // A password never waits in the window: one more try is typed again.
         answer.passwords = [:]
         guard let words = check(given) else { onDone(true); return }
@@ -237,19 +255,26 @@ extension NSAlert {
     /// `runModal`, but the window never hides under a block screen (`ProofWindow.keepInSight`).
     @discardableResult func runInSight() -> NSApplication.ModalResponse { MainActor.assumeIsolated { ProofWindow.show(self) } }
 }
+extension NSSavePanel {
+    /// `runModal` for « Ouvrir » and « Enregistrer » (`NSOpenPanel` too), never under a block screen.
+    @discardableResult func runInSight() -> NSApplication.ModalResponse { MainActor.assumeIsolated { ProofWindow.show(self) } }
+}
 
 @MainActor struct ProofSheet: View {
     let title: String
     let words: String
     let proof: ProofWindow.Proof
+    let confirm: String
+    let other: ProofWindow.Other?
     /// Renders only.
     let capsLock: Bool?
     @ObservedObject var form: ProofForm
     @FocusState private var focused: Field?
 
-    init(title: String, words: String, proof: ProofWindow.Proof, capsLock: Bool? = nil,
+    init(title: String, words: String, proof: ProofWindow.Proof, confirm: String = "Continuer", other: ProofWindow.Other? = nil, capsLock: Bool? = nil,
          check: @escaping @MainActor (ProofWindow.Answer) -> String?, onDone: @escaping (Bool) -> Void) {
         self.title = title; self.words = words; self.proof = proof; self.capsLock = capsLock
+        self.confirm = confirm; self.other = other
         form = ProofForm(proof: proof, check: check, onDone: onDone)
     }
 
@@ -281,8 +306,15 @@ extension NSAlert {
                 ForEach(keys, id: \.self) { key in field(key).padding(.bottom, 12) }
                 CapsLockNotice(fixed: capsLock)
             }
-            if let refusal = form.refusal { BlocageHelp(refusal, error: true).padding(.bottom, 12).accessibilityIdentifier("proof-refusal") }
+            if let refusal = form.refusal {
+                BlocageHelp(refusal, error: true).padding(.bottom, 12).accessibilityIdentifier("proof-refusal")
+                if case .passwords = proof { BlocageHelp(BlockingPasswordHelp.forgotten).padding(.bottom, 12).accessibilityIdentifier("proof-forgotten") }
+            }
             HStack(spacing: 8) {
+                if let other {
+                    Button(other.title) { form.send(other: other) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityHidden(true)
+                        .overlay { ModalPress(label: other.title, identifier: "proof-other") { form.send(other: other) } }
+                }
                 Spacer(minLength: 0)
                 if proof == .none {
                     Button("Fermer") { form.onDone(false) }.buttonStyle(HomeMainButtonStyle()).accessibilityHidden(true)
@@ -291,8 +323,8 @@ extension NSAlert {
                     Button("Annuler") { form.onDone(false) }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityHidden(true)
                         .overlay { ModalPress(label: "Annuler", identifier: "proof-cancel") { form.onDone(false) } }
                     let ready = Self.isReady(proof, form.answer)
-                    Button("Continuer", action: form.send).buttonStyle(HomeMainButtonStyle()).disabled(!ready).accessibilityHidden(true)
-                        .overlay { ModalPress(label: "Continuer", identifier: "proof-continue", isEnabled: ready) { form.send() } }
+                    Button(confirm) { form.send() }.buttonStyle(HomeMainButtonStyle()).disabled(!ready).accessibilityHidden(true)
+                        .overlay { ModalPress(label: confirm, identifier: "proof-continue", isEnabled: ready) { form.send() } }
                 }
             }
             .padding(.top, 6)

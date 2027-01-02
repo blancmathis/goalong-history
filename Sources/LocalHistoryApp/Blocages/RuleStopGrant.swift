@@ -93,10 +93,15 @@ import LocalHistoryCore
 
     /// Asks the blocking password to end a running « Mot de passe » range first (Mathis, 2026-11-21). Nil = cancelled.
     /// `key`: the range's password profile (T-060 L2; nil = the blocking password), named over the field.
-    static func askPassword(action: String, key: UUID? = nil) -> String? {
+    /// Checked in the window: a wrong one stays there for another try, and `grant` then covers this key.
+    static func askPassword(action: String, key: UUID? = nil, grant: RuleStopGrant = .shared) -> String? {
         var given: String?
         let words = tu("Une plage « \(BlockLock.password.title) » de cette règle est en cours. Entrez son mot de passe pour l’arrêter, puis la règle change.")
-        guard ProofWindow.ask(title: action, words: words, proof: .passwords([key]), check: { given = $0.passwords[key]; return nil }) else { return nil }
+        guard ProofWindow.ask(title: action, words: words, proof: .passwords([key]), check: {
+            let typed = $0.passwords[key] ?? ""
+            if let refusal = grant.pass(.password, proof: .password(typed), key: key) { return refusal }
+            given = typed; return nil
+        }) else { return nil }
         return given
     }
 

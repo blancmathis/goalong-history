@@ -24,7 +24,7 @@
             alert.addButton(withTitle: "Déplacer et continuer")
             alert.addButton(withTitle: "Quitter")
 
-            guard alert.runModal() == .alertFirstButtonReturn else { return true }
+            guard alert.runInSight() == .alertFirstButtonReturn else { return true }
 
             var attemptedDestination: URL?
             do {
@@ -44,7 +44,7 @@
                         "Cette copie est plus ancienne que celle installée. Ouvrez Goalong History depuis votre dossier Applications."
                     newer.addButton(withTitle: "Afficher dans le Finder")
                     newer.addButton(withTitle: "Quitter")
-                    if newer.runModal() == .alertFirstButtonReturn {
+                    if newer.runInSight() == .alertFirstButtonReturn {
                         NSWorkspace.shared.activateFileViewerSelecting([revealTarget])
                     }
                     return true
@@ -57,7 +57,7 @@
                         "Cette fenêtre est une copie temporaire de macOS. Ouvrez Goalong History depuis votre dossier Applications."
                     installed.addButton(withTitle: "Afficher dans le Finder")
                     installed.addButton(withTitle: "Quitter")
-                    if installed.runModal() == .alertFirstButtonReturn {
+                    if installed.runInSight() == .alertFirstButtonReturn {
                         NSWorkspace.shared.activateFileViewerSelecting([revealTarget])
                     }
                     return true
@@ -76,7 +76,7 @@
                     "\(error.localizedDescription) Copiez Goalong History dans votre dossier Applications, puis ouvrez cette copie. Vos données ne sont pas modifiées."
                 failure.addButton(withTitle: "Afficher Applications")
                 failure.addButton(withTitle: "Quitter")
-                if failure.runModal() == .alertFirstButtonReturn {
+                if failure.runInSight() == .alertFirstButtonReturn {
                     GoalongWorkspaceOpenPolicy.open(
                         revealFolder(attempted: attemptedDestination?.deletingLastPathComponent()),
                         purpose: .localFile
@@ -223,7 +223,7 @@
                 alert.informativeText = "Pour installer cette version, l’autre copie doit d’abord se fermer. La fermer maintenant ?"
                 alert.addButton(withTitle: "Fermer et continuer")
                 alert.addButton(withTitle: "Quitter")
-                return alert.runModal() == .alertFirstButtonReturn
+                return alert.runInSight() == .alertFirstButtonReturn
             },
             // NSRunningApplication state only refreshes on a turn of the main run loop,
             // and this runs before application.run(), so the wait must spin the run loop.

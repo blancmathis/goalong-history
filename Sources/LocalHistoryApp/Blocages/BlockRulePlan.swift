@@ -225,7 +225,7 @@ enum BlockRulePlan {
                                  askPassword: ((String) -> String?)? = nil) -> String? {
         let confirmStop = confirmStop ?? { RuleStopGrant.confirm($0, grant: grant) }
         let confirmProfileStop = confirmProfileStop ?? { RuleStopGrant.confirm($0, keys: $1, grant: grant) }
-        if !writes.jev.isEmpty, surveillance == nil { return "La surveillance n’a pas pu être enregistrée." }
+        if !writes.jev.isEmpty, surveillance == nil { return "La surveillance n’a pas pu être enregistrée. Relance Goalong, puis réessaie." }
         if !writes.lists.isEmpty, blocking == nil { return tu("Le blocage est désactivé. Activez-le dans Réglages › Modules.") }
         if writes.touchesRed, braise == nil { return "L’écran rouge n’est pas disponible sur ce Mac pour l’instant." }
         var asked = false
@@ -243,9 +243,11 @@ enum BlockRulePlan {
                 let runningKeys = braise.passwordKeys(of: runningRed)
                 guard runningKeys.count <= 1 else { return BraiseController.severalPasswordsText }
                 let action = writes.red.isEmpty ? "Supprimer la règle" : "Modifier la règle"
-                guard let given = (askPassword ?? { RuleStopGrant.askPassword(action: $0, key: runningKeys.first ?? nil) })(action) else { return RuleStopGrant.keptText }
+                guard let given = (askPassword ?? { RuleStopGrant.askPassword(action: $0, key: runningKeys.first ?? nil, grant: grant) })(action) else { return RuleStopGrant.keptText }
                 if given.isEmpty { return BlockingController.emptyPasswordText }
-                if let refusal = grant.pass(.password, proof: .password(given), key: runningKeys.first ?? nil) { return refusal }
+                // The window checked it already; checked here when a caller brings its own question.
+                if !grant.covers(.password, keys: [runningKeys.first ?? nil]),
+                   let refusal = grant.pass(.password, proof: .password(given), key: runningKeys.first ?? nil) { return refusal }
                 asked = true; password = given
             }
         }

@@ -227,7 +227,7 @@ extension BlocageStop {
         }
         for hold in live where hold.lock == .typing { blocking.stop(hold.id, typed: blocking.typingChallenge(for: hold.id)) }
         for hold in live where hold.lock == .free { blocking.stop(hold.id) }
-        return blocking.activeBlocks.contains { block in live.contains { $0.id == block.id } } ? blocking.error ?? "L’arrêt n’a pas pu être enregistré." : nil
+        return blocking.activeBlocks.contains { block in live.contains { $0.id == block.id } } ? blocking.error ?? "L’arrêt n’a pas pu être enregistré." + BlockingController.unsavedAdvice : nil
     }
 }
 
@@ -305,6 +305,7 @@ struct BlocageStopButton: View {
             if stop.asksPassword { CapsLockNotice(fixed: capsLock) }
             if let words = refusal ?? initialRefusal {
                 BlocageHelp(words, error: true).padding(.bottom, 12).accessibilityIdentifier("blocking-password-prompt-message")
+                if stop.asksPassword { BlocageHelp(BlockingPasswordHelp.forgotten).padding(.bottom, 12) }
             }
             HStack(spacing: 8) {
                 if stop.minutes {
@@ -336,6 +337,7 @@ struct BlocageStopButton: View {
         return VStack(alignment: .leading, spacing: 6) {
             Text(name).homeText(12, .medium, HomeTheme.muted).accessibilityHidden(true)
             SecureField("", text: Binding(get: { passwords[profile] ?? "" }, set: { passwords[profile] = $0 }))
+                .withoutSavedPasswords()
                 .textFieldStyle(.plain).homeText(14, HomeTheme.ink).focused($focused, equals: .password(profile))
                 .padding(.horizontal, 12).frame(height: 36)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.card))
