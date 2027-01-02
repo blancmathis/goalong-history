@@ -176,6 +176,54 @@ import XCTest
         }
     }
 
+    /// Nearer to a hand than `RealClick.press`: the pointer arrives, the button stays down 150 ms. `key`: false = Goalong is
+    /// not in front, as when the click is the one that brings it back. Gives what is under the pointer.
+    private func heldClick(_ id: String, in window: NSWindow) throws -> String {
+        window.contentView?.layoutSubtreeIfNeeded()
+        let frame = window.convertFromScreen(try XCTUnwrap(RealClick.frame(id, in: window), id)), point = CGPoint(x: frame.midX, y: frame.midY)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: type == .mouseMoved ? 0 : 1,
+                                             pressure: type == .leftMouseDown ? 1 : 0))
+        }
+        let down = try event(.leftMouseDown), root = window.contentView
+        let hit = root?.hitTest(root?.superview?.convert(point, from: nil) ?? point)
+        let moved = try event(.mouseMoved)
+        hit?.mouseMoved(with: moved); RealClick.pump(0.1)
+        window.sendEvent(down); RealClick.pump(0.15); window.sendEvent(try event(.leftMouseUp)); RealClick.pump(0.2)
+        return "\(hit.map { String(describing: type(of: $0)).prefix(60) } ?? "nothing"), first mouse \(hit?.acceptsFirstMouse(for: down) ?? false)"
+    }
+    private func background(_ root: some View) -> NSWindow {
+        let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 1_000, height: 1_000), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: root.environment(\.goalongReduceMotion, true).goalongControls())
+        window.orderFrontRegardless(); RealClick.pump(0.4)
+        return window
+    }
+
+    func testAHeldClickOpensTheRuleOnBothPages() throws {
+        let store = BreatheRuleStore(folder: try folder())
+        var rule = BreatheRule(); rule.moment = .schedule; XCTAssertTrue(store.save(rule))
+        let engine = try braise([range(.free)])
+        let pages: [(String, String, () -> AnyView)] = [
+            ("screen-rule-0", "screen-new-rule", { AnyView(ScreenPageContent(braise: engine, now: self.now)) }),
+            ("breathe-rule-0", "breathe-new-rule", { AnyView(BreathePageContent(store: store, now: self.now)) }),
+        ]
+        for (row, link, page) in pages {
+            let front = RealClick.window(page(), width: 1_000, height: 1_000)
+            let seen = try heldClick(row, in: front)
+            XCTAssertTrue(RealClick.wait { front.attachedSheet != nil }, "\(row): \(seen)"); close(front)
+            for id in [row, link] {
+                let back = background(page())
+                if RealClick.frame(id, in: back) == nil { print("[R9a back] \(id): not found") } else {
+                    let under = try heldClick(id, in: back)
+                    print("[R9a back] \(id): \(back.attachedSheet != nil ? "opens" : "nothing"), \(under)")
+                }
+                close(back)
+            }
+        }
+    }
+
     // MARK: The run of « Respirer » and the saved rules of « Écran »
 
     func testLeavingBreatheKeepsTheRun() throws {

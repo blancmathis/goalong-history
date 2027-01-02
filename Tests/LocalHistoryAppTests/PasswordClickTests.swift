@@ -60,7 +60,7 @@ import XCTest
     /// The keys go in a field.
     static func hasField(_ window: NSWindow) -> Bool { window.firstResponder is NSTextView }
 
-    private static func frame(_ id: String, in window: NSWindow) -> CGRect? {
+    static func frame(_ id: String, in window: NSWindow) -> CGRect? {
         guard let view = window.contentView else { return nil }
         let enhanced = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
         let previous = NSApplication.shared.accessibilityAttributeValue(enhanced)
