@@ -35,6 +35,10 @@ extension GalleryCatalog {
                 GalleryGoals.count(GoalsCenter.current)
                 ctx.cleanups.append { GoalongNewInterface.currentOverride = nil; WeekReviewRoute.shared.close() }
             }, configure: { _, _ in WeekReviewRoute.shared.show(GalleryWeek.today) }),
+            panel("bilan-semaine/reponses", width: 560, clock: .injected, note: "Habitudes › « Réponses → » : la plus récente en haut.") { ctx in
+                _ = try GalleryWeek.use(.full, ctx)
+                return AnyView(AnswersSheet(checkin: .current, sets: .current, today: GalleryWeek.today) {})
+            },
             review("plein", .full, themes: GalleryTheme.withContrast),
             review("plein-836", .full, width: 836),
             review("deplie", .full, height: 1_500, unfolded: Set(WeekReviewPage.Fold.allCases), note: "Objectifs avancés, habitudes et soirs dépliés."),

@@ -27,6 +27,7 @@ struct WeekReviewPage: View {
     @ObservedObject private var goals: GoalsCenter
     @ObservedObject private var goalTime: GoalTimeCenter
     @ObservedObject private var habits: HabitsCenter
+    @ObservedObject private var routines: RoutinesCenter
     @ObservedObject private var rounds: RoundsCenter
     @ObservedObject private var notes: QuickNotes
     @ObservedObject private var verdicts = GoalongWorkStore.shared
@@ -62,6 +63,7 @@ struct WeekReviewPage: View {
         _goals = ObservedObject(wrappedValue: goals)
         _goalTime = ObservedObject(wrappedValue: goals.time)
         _habits = ObservedObject(wrappedValue: .current)
+        _routines = ObservedObject(wrappedValue: .current)
         _rounds = ObservedObject(wrappedValue: .current)
         _notes = ObservedObject(wrappedValue: .current)
         _reading = StateObject(wrappedValue: reading())
@@ -101,7 +103,7 @@ struct WeekReviewPage: View {
         }
         .background(HomeTheme.canvas)
         .background { Button("Tendances") { leave(onClose) }.keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
-        .onAppearWhenShown { goals.refresh(); habits.refresh() }
+        .onAppearWhenShown { goals.refresh(); habits.refresh(); routines.refresh() }
         .taskWhenShown(id: Request(span: span, start: span == .week ? week : month, retry: retry, verdicts: verdicts.verdicts, rules: goalTime.rules)) {
             if span == .week { await reading.load(week, now: center.now, verdicts: verdicts.verdicts, rules: goalTime.rules) } else {
                 await reading.load(month: month, now: center.now, verdicts: verdicts.verdicts, rules: goalTime.rules)
@@ -111,7 +113,8 @@ struct WeekReviewPage: View {
             JournalClassifySheet(days: reading.measured) { classifying = false }.goalongControls().goalongDismissOnOutsideClick()
         }
         // The menu is there: a page can be asked without a button of this one.
-        .onReceive(requests) { _ in if center.keep(answer, goal: goal, week: week) { onClose() } else { refused = true } }
+        // Hidden, the page stays alive and its closing would come after the next opening (40): it only listens while shown.
+        .onReceiveWhileShown(requests) { _ in if center.keep(answer, goal: goal, week: week) { onClose() } else { refused = true } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongGlobalPauseDidChange)) { _ in retry += 1 }
         .accessibilityElement(children: .contain).accessibilityIdentifier("week-review")
     }
@@ -302,7 +305,7 @@ struct WeekReviewPage: View {
     }
 
     private var detailCard: some View {
-        let moved = moved, kept = WeekHabit.all(habits.rules, week: week), evenings = WeekEvening.all(checkin.book.records, week: week)
+        let moved = moved, kept = WeekHabit.all(habits.rules, routines.rules, week: week), evenings = WeekEvening.all(checkin.book.records, week: week)
         return WeekReviewCard(id: "week-review-detail") {
             fold(.goals, moved.count) {
                 lines(moved) { index, value in
@@ -317,7 +320,7 @@ struct WeekReviewPage: View {
                     WeekReviewRow(title: value.name, detail: WeekReviewText.habit(value), id: "week-review-habit-\(index)") { open(.habits) }
                 }
                 if kept.isEmpty {
-                    WeekReviewRow(title: habits.habits.isEmpty ? "Aucune habitude pour l’instant" : "Rien de demandé cette semaine", id: "week-review-habits-none") { open(.habits) }
+                    WeekReviewRow(title: habits.habits.isEmpty && routines.routines.isEmpty ? "Aucune habitude pour l’instant" : "Rien de demandé cette semaine", id: "week-review-habits-none") { open(.habits) }
                 }
             }
             HomeLine()

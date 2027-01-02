@@ -16,6 +16,7 @@ struct HabitsPage: View {
     @State private var routineSheet: RoutineSheet?
     @State private var roundSheet: RoundSheet?
     @State private var questionSheet: QuestionSheet?
+    @State private var showsAnswers = false
     /// Chosen in the sheet of a new habit: it opens once that one is closed.
     @State private var nextRound: RoundSheet?
     @State private var adding = false
@@ -72,7 +73,7 @@ struct HabitsPage: View {
                     if !checkin.isReadOnly {
                         CheckinQuestionsCard(center: checkin, routines: routines, sets: questionSets, onAsk: { MomentStage.shared.ask($0, go: model.openPage) },
                                              onAskSet: { MomentStage.shared.ask($0, go: model.openPage) }, onSheet: { questionSheet = $0 },
-                                             onAnswers: { model.selectDay(GoalongToday.now); model.selectSection(.history) })
+                                             onAnswers: { showsAnswers = true })
                     }
                 }
                 .frame(maxWidth: 1_024)
@@ -89,6 +90,9 @@ struct HabitsPage: View {
         .overlay(alignment: .bottom) { if questionSets.undo != nil { PageUndoBar(undo: $questionSets.undo) } else if rounds.undo != nil { PageUndoBar(undo: $rounds.undo) } else if routines.undo != nil { PageUndoBar(undo: $routines.undo) } else { PageUndoBar(undo: $center.undo) } }
         .sheet(item: $routineSheet) { sheet in RoutineSheetView(sheet: sheet, center: routines) { routineSheet = nil }.goalongControls() }
         .sheet(item: $questionSheet) { sheet in QuestionSetEditor(sheet: sheet, center: questionSets) { questionSheet = nil }.goalongControls() }
+        .sheet(isPresented: $showsAnswers) {
+            AnswersSheet(checkin: checkin, sets: questionSets, today: HabitDay(GoalongToday.now)) { showsAnswers = false }.goalongControls().goalongDismissOnOutsideClick()
+        }
         .sheet(item: $editing, onDismiss: { if let next = nextRound { nextRound = nil; roundSheet = next } }) { draft in
             HabitEditor(draft: draft, center: center, onRound: rounds.isReadOnly ? nil : { name, goal in
                 nextRound = .new(name: name, goalID: goal); sentence = ""; adding = false
@@ -107,7 +111,7 @@ struct HabitsPage: View {
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
             if navigationStore.selectedSection == .habits { center.refresh(force: true) }
         }
-        .onDisappear { editing = nil; routineSheet = nil; roundSheet = nil; questionSheet = nil; nextRound = nil }
+        .onDisappear { editing = nil; routineSheet = nil; roundSheet = nil; questionSheet = nil; showsAnswers = false; nextRound = nil }
         .accessibilityIdentifier("habits-page")
     }
 

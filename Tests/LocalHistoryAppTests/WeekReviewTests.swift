@@ -111,6 +111,53 @@ import XCTest
         XCTAssertEqual(WeekReviewText.habit(rows[1]), "1 sur 2 jours · 2 jours sans mesure")
         XCTAssertTrue(WeekHabit.all(HabitRules(book: book, measures: measures, today: friday), week: monday - 70).isEmpty, "before they existed")
     }
+    /// 2027-01-02 (41): « Rien de demandé cette semaine » with a routine done and a habit to do today.
+    func testTheRoutinesAndWhatIsAskedTodayAreThere() {
+        let read = Habit(name: "Lire", kind: .simple, created: friday, targets: [.init(from: friday, weekdays: Habit.everyDay)])
+        var book = HabitBook(); book.habits = [read]
+        let habits = HabitRules(book: book, measures: .init(first: friday, isLoaded: true), today: friday)
+        var morning = Routine.ready(.allCases[0], training: false, today: friday); morning.name = "Matin"; morning.days = Habit.everyDay
+        var evening = morning; evening.id = UUID(); evening.name = "Plus tard"; evening.days = [(friday + 1).weekday]
+        var routines = RoutineBook(routines: [morning, evening])
+        let waiting = WeekHabit.all(habits, RoutineRules(book: routines, today: friday, minute: 720), week: monday)
+        XCTAssertEqual(waiting.count, 3); XCTAssertEqual(waiting.filter { $0.due == .today }.count, 2); XCTAssertEqual(waiting.filter { $0.due == .later }.count, 1)
+        XCTAssertEqual(WeekReviewText.habit(waiting.first { $0.id == read.id }!), "à faire aujourd’hui")
+        XCTAssertEqual(WeekReviewText.habit(waiting.first { $0.id == evening.id }!), "prévu cette semaine")
+        routines.runs[morning.id.uuidString] = [RoutineRun(day: friday, minute: 480, seconds: 60, steps: morning.steps.map { .init(id: $0.id, name: $0.name, by: .you) }, total: morning.steps.count)]
+        let done = WeekHabit.all(habits, RoutineRules(book: routines, today: friday, minute: 720), week: monday)
+        XCTAssertEqual(done.first?.id, morning.id, "the best kept first"); XCTAssertEqual(done.first.map(WeekReviewText.habit), "1 sur 1 jour")
+        XCTAssertTrue(WeekHabit.all(habits, RoutineRules(book: routines, today: friday, minute: 720), week: monday - 7).isEmpty, "before they existed")
+    }
+    /// 2027-01-02 (42): « Travail 9 min » with hours to classify.
+    func testTheMonthSaysWhatIsLeftToClassify() {
+        let first = HabitDay(key: "2026-10-01")!
+        var days = week(first, [.time(540), .unsorted]); days[1].toClassify = 7_200
+        func names(_ days: [WeekWork.Day]) -> [String] { WeekReviewMonth.figures(MonthWork(days, before: [], today: friday), scores: [], before: "septembre").map(\.name) }
+        XCTAssertEqual(MonthWork(days, before: [], today: friday).toClassify, 7_200)
+        XCTAssertTrue(names(days).contains("Reste à classer"))
+        days[1].toClassify = 120; XCTAssertFalse(names(days).contains("Reste à classer"), "a few minutes are not worth a line")
+        XCTAssertEqual(WeekReviewText.noGoal(isBlank: true, isCurrent: true), "Aucun objectif pour l’instant")
+        XCTAssertEqual(WeekReviewText.noGoal(isBlank: false, isCurrent: true), "Aucun objectif en cours ce mois-ci")
+        XCTAssertEqual(WeekReviewText.noGoal(isBlank: false, isCurrent: false), "Aucun objectif ce mois-là")
+    }
+    /// 2027-01-02 (38): every answer, the last one first, one question at a time.
+    func testEveryAnswerIsFoundAgain() {
+        let set = UUID(), water = UUID()
+        let checkin = [CheckinRecord(kind: .morning, day: friday, minute: 500, answers: ["energy": .scale(4), "one": .text("Écrire"), "old": .text("Gardé")]),
+                       CheckinRecord(kind: .evening, day: friday - 1, minute: 30, answers: ["energy": .scale(2)]),
+                       CheckinRecord(kind: .morning, day: friday - 1, minute: 500, answers: ["energy": .scale(3)])]
+        let own = [QuestionRecord(set: set, name: "Santé", day: friday - 1, minute: 1_200, session: nil,
+                                  entries: [.init(id: water, question: "Tu as bu combien ?", text: "2 litres", theme: .work)])]
+        let all = PastAnswers.all(checkin, own)
+        XCTAssertEqual(all.map(\.title), ["Questions du matin", "Questions du soir", "Santé", "Questions du matin"], "the evening answered after midnight is the last of its day")
+        XCTAssertEqual(all[0].lines.map(\.text), ["4/5", "Écrire", "Gardé"]); XCTAssertEqual(all[0].lines.last?.name, "Question retirée")
+        XCTAssertEqual(PastAnswers.themes(all).map(\.title), ["Questions du matin", "Questions du soir", "Santé"])
+        XCTAssertEqual(PastAnswers.only("morning/energy", all).flatMap(\.lines).map(\.text), ["4/5", "3/5"])
+        XCTAssertEqual(PastAnswers.only(water.uuidString, all).map(\.day), [friday - 1]); XCTAssertEqual(PastAnswers.only(nil, all), all)
+        XCTAssertEqual(PastAnswers.name(friday, today: friday), "Aujourd’hui"); XCTAssertEqual(PastAnswers.name(friday - 1, today: friday), "Hier")
+        XCTAssertEqual(PastAnswers.name(monday, today: friday), "Lundi 19 octobre")
+        XCTAssertEqual(PastAnswers.name(HabitDay(key: "2025-10-01")!, today: friday), "Mercredi 1er octobre 2025")
+    }
     func testTheEveningsKeepWhatWasWritten() {
         let records = [CheckinRecord(kind: .evening, day: monday + 2, minute: 1_200, answers: ["day": .scale(4)]),
                        CheckinRecord(kind: .evening, day: monday, minute: 1_200, answers: ["moved": .text("La page"), "day": .scale(3)]),

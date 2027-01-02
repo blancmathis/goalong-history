@@ -200,8 +200,41 @@ struct WeekHabit: Equatable, Identifiable {
     let unseen: Int
     /// A count per week, not days.
     let isCount: Bool
+    /// Nothing to count yet, but asked: today, or later this week.
+    enum Due: Equatable { case today, later }
+    var due: Due?
 
-    /// The best kept first. One that asked nothing yet is not there.
+    /// The habits and the routines, the best kept first. What is asked today or later this week is there too.
+    static func all(_ rules: HabitRules, _ routines: RoutineRules, week: HabitDay) -> [WeekHabit] {
+        sorted(all(rules, week: week) + all(routines, week: week))
+    }
+    private static func due(_ marks: [HabitMark], today: HabitMark?) -> Due? {
+        switch today {
+        case .open?, .part?: return .today
+        default: return marks.contains(.ahead) ? .later : nil
+        }
+    }
+    private static func sorted(_ rows: [WeekHabit]) -> [WeekHabit] {
+        func share(_ row: WeekHabit) -> Double { row.asked == 0 ? -1 : Double(row.done) / Double(row.asked) }
+        return rows.enumerated().sorted { (share($0.element), -$0.offset) > (share($1.element), -$1.offset) }.map(\.element)
+    }
+    /// A routine begun and not finished is not kept; the one of today can still be.
+    static func all(_ rules: RoutineRules, week: HabitDay) -> [WeekHabit] {
+        sorted(rules.ordered.compactMap { routine in
+            let now = rules.day(routine), marks = week.week.map { ($0, rules.mark(routine, $0)) }
+            let done = marks.filter { $0.1 == .done }.count
+            let left = marks.filter { day, mark in
+                switch mark {
+                case .missed: return true
+                case .part: return day < now
+                default: return false
+                }
+            }.count
+            let due = due(marks.map(\.1), today: marks.first { $0.0 == now }?.1)
+            guard done + left > 0 || due != nil else { return nil }
+            return WeekHabit(id: routine.id, name: RoutineText.title(routine), done: done, asked: done + left, unseen: 0, isCount: false, due: due)
+        })
+    }
     static func all(_ rules: HabitRules, week: HabitDay) -> [WeekHabit] {
         let rows = rules.book.habits.compactMap { habit -> WeekHabit? in
             guard habit.created <= week + 6 else { return nil }
@@ -219,11 +252,11 @@ struct WeekHabit: Equatable, Identifiable {
                 default: return false
                 }
             }.count
-            guard done + left + unseen > 0 else { return nil }
-            return WeekHabit(id: habit.id, name: habit.name, done: done, asked: done + left, unseen: unseen, isCount: false)
+            let due = due(week.week.filter { $0 >= habit.created }.map { rules.mark(habit, $0) }, today: marks.first { $0.0 == rules.today }?.1)
+            guard done + left + unseen > 0 || due != nil else { return nil }
+            return WeekHabit(id: habit.id, name: habit.name, done: done, asked: done + left, unseen: unseen, isCount: false, due: due)
         }
-        func share(_ row: WeekHabit) -> Double { row.asked == 0 ? -1 : Double(row.done) / Double(row.asked) }
-        return rows.enumerated().sorted { (share($0.element), -$0.offset) > (share($1.element), -$1.offset) }.map(\.element)
+        return sorted(rows)
     }
 }
 
@@ -264,7 +297,8 @@ enum WeekReviewText {
     static let title = "Bilan de la semaine"
     static let monthTitle = "Bilan du mois"
     /// « 3 h 20 à classer ». Nil under five minutes: it changes nothing.
-    static func toClassify(_ work: WeekWork) -> String? { work.toClassify >= 300 ? "\(duration(work.toClassify)) à classer" : nil }
+    static let leastToClassify: TimeInterval = 300
+    static func toClassify(_ work: WeekWork) -> String? { work.toClassify >= leastToClassify ? "\(duration(work.toClassify)) à classer" : nil }
 
     /// « Du 21 au 27 décembre », « Du 28 décembre au 3 janvier ».
     static func dates(_ week: HabitDay) -> String {
@@ -294,9 +328,16 @@ enum WeekReviewText {
     }
     static func habit(_ row: WeekHabit) -> String {
         let unseen = row.unseen == 0 ? nil : FrenchCount.count(row.unseen, "jour sans mesure", "jours sans mesure")
-        guard row.asked > 0 else { return unseen ?? "Rien de demandé" }
+        guard row.asked > 0 else {
+            let due = row.due.map { $0 == .today ? "à faire aujourd’hui" : "prévu cette semaine" }
+            return [due, unseen].compactMap { $0 }.first ?? "Rien de demandé"
+        }
         let words = "\(row.done) sur \(row.asked)" + (row.isCount ? "" : FrenchCount.word(row.asked, " jour", " jours"))
         return [words, unseen].compactMap { $0 }.joined(separator: " · ")
+    }
+    /// The month without a goal to show: none written at all, none going now, or none then.
+    static func noGoal(isBlank: Bool, isCurrent: Bool) -> String {
+        isBlank ? "Aucun objectif pour l’instant" : isCurrent ? "Aucun objectif en cours ce mois-ci" : "Aucun objectif ce mois-là"
     }
     /// A time measured, even of nothing.
     static func duration(_ seconds: TimeInterval) -> String { seconds < 60 ? "0 min" : DashboardFormatters.duration(seconds: seconds) }

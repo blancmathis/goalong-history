@@ -13,7 +13,7 @@ struct WeekReviewMonth: View {
     let onGoal: (UUID?) -> Void
     let onRetry: () -> Void
 
-    private struct Figure: Identifiable { let id: String; let name: String; let value: String; let note: String? }
+    struct Figure: Identifiable, Equatable { let id: String; let name: String; let value: String; let note: String? }
     private var range: ClosedRange<HabitDay> { first...(WeekReviewRules.next(first) - 1) }
 
     var body: some View {
@@ -45,26 +45,32 @@ struct WeekReviewMonth: View {
                 if index > 0 || !moved.isEmpty { HomeLine() }
                 WeekReviewRow(title: goal.title, note: purpose(goal.id), detail: "rien de noté", id: "month-review-quiet-\(index)") { onGoal(goal.id) }
             }
-            if moved.isEmpty, quiet.isEmpty { WeekReviewRow(title: "Aucun objectif ce mois-là", id: "month-review-goals-none") { onGoal(nil) } }
+            if moved.isEmpty, quiet.isEmpty { WeekReviewRow(title: WeekReviewText.noGoal(isBlank: goals.book.goals.isEmpty, isCurrent: range.contains(goals.today)), id: "month-review-goals-none") { onGoal(nil) } }
         }
     }
 
     private func purpose(_ id: UUID) -> String? { goals.book.goal(id).flatMap(goals.parent).map { "Pour « \($0.title) »" } }
 
     private var figures: [Figure] {
+        Self.figures(reading.month, scores: WeekEvening.all(evenings, days: range).compactMap(\.score), before: (first - 1).text("MMMM"))
+    }
+    static func figures(_ work: MonthWork?, scores: [Int], before: String) -> [Figure] {
         var values: [Figure] = []
-        if let work = reading.month {
+        if let work {
             if let seconds = work.seconds {
                 let known = "sur " + FrenchCount.count(work.days, "jour mesuré", "jours mesurés")
                 values.append(.init(id: "work", name: "Travail", value: WeekReviewText.duration(seconds), note: known))
             }
+            // The week says it too: without it, the work looks tiny.
+            if work.toClassify >= WeekReviewText.leastToClassify {
+                values.append(.init(id: "classify", name: "Reste à classer", value: WeekReviewText.duration(work.toClassify), note: "pas compté dans ton travail"))
+            }
             if let average = work.average {
                 values.append(.init(id: "average", name: "Travail, par jour mesuré", value: WeekReviewText.duration(average),
-                                    note: WeekReviewText.change(work, before: (first - 1).text("MMMM"))))
+                                    note: WeekReviewText.change(work, before: before)))
             }
             if work.missing > 0 { values.append(.init(id: "missing", name: "Sans mesure", value: FrenchCount.count(work.missing, "jour", "jours"), note: nil)) }
         }
-        let scores = WeekEvening.all(evenings, days: range).compactMap(\.score)
         if !scores.isEmpty {
             let average = (Double(scores.reduce(0, +)) / Double(scores.count) * 10).rounded() / 10
             values.append(.init(id: "day", name: "Ta journée, notée le soir", value: "\(GoalongUIFormat.number(average)) sur 5",

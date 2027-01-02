@@ -142,6 +142,8 @@ struct WeekSentence: Equatable {
 struct MonthWork: Equatable {
     /// Under it, an average says nothing.
     static let least = 5
+    /// Measured, and nobody said whether it was work.
+    let toClassify: TimeInterval
     let seconds: TimeInterval?
     /// Days whose work is known, today left out of the average.
     let days: Int
@@ -158,6 +160,7 @@ struct MonthWork: Equatable {
         let past = days.filter { $0.day <= today }, known = past.compactMap(time)
         seconds = known.isEmpty ? nil : known.reduce(0, +)
         self.days = known.count
+        toClassify = past.reduce(0) { $0 + $1.toClassify }
         missing = past.filter { $0.day < today && $0.seen == .nothing }.count
         self.average = average(past)
         self.before = average(before)
