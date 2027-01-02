@@ -214,6 +214,17 @@ import XCTest
             walk.click("goal-value"); walk.type("3"); walk.enter(); XCTAssertEqual(center.book.values(id).map(\.value), [3])
             // The date, in two clicks.
             walk.click("goal-due"); walk.click("goal-edit-year-end"); walk.click("goal-edit-save"); XCTAssertEqual(goal()?.due, GoalPhrase.yearEnd(center.today))
+            // Moved under another goal, and back to the top, in the window « Déplacer » itself. Its menu is not clicked: an open menu would be seen.
+            let other = try XCTUnwrap(GalleryGoals.id("Changer de métier", in: center)), page = walk.screen.window
+            for (place, parent) in [("Changer de métier", Optional(other)), ("Aucun autre objectif", nil)] {
+                let panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
+                panel.isReleasedWhenClosed = false
+                panel.contentView = NSHostingView(rootView: GoalMoveSheet(goal: try XCTUnwrap(goal()), center: center) { page.endSheet(panel) })
+                page.beginSheet(panel); GalleryRenderer.pump(0.4)
+                XCTAssertNotNil(walk.find("goal-move-sheet")); walk.click(place)
+                XCTAssertNil(page.attachedSheet, "the choice closes it"); XCTAssertEqual(center.rules.parent(try XCTUnwrap(goal()))?.id, parent)
+                if page.attachedSheet != nil { page.endSheet(panel) }
+            }
             // Ended, and taken back with a real click.
             for end in [center.finish, center.pause, center.drop] {
                 end(id); GalleryRenderer.pump(0.4); XCTAssertNotEqual(goal()?.status, .active)
