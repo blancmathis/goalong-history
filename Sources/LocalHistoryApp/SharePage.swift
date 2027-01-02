@@ -31,9 +31,9 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
                 PageHeader(
-                    title: "Partager",
+                    title: GoalongNewInterface.current ? "Fichier signé" : "Partager",
                     subtitle:
-                        "Choisissez ce que le fichier montre de chaque app et site."
+                        tu("Choisissez ce que le fichier montre de chaque app et site.")
                 ) {
                     HStack(spacing: 10) {
                         // R-87 (R9C-50): the pill never says « Enregistré » while recording is off.
@@ -81,7 +81,7 @@
         }
 
         private var disclosureBanner: some View {
-            GoalongBanner(symbol: "lock.shield", title: "Vos règles valent pour les prochains partages",
+            GoalongBanner(symbol: "lock.shield", title: tu("Vos règles valent pour les prochains partages"),
                           detail: "La règle d’un site prime sur celle du navigateur. « Afficher le nom » ne révèle que le nom du site, pas le titre de la page ni l’adresse complète.") {
                 ruleSummary
             }
@@ -128,9 +128,9 @@
                 Image(systemName: "checkmark.seal.fill")
                     .foregroundStyle(proof.canExport ? LHTheme.success : Color.secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(proof.title)
+                    Text(tu(proof.title))
                         .font(.system(size: 12, weight: .semibold))
-                    Text(proof.detail)
+                    Text(tu(proof.detail))
                         .font(.system(size: 12))
                         .foregroundStyle(LHTheme.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
@@ -156,7 +156,7 @@
                     .modifier(GoalongMainActionStyle(primary: proof.action != .openRecordingSettings))
                     .disabled(!proof.canExport || alertStore.isExportingShare)
                     // R-87 (R9C-48): the held-back button says why when hovered, as the line next to it does.
-                    .help(proof.canExport ? "" : proof.detail)
+                    .help(proof.canExport ? "" : tu(proof.detail))
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

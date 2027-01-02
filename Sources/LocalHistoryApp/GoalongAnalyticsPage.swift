@@ -307,7 +307,7 @@ struct GoalongAnalyticsPage: View {
             }
             Button("Annuler", role: .cancel) {}
         } message: {
-            Text("Choisissez le type d’analyse. Les sources et les autorisations restent à vérifier avant toute génération.")
+            Text(tu("Choisissez le type d’analyse. Les sources et les autorisations restent à vérifier avant toute génération."))
         }
         // Lot 2b (3): no refresh button. The page reads again when the window becomes active (the load stays under
         // `permitsLoading`, so a hidden or unfocused window reads nothing) and on ⌘R.
@@ -514,7 +514,7 @@ struct GoalongAnalyticsPage: View {
         }
         if !followsProjects {
             rows.append(.init(id: "projects", title: "Projets de développement", state: .off,
-                              detail: "Commits et nombre de fichiers modifiés dans les projets que vous choisissez.",
+                              detail: tu("Commits et nombre de fichiers modifiés dans les projets que vous choisissez."),
                               actionTitle: "Activer…", action: settings))
         } else if developer.selectedProjects.isEmpty {
             rows.append(.init(id: "projects", title: "Projets de développement", state: .noData,

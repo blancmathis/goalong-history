@@ -80,7 +80,9 @@ struct JournalTrendsPage: View {
     @State private var forceNext = false
     @State private var now = GoalongToday.now
     @State private var pauseText: String?
-    @State private var clarifying = false
+    /// « Classer », with the application or the site clicked.
+    private struct Clarify: Identifiable { let id = UUID(); var first: String? }
+    @State private var clarifying: Clarify?
     @State private var choosing = false
     @AppStorage(JournalTrendsShown.key) private var shownText = ""
     @State private var definingWork = false
@@ -136,7 +138,7 @@ struct JournalTrendsPage: View {
         .sheet(isPresented: $choosing) {
             JournalTrendsChooser(available: material.available, shown: shownBinding) { choosing = false }.goalongControls()
         }
-        .sheet(isPresented: $clarifying) { JournalClassifySheet(days: daysToClassify) { clarifying = false }.goalongControls().goalongDismissOnOutsideClick() }
+        .sheet(item: $clarifying) { asked in JournalClassifySheet(days: daysToClassify, first: asked.first) { clarifying = nil }.goalongControls().goalongDismissOnOutsideClick() }
         .sheet(isPresented: $definingWork) {
             GoalongWorkSheet(model: model).goalongControls()
                 .goalongDismissOnOutsideClick(isDirty: { JevWorkContextControls.hasUnsavedDefinition },
@@ -359,7 +361,7 @@ struct JournalTrendsPage: View {
                     subject([.work, .longest, .other], JournalTrendData(choice.metric), layout, material, chosen) { choice.metric = $0.metric ?? .work }
                     JournalTrendsListCard(trends: shown, range: choice.range, week: chosen.flatMap { shown.weeks[$0] }, isNarrow: layout.isNarrow,
                                           now: now, grouping: $choice.grouping, onShowAll: { choice.week = nil },
-                                          onDay: { model.selectDay($0); model.selectSection(.history) }, onClarify: clarify)
+                                          onDay: { model.selectDay($0); model.selectSection(.history) }, onClarify: { clarify($0) })
                 }
             }
             if state != .suspended, state != .noAccess { footer(material) }
@@ -417,7 +419,7 @@ struct JournalTrendsPage: View {
             if undefined { definingWork = true } else { clarify() }
         }
     }
-    private func clarify() { clarifying = true }
+    private func clarify(_ use: GoalongTrendDay.Use? = nil) { clarifying = Clarify(first: use.map(JournalClassify.id)) }
     /// The days of the list: the chosen week or month, else all the period. The two totals are the same.
     private var daysToClassify: [GoalongTrendDay] {
         let read = trends.trends(range).read

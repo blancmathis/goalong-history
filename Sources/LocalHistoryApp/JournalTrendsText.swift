@@ -113,7 +113,7 @@ enum JournalTrendsText {
             if short { return nil }
             if let start = week.journalStart { return "depuis le \(day(start, calendar: calendar))" }
             // A week or a month hardly measured is not compared, and says why.
-            guard week.isWhole else { return thin }
+            guard week.isWhole else { return week.isThin ? thin : unsorted }
             return usual.map { gap(seconds, usual: $0) }
         }
     }
@@ -138,7 +138,7 @@ enum JournalTrendsText {
     static func change(_ trends: GoalongTrends, _ metric: GoalongTrendMetric, period: JournalTrendPeriod = .week,
                        calendar: Calendar = .current) -> (before: String, figure: String, after: String)? {
         guard trends.isRead else { return nil }
-        guard let change = trends.change(metric) else { return (trends.thinWeeks > 0 ? missing(trends.thinWeeks, period) : tooFew(period), "", "") }
+        guard let change = trends.change(metric) else { return (missing(thin: trends.thinWeeks, unsorted: trends.unsortedWeeks, period) ?? tooFew(period), "", "") }
         guard isReal(change.seconds) else { return (noChange(change.weeksAgo, period), "", "") }
         let index = trends.weeks.count - change.weeksAgo
         let start = trends.weeks.indices.contains(index) ? trends.weeks[index]?.start : nil
@@ -152,8 +152,17 @@ enum JournalTrendsText {
     }
     static func tooFew(_ period: JournalTrendPeriod) -> String { "Pas encore assez de \(period == .week ? "semaines" : "mois") pour comparer." }
     static let thin = "trop peu de mesures pour comparer"
-    static func missing(_ count: Int, _ period: JournalTrendPeriod) -> String {
-        "Il manque des mesures pour comparer : \(period.count(count)) \(count == 1 ? "a" : "ont") trop peu de jours mesurés."
+    static let unsorted = "trop de temps à classer pour comparer"
+    /// What keeps the periods from being compared; nil when nothing does but their number.
+    static func missing(thin: Int, unsorted: Int, _ period: JournalTrendPeriod) -> String? {
+        func has(_ count: Int) -> String { count == 1 ? "a" : "ont" }
+        switch (thin > 0, unsorted > 0) {
+        case (false, false): return nil
+        case (true, false): return "Il manque des mesures pour comparer : \(period.count(thin)) \(has(thin)) trop peu de jours mesurés."
+        case (false, true): return "Pas de comparaison pour l’instant : \(period.count(unsorted)) \(has(unsorted)) trop de temps à classer."
+        case (true, true):
+            return "Pas de comparaison pour l’instant : \(period.count(thin)) \(has(thin)) trop peu de jours mesurés, \(unsorted) \(has(unsorted)) trop de temps à classer."
+        }
     }
     static func noChange(_ ago: Int, _ period: JournalTrendPeriod) -> String { "Aucun vrai changement en \(period.count(ago))." }
 
@@ -192,8 +201,12 @@ enum JournalTrendsText {
     }
 
     /// « 98 % de travail », « Hors travail », « À classer »: one rule for applications, sites and days.
+    /// More time to sort than work: « 95 % à classer ». « 1 % de travail » alone would read as a day without work.
     static func share(_ parts: GoalongTrendDay.Parts) -> String {
         guard parts.work > 0 else { return parts.other > 0 && parts.other >= parts.unclassified ? "Hors travail" : "À classer" }
+        if parts.unclassified > parts.work, parts.unclassified > parts.other {
+            return "\(GoalongUIFormat.percent(min(99, max(1, Int((parts.unclassified / parts.total * 100).rounded()))))) à classer"
+        }
         guard parts.other > 0 || parts.unclassified > 0 else { return "\(GoalongUIFormat.percent(100)) de travail" }
         return "\(GoalongUIFormat.percent(min(99, max(1, Int((parts.work / parts.total * 100).rounded()))))) de travail"
     }

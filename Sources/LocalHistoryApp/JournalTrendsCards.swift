@@ -397,7 +397,8 @@ struct JournalTrendsListCard: View {
     @Binding var grouping: GoalongTrends.Grouping
     let onShowAll: () -> Void
     let onDay: (Date) -> Void
-    let onClarify: () -> Void
+    /// « Classer », on this application or this site first when one was clicked.
+    let onClarify: (GoalongTrendDay.Use?) -> Void
     @State private var expanded = false
 
     var body: some View {
@@ -417,6 +418,7 @@ struct JournalTrendsListCard: View {
                     .accessibilityIdentifier("trends-list-empty")
             } else {
                 VStack(spacing: 0) { ForEach(shown) { row($0, longest: longest) } }
+                legend(rows)
                 if cut || (expanded && named.count > Self.limit) {
                     Button(cut ? "Tout voir (\(named.count))" : "Voir moins") { expanded.toggle() }
                         .buttonStyle(HomeLinkButtonStyle()).frame(maxWidth: .infinity).padding(.vertical, 6)
@@ -457,7 +459,27 @@ struct JournalTrendsListCard: View {
         if case .day(let date) = row.kind {
             Button { onDay(date) } label: { line(row, longest: longest) }
                 .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 10)).accessibilityHint("Ouvre cette journée dans le Journal")
+        } else if case .use(let use) = row.kind, row.parts.unclassified >= 60 {
+            Button { onClarify(use) } label: { line(row, longest: longest) }
+                .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 10)).help("Classer : travail ou hors travail")
+                .accessibilityHint("Ouvre Classer").accessibilityIdentifier("trends-classify")
         } else { line(row, longest: longest) }
+    }
+
+    /// What the colours of the bars mean; only those drawn.
+    private func legend(_ rows: [GoalongTrends.Row]) -> some View {
+        HStack(spacing: 16) {
+            if rows.contains(where: { $0.parts.work > 0 }) { key(HomeTheme.lime, "Travail") }
+            if rows.contains(where: { $0.parts.other > 0 }) { key(HomeTheme.rest, "Hors travail") }
+            if rows.contains(where: { $0.parts.unclassified > 0 }) { key(HomeTheme.unclassified, "À classer") }
+        }
+        .padding(.top, 10).accessibilityElement(children: .combine).accessibilityIdentifier("trends-list-legend")
+    }
+    private func key(_ color: Color, _ text: String) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color).frame(width: 8, height: 8)
+            Text(text).homeText(12, HomeTheme.muted).lineLimit(1)
+        }
     }
 
     private func line(_ row: GoalongTrends.Row, longest: TimeInterval) -> some View {
@@ -476,7 +498,7 @@ struct JournalTrendsListCard: View {
                     if let caption { Text(caption).homeText(11, HomeTheme.muted).lineLimit(1) }
                 }
                 if row.kind == .unclassified {
-                    Button("Préciser", action: onClarify).buttonStyle(HomeSecondaryButtonStyle())
+                    Button("Préciser") { onClarify(nil) }.buttonStyle(HomeSecondaryButtonStyle())
                         .accessibilityIdentifier("trends-clarify")
                 }
             }

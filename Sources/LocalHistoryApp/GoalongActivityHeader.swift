@@ -154,7 +154,7 @@ struct GoalongActivityHeader: View {
 
     /// A period is shared day by day; the page says why the button is grey.
     private var shareReason: String? {
-        selection.period == 1 ? shareBlockedReason : "Le partage se fait par journée : choisissez « Jour » pour partager un jour."
+        selection.period == 1 ? shareBlockedReason : tu("Le partage se fait par journée : choisissez « Jour » pour partager un jour.")
     }
 
     private var periodLabel: String {

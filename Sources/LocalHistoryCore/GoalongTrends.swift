@@ -140,13 +140,15 @@ public struct GoalongTrendWeek: Identifiable, Equatable, Sendable {
     public static let fewestDaysOfAMonth = 10
     /// Under this, a day was hardly seen: it says nothing of the week it is in.
     public static let shortestDay: TimeInterval = 30 * 60
-    /// Too few days really seen to be compared: under half of a week, under ten days of a month.
+    /// Too few days really seen to be compared: under five days of a week, under ten days of a month.
     public var isThin: Bool {
         let seen = days.filter { $0.isMeasured && $0.parts.total >= Self.shortestDay }.count
-        return days.count <= 7 ? seen * 2 < days.count : seen < Self.fewestDaysOfAMonth
+        return days.count <= 7 ? seen * 7 < days.count * 5 : seen < Self.fewestDaysOfAMonth
     }
-    /// A finished week or month, really seen: the only kinds a habit is made of.
-    public var isWhole: Bool { !isCurrent && journalStart == nil && !isThin }
+    /// Over a quarter of the time was never said to be work or not: its hours of work are not known, they are not few.
+    public var isUnsorted: Bool { parts.total > 0 && parts.unclassified * 4 > parts.total }
+    /// A finished week or month, really seen and sorted: the only kinds a habit is made of.
+    public var isWhole: Bool { !isCurrent && journalStart == nil && !isThin && !isUnsorted }
 }
 
 /// Some weeks in a row, the last one being the current one.
@@ -162,6 +164,9 @@ public struct GoalongTrends: Equatable, Sendable {
 
     /// The finished weeks left out of a comparison because they were hardly measured.
     public var thinWeeks: Int { read.filter { !$0.isCurrent && $0.measuredDays > 0 && $0.isThin }.count }
+
+    /// Those measured well enough, whose time is for too large a part still to be sorted.
+    public var unsortedWeeks: Int { read.filter { !$0.isCurrent && $0.measuredDays > 0 && !$0.isThin && $0.isUnsorted }.count }
 
     private func whole(_ metric: GoalongTrendMetric) -> [(index: Int, seconds: TimeInterval)] {
         guard isRead else { return [] }

@@ -741,7 +741,8 @@
                 if let validIndex { self.indexIsValid = validIndex }
                 let newFailures = Self.newScanFailures(
                     previous: self.reportedScanFailures,
-                    current: failures
+                    // A conversation archived by its app is no error: the page says it in one quiet line.
+                    current: AgentConversationSourceHealth.problems(failures)
                 )
                 // Union: a scan skipped by backoff reports nothing, which must not forget the failure.
                 self.reportedScanFailures.formUnion(failures)

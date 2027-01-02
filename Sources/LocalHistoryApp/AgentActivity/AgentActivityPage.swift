@@ -256,6 +256,7 @@
         }
 
         private var hasSourceIssue: Bool { sourceHealth.hasReadFailure }
+        private var isGoneOnly: Bool { if case .gone = sourceHealth { return true }; return false }
 
         /// No source could be read and nothing is listed: the page says it once, in the empty state.
         private var sourcesUnreadable: Bool {
@@ -311,7 +312,7 @@
 
                     if sourceHealth != .ready {
                         HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: sourceHealth.symbol).foregroundStyle(LHTheme.warning)
+                            Image(systemName: sourceHealth.symbol).foregroundStyle(isGoneOnly ? LHTheme.secondaryText : LHTheme.warning)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(sourceHealth.title).font(.system(size: 13, weight: .semibold))
                                 Text(sourceHealth.message(hasReadableConversations: !agents.overview.captures.isEmpty))
@@ -324,7 +325,7 @@
                                 Button(title) { agents.scanNow(analyzeSelectedDay: true) }
                                     .buttonStyle(LHSecondaryButtonStyle()).disabled(agents.isScanning)
                             }
-                            if let onManageSources {
+                            if let onManageSources, !isGoneOnly {
                                 Button("Vérifier les sources", action: onManageSources).buttonStyle(LHSecondaryButtonStyle())
                             }
                         }
@@ -393,7 +394,7 @@
         }
 
         @ViewBuilder private var failedSourcesList: some View {
-            let lines = sourceHealth.hasReadFailure ? Self.failedSourceLines(agents.lastScanResult.failures) : []
+            let lines = sourceHealth.hasReadFailure ? Self.failedSourceLines(AgentConversationSourceHealth.problems(agents.lastScanResult.failures)) : []
             if !lines.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in

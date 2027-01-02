@@ -29,12 +29,12 @@ import XCTest
         XCTAssertEqual(facts.count(macIsStopped: true), "Aucune connectée", "Switched off is a choice, not a stop")
         facts.recordsMac = true
         XCTAssertEqual(facts.count(), "1 connectée")
-        XCTAssertEqual(facts.count(macIsStopped: true), "1 connectée · 1 à l’arrêt")
+        XCTAssertEqual(facts.count(macIsStopped: true), "1 connectée, à l’arrêt")
         facts.devices = 1; facts.enabled = [.calendar, .conversations]; facts.lastHealthDay = "2026-10-20"
         XCTAssertEqual(facts.count(), "5 connectées")
         facts.calendar = .permissionDenied
-        XCTAssertEqual(facts.count(), "5 connectées · 1 à l’arrêt")
-        XCTAssertEqual(facts.count(macIsStopped: true), "5 connectées · 2 à l’arrêt", "The Mac without its access counts too")
+        XCTAssertEqual(facts.count(), "5 connectées, dont 1 à l’arrêt")
+        XCTAssertEqual(facts.count(macIsStopped: true), "5 connectées, dont 2 à l’arrêt", "The Mac without its access counts too")
     }
 
     func testEachSourceIsReadyConnectedOrStopped() {
@@ -129,6 +129,10 @@ import XCTest
         XCTAssertEqual(page.facts.state(.conversations), .connected)
         XCTAssertTrue(page.disconnect(.conversations))
         XCTAssertFalse(consents.isEnabled(.aiConversations)); XCTAssertEqual(page.facts.state(.conversations), .off)
+        XCTAssertEqual(page.removed, .conversations, "« Annuler » is offered")
+        page.connect(.conversations, check: { _, answer in answer(.ready) }, needsAccess: { _ in XCTFail("the access is there") }, done: {})
+        XCTAssertTrue(consents.isEnabled(.aiConversations), "One click puts it back"); XCTAssertNil(page.removed)
+        XCTAssertTrue(page.disconnect(.conversations)); page.forgetRemoved(); XCTAssertNil(page.removed)
         XCTAssertFalse(page.disconnect(.health), "Santé has no choice to turn off; its days leave only by the import's own bin")
         XCTAssertTrue(FileManager.default.fileExists(atPath: kept.appendingPathComponent("2026-10-20.json").path))
     }

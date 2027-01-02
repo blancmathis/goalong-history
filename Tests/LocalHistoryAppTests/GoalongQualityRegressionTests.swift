@@ -120,6 +120,16 @@ final class AgentConversationSourceHealthTests: XCTestCase {
         XCTAssertEqual(health.actionTitle, "Réessayer")
     }
 
+    /// An archived conversation is a fact, not a failure: no alert, no path, nothing to do.
+    func testAnArchivedConversationIsNotAReadFailure() {
+        let gone = AgentSourceReadError.missing("/fixture/rollout.jsonl").localizedDescription
+        let health = AgentConversationSourceHealth(indexIsValid: true, scan: .init(failures: [gone, gone]))
+        XCTAssertEqual(health, .gone(2)); XCTAssertFalse(health.hasReadFailure); XCTAssertNil(health.actionTitle)
+        XCTAssertFalse((health.title + health.message).contains("/fixture"))
+        XCTAssertEqual(AgentConversationSourceHealth(indexIsValid: true, scan: .init(failures: [gone, "fixture"])), .readFailures(1))
+        XCTAssertEqual(AgentConversationSourceHealth.problems([gone, "fixture"]), ["fixture"])
+    }
+
     /// UI-15C (6): « restent disponibles » only when the page still lists conversations.
     func testReadFailureMessageClaimsReadableConversationsOnlyWhenThereAreSome() {
         let health = AgentConversationSourceHealth(indexIsValid: true, scan: .init(failures: ["fixture"]))

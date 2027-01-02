@@ -193,6 +193,8 @@ struct SourceReads: View {
     let onChoose: () -> Void
     let onPause: () -> Void
     let onResume: () -> Void
+    /// The page of macOS where the missing access is given back.
+    var onAccess: () -> Void = {}
     let onClose: () -> Void
 
     static func reads(_ settings: DashboardSettingsDraft) -> [String] {
@@ -216,7 +218,12 @@ struct SourceReads: View {
                 else { Button("Suspendre la lecture", action: onPause).buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("source-mac-pause") }
             }
             Spacer(minLength: 0)
-            Button("Fait", action: onClose).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("source-done")
+            if state.needsAccess, !state.isOff, !state.isPaused {
+                Button("Fait", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("source-done")
+                Button("Ouvrir Réglages Système…", action: onAccess).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("source-mac-access")
+            } else {
+                Button("Fait", action: onClose).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("source-done")
+            }
         }
         .accessibilityIdentifier("source-sheet-mac")
     }

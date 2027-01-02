@@ -77,13 +77,27 @@ final class GoalongTrendsTests: XCTestCase {
                 return value.map { work(start, $0) } ?? day(start, state: .noSource)
             }, isCurrent: current, firstDay: nil)
         }
-        let full = week(1, [300, 300, 300, 300, 300, nil, nil]), thin = week(8, [nil, 60, nil, 2, 3, nil, 1]), four = week(15, [120, 120, 120, 120, nil, nil, nil])
-        XCTAssertFalse(full.isThin); XCTAssertTrue(thin.isThin, "One real day and three glances"); XCTAssertFalse(four.isThin)
-        XCTAssertTrue(four.isWhole); XCTAssertFalse(thin.isWhole); XCTAssertEqual(thin.value(.work), .seconds(3_960), "Its time is still shown")
+        let full = week(1, [300, 300, 300, 300, 300, nil, nil]), thin = week(8, [nil, 60, nil, 2, 3, nil, 1]), four = week(15, [120, 120, 120, 120, nil, nil, nil]), five = week(15, [120, 120, 120, 120, 120, nil, nil])
+        XCTAssertFalse(full.isThin); XCTAssertTrue(thin.isThin, "One real day and three glances"); XCTAssertTrue(four.isThin, "Five days at least"); XCTAssertFalse(five.isThin)
+        XCTAssertTrue(five.isWhole); XCTAssertFalse(thin.isWhole); XCTAssertEqual(thin.value(.work), .seconds(3_960), "Its time is still shown")
         let empty = week(8, Array(repeating: nil, count: 7)), current = week(22, [60, nil, nil, nil, nil, nil, nil], current: true)
         let trends = GoalongTrends(weeks: [full, thin, thin, empty, current])
         XCTAssertNil(trends.change(.work), "« 24 h de moins » said how little was measured, not how little was worked")
         XCTAssertNil(trends.usual(.work)); XCTAssertEqual(trends.thinWeeks, 2, "Neither the week without any measure nor the current one")
+    }
+
+    func testAWeekWhoseTimeIsToSortIsNotCompared() {
+        func week(_ first: Int, work: Double, toSort: Double) -> GoalongTrendWeek {
+            GoalongTrendWeek(start: date(2026, 6, first), days: (0..<7).map {
+                day(date(2026, 6, first + $0), [("Figma", work, .work, nil, nil), ("Safari", toSort, .unclassified, nil, "exemple.fr")])
+            }, isCurrent: false, firstDay: nil)
+        }
+        let sorted = week(1, work: 300, toSort: 100), unsorted = week(8, work: 60, toSort: 340)
+        XCTAssertFalse(sorted.isUnsorted, "A quarter is still fine"); XCTAssertTrue(sorted.isWhole)
+        XCTAssertTrue(unsorted.isUnsorted); XCTAssertFalse(unsorted.isWhole); XCTAssertEqual(unsorted.value(.work), .seconds(25_200), "Its time is still shown")
+        let current = GoalongTrendWeek(start: date(2026, 6, 15), days: [], isCurrent: true, firstDay: nil)
+        let trends = GoalongTrends(weeks: [sorted, unsorted, unsorted, current])
+        XCTAssertNil(trends.change(.work)); XCTAssertNil(trends.usual(.work)); XCTAssertEqual(trends.unsortedWeeks, 2); XCTAssertEqual(trends.thinWeeks, 0)
     }
 
     func testTheTimeToClassifyIsNamedByItsSiteElseItsApplication() {
