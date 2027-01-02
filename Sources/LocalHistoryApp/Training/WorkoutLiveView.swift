@@ -128,33 +128,45 @@ import SwiftUI
 
     private func over(_ ending: TrainingLive.Ending, area: CGSize) -> some View {
         let run = ending.run
-        let words: [String] = [run.workoutName, run.activeSeconds < 60 ? "moins d’une minute" : TrainingText.length(run.activeSeconds),
-                     ending.ticked ? "Plan d’entraînement coché pour aujourd’hui" : nil].compactMap { $0 }
+        let words = [run.workoutName, TrainingText.spent(run.activeSeconds), TrainingHistoryText.steps(run)]
         return VStack(spacing: 10) {
             HomeOtto(width: min(190, max(120, area.height * 0.24))).foregroundStyle(HomeTheme.ink).padding(.bottom, 16)
-            Text("Fait").homeText(34, .semibold, tracking: -1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+            Text(run.finished ? "Fait" : "Arrêtée").homeText(34, .semibold, tracking: -1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
             Text(words.joined(separator: " · ")).homeText(15, HomeTheme.muted).multilineTextAlignment(.center).frame(minHeight: 22).padding(.top, 10)
+            if let verdict = Self.verdict(ending) {
+                Text(verdict).homeText(13, HomeTheme.muted).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("training-live-verdict")
+            }
             if let notice = store.notice { Text(notice).homeText(13, HomeTheme.error) }
-            if ending.ticked {
+            if ending.canKeep {
                 VStack(spacing: 10) {
                     Text("C’était dur ?").homeText(13, HomeTheme.muted)
-                    HStack(spacing: 6) {
-                        ForEach(1...5, id: \.self) { value in
-                            Button("\(value)") { live.setEffort(value) }.buttonStyle(TrainingPillStyle(selected: run.effort == value, width: 38))
-                                .accessibilityLabel("Effort \(value) sur 5").accessibilityAddTraits(run.effort == value ? .isSelected : [])
-                        }
-                    }
+                    TrainingEffortPills(effort: run.effort) { live.setEffort($0) }
                 }
                 .padding(.top, 26).accessibilityElement(children: .contain).accessibilityLabel("C’était dur ?")
             }
         }
     }
 
+    /// What counts, said before it is kept.
+    static func verdict(_ ending: TrainingLive.Ending) -> String? {
+        if !ending.canKeep { return "Moins d’une minute : il n’y a rien à garder." }
+        if ending.ticked { return "Si tu la gardes, la séance du jour est cochée." }
+        if ending.isShort { return "Moins de 10 min, et il reste des étapes : la séance du jour n’est pas cochée." }
+        return ending.run.finished ? nil : "Moins de 10 min, et il reste des étapes : elle ne compte pas comme faite."
+    }
+
     // MARK: Bottom
 
     @ViewBuilder private func foot(_ player: WorkoutPlayer) -> some View {
         if player.isOver {
-            Button("Fermer") { live.close() }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("training-live-close")
+            if live.ending?.canKeep == true {
+                HStack(spacing: 8) {
+                    Button("Ne pas garder") { live.discard() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("training-live-discard")
+                    Button("Garder") { live.keep() }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("training-live-keep")
+                }
+            } else {
+                Button("Fermer") { live.keep() }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("training-live-close")
+            }
         } else {
             HStack(spacing: 14) {
                 Button { live.back() } label: { HomeIcon(path: TrainingIcons.previous, size: 20, stroke: 1.8) }
@@ -172,11 +184,16 @@ import SwiftUI
         }
     }
 
-    /// Space pauses, Escape pauses then closes only at the end, Return is « Fait ».
+    /// Space pauses, Escape pauses then keeps at the end, Return is « Fait ». On the summary, 1 to 5 say the effort.
     private func keys(_ player: WorkoutPlayer) -> some View {
         ZStack {
             if !player.isOver { Button("") { live.togglePause() }.keyboardShortcut(.space, modifiers: []) }
             if !player.isOver, player.current.timer == nil { Button("") { live.done() }.keyboardShortcut(.return, modifiers: []) }
+            if live.ending?.canKeep == true {
+                ForEach(1...5, id: \.self) { value in
+                    Button("") { live.setEffort(value) }.keyboardShortcut(KeyEquivalent(Character("\(value)")), modifiers: [])
+                }
+            }
             Button("") { live.escape() }.keyboardShortcut(.escape, modifiers: [])
         }
         .buttonStyle(.plain).opacity(0).accessibilityHidden(true)
@@ -242,6 +259,24 @@ private struct TrainingDoneButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.homeText(15, .medium, HomeTheme.onInk).padding(.horizontal, 26).frame(height: 44)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(configuration.isPressed ? HomeTheme.inkPress : HomeTheme.ink)).contentShape(Rectangle())
+    }
+}
+
+/// 1 to 5, and which side is hard.
+struct TrainingEffortPills: View {
+    let effort: Int?
+    let onPick: (Int) -> Void
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Facile").homeText(12, HomeTheme.muted).padding(.trailing, 4).accessibilityHidden(true)
+            ForEach(1...5, id: \.self) { value in
+                Button("\(value)") { onPick(value) }.buttonStyle(TrainingPillStyle(selected: effort == value, width: 38))
+                    .accessibilityLabel("Effort \(value) sur 5" + (value == 1 ? ", facile" : value == 5 ? ", très dur" : ""))
+                    .accessibilityAddTraits(effort == value ? .isSelected : [])
+            }
+            Text("Très dur").homeText(12, HomeTheme.muted).padding(.leading, 4).accessibilityHidden(true)
+        }
+        .lineLimit(1).fixedSize()
     }
 }
 

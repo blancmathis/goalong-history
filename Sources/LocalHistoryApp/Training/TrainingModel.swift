@@ -147,6 +147,9 @@ enum TrainingText {
     /// « 45 min », « 1 h 05 »; at least a minute.
     static func length(_ seconds: Int) -> String { DashboardFormatters.duration(seconds: Double(max(60, seconds))) }
 
+    /// What was really done: « moins d’une minute », else its length.
+    static func spent(_ seconds: Int) -> String { seconds < 60 ? "moins d’une minute" : length(seconds) }
+
     static func distance(_ metres: Int) -> String {
         metres < 1_000 ? "\(metres) m" : "\((Double(metres) / 1_000).formatted(.number.locale(GoalongUIFormat.locale).precision(.fractionLength(0...3)))) km"
     }

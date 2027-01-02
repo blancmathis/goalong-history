@@ -12,6 +12,8 @@ import SwiftUI
     static var startDay: Int?
     @State private var chosen = TrainingPage.startDay
     @State private var editing: Editing?
+    /// « Démarrer » in the sheet: the workout starts once the sheet is gone.
+    @State private var starting: Workout?
 
     struct Editing: Identifiable { let id = UUID(); let workout: Workout? }
 
@@ -31,8 +33,9 @@ import SwiftUI
         .onReceiveWhileShown(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             chosen = nil; store.reload()
         }
-        .sheet(item: $editing) { item in
-            WorkoutEditorSheet(workout: item.workout, store: store) { editing = nil; chosen = nil }.goalongControls()
+        .overlay(alignment: .bottom) { PageUndoBar(undo: $store.undo) }
+        .sheet(item: $editing, onDismiss: { if let next = starting { starting = nil; live.start(next) } }) { item in
+            WorkoutEditorSheet(workout: item.workout, store: store, onStart: { starting = $0; editing = nil; chosen = nil }) { editing = nil; chosen = nil }.goalongControls()
         }
     }
 
@@ -46,7 +49,6 @@ import SwiftUI
                 if let notice = store.notice {
                     BlocageNoticeCard(notice: .init(id: "training-notice", text: notice, onClose: { store.notice = nil }))
                 }
-                if let deleted = store.deleted { undo(deleted) }
                 if store.isBlank { blank } else if let shown = day.flatMap({ store.workout(weekday: $0) }) ?? store.book.workouts.first {
                     hero(shown, day: day, now: now)
                 }
@@ -66,17 +68,6 @@ import SwiftUI
             Button("Nouvelle séance") { editing = .init(workout: nil) }.buttonStyle(HomeMainButtonStyle()).padding(.top, 20).accessibilityIdentifier("training-first")
         }
         .padding(.horizontal, 28).padding(.top, 34).padding(.bottom, 28).frame(maxWidth: .infinity, alignment: .leading).homeCard(shadow: true)
-    }
-
-    private func undo(_ deleted: TrainingStore.Deleted) -> some View {
-        HStack(spacing: 12) {
-            Text("Séance « \(deleted.workout.name) » supprimée.").homeText(13, HomeTheme.soft).lineLimit(1)
-            Button("Annuler") { store.undoDelete() }.buttonStyle(HomeLinkButtonStyle()).accessibilityLabel("Annuler la suppression").accessibilityIdentifier("training-undo")
-            Spacer(minLength: 0)
-            Button { store.deleted = nil } label: { HomeIcon(path: HomeIcons.close, size: 14, stroke: 2) }.buttonStyle(HomeIconButtonStyle())
-                .help("Fermer").accessibilityLabel("Fermer")
-        }
-        .padding(.horizontal, 20).frame(height: 45).homeCard()
     }
 
     // MARK: The workout shown
@@ -164,7 +155,7 @@ import SwiftUI
 
     @ViewBuilder private func tile(_ day: Int, selected: Bool, now: Date) -> some View {
         let isToday = day == TrainingStore.weekday(now), shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        if let workout = store.workout(weekday: day) {
+        if let workout = store.workout(weekday: day), !store.wasNotPlanned(weekday: day, now: now) {
             let state = store.state(weekday: day, now: now)
             let said: String? = state == .done ? "fait" : state == .missed ? "manqué" : nil
             let spoken: [String?] = [TrainingText.longDays[day - 1], isToday ? "aujourd’hui" : nil, workout.name, workout.measure, said]
@@ -180,7 +171,10 @@ import SwiftUI
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton).accessibilityAction { chosen = day }
             .accessibilityIdentifier("training-day-\(day)")
         } else {
-            tileText(day, isToday: isToday, state: .none) { Text("Repos").homeText(12, HomeTheme.faint) }
+            tileText(day, isToday: isToday, state: .none) {
+                Text(store.workout(weekday: day) == nil ? "Repos" : "–").homeText(12, HomeTheme.faint)
+                    .accessibilityLabel(store.workout(weekday: day) == nil ? "Repos" : "Rien de prévu")
+            }
                 .overlay(shape.strokeBorder(HomeTheme.hairline, lineWidth: 1)).accessibilityElement(children: .combine)
         }
     }
@@ -218,15 +212,19 @@ import SwiftUI
             VStack(spacing: 0) {
                 ForEach(Array(store.book.workouts.enumerated()), id: \.element.id) { index, workout in
                     if index > 0 { HomeLine() }
-                    Button { editing = .init(workout: workout) } label: {
-                        HStack(spacing: 20) {
-                            Text(workout.name).homeText(13, .medium, HomeTheme.ink).lineLimit(1)
-                            Spacer(minLength: 0)
-                            if let measure = workout.measure { Text(measure).homeText(12, HomeTheme.muted).lineLimit(1).fixedSize() }
+                    HStack(spacing: 0) {
+                        Button { editing = .init(workout: workout) } label: {
+                            HStack(spacing: 20) {
+                                Text(workout.name).homeText(13, .medium, HomeTheme.ink).lineLimit(1)
+                                Spacer(minLength: 0)
+                                if let measure = workout.measure { Text(measure).homeText(12, HomeTheme.muted).lineLimit(1).fixedSize() }
+                            }
+                            .padding(.leading, 24).padding(.trailing, 16).frame(height: 44)
                         }
-                        .padding(.horizontal, 24).frame(height: 44)
+                        .buttonStyle(HomeRowButtonStyle(radius: 0)).accessibilityHint("Modifier la séance").accessibilityIdentifier("training-row")
+                        Button("Démarrer") { live.start(workout) }.buttonStyle(HomeLinkButtonStyle()).fixedSize().padding(.trailing, 16)
+                            .accessibilityLabel("Démarrer « \(workout.name) »").accessibilityIdentifier("training-row-start")
                     }
-                    .buttonStyle(HomeRowButtonStyle(radius: 0)).accessibilityHint("Modifier la séance")
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: HomeTheme.cardRadius, style: .continuous)).homeCard(shadow: true)

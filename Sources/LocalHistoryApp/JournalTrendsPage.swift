@@ -110,6 +110,7 @@ struct JournalTrendsPage: View {
             ScrollView { content(HomeLayout(width: area.size.width)) }
         }
         .background(HomeTheme.canvas)
+        .overlay(alignment: .bottom) { PageUndoBar(undo: $training.undo) }
         .onAppearWhenShown { now = GoalongToday.now; training.reload(); openGallery() }
         .taskWhenShown(id: Request(revision: revision, isVisible: runtimeStore.dashboardIsVisible, isYear: range == .year)) { await read() }
         .taskWhenShown(id: Request(revision: revision, isVisible: runtimeStore.dashboardIsVisible)) {
