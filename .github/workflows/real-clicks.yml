@@ -1,0 +1,26 @@
+name: Vrais clics
+
+# The system's own mouse on a hosted Mac (RealMouse, RealClickTests): synthetic data only, nothing signed nor published.
+# A branch named « …clics… »: the probe, then the map. « …sonde… »: the probe alone.
+on:
+  push:
+    branches: ['portage/*clics*', 'portage/*sonde*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-clicks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sonde:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: The mouse of this Mac
+        run: bash scripts/real_mouse_probe.sh "$RUNNER_TEMP/sonde"

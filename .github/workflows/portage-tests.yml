@@ -4,7 +4,8 @@ name: Portage tests
 # Synthetic data only. Never signs, publishes nor deploys anything.
 on:
   push:
-    branches: ['portage/**']
+    # « …sonde… »: only the probe of real-clicks.yml.
+    branches: ['portage/**', '!portage/*sonde*']
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,9 @@ concurrency:
 
 jobs:
   # xcode-27 = the owner's Xcode. The compiler of macos-26 (Xcode 26.6) never ends on two files of the app.
+  # « [souris] » in the commit message: only the real clicks (real-clicks.yml) are wanted for this push.
   tests:
+    if: ${{ !contains(github.event.head_commit.message, '[souris]') }}
     runs-on: xcode-27
     timeout-minutes: 75
     steps:
@@ -47,9 +50,9 @@ jobs:
           python3 scripts/skip_report.py "$LOG" --report-only || true
           exit "$STATUS"
 
-  # Every element of every screen clicked for real (ClickMapTests): a branch named « …clics… », or by hand.
+  # Every element of every screen clicked with synthetic events (ClickMapTests), by hand only: real-clicks.yml has the real mouse.
   clics:
-    if: ${{ contains(github.ref_name, 'clics') || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: xcode-27
     timeout-minutes: 75
     strategy:
@@ -75,6 +78,7 @@ jobs:
           retention-days: 7
 
   gallery:
+    if: ${{ !contains(github.event.head_commit.message, '[souris]') }}
     runs-on: xcode-27
     timeout-minutes: 75
     steps:
