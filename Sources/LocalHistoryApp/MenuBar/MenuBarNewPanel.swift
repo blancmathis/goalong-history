@@ -462,7 +462,7 @@ private struct MenuBarRunning: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// Two at most side by side, « + 15 min » under them. Locked: the pause of the engine and more time, never a stop.
+    /// Two at most side by side, « + 15 min » and « Arrêter » under them. Locked: the pause of the engine and more time, never a stop.
     @ViewBuilder private func buttons(_ controls: FocusSessionControls) -> some View {
         let locked = run.lockedLine != nil
         if controls.resting != nil || controls.pause != nil || !locked || controls.canExtend {
@@ -481,7 +481,15 @@ private struct MenuBarRunning: View {
             }
             .padding(.top, 26)
         }
-        if controls.resting == nil, !locked, controls.canExtend { more.buttonStyle(MenuBarHushButtonStyle()).padding(.top, 12) }
+        if !locked {
+            HStack(spacing: 4) {
+                if controls.resting == nil, controls.canExtend { more }
+                // « Fait » ticks the action; this one only stops, and asks how it went.
+                Button("Arrêter", action: model.stopFocus).help("Arrête la séance sans cocher son action")
+                    .accessibilityHint("Arrête la séance sans cocher son action").accessibilityIdentifier("menubar-stop")
+            }
+            .buttonStyle(MenuBarHushButtonStyle()).padding(.top, 12)
+        }
         if let text = controls.restingText {
             Text(controls.stopsTimer ? text : "La séance continue pendant la pause.").homeText(13, HomeTheme.soft).padding(.top, 14)
         }
