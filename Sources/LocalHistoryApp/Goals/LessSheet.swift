@@ -123,7 +123,7 @@ struct LessSheet: View {
                 }
                 labelled("Quand c’est dépassé") {
                     VStack(alignment: .leading, spacing: 8) {
-                        GoalSegment(label: "Quand c’est dépassé", values: [(false, "Me le dire"), (true, "Bloquer")], selected: blocks, id: "less-blocks") { blocks = $0; problem = nil }
+                        GoalSegment(label: "Quand c’est dépassé", values: [(false, "Me prévenir"), (true, "Bloquer")], selected: blocks, id: "less-blocks") { blocks = $0; problem = nil }
                         BlocageHelp(help)
                         if blocks, blocking == nil {
                             Button("Ouvrir Blocage", action: leave).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("less-open-blocage")

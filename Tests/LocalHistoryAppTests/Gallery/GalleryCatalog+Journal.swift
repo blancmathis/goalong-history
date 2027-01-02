@@ -24,6 +24,7 @@ extension GalleryCatalog {
                 let habits = try GalleryHabits.center(.empty)
                 HabitsCenter.gallery = habits; GoalsCenter.gallery = try GalleryGoals.center(.empty, habits: habits)
                 JournalAwayCenter.gallery = try GalleryJournalFixtures.awayCenter()
+                PhoneRuns.gallery = PhoneRuns(store: try GalleryRuns.emptyStore())
                 try prepare?()
             }, configure: { model, _ in
                 if offset != 0 { model.selectDay(GalleryClock.at(0, 0, dayOffset: offset)) }
@@ -97,14 +98,18 @@ extension GalleryCatalog {
 
 /// The runs a phone sent, through the store of the app.
 @MainActor enum GalleryRuns {
-    static func use(day offset: Int, damaged: Bool = false) throws {
+    /// No run yet. Without it, the page says it could not read the file: see `realpath` under.
+    static func emptyStore() throws -> PageFileStore<PhoneRunBook> {
         let support = AppPaths.applicationSupportDirectory
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         // The store follows no symbolic link: the HOME under `/tmp` goes through `realpath`.
         let real = realpath(support.path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) }
         let directory = URL(fileURLWithPath: real ?? support.path, isDirectory: true).appendingPathComponent("gallery-runs", isDirectory: true)
         if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
-        let store = PageFileStore<PhoneRunBook>(directory: directory, name: "runs")
+        return PageFileStore<PhoneRunBook>(directory: directory, name: "runs")
+    }
+    static func use(day offset: Int, damaged: Bool = false) throws {
+        let store = try emptyStore()
         func run(_ id: String, _ hour: Int, _ minute: Int, _ moving: Int, _ meters: Int?, partial: Bool = false, climb: Int? = nil, _ splits: [Int] = [], _ last: PhoneRun.Rest? = nil,
                  source: String = PhoneRun.goalong) -> PhoneRun {
             let start = GalleryClock.at(hour, minute, dayOffset: offset), zone = GalleryClock.calendar.timeZone.secondsFromGMT(for: start)
@@ -120,7 +125,7 @@ extension GalleryCatalog {
         try store.save(book)
         if damaged {
             var next = book; next.remove("autre"); try store.save(next)
-            try Data("{\"version\":1,\"runs\":[".utf8).write(to: directory.appendingPathComponent("runs.json"))
+            try Data("{\"version\":1,\"runs\":[".utf8).write(to: store.directory.appendingPathComponent("runs.json"))
         }
         PhoneRuns.gallery = PhoneRuns(store: store)
     }

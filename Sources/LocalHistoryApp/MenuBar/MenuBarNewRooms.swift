@@ -246,7 +246,7 @@ struct MenuBarLightRoom: View {
 
     private var red: MenuBarLamp {
         MenuBarLamp(level: model.redScreen.on ? model.redScreen.intensity : 0,
-                    shown: model.redScreen.on ? GoalongUIFormat.percent(model.redScreen.intensity * 100) : "Désactivé", limited: model.redScreen.on)
+                    shown: model.redScreen.on ? GoalongUIFormat.percent(model.redScreen.intensity * 100) : "Désactivée", limited: model.redScreen.on)
     }
 
     private func lamp(_ kind: MenuBarLampKind, _ name: String, _ icon: Path, _ value: MenuBarLamp, spoken: String) -> some View {

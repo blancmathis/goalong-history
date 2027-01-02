@@ -313,7 +313,10 @@ struct JournalTrendsMetricCard: View {
 
     private func figure(_ column: JournalTrendSeries.Column) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(column.figure).homeText(32, .semibold, tracking: -0.8, HomeTheme.strong).monospacedDigit()
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(column.figure).homeText(32, .semibold, tracking: -0.8, HomeTheme.strong).monospacedDigit()
+                if let scale = series.data.scale, column.value != nil { Text(scale).homeText(15, .medium, HomeTheme.muted) }
+            }
             Text(column.detail).homeText(12, HomeTheme.muted)
         }
         .lineLimit(1).accessibilityElement(children: .combine)
@@ -334,6 +337,7 @@ struct JournalTrendsMetricCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(compared.data.title).homeText(13, .medium, HomeTheme.ink)
                 Text(column.figure).homeText(15, .semibold, tracking: -0.2, HomeTheme.ink).monospacedDigit()
+                if let scale = compared.data.scale, column.value != nil { Text(scale).homeText(12, HomeTheme.muted) }
                 if let note = column.note { Text(note).homeText(12, HomeTheme.muted) }
             }
             .lineLimit(1).frame(height: 48).accessibilityElement(children: .combine).accessibilityIdentifier("trends-compared")
@@ -364,13 +368,13 @@ struct JournalTrendsMetricCard: View {
             Text("Comparer avec").fixedSize().accessibilityHidden(true)
             Menu {
                 Picker("Comparer avec", selection: Binding(get: { compared?.data }, set: { onCompare($0) })) {
-                    Text("rien").tag(JournalTrendData?.none)
+                    Text("Rien").tag(JournalTrendData?.none)
                     ForEach(others) { Text($0.title).tag(JournalTrendData?.some($0)) }
                 }
                 .pickerStyle(.inline).labelsHidden()
             } label: {
                 HStack(spacing: 8) {
-                    Text(compared?.data.title ?? "rien").homeText(12, HomeTheme.ink).lineLimit(1)
+                    Text(compared?.data.title ?? "Rien").homeText(12, HomeTheme.ink).lineLimit(1)
                     Spacer(minLength: 0)
                     HomeIcon(path: HomeIcons.chevron, size: 11, stroke: 2).foregroundStyle(HomeTheme.muted).rotationEffect(.degrees(90))
                 }
@@ -380,7 +384,7 @@ struct JournalTrendsMetricCard: View {
                 .contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("Comparer avec").accessibilityValue(compared?.data.title ?? "rien").accessibilityIdentifier("trends-compare")
+            .accessibilityLabel("Comparer avec").accessibilityValue(compared?.data.title ?? "Rien").accessibilityIdentifier("trends-compare")
         }
     }
 }

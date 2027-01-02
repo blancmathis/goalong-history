@@ -59,6 +59,14 @@ final class CalendarLayoutTests: XCTestCase {
         XCTAssertEqual(CalendarLayout.face(word: 20, hours: 68, width: 110, height: 28), .init(dot: true, hours: false, lines: 1))
     }
 
+    /// The line of the hour is drawn inside the block it crosses, so that it stops around the words.
+    func testTheLineOfTheHourCrossesOnlyTheBlockOfNow() {
+        let height = CalendarLayout.height(540, 660)
+        XCTAssertEqual(CalendarLayout.line(570, from: 540, height: height), CalendarLayout.hourHeight / 2)
+        XCTAssertNil(CalendarLayout.line(540, from: 540, height: height)); XCTAssertNil(CalendarLayout.line(530, from: 540, height: height))
+        XCTAssertNil(CalendarLayout.line(660, from: 540, height: height))
+    }
+
     func testBlocksOfTheSameHourSitSideBySide() {
         let lanes = CalendarLayout.lanes([block("a", 540, 660), block("b", 600, 660), block("c", 660, 720), block("d", 800, 805), block("e", 810, 840)])
         XCTAssertEqual(lanes["a"], .init(index: 0, count: 2))

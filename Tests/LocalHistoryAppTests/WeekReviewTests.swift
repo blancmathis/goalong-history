@@ -40,7 +40,9 @@ import XCTest
         XCTAssertNil(none.seconds); XCTAssertNil(none.change)
         XCTAssertEqual(WeekSentence(work: none, change: nil, isCurrent: true).text, "Goalong n’a rien mesuré cette semaine.")
         XCTAssertEqual(WeekReviewText.gaps(none), "Sans mesure : 4 jours")
+        XCTAssertTrue(none.isUnseen, "the sentence already says it: no count of days under it")
         let unsorted = WeekWork(week(monday, [.unsorted]), before: [], today: monday)
+        XCTAssertFalse(unsorted.isUnseen)
         XCTAssertEqual(WeekSentence(work: unsorted, change: nil, isCurrent: false).text, "Ton temps n’est pas encore classé cette semaine-là.")
     }
     func testTodayAndADayReadInPartAreNotCompared() {

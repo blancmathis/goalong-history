@@ -110,6 +110,8 @@ struct WeekWork: Equatable {
     let change: Change?
     /// What the figure of the week does not know yet.
     let toClassify: TimeInterval
+    /// « Goalong n’a rien mesuré cette semaine. » says it all: the days without a measure are not counted under it.
+    var isUnseen: Bool { seconds == nil && unsorted.isEmpty && partial.isEmpty }
 
     init(_ week: [Day], before: [Day], today: HabitDay) {
         func time(_ day: Day) -> TimeInterval? { if case .time(let value) = day.seen { return value }; return nil }

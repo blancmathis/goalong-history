@@ -220,7 +220,7 @@ struct HomePage: View {
         let tall: CGFloat = (hasHabits ? -17 : 0) + (rows > 7 ? 238 : rows == 7 ? 205 : rows == 6 ? 162 : 150)
         let time = HomeTimeCard(summary: home.summary, period: period, series: series,
                                 score: hasHabits ? HomeScoreRow(value: score, period: period) { scoreIsOpen = true } : nil, paused: home.paused, error: home.readError,
-                                chartHeight: layout.isWide ? tall : 136, isBare: isBare) { date in
+                                chartHeight: layout.isWide ? tall : 136, isBare: isBare, isWaiting: isPausedByHand) { date in
             model.selectDay(date)
             model.selectSection(.history)
         }

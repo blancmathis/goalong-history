@@ -218,6 +218,11 @@ enum CalendarLayout {
     static func minute(at y: CGFloat, from firstHour: Int) -> Int { firstHour * 60 + Int((y * 60 / hourHeight).rounded()) }
     static func half(at y: CGFloat, from firstHour: Int) -> Int { firstHour * 60 + max(0, Int(y / (hourHeight / 2))) * 30 }
     static func height(_ start: Int, _ end: Int) -> CGFloat { max(18, CGFloat(end - start) * hourHeight / 60 - 2) }
+    /// How far under the top of a block the line of the hour passes. Nil: it does not cross this block.
+    static func line(_ minute: Int, from start: Int, height: CGFloat) -> CGFloat? {
+        let line = CGFloat(minute - start) * hourHeight / 60
+        return line > 0 && line < height ? line : nil
+    }
     /// The lines the name may take in a block of this height, the hour under it.
     static func nameLines(_ height: CGFloat) -> Int { max(1, Int((height - 15 - 7) / 15)) }
     /// Under this height, the name alone, on one line.

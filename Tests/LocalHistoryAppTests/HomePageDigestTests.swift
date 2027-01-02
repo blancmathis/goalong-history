@@ -64,6 +64,7 @@ final class HomePageDigestTests: XCTestCase {
         XCTAssertEqual(value.bars.map(\.measure), Array(repeating: .none, count: 7), "a journal without activity is not a zero")
         XCTAssertEqual(Set(value.bars.map { HomeChart.caption($0, inEmptyPeriod: true) }), ["–"])
         XCTAssertEqual(HomeTimeCard.total(value), "Rien de mesuré")
+        XCTAssertNotEqual(HomeTimeCard.bare(isWaiting: true), HomeTimeCard.bare(isWaiting: false), "paused by hand, nothing fills by itself")
         XCTAssertTrue(value.isEmpty); XCTAssertNil(value.changeText); XCTAssertNil(value.toClassify); XCTAssertTrue(value.usage.isEmpty)
     }
 

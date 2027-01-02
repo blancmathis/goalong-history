@@ -54,6 +54,9 @@ enum JournalTrendData: String, CaseIterable, Identifiable {
     var isSum: Bool { metric != nil || self == .training || self == .workouts }
     var color: Color { metric?.color ?? (self == .evening ? HomeTheme.ink : HomeTheme.health) }
 
+    /// Said after the large figure: « 4,5 » alone does not say how high it can go.
+    var scale: String? { self == .energy || self == .evening ? "sur 5" : nil }
+
     func figure(_ value: Double) -> String {
         switch self {
         case .work, .longest, .other, .sleep: return JournalTrendsText.duration(value)

@@ -14,6 +14,8 @@ struct HomeTimeCard: View {
     var chartHeight: CGFloat = 238
     /// Nothing was ever measured: one line, no legend and no empty chart.
     var isBare = false
+    /// Paused by hand: nothing fills by itself until the person resumes.
+    var isWaiting = false
     let onOpen: (Date) -> Void
 
     /// The card keeps its shape in every state: scale, tubes, days. What changes is the total and one line under the chart.
@@ -62,7 +64,7 @@ struct HomeTimeCard: View {
                 if score == nil { Spacer(minLength: 0) }
             }
             if isBare {
-                Text("Ton temps se remplit tout seul pendant que tu travailles.").homeText(13, HomeTheme.soft).fixedSize(horizontal: false, vertical: true)
+                Text(Self.bare(isWaiting: isWaiting)).homeText(13, HomeTheme.soft).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("home-time-bare")
             } else {
                 legend(summary)
@@ -76,6 +78,9 @@ struct HomeTimeCard: View {
 
     /// What the big figure counts: Santé is beside it, in the legend and in the tubes.
     static let name = "Temps sur le Mac"
+    static func bare(isWaiting: Bool) -> String {
+        isWaiting ? "Ton temps se remplit dès que tu reprends." : "Ton temps se remplit tout seul pendant que tu travailles."
+    }
     static func total(_ summary: HomeSummary?) -> String {
         guard let summary else { return " " }
         return summary.isEmpty ? "Rien de mesuré" : GoalongAnalyticsFormatting.duration(summary.parts.total)

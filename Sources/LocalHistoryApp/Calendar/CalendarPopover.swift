@@ -110,7 +110,7 @@ struct CalendarPopover: View {
     private var module: some View {
         VStack(alignment: .leading, spacing: 0) {
             head("Allume Concentration pour prévoir tes journées", nil)
-            why("Tes blocs vivent dans ton plan du jour, sur ce Mac. Rien ne se bloque tout seul.")
+            why("Tes créneaux restent sur ce Mac. Rien ne se bloque tout seul.")
             HStack(spacing: 14) {
                 Button("Allumer") { calendar.turnOnPlanning() }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("calendar-module-on")
                 Button("Annuler") { calendar.close() }.buttonStyle(HomeLinkButtonStyle())

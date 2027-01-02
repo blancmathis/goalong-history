@@ -338,7 +338,7 @@ struct MenuBarMenu: View {
                 }
             }
         }
-        .padding(6).frame(width: 226)
+        .padding(6).frame(width: 248)
         .background(shape.fill(HomeTheme.card).shadow(color: .black.opacity(0.16), radius: 18, y: 10))
         .overlay(shape.strokeBorder(HomeTheme.border, lineWidth: 1))
         .accessibilityElement(children: .contain).accessibilityLabel("Plus")

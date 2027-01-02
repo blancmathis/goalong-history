@@ -22,7 +22,7 @@ enum GoalongVoice {
         ("travaillez-vous", "travailles-tu"), ("Travaillez-vous", "Travailles-tu"), ("voulez-vous", "veux-tu"), ("Voulez-vous", "Veux-tu"),
         ("Vous vérifiez puis confirmez", "Tu vérifies puis confirmes"),
         ("Vous ou un agent choisissez", "Tu choisis, ou ton agent,"),
-        ("Dites ce", "Dis ce"),
+        ("Dites ce", "Dis ce"), ("Reprenez le suivi pour", "Reprends l’enregistrement pour"),
         ("vous explique et", "t’explique et"),
         ("vous explique", "t’explique"), ("vous l’indiquera", "te l’indiquera"),
         ("vous rappelle", "te rappelle"), ("vous guide", "te guide"), ("vous propose", "te propose"),

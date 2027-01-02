@@ -119,7 +119,7 @@ struct HabitEditor: View {
     /// « Tous les X jours »: its tab is there only where a round can be written. False: not saved.
     let onRound: ((Round) -> Bool)?
     let onClose: () -> Void
-    static let ideas = ["Au lit à 23 h", "Marcher dehors", "Appeler quelqu’un que j’aime", "Pas de café après 14 h"]
+    static let ideas = ["Au lit à 23 h", "Marcher dehors", "Appeler un ami", "Pas de café après 14 h"]
     /// The ideas fill an empty name, or replace another idea. Beside words already written, they are only noise.
     static func showsIdeas(_ name: String) -> Bool { name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || ideas.contains(name) }
 
@@ -400,7 +400,7 @@ struct HabitEditor: View {
             }
             Spacer(minLength: 0)
             Button("Annuler", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
-            Button(draft.existing != nil ? "Enregistrer" : draft.isRound ? "Ajouter" : "Ajouter une habitude", action: save)
+            Button(draft.existing != nil ? "Enregistrer" : "Ajouter", action: save)
                 .buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("habit-save")
         }
     }

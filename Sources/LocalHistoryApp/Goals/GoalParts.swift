@@ -229,7 +229,7 @@ struct GoalAsk: View {
                     BlocageField(label: "Où en es-tu aujourd’hui ?", placeholder: placeholder, text: $text)
                         .frame(width: 110).onSubmit(save).accessibilityIdentifier("goal-value")
                         .keepsTyping($text, as: "goal-value-\(goal.id)", in: .of(center), from: "")
-                    if !["", "€", "$", "%", "min"].contains(unit) { Text(unit).homeText(13, HomeTheme.muted).lineLimit(1) }
+                    if !["", "min"].contains(unit) { Text(unit).homeText(13, HomeTheme.muted).lineLimit(1) }
                     Button("Enregistrer", action: save).buttonStyle(HomeSecondaryButtonStyle(tall: true))
                         .disabled(!needsDate && text.trimmingCharacters(in: .whitespaces).isEmpty).accessibilityIdentifier("goal-value-save")
                     if let onClose {

@@ -35,7 +35,7 @@ struct LessKind: View {
     enum End: String { case warns = "Te prévient", blocks = "Bloque après", blocked = "Bloqué" }
     let end: End
     var body: some View {
-        Text(end.rawValue).homeText(12, HomeTheme.faint).lineLimit(1).frame(width: GoalRow.restWidth, alignment: .leading)
+        Text(end.rawValue).homeText(13, HomeTheme.muted).lineLimit(1).frame(width: GoalRow.restWidth, alignment: .trailing)
     }
 }
 

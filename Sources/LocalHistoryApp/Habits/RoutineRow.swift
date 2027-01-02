@@ -241,7 +241,7 @@ struct RoutineStarters: View {
                     Spacer(minLength: 8)
                     Text(RoutineText.length(routine.seconds)).homeText(12, HomeTheme.muted).monospacedDigit()
                 }
-                Text(routine.steps.filter { $0.kind != .training }.prefix(4).map(\.name).joined(separator: ", ") + "…").homeText(13, HomeTheme.soft).lineSpacing(4)
+                Text(routine.steps.filter { $0.kind != .training }.prefix(4).map(\.name).joined(separator: " · ") + "…").homeText(13, HomeTheme.soft).lineSpacing(4)
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }

@@ -214,7 +214,7 @@ struct WeekReviewPage: View {
         let change = WeekGoalChange.greatest(goals.book, days: reading.days, week: week, today: center.today)
         let words = WeekSentence(work: work, change: change, isCurrent: isCurrent)
         let total = work.seconds.map(WeekReviewText.duration).flatMap { $0 == words.strong ? nil : "Travail : \($0)" }
-        let line = [total, WeekReviewText.toClassify(work), WeekReviewText.gaps(work)].compactMap { $0 }.joined(separator: " · ")
+        let line = [total, WeekReviewText.toClassify(work), work.isUnseen ? nil : WeekReviewText.gaps(work)].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 8) {
             (Text(words.before) + Text(words.strong).fontWeight(.semibold).foregroundColor(HomeTheme.ink) + Text(words.after))
                 .homeText(15, HomeTheme.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 660, alignment: .leading)
