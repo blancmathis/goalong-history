@@ -181,6 +181,13 @@ REAL="$BASE/LocalHistory" DEV="$BASE/LocalHistory-Dev"
 mkdir -p "$REAL/events" "$REAL/Blocking" "$REAL/Focus/status" "$REAL/runtime" "$REAL/app-backups" \
   "$REAL/website-connections" "$REAL/jev" "$REAL/chatgpt/codex-home" "$REAL/chatgpt/history" "$REAL/Braise"
 echo '{}' >"$REAL/Braise/preferences.json"; echo '{}' >"$REAL/Braise/display-recovery-ABC.json"
+cat >"$REAL/Braise/ranges.json" <<'JSON'
+{"version":1,"follows":true,"disabled":[],"skips":[],"intensities":["11111111-1111-1111-1111-111111111111",0.8],
+ "holds":["11111111-1111-1111-1111-111111111111",{"end":1,"lock":"password","intensity":1}],
+ "brightnessLock":{"lock":"locked","level":0.5},
+ "program":{"lockedUntil":1,"ranges":[{"id":"11111111-1111-1111-1111-111111111111","weekdays":[1],"startMinute":1290,"endMinute":420,
+  "lock":"password","passwordProfileID":"22222222-2222-2222-2222-222222222222"}]}}
+JSON
 echo event >"$REAL/events/a.jsonl"; echo key >"$REAL/device-signing-key-v2.bin"
 echo token >"$REAL/website-connections/x.token"; echo secret >"$REAL/jev/api-key"; echo ctx >"$REAL/jev/work-context.json"
 echo auth >"$REAL/chatgpt/codex-home/auth.json"; echo h >"$REAL/chatgpt/history/h.json"
@@ -211,6 +218,16 @@ for absent in Blocking Focus runtime app-backups website-connections device-sign
 done
 [[ -f "$DEV/Braise/preferences.json" && -f "$DEV/.goalong-dev-seed-v3" ]] || fail 'clone missed Braise preferences or its marker'
 [[ -f "$REAL/Braise/display-recovery-ABC.json" ]] || fail 'the real Braise state was removed'
+# The copy's red-screen rules are « Libre » (Goalong Dev has no password to quit with); the rule itself stays.
+python3 - "$DEV/Braise/ranges.json" "$REAL/Braise/ranges.json" <<'PY' || fail 'the red-screen locks of the clone'
+import json, sys
+copy, real = (json.load(open(p)) for p in sys.argv[1:])
+rule = copy["program"]["ranges"][0]
+assert "lock" not in rule and "passwordProfileID" not in rule and "lockedUntil" not in copy["program"], copy
+assert copy["holds"] == [] and "brightnessLock" not in copy, copy
+assert (rule["startMinute"], rule["endMinute"], rule["weekdays"]) == (1290, 420, [1]) and copy["intensities"][1] == 0.8, copy
+assert real["program"]["ranges"][0]["lock"] == "password", real
+PY
 [[ "$(stat -f %Lp "$DEV")" == 700 ]] || fail 'dev folder mode'
 
 echo dev-only >"$DEV/dev-state"

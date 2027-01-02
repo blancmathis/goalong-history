@@ -6,6 +6,7 @@ import SwiftUI
     @ObservedObject var store: BreatheRuleStore
     let onClose: () -> Void
     private let known: Bool
+    @State private var initial: BreatheRule
     @State private var draft: BreatheRule
     @State private var hourReadable = true
     @State private var reasonOpen: Bool
@@ -15,7 +16,9 @@ import SwiftUI
     /// Nil = a new rule.
     init(rule: BreatheRule?, store: BreatheRuleStore, reasonOpen: Bool = false, onClose: @escaping () -> Void) {
         (self.store, self.onClose, known) = (store, onClose, rule != nil)
-        _draft = State(initialValue: rule ?? BreatheRule())
+        // One value for both: a new rule has its own id.
+        let start = rule ?? BreatheRule()
+        (_initial, _draft) = (State(initialValue: start), State(initialValue: start))
         _reasonOpen = State(initialValue: reasonOpen)
     }
 
@@ -38,6 +41,7 @@ import SwiftUI
             Button("Supprimer", role: .destructive) { if store.delete(draft.id) { onClose() } else { refused = true } }
             Button("Annuler", role: .cancel) {}
         }
+        .goalongDismissOnOutsideClick(isDirty: { draft != initial || !hourReadable }, onCancel: onClose)
         .accessibilityElement(children: .contain).accessibilityIdentifier("breathe-rule-sheet")
     }
 
@@ -67,7 +71,7 @@ import SwiftUI
                 }
             }
             if draft.moment == .schedule { hours }
-            if draft.moment == .session { BlocageHelp("Quand la séance démarre. Son temps et ses blocages courent déjà.") }
+            if draft.moment == .session { BlocageHelp("La respiration passe d’abord à l’écran. Le temps et les blocages de la séance ont déjà commencé.") }
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(HomeTheme.well))

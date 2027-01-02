@@ -134,7 +134,7 @@ struct BlocageHourField: View {
             .homeText(13, .medium, HomeTheme.ink).monospacedDigit()
             .focused($focused).frame(width: 62, height: 28)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.card))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(focused ? HomeTheme.lineStrong : HomeTheme.border, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(ScheduleTimeField.parse(text) == nil && !focused ? HomeTheme.error : focused ? HomeTheme.lineStrong : HomeTheme.border, lineWidth: 1))
             .accessibilityLabel(title)
             .onSubmit(commit)
             .onChange(of: focused) { if !$0 { commit() } }
@@ -148,7 +148,9 @@ struct BlocageHourField: View {
     }
 
     private func commit() {
-        if let parsed = ScheduleTimeField.parse(text), parsed != minute % 1_440 { minute = parsed }
+        // « 25:99 » stays as typed, in red: the sheet says how to write it. It went back to the old hour without a word.
+        guard let parsed = ScheduleTimeField.parse(text) else { onValidity(false); return }
+        if parsed != minute % 1_440 { minute = parsed }
         text = BlocageWords.hour(minute); onValidity(true)
     }
 }

@@ -2,7 +2,7 @@
 import Foundation
 import LocalHistoryCore
 
-/// « Lancer Respirer, Calme pendant 1 min, avant les séances ».
+/// « Lancer Respirer, Calme pendant 1 min, au début des séances ».
 struct BreatheRule: Codable, Equatable, Identifiable {
     enum Moment: String, Codable, CaseIterable {
         /// When a focus session starts, at fixed hours, after each slice of focus work.
@@ -10,7 +10,7 @@ struct BreatheRule: Codable, Equatable, Identifiable {
 
         var title: String {
             switch self {
-            case .session: return "avant les séances de concentration"
+            case .session: return "au début des séances de concentration"
             case .schedule: return "à heures fixes"
             case .work: return "après chaque tranche de"
             }
@@ -41,7 +41,7 @@ struct BreatheRule: Codable, Equatable, Identifiable {
     var phrase: String {
         let start = "Lancer Respirer, \(pattern.title) pendant \(minutes) min, "
         switch moment {
-        case .session: return start + "avant les séances"
+        case .session: return start + "au début des séances"
         case .schedule: return start + "\(BlocageWords.weekdays(weekdays)) à \(BlocageWords.hour(minute))"
         case .work: return start + "après chaque tranche de \(Self.slice(every)) de concentration"
         }

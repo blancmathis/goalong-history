@@ -23,7 +23,7 @@ import LocalHistoryCore
     }
 
     /// `ruleKeys`: the passwords of the protected rules that do not run now (asked in the same window).
-    static func ask(blocking: BlockingController, braise: BraiseController?, ruleKeys: Set<UUID?> = [], forInstall: Bool = false,
+    static func ask(blocking: BlockingController, braise: BraiseController?, ruleKeys: Set<UUID?> = [], rules: [String] = [], forInstall: Bool = false,
                     grant: RuleStopGrant = .shared) -> Answer {
         // An earlier answer that did not end in a quit is worth nothing now.
         blocking.revokeQuitAuthorization()
@@ -35,7 +35,7 @@ import LocalHistoryCore
         let other = !running.isEmpty && PasswordDisengagement.hasSomething(blocking: blocking, braise: braise)
             ? ProofWindow.Other(title: "Arrêter le blocage", keys: running) : nil
         var ended = false
-        let passed = ProofWindow.ask(title: forInstall ? installTitle : title, words: words(keys: keys, forInstall: forInstall), proof: .passwords(keys),
+        let passed = ProofWindow.ask(title: forInstall ? installTitle : title, words: words(keys: keys, forInstall: forInstall) + RuleStopGrant.namesText(rules), proof: .passwords(keys),
                                      confirm: "Quitter", other: other) { answer in
             if answer.other {
                 let refusal = end(running, answer.passwords, blocking: blocking, braise: braise)

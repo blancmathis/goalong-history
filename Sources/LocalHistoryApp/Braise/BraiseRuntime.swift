@@ -52,6 +52,7 @@ struct RedScreenState: Equatable {
     var guardSink: (@MainActor (Date?, BlockLock) -> Void)?
     private var reportedGuard: RedScreenGuardDemand?
     private let factory: @MainActor () throws -> BraiseController
+    private let hasSavedRules: () -> Bool
     private let registersShortcut: Bool
     private let diagnostics: SupportDiagnostics
     private let defaults: UserDefaults
@@ -59,6 +60,9 @@ struct RedScreenState: Equatable {
     private(set) var factoryCalls = 0
 
     init(registersShortcut: Bool = true, diagnostics: SupportDiagnostics = .shared, defaults: UserDefaults = GoalongDefaults.standard,
+         hasSavedRules: @escaping () -> Bool = {
+        BraiseStore.hasRanges(AppPaths.applicationSupportDirectory.appendingPathComponent("Braise/ranges.json"))
+    },
          factory: @escaping @MainActor () throws -> BraiseController = {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let store = BraiseStore(directory: AppPaths.applicationSupportDirectory.appendingPathComponent("Braise", isDirectory: true),
@@ -68,6 +72,7 @@ struct RedScreenState: Equatable {
         value.askProfileStop = { RuleStopGrant.confirm($0, keys: $1) }
         return value
     }) {
+        self.hasSavedRules = hasSavedRules
         self.factory = factory; self.registersShortcut = registersShortcut; self.diagnostics = diagnostics; self.defaults = defaults
         let stored = defaults.object(forKey: Self.intensityKey) as? Double
         redScreen = RedScreenState(on: false, intensity: stored.map { min(1, max(0, $0)) } ?? 1)
@@ -102,6 +107,11 @@ struct RedScreenState: Equatable {
             self.error = "L’écran rouge n’a pas pu démarrer. Aucun filtre n’a été appliqué."
             return nil
         }
+    }
+    /// « Écran » opens: rules all switched off do not start the engine at launch, and the page said « Aucune règle ».
+    func showSavedRules() {
+        guard controller == nil, error == nil, hasSavedRules() else { return }
+        ensureController()
     }
     /// The failure page's « Réessayer ».
     func retry() { ensureController() }

@@ -48,6 +48,13 @@ struct BraiseStore {
     }
 
     var rangesURL: URL { directory.appendingPathComponent("ranges.json") }
+    /// Rules are saved there. An unreadable file says yes: the engine sets it aside and says so.
+    static func hasRanges(_ url: URL) -> Bool {
+        guard exists(url) else { return false }
+        guard let data = try? read(url, maximumBytes: 256 * 1024),
+              let value = try? JSONDecoder().decode(RedScreenProgram.self, from: data) else { return true }
+        return !value.program.ranges.isEmpty
+    }
 
     /// The red screen's ranges (T-048 B2). Absent: migrated once from the Braise rules of `preferences`
     /// and written. Unreadable: set aside, migrated again from the rules, and said in `notice`.
