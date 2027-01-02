@@ -58,6 +58,7 @@ struct ProgramProposal: Equatable {
     /// Why no week can be shown yet.
     var problem: String? {
         if written.isEmpty { return "Écris au moins une séance." }
+        if let long = HabitProgram.tooLong(written.map(\.text)) { return long }
         return days.isEmpty ? "Choisis au moins un jour." : nil
     }
     private var written: [Session] { sessions.filter { !HabitProgram.clean($0.text).isEmpty } }

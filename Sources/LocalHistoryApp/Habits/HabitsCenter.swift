@@ -56,6 +56,8 @@ import LocalHistoryCore
     var healthGoals: Set<UUID> = [] { didSet { if healthGoals != oldValue { publish(book: book) } } }
 
     private let store: PageFileStore<HabitBook>
+    /// The sentence being written, kept until it is added.
+    let drafts: GoalDrafts
     /// The programmes have their own file: the other one stays readable by an older Goalong.
     private let programs: PageFileStore<ProgramBook>
     private var programsAreReadOnly = false
@@ -71,7 +73,7 @@ import LocalHistoryCore
 
     init(store: PageFileStore<HabitBook>, reader: Reader? = nil, measures: HabitMeasures = HabitMeasures(),
          clock: @escaping () -> Date = { GoalongToday.now }) {
-        self.store = store; programs = .init(directory: store.directory, name: "programs"); self.reader = reader; self.clock = clock; self.measures = measures
+        self.store = store; programs = .init(directory: store.directory, name: "programs"); drafts = GoalDrafts(store: .init(directory: store.directory, name: "habits-draft")); self.reader = reader; self.clock = clock; self.measures = measures
         var book = HabitBook()
         do {
             let loaded = try store.load()
@@ -201,10 +203,26 @@ import LocalHistoryCore
         }
     }
 
+    /// A click on its circle. Counted by the person: adds what is missing of a time, or one time; once it is done, takes it back.
     func toggle(_ id: UUID) {
         let today = HabitDay(clock())
-        guard let habit = habits.first(where: { $0.id == id }), habit.kind.isTicked else { return }
+        guard let habit = habits.first(where: { $0.id == id }), habit.isByHand else { return }
+        if habit.isByPerson {
+            let got = book.amount(id, on: today), aim = Int(rules.aim(habit, today))
+            if habit.kind == .time { setAmount(id, to: got >= aim ? 0 : aim) } else {
+                setAmount(id, to: got > 0 && rules.circle(habit).done ? got - 1 : got + 1)
+            }
+            return
+        }
         change { $0.set(id, on: today, done: !$0.ticks(id).contains(today)) }
+    }
+
+    /// Minutes or times of today, in all. « Annuler » puts back what was there.
+    func setAmount(_ id: UUID, to value: Int) {
+        let today = HabitDay(clock()), was = book.amount(id, on: today), next = min(max(0, value), 1_440)
+        guard let habit = habits.first(where: { $0.id == id }), habit.isByPerson, next != was, change({ $0.setAmount(id, on: today, next) }) else { return }
+        let text = next == 0 ? "rien aujourd’hui" : habit.kind == .time ? "\(HabitText.amount(habit, Double(next))) aujourd’hui" : "\(next) fois aujourd’hui"
+        undo = PageUndo(text: "« \(habit.name) » : \(text).") { [weak self] in self?.change { $0.setAmount(id, on: today, was) } }
     }
 
     /// Another page saw it done: ticks the simple habit of this name on that day. Never takes a tick back.
@@ -218,12 +236,14 @@ import LocalHistoryCore
     /// False: it is still there, and `refusal` or `notice` says why.
     @discardableResult func delete(_ id: UUID) -> Bool {
         guard let index = habits.firstIndex(where: { $0.id == id }) else { return true }
-        let habit = habits[index], checks = book.checks[id.uuidString], declared = book.declared?[id.uuidString]
+        let habit = habits[index], checks = book.checks[id.uuidString], declared = book.declared?[id.uuidString], amounts = book.amounts?[id.uuidString]
         guard change({ book in
             book.habits.remove(at: index)
             book.checks[id.uuidString] = nil
             book.refused[id.uuidString] = nil
             book.declared?[id.uuidString] = nil
+            book.amounts?[id.uuidString] = nil
+            if book.amounts?.isEmpty == true { book.amounts = nil }
         }) else { return false }
         undo = PageUndo(text: "« \(habit.name) » : supprimée.") { [weak self] in
             self?.change { book in
@@ -231,6 +251,7 @@ import LocalHistoryCore
                 book.habits.insert(habit, at: min(index, book.habits.count))
                 book.checks[id.uuidString] = checks
                 if let declared { book.declared = (book.declared ?? [:]).merging([id.uuidString: declared]) { $1 } }
+                if let amounts { book.amounts = (book.amounts ?? [:]).merging([id.uuidString: amounts]) { $1 } }
             }
         }
         return true
@@ -283,7 +304,7 @@ import LocalHistoryCore
         let today = HabitDay(clock())
         if rules.today != today { readings = [:]; publish(book: book) }
         if force { readings = [:] }
-        guard let reader, habits.contains(where: { !$0.kind.isTicked }) else { return }
+        guard let reader, habits.contains(where: \.readsMeasures) else { return }
         guard reading == nil else { again = again || force; return }
         let work = GoalongWorkStore.shared, verdicts = work.verdicts
         if self.verdicts != verdicts { readings = [:]; self.verdicts = verdicts }

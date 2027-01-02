@@ -63,7 +63,7 @@ extension GalleryCatalog {
             sheet("fiche-etape") { .step($0.rounds[0].id, $0.rounds[0].steps[2].id) },
             panel("tours/onglet", width: 480, clock: .injected) { ctx in
                 try use(.current, .full, ctx)
-                return AnyView(HabitEditor(draft: HabitDraft(new: ""), center: .current, onRound: { _, _ in }) {})
+                return AnyView(HabitEditor(draft: HabitDraft(new: ""), center: .current, onRound: { _ in true }) {})
             },
             home("accueil", size: 1_240),
             home("accueil-900", size: 900),

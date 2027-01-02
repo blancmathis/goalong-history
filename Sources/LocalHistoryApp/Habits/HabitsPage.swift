@@ -16,11 +16,11 @@ struct HabitsPage: View {
     @State private var routineSheet: RoutineSheet?
     @State private var roundSheet: RoundSheet?
     @State private var questionSheet: QuestionSheet?
-    /// Chosen in the sheet of a new habit: it opens once that one is closed.
-    @State private var nextRound: RoundSheet?
     @State private var adding = false
     @State private var sentence = ""
     @State private var editing: HabitDraft?
+    /// What the last « Ajouter » did, until the next letter.
+    @State private var said: String?
     private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     #if DEBUG
@@ -38,10 +38,13 @@ struct HabitsPage: View {
         _rounds = ObservedObject(wrappedValue: RoundsCenter.current)
         _checkin = ObservedObject(wrappedValue: CheckinCenter.current)
         _questionSets = ObservedObject(wrappedValue: QuestionSetCenter.current)
+        var begun = HabitsCenter.current.drafts.text(.new(under: nil)), isOpen = !begun.isEmpty
         #if DEBUG
-        _adding = State(initialValue: Self.galleryAdding)
-        _sentence = State(initialValue: Self.gallerySentence)
+        if !Self.gallerySentence.isEmpty { begun = Self.gallerySentence }
+        isOpen = isOpen || Self.galleryAdding
         #endif
+        _adding = State(initialValue: isOpen)
+        _sentence = State(initialValue: begun)
     }
 
     var body: some View {
@@ -68,7 +71,7 @@ struct HabitsPage: View {
                         }
                     }
                     if !isBlank { list(narrow: narrow) }
-                    if isBlank, !routines.isReadOnly { RoutineStarters(center: routines) }
+                    if isBlank || adding, routines.routines.isEmpty, !routines.isReadOnly { RoutineStarters(center: routines) }
                     if !checkin.isReadOnly {
                         CheckinQuestionsCard(center: checkin, routines: routines, sets: questionSets, onAsk: { MomentStage.shared.ask($0, go: model.openPage) },
                                              onAskSet: { MomentStage.shared.ask($0, go: model.openPage) }, onSheet: { questionSheet = $0 },
@@ -89,12 +92,14 @@ struct HabitsPage: View {
         .overlay(alignment: .bottom) { if questionSets.undo != nil { PageUndoBar(undo: $questionSets.undo) } else if rounds.undo != nil { PageUndoBar(undo: $rounds.undo) } else if routines.undo != nil { PageUndoBar(undo: $routines.undo) } else { PageUndoBar(undo: $center.undo) } }
         .sheet(item: $routineSheet) { sheet in RoutineSheetView(sheet: sheet, center: routines) { routineSheet = nil }.goalongControls() }
         .sheet(item: $questionSheet) { sheet in QuestionSetEditor(sheet: sheet, center: questionSets) { questionSheet = nil }.goalongControls() }
-        .sheet(item: $editing, onDismiss: { if let next = nextRound { nextRound = nil; roundSheet = next } }) { draft in
-            HabitEditor(draft: draft, center: center, onRound: rounds.isReadOnly ? nil : { name, goal in
-                nextRound = .new(name: name, goalID: goal); sentence = ""; adding = false
-            }) { editing = nil }.goalongControls()
+        .sheet(item: $editing) { draft in
+            HabitEditor(draft: draft, center: center, onRound: rounds.isReadOnly ? nil : { rounds.refresh(); return rounds.saveThenWrite($0) }) { editing = nil }.goalongControls()
         }
         .sheet(item: $roundSheet) { sheet in RoundSheetView(sheet: sheet, center: rounds, habits: center) { roundSheet = nil }.goalongControls() }
+        .onChange(of: sentence) { text in
+            center.drafts.set(text, for: .new(under: nil))
+            if !text.isEmpty { said = nil }
+        }
         // The goals tell the habits their names and their sides: read even when the window reopens here.
         .onAppearWhenShown {
             _ = GoalsCenter.current; center.refresh(); routines.refresh(); rounds.refresh()
@@ -107,7 +112,7 @@ struct HabitsPage: View {
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
             if navigationStore.selectedSection == .habits { center.refresh(force: true) }
         }
-        .onDisappear { editing = nil; routineSheet = nil; roundSheet = nil; questionSheet = nil; nextRound = nil }
+        .onDisappear { editing = nil; routineSheet = nil; roundSheet = nil; questionSheet = nil }
         .accessibilityIdentifier("habits-page")
     }
 
@@ -116,7 +121,7 @@ struct HabitsPage: View {
             Text("Habitudes").homeText(26, .medium, tracking: -0.6, HomeTheme.ink).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             if !isBlank, !center.isReadOnly {
-                Button { adding.toggle(); sentence = "" } label: {
+                Button { adding.toggle(); said = nil } label: {
                     HStack(spacing: 7) {
                         HomeIcon(path: adding ? HomeIcons.close : HomeIcons.plus, size: 12, stroke: 2.2)
                         Text(adding ? "Fermer" : "Nouvelle habitude")
@@ -144,21 +149,90 @@ struct HabitsPage: View {
     }
 
     /// « Sortir une app tous les 12 jours » is a thing done again and again, not a habit of the week.
-    private var round: RoundPhrase.Found? { rounds.isReadOnly ? nil : RoundPhrase.read(sentence) }
+    private var round: RoundPhrase.Found? { rounds.isReadOnly || lines.count > 1 ? nil : RoundPhrase.read(sentence) }
+    /// One habit a line: a list pasted here adds them all.
+    private var lines: [String] { GoalList.lines(sentence) }
+    private static let sentenceLimit = 4_000
+
     private var field: some View {
-        PageSentenceField(lead: round == nil ? "Chaque semaine, je" : "Je veux", placeholder: "écris une habitude avec tes mots…", button: round == nil ? "Ajouter une habitude" : "Ajouter",
-                          text: $sentence, limit: Habit.nameLimit, id: "habits-add", takesFocus: !isBlank) {
-            if let round {
-                if !rounds.make(round) { roundSheet = .new(name: sentence, goalID: nil) }
-                sentence = ""; adding = false
-                return
+        let lines = lines, found = lines.count == 1 && round == nil ? HabitPhrase.read(lines[0], today: center.rules.today) : nil
+        return VStack(alignment: .leading, spacing: 14) {
+            PageSentenceField(lead: "Je veux", placeholder: "écris une habitude avec tes mots…", button: found?.isDated == true ? "En faire un objectif" : "Ajouter",
+                              text: $sentence, limit: Self.sentenceLimit, id: "habits-add", takesFocus: !isBlank, onSubmit: submit)
+            if let found { understood(found) } else if lines.count > 1 {
+                HomeLine()
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        let found = HabitPhrase.read(line, today: center.rules.today)
+                        Text("\(found.name) · \(Self.summary(found))").homeText(13, HomeTheme.body).lineLimit(1).truncationMode(.tail)
+                    }
+                }.accessibilityElement(children: .contain).accessibilityIdentifier("habits-add-list")
             }
-            let name = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-            editing = HabitDraft(new: name.prefix(1).uppercased() + name.dropFirst()) {
-                sentence = ""; adding = false
-            }
+            if let said { Text(said).homeText(13, HomeTheme.body).accessibilityIdentifier("habit-added") }
         }
         .padding(.horizontal, 24).padding(.vertical, 20).homeCard(shadow: true)
+    }
+
+    /// Under the sentence: what Return adds. An aim with its date is a goal or a programme, said before anything is added.
+    @ViewBuilder private func understood(_ found: HabitPhrase.Found) -> some View {
+        let over = GoalText.over(found.name, Habit.nameLimit)
+        HomeLine()
+        if found.isDated {
+            HStack(spacing: 14) {
+                Text("C’est un but avec une date.").homeText(13, HomeTheme.body).accessibilityIdentifier("habit-dated")
+                Spacer(minLength: 0)
+                if center.canHaveProgram { Button("Un programme") { program(found.name) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("habit-dated-program") }
+                Button("Garder comme habitude") { edit(found) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("habit-dated-habit")
+            }.frame(minHeight: 24)
+        } else if over > 0 {
+            Text(GoalText.tooLong(over)).homeText(13, HomeTheme.error).accessibilityIdentifier("habit-too-long")
+        } else {
+            HStack(spacing: 14) {
+                Text("\(found.name) · \(Self.summary(found))").homeText(13, HomeTheme.body).lineLimit(2).accessibilityIdentifier("habit-understood")
+                Spacer(minLength: 0)
+                Button("Régler…") { edit(found) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("habit-details")
+            }.frame(minHeight: 24)
+        }
+    }
+    /// « 20 min par jour · Le soir · compté par toi ».
+    static func summary(_ found: HabitPhrase.Found) -> String {
+        guard let habit = HabitDraft(found).habit(today: HabitDay(number: 0)) else { return "Simple" }
+        return HabitText.detail(habit) + (habit.isByPerson ? " · compté par toi" : "")
+    }
+
+    /// The sentence stays until the sheet has added it.
+    private func edit(_ found: HabitPhrase.Found) { editing = HabitDraft(found) { sentence = ""; adding = true } }
+    private func program(_ name: String) {
+        var draft = HabitDraft(new: name) { sentence = ""; adding = true }
+        draft.kind = .plan; draft.proposal = ProgramProposal(week: HabitProgram.rest)
+        editing = draft
+    }
+
+    /// Return: every line that is understood is added, and the field stays open. What could not be added stays in it.
+    private func submit() {
+        if let round {
+            if rounds.make(round) { sentence = ""; adding = false } else { roundSheet = .new(name: sentence, goalID: nil) }
+            return
+        }
+        let lines = lines, today = center.rules.today
+        if lines.count == 1, HabitPhrase.read(lines[0], today: today).isDated { return makeGoal(lines[0]) }
+        var left: [String] = [], added: [String] = [], known = false
+        for line in lines {
+            let found = HabitPhrase.read(line, today: today)
+            let isKnown = center.habits.contains { $0.name.compare(found.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+            if isKnown { known = true }
+            if !isKnown, !found.isDated, RoundPhrase.read(line) == nil, let habit = HabitDraft(found).habit(today: today), center.save(habit) { added.append(habit.name) } else { left.append(line) }
+        }
+        sentence = left.joined(separator: "\n"); adding = true
+        said = added.isEmpty ? (known ? "Cette habitude est déjà dans ta liste." : nil)
+            : added.count == 1 ? "Ajoutée : \(added[0])." : "\(FrenchCount.count(added.count, "habitude ajoutée", "habitudes ajoutées"))."
+    }
+    private func makeGoal(_ line: String) {
+        let goals = GoalsCenter.current, title = line.prefix(1).uppercased() + line.dropFirst()
+        guard GoalText.over(title) == 0 else { said = GoalText.tooLong(GoalText.over(title)); return }
+        guard let id = goals.add(title, GoalPhrase.read(line, today: center.rules.today)) else { said = goals.notice ?? "Goalong n’a pas pu ajouter cet objectif. Réessaie."; return }
+        sentence = ""; adding = false
+        goals.open(id); model.selectSection(.goals)
     }
 
     // MARK: The list
@@ -170,7 +244,7 @@ struct HabitsPage: View {
             HStack(spacing: 12) {
                 Group {
                     if due == 0 { Text("Rien de prévu aujourd’hui") } else {
-                        Text("\(done) sur \(due) \(FrenchCountWords.done(done)) aujourd’hui")
+                        Text("\(done) sur \(due) \(FrenchCountWords.done(due)) aujourd’hui")
                     }
                 }
                 .homeText(17, .semibold, tracking: -0.2, HomeTheme.ink).accessibilityAddTraits(.isHeader)

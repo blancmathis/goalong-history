@@ -194,11 +194,13 @@ import XCTest
         XCTAssertNil(HabitProgram.pasted("Lundi : course", over: week)); XCTAssertNil(HabitProgram.pasted("Course\n", over: week))
     }
 
-    func testAnEmptyWeekIsRefusedAndALongSessionIsCut() throws {
+    func testAnEmptyWeekIsRefusedAndALongSessionIsNeverCut() throws {
         var draft = HabitDraft(new: "Sport"); draft.kind = .plan
         XCTAssertNotNil(draft.problem)
         draft.week = ProgramWeekFields.typed("Lundi : \(String(repeating: "a", count: 90))\nMardi : Course", at: 4, in: draft.week)
-        XCTAssertNil(draft.problem); XCTAssertEqual(draft.week[0].count, HabitProgram.limit); XCTAssertEqual(draft.week[1], "Course")
+        XCTAssertEqual(draft.week[0].count, 90); XCTAssertEqual(draft.week[1], "Course")
+        XCTAssertEqual(draft.problem?.contains("Trop long de 30 lettres"), true, draft.problem ?? ""); XCTAssertNil(draft.habit(today: today))
+        draft.week[0] = String(repeating: "a", count: 60); XCTAssertNil(draft.problem)
         let habit = try XCTUnwrap(draft.habit(today: today))
         XCTAssertTrue(habit.isValid); XCTAssertEqual(habit.target.weekdays, [1, 2]); XCTAssertEqual(habit.created, today)
         XCTAssertEqual(ProgramWeekFields.typed("Natation ", at: 2, in: week)[2], "Natation ", "a space can be typed")

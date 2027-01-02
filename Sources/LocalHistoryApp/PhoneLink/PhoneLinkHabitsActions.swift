@@ -84,6 +84,8 @@ extension PhoneLinkHabitsPage {
         guard name.count <= Habit.nameLimit || name == existing?.name else { throw PhoneLinkRefusal(.badRequest, "name : 1 à \(Habit.nameLimit) caractères.") }
         var draft = existing.map(HabitDraft.init) ?? HabitDraft(new: name)
         draft.name = name; draft.kind = kind
+        // A phone that says nothing of it made a habit Goalong measures: it still does.
+        if isNew { draft.isByPerson = args["by"] as? String == "person" }
         if let anchor = try action.words("anchor", maximum: 200) { draft.anchor = anchor }
         if let mini = try action.words("mini", maximum: 60) { draft.mini = mini }
         if let raw = args["goalIds"] {

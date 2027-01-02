@@ -9,8 +9,12 @@ enum HabitProgram {
     static let rest = Array(repeating: "", count: 7)
 
     static func clean(_ text: String) -> String {
-        let line = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        return String(line.prefix(limit)).trimmingCharacters(in: .whitespaces)
+        text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// A session is never cut: it says how much to take out. Nil: they all fit.
+    static func tooLong(_ sessions: [String]) -> String? {
+        guard let long = sessions.map(clean).first(where: { $0.count > limit }) else { return nil }
+        return "« \(long.prefix(24))… » : \(GoalText.tooLong(long.count - limit))"
     }
     /// Monday 1 … Sunday 7: the days with a session.
     static func days(_ week: [String]) -> [Int] { week.indices.filter { !week[$0].isEmpty }.map { $0 + 1 } }

@@ -80,6 +80,8 @@ struct Habit: Codable, Identifiable, Equatable {
         var isTicked: Bool { self == .simple || self == .plan }
     }
     enum Period: String, Codable { case day, week }
+    /// Who counts a time or a number. Nil in a target: Goalong measures it, as in the files written before this choice.
+    enum Counter: String, Codable { case person }
 
     /// What is asked from a day on. A new target adds one: the days before keep theirs.
     struct Target: Codable, Equatable {
@@ -91,9 +93,10 @@ struct Habit: Codable, Identifiable, Equatable {
         var per: Period?
         /// The sessions of a programme, Monday first; empty on a day off.
         var texts: [String]?
+        var by: Counter?
 
         func sameAim(as other: Self) -> Bool {
-            weekdays == other.weekdays && minutes == other.minutes && times == other.times && per == other.per && texts == other.texts
+            weekdays == other.weekdays && minutes == other.minutes && times == other.times && per == other.per && texts == other.texts && by == other.by
         }
     }
 
@@ -117,6 +120,14 @@ struct Habit: Codable, Identifiable, Equatable {
 
     func target(on day: HabitDay) -> Target { targets.last { $0.from <= day } ?? targets[0] }
     var target: Target { targets[targets.count - 1] }
+    /// A time or a number the person adds to, day after day.
+    var isByPerson: Bool { !kind.isTicked && target.by == .person }
+    /// Goalong counts it now.
+    var isMeasured: Bool { !kind.isTicked && target.by != .person }
+    /// Goalong counts it, or counted some of its days.
+    var readsMeasures: Bool { !kind.isTicked && targets.contains { $0.by != .person } }
+    /// A click on its circle does something.
+    var isByHand: Bool { kind.isTicked || isByPerson }
 
     /// The new aim holds from this day; the same aim adds nothing.
     mutating func aim(_ next: Target) {
@@ -140,11 +151,11 @@ struct Habit: Codable, Identifiable, Equatable {
     static func simple(_ name: String, anchor: String = "", days: [Int] = everyDay, from day: HabitDay) -> Self {
         Self(name: name, kind: .simple, created: day, anchor: anchor, targets: [Target(from: day, weekdays: days)])
     }
-    static func time(_ name: String, minutes: Int, days: [Int], from day: HabitDay) -> Self {
-        Self(name: name, kind: .time, created: day, targets: [Target(from: day, weekdays: days, minutes: minutes)])
+    static func time(_ name: String, minutes: Int, days: [Int], by: Counter? = nil, from day: HabitDay) -> Self {
+        Self(name: name, kind: .time, created: day, targets: [Target(from: day, weekdays: days, minutes: minutes, by: by)])
     }
-    static func count(_ name: String, times: Int, per: Period, from day: HabitDay) -> Self {
-        Self(name: name, kind: .count, created: day, targets: [Target(from: day, weekdays: everyDay, times: times, per: per)])
+    static func count(_ name: String, times: Int, per: Period, by: Counter? = nil, from day: HabitDay) -> Self {
+        Self(name: name, kind: .count, created: day, targets: [Target(from: day, weekdays: everyDay, times: times, per: per, by: by)])
     }
 }
 
@@ -160,6 +171,16 @@ struct HabitBook: Codable, Equatable, PageBook {
     var refused: [String: HabitDay] = [:]
     /// Among `checks`: the days said by « C’est fait » on the screen of a blocked app.
     var declared: [String: [HabitDay]]?
+    /// Of the habits counted by the person: minutes or times, by habit, then by day (« 2027-01-02 »). Nil until the first.
+    var amounts: [String: [String: Int]]?
+
+    func amount(_ id: UUID, on day: HabitDay) -> Int { max(0, amounts?[id.uuidString]?[day.key] ?? 0) }
+    mutating func setAmount(_ id: UUID, on day: HabitDay, _ value: Int) {
+        var all = amounts ?? [:], days = all[id.uuidString] ?? [:]
+        days[day.key] = value > 0 ? min(value, 1_440) : nil
+        all[id.uuidString] = days.isEmpty ? nil : days
+        amounts = all.isEmpty ? nil : all
+    }
 
     func ticks(_ id: UUID) -> Set<HabitDay> { Set(checks[id.uuidString] ?? []) }
     /// Of the file: a programme has its own.

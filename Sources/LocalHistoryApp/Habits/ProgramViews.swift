@@ -8,7 +8,7 @@ struct ProgramWeekFields: View {
     let today: HabitDay
 
     var body: some View {
-        if proposal == nil { fields } else { ProgramProposalPanel(week: $week, proposal: $proposal) }
+        if proposal == nil { fields } else { ProgramProposalPanel(proposal: $proposal) }
     }
     private var fields: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -43,7 +43,7 @@ struct ProgramWeekFields: View {
     static func typed(_ text: String, at index: Int, in week: [String]) -> [String] {
         if text != week[index], let whole = HabitProgram.pasted(text, over: week) { return whole }
         var next = week
-        next[index] = String(text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: " ").prefix(HabitProgram.limit))
+        next[index] = String(text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(separator: " "))
         return next
     }
 }
