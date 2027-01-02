@@ -247,7 +247,8 @@ private final class ClickWatch: @unchecked Sendable {
         while let one = view, one !== content { if one is NSControl || one is NSTextView { return one }; view = one.superview }
         return nil
     }
-    private func click(_ point: NSPoint, _ window: NSWindow, way: Way? = nil) {
+    /// `redraw`: the window changes by a point while the button is down, so the page draws itself again.
+    private func click(_ point: NSPoint, _ window: NSWindow, way: Way? = nil, redraw: Bool = false) {
         KeyAudit.answersAsKey(window)
         let way = way ?? self.way
         if control(point, window) != nil || way == .queue {
@@ -263,6 +264,10 @@ private final class ClickWatch: @unchecked Sendable {
         }
         if way == .application { send(.mouseMoved) }
         send(.leftMouseDown); GalleryRenderer.pump(way == .slow ? 0.12 : 0.03)
+        if redraw, let size = window.contentView?.bounds.size {
+            window.setContentSize(NSSize(width: size.width + 1, height: size.height)); GalleryRenderer.pump(0.05)
+            window.setContentSize(size); GalleryRenderer.pump(0.03)
+        }
         send(.leftMouseUp)
     }
     /// What a synthetic click reaches, on three known targets, for each way to send it. It says what « dead » can mean.
@@ -459,10 +464,15 @@ private final class ClickWatch: @unchecked Sendable {
                     }
                     let point = Self.point(.centre, found.frame)
                     traps.count = [:]
-                    click(point, screen.window); GalleryRenderer.pump(0.25)
+                    click(point, screen.window, redraw: true); GalleryRenderer.pump(0.25)
                     let after = state(screen), effect = Self.change(before, after, noise)
                     if effect.isEmpty {
                         guard fresh else { return }
+                        // Without the redraw, does it act?
+                        now("\(entry.id)\t\(one.target.key)\tcentre")
+                        click(point, screen.window); GalleryRenderer.pump(0.25)
+                        let plain = Self.change(before, state(screen), noise)
+                        if !plain.isEmpty { queue.removeFirst(); record("perdu au redessin", Self.short(plain)); return }
                         // A page still new: does its press do more than the click?
                         now("\(entry.id)\t\(one.target.key)\tpress")
                         _ = press(found.item.object); GalleryRenderer.pump(0.3)

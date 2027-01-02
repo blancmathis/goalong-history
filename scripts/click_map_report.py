@@ -32,18 +32,18 @@ print(f"screens not visited: {len(missed)}", " ".join(missed[:80]))
 
 # One element may be tried on three screens: its best verdict counts, the others are listed.
 best = {}
-order = ["bon", "muet", "geste", "à voir", "sans preuve", "couvert", "en partie mort", "mort", "arrêt"]
+order = ["bon", "muet", "geste", "à voir", "sans preuve", "couvert", "perdu au redessin", "en partie mort", "mort", "arrêt"]
 for one in kinds["element"]:
     if one["key"] not in best or order.index(one["verdict"]) < order.index(best[one["key"]]["verdict"]):
         best[one["key"]] = one
 print(f"different elements tried: {len(best)}", dict(collections.Counter(one["verdict"] for one in best.values())))
 failed = 0
-for verdict in ["mort", "en partie mort", "couvert", "geste", "à voir", "arrêt", "sans preuve"]:
+for verdict in ["mort", "en partie mort", "perdu au redessin", "couvert", "geste", "à voir", "arrêt", "sans preuve"]:
     rows = [one for one in best.values() if one["verdict"] == verdict]
     print(f"\n== {verdict}: {len(rows)}")
     for one in sorted(rows, key=lambda row: (row["screen"], row["key"]))[:150]:
         mark = " [known]" if one["key"] in known else ""
-        if not mark and verdict in ("mort", "en partie mort"):
+        if not mark and verdict in ("mort", "en partie mort", "perdu au redessin"):
             failed += 1
         print(f"- {one['screen']}: {one['label'][:90]} {one['w']}x{one['h']} bad={','.join(one['bad'])} held={''.join('1' if one['held'].get(p) else '0' if p in one['held'] else '.' for p in ('centre', 'gauche', 'droite', 'haut', 'bas'))} {one['why'][:200]}{mark}")
 small = [one for one in best.values() if one["small"]]
