@@ -17,7 +17,7 @@ enum MenuBarRoutine {
     }
     static func name(_ routine: Routine) -> String {
         let title = RoutineText.title(routine)
-        return title == routine.name ? "« \(title) »" : "la " + title.prefix(1).lowercased() + title.dropFirst()
+        return title == routine.name && !title.hasPrefix("Routine ") ? "« \(title) »" : "la " + title.prefix(1).lowercased() + title.dropFirst()
     }
 }
 
@@ -74,7 +74,7 @@ struct MenuBarRoutineRoom: View {
 
     private func steps(_ next: RoutineRules.Next) -> some View {
         VStack(spacing: 0) {
-            MenuBarRoomHead(title: next.routine.name) { model.show(.main) }
+            MenuBarRoomHead(title: RoutineText.title(next.routine)) { model.show(.main) }
             Text(next.isLive ? "En cours, \(center.rules.startTitle(next.routine).lowercased())" : RoutineText.when(next, today: center.rules.today))
                 .homeText(13, HomeTheme.soft).monospacedDigit().padding(.top, 8).padding(.bottom, 18)
             GoalongSheetScroll(cap: 380) {

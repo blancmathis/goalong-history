@@ -43,7 +43,7 @@ import XCTest
         XCTAssertEqual(look.day, 5); XCTAssertEqual(look.items.map(\.at), [1, 2, 5, 9, 12]); XCTAssertEqual(look.todo.count, 3); XCTAssertEqual(look.end, today + 7)
         XCTAssertTrue(look.isDue); XCTAssertFalse(look.isMet); XCTAssertEqual(rules.days(round).map(\.mark).prefix(9), [.missed, .missed, .rest, .rest, .open, .rest, .rest, .rest, .ahead])
         XCTAssertEqual(RoundText.line(round, rules), "Tous les 12 jours · Jour 5 · Aujourd’hui : Étape 1")
-        XCTAssertEqual(RoundText.status(round, rules), "Tour 1 · jour 5 sur 12 · finit le vendredi 30 octobre")
+        XCTAssertEqual(RoundText.status(round, rules), "1re fois · jour 5 sur 12 · finit le vendredi 30 octobre")
         let future = app(start: today + 1)
         XCTAssertEqual(RoundText.line(future, rules), "Tous les 12 jours · Commence demain"); XCTAssertFalse(rules.look(future).isDue)
         XCTAssertEqual(rules.look(app(start: today, [3, 5])).isDue, false, "nothing before day 3")
@@ -76,7 +76,7 @@ import XCTest
         let late = rules([round], on: HabitDay(key: "2026-11-04")!)
         XCTAssertEqual(late.look(round).end.key, "2026-11-02"); XCTAssertEqual(late.look(round).again.key, "2026-11-03"); XCTAssertEqual(late.look(round).over, 2)
         XCTAssertEqual(RoundText.line(round, late), "Tous les 10 jours · 2 jours de retard · Aujourd’hui : Étape 1")
-        XCTAssertEqual(RoundText.status(round, late), "Tour 1 · 2 jours de retard, 5 étapes restantes")
+        XCTAssertEqual(RoundText.status(round, late), "1re fois · 2 jours de retard, 5 étapes restantes")
     }
 
     // MARK: The end of a round
@@ -102,7 +102,7 @@ import XCTest
         XCTAssertEqual(center.rounds[0].number, 1); XCTAssertEqual(center.rules.look(center.rounds[0]).over, 2)
         for step in round.steps { center.toggle(step.id, in: round.id) }
         XCTAssertEqual(center.rules.look(center.rounds[0]).again, today + 1); XCTAssertEqual(center.rounds[0].number, 1)
-        XCTAssertEqual(RoundText.finished(center.rounds[0], today), "Le tour 1 est fini, en 14 jours.")
+        XCTAssertEqual(RoundText.finished(center.rounds[0], today), "C’est fini, en 14 jours.")
         now = now.addingTimeInterval(9 * 86_400); center.refresh()
         XCTAssertEqual(center.rounds[0].number, 2); XCTAssertEqual(center.rules.look(center.rounds[0]).day, 9, "it began on its day, even with Goalong closed")
         XCTAssertEqual(Set(center.rounds[0].past[0].late), Set(round.steps.map(\.id)))
@@ -230,7 +230,7 @@ import XCTest
         XCTAssertTrue(newer.isReadOnly); XCTAssertFalse(newer.save(app(start: today))); XCTAssertEqual(try Data(contentsOf: file), later)
     }
 
-    /// « Nommer ce tour »: Return leaves the field, and leaving it writes the name once.
+    /// « Nommer ces 10 jours »: Return leaves the field, and leaving it writes the name once.
     func testTheNameOfARoundIsWrittenWhenThePersonLeavesTheField() throws {
         final class Box: ObservableObject { @Published var text = "" ; var ends: [String] = [] }
         struct Host: View {

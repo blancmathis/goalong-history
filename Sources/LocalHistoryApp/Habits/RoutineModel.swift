@@ -16,7 +16,7 @@ struct Routine: Codable, Equatable, Identifiable {
         enum Check: String, Codable, CaseIterable { case tap, timer }
         var id = UUID()
         var name: String
-        /// 0: no length of its own (the workout, the first task).
+        /// 0: no length of its own (the workout, the first task). Three hours at most.
         var seconds: Int
         var kind = Kind.own
         var check = Check.tap
@@ -25,12 +25,12 @@ struct Routine: Codable, Equatable, Identifiable {
 
         var questions: CheckinKind? { kind == .morning ? .morning : kind == .evening ? .evening : nil }
         var isValid: Bool {
-            !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= Routine.stepNameLimit && (0...7_200).contains(seconds)
+            !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= Routine.stepNameLimit && (0...Routine.longestStep).contains(seconds)
                 && (kind != .own || seconds > 0) && (help?.count ?? 0) <= Routine.helpLimit
         }
     }
 
-    static let nameLimit = 24, stepNameLimit = 60, stepLimit = 30, helpLimit = 120
+    static let nameLimit = 24, stepNameLimit = 60, stepLimit = 30, helpLimit = 120, longestStep = 10_800
     var id = UUID()
     var name: String
     /// The hour it is expected at, in minutes; the order of the day for « J’ouvre mon Mac ».
@@ -55,6 +55,14 @@ struct Routine: Codable, Equatable, Identifiable {
     func asks(_ kind: CheckinKind) -> Bool { steps.contains { $0.questions == kind } }
     /// Expected from this minute. « J’ouvre mon Mac » follows no hour: it opens the morning.
     var order: Int { start == .mac ? 5 * 60 : minute }
+
+    /// A ready routine fills the sheet: its steps, and what the person did not write themselves (`before`: what the sheet held by itself).
+    mutating func fill(from next: Routine, over before: Routine) {
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name == before.name { name = next.name }
+        if start == before.start, minute == before.minute { (start, minute) = (next.start, next.minute) }
+        if days == before.days { days = next.days }
+        steps = next.steps
+    }
 
     // MARK: Ready to use
 
@@ -92,6 +100,29 @@ struct Routine: Codable, Equatable, Identifiable {
     }
 }
 
+/// A step of more than two hours is written in two parts: a Goalong from before reads two hours, never a damaged file.
+extension Routine.Step {
+    private static let plain = 7_200
+    private enum Key: String, CodingKey { case id, name, seconds, kind, check, help, extra }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
+                  seconds: try c.decode(Int.self, forKey: .seconds), kind: try c.decode(Kind.self, forKey: .kind),
+                  check: try c.decode(Check.self, forKey: .check), help: try c.decodeIfPresent(String.self, forKey: .help))
+        // Bounded before the sum: a number out of the file never overflows.
+        if let extra = try c.decodeIfPresent(Int.self, forKey: .extra), seconds == Self.plain { seconds += min(max(extra, 0), Routine.longestStep - Self.plain) }
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        try c.encode(id, forKey: .id); try c.encode(name, forKey: .name)
+        try c.encode(min(seconds, Self.plain), forKey: .seconds)
+        try c.encode(kind, forKey: .kind); try c.encode(check, forKey: .check)
+        try c.encodeIfPresent(help, forKey: .help)
+        if seconds > Self.plain { try c.encode(seconds - Self.plain, forKey: .extra) }
+    }
+}
+
 /// One day a routine was followed. Started is kept: a day with one step done is a day.
 struct RoutineRun: Codable, Equatable {
     /// Who said that the step was done.
@@ -112,6 +143,8 @@ struct RoutineRun: Codable, Equatable {
     var total: Int
 
     var done: Int { steps.filter { $0.by != nil }.count }
+    /// More than half of its steps were done: the day counts.
+    var isKept: Bool { done * 2 > total }
     var share: Double { total == 0 ? 0 : Double(done) / Double(total) }
     var isValid: Bool { (0..<1_440).contains(minute) && seconds >= 0 && total > 0 && steps.count <= total }
 }

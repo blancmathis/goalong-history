@@ -37,14 +37,14 @@ import LocalHistoryCore
             book = loaded.book
             switch loaded.origin {
             case .file, .none: break
-            case .previous: notice = "Le fichier de tes tours était abîmé. Voici la copie d’avant ; l’autre est gardée à côté."
-            case .lost: notice = "Le fichier de tes tours était abîmé. Il est gardé à côté, et tes tours repartent de zéro."
+            case .previous: notice = "Le fichier de tes choses à refaire était abîmé. Voici la copie d’avant ; l’autre est gardée à côté."
+            case .lost: notice = "Le fichier de tes choses à refaire était abîmé. Il est gardé à côté, et elles repartent de zéro."
             }
         } catch {
             isReadOnly = true
             notice = error as? PageFileStore<RoundBook>.Failure == .newer
-                ? "Tes tours ont été écrits par une version plus récente de Goalong. Mets Goalong à jour pour les voir."
-                : "Goalong n’a pas pu lire tes tours. Le fichier n’a pas été touché."
+                ? "Tes choses à refaire ont été écrites par une version plus récente de Goalong. Mets Goalong à jour pour les voir."
+                : "Goalong n’a pas pu lire tes choses à refaire. Le fichier n’a pas été touché."
         }
         rules = RoundRules(book: book, today: HabitDay(clock()))
     }
@@ -123,13 +123,13 @@ import LocalHistoryCore
         let title = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Round.titleLimit))
         _ = edit(id) { $0.title = title }
     }
-    /// The next round now. The steps left in this one are said in « Tours terminés », and « Annuler » comes back to it.
+    /// The next round now. The steps left in this one are said in « Les fois d’avant », and « Annuler » comes back to it.
     func begin(_ id: UUID) {
         publish(rules.book)
         guard let round = rules.round(id) else { return }
         let next = rules.begun(round, on: rules.today)
         guard change({ book in if let index = book.rounds.firstIndex(where: { $0.id == id }) { book.rounds[index] = next } }) else { return }
-        undo = PageUndo(text: "Tour \(next.number) commencé.") { [weak self] in
+        undo = PageUndo(text: "C’est reparti : \(RoundText.time(next.number)).") { [weak self] in
             self?.change { book in if let index = book.rounds.firstIndex(where: { $0.id == id }) { book.rounds[index] = round } }
         }
     }

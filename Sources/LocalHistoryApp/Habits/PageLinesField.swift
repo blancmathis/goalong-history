@@ -75,6 +75,8 @@ struct PageLinesField: NSViewRepresentable {
         override init(frame: NSRect) {
             super.init(frame: frame)
             editor.isFieldEditor = true; editor.allowsUndo = true
+            // Black like in every other field; its own editor takes the blue of macOS by default.
+            editor.insertionPointColor = NSColor(LHTheme.accent)
         }
         required init?(coder: NSCoder) { nil }
     }

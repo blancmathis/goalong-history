@@ -57,6 +57,31 @@ struct RoutineLabelled<Content: View>: View {
     }
 }
 
+/// Any length from 1 to 180 minutes, typed.
+private struct RoutineMinutes: View {
+    @Binding var seconds: Int
+    /// False while what is typed is no length.
+    @Binding var isRight: Bool
+    let id: String
+    @State private var text: String
+
+    init(seconds: Binding<Int>, isRight: Binding<Bool>, id: String) {
+        _seconds = seconds; _isRight = isRight; self.id = id
+        _text = State(initialValue: Self.text(seconds.wrappedValue))
+    }
+    private static func text(_ seconds: Int) -> String { seconds % 60 == 0 ? "\(seconds / 60)" : "" }
+    var body: some View {
+        HStack(spacing: 8) {
+            BlocageField(label: "Durée en minutes", placeholder: "12", text: $text).frame(width: 60).accessibilityIdentifier(id)
+            Text("min").homeText(13, HomeTheme.body)
+        }
+        .onChange(of: text) { value in
+            if let minutes = RoutineText.minutes(value) { seconds = minutes * 60; isRight = true } else { isRight = value.isEmpty && seconds % 60 != 0 }
+        }
+        .onChange(of: seconds) { value in if RoutineText.minutes(text).map({ $0 * 60 }) != value { text = Self.text(value); isRight = true } }
+    }
+}
+
 struct RoutineEditor: View {
     let existing: Routine?
     @ObservedObject var center: RoutinesCenter
@@ -70,6 +95,8 @@ struct RoutineEditor: View {
     @ObservedObject private var notices: MomentNoticeCenter
     /// « Me prévenir à l’heure », kept beside the routines.
     @State private var notifies: Bool
+    /// The ready routine that fills this sheet. Nothing is added before « Ajouter la routine ».
+    @State private var template: Routine.Template?
 
     init(routine: Routine?, parked: ParkedRoutine? = nil, center: RoutinesCenter, onClose: @escaping () -> Void) {
         existing = routine; self.center = center; self.onClose = onClose
@@ -77,7 +104,10 @@ struct RoutineEditor: View {
         self.notices = notices
         _notifies = State(initialValue: parked?.notifies ?? routine.map { notices.notifies($0.id.uuidString) } ?? true)
         let lists = RoutineBlockLinks.current.lists()
-        first = routine.map { RoutineBlockSection.current($0, lists: lists) } ?? parked?.first ?? Routine(name: "", minute: 18 * 60 + 30, days: Habit.everyDay, steps: [], created: center.rules.today)
+        // The name written is the name shown: « Matin » is « Routine du matin » everywhere.
+        var known = routine
+        known?.name = routine.map { RoutineText.title($0) } ?? ""
+        first = known.map { RoutineBlockSection.current($0, lists: lists) } ?? parked?.first ?? Routine(name: "", minute: 18 * 60 + 30, days: Habit.everyDay, steps: [], created: center.rules.today)
         _draft = State(initialValue: parked.map { RoutineBlockSection.current($0.draft, lists: lists) } ?? first)
     }
 
@@ -85,7 +115,8 @@ struct RoutineEditor: View {
     private var name: String { draft.name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var problem: String? {
         if name.isEmpty { return "Donne un nom à ta routine." }
-        if center.routines.contains(where: { $0.id != draft.id && $0.name.compare(name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) { return "Une autre routine a déjà ce nom." }
+        if let long = RoutineText.tooLong(name, Routine.nameLimit) { return long }
+        if center.routines.contains(where: { $0.id != draft.id && RoutineText.title($0).compare(RoutineText.title(name), options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) { return "Une autre routine a déjà ce nom." }
         if draft.start != .mac, !hourIsRight { return "Écris une heure, par exemple 18:30." }
         return draft.days.isEmpty ? "Choisis au moins un jour." : RoutineBlockSection.problem(draft, hourIsRight: limitIsRight)
     }
@@ -101,15 +132,18 @@ struct RoutineEditor: View {
                 RoutineLabelled(title: "Prêt à l’emploi") {
                     HStack(spacing: 8) {
                         ForEach(center.templates) { template in
-                            BlocageChip(title: template.name, selected: false) { if center.add(template, training: RoutinesCenter.hasTraining) { onClose() } else { refused = true } }
+                            BlocageChip(title: template.name, selected: self.template == template) { fill(template) }
                                 .accessibilityIdentifier("routine-template-\(template.rawValue)")
                         }
+                    }
+                    if !draft.steps.isEmpty {
+                        BlocageHelp("\(RoutineText.size(draft)) : \(draft.steps.map(\.name).joined(separator: ", ")).").accessibilityIdentifier("routine-template-steps")
                     }
                 }
             }
             RoutineLabelled(title: "Nom") {
                 BlocageField(label: "Nom", placeholder: "Après le travail", text: $draft.name).accessibilityIdentifier("routine-name")
-                    .onChange(of: draft.name) { if $0.count > Routine.nameLimit { draft.name = String($0.prefix(Routine.nameLimit)) } }
+                if let long = RoutineText.tooLong(draft.name, Routine.nameLimit) { BlocageHelp(long, error: true) }
             }
             RoutineLabelled(title: "Commence quand") {
                 HStack(spacing: 8) {
@@ -150,6 +184,18 @@ struct RoutineEditor: View {
         }
     }
 
+    /// A second click empties it again. What the person wrote stays.
+    private func fill(_ value: Routine.Template) {
+        func ready(_ template: Routine.Template?) -> Routine {
+            guard let template else { return first }
+            var routine = Routine.ready(template, training: RoutinesCenter.hasTraining, today: center.rules.today)
+            routine.name = RoutineText.title(routine)
+            return routine
+        }
+        let before = ready(template)
+        template = template == value ? nil : value
+        draft.fill(from: ready(template), over: before)
+    }
     private func start(_ value: Routine.Start, _ title: String) -> some View {
         BlocageChip(title: title, selected: draft.start == value) { draft.start = value }.accessibilityIdentifier("routine-start-\(value.rawValue)")
     }
@@ -178,7 +224,7 @@ struct RoutineEditor: View {
         tried = true
         guard problem == nil else { return }
         var value = draft
-        value.name = name
+        value.name = RoutineText.title(name)
         // The setting first: refused, the routine is not saved, and the sheet stays.
         refused = !(notifies == wasNotifying || notices.set(value.id.uuidString, notifies: notifies)) || !center.save(value)
         guard !refused else { return }
@@ -193,12 +239,17 @@ private struct RoutineStepEditor: View {
     let onClose: () -> Void
     @State private var draft: Routine.Step
     @State private var refused = false
+    @State private var lengthIsRight = true
     private let first: Routine.Step
     private static let lengths = [30, 60, 120, 180, 300, 480, 600, 900, 1_200]
 
     init(routineID: UUID, step: Routine.Step, center: RoutinesCenter, onClose: @escaping () -> Void) {
         self.routineID = routineID; self.center = center; self.onClose = onClose; first = step
         _draft = State(initialValue: step)
+    }
+    private var canSave: Bool {
+        !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && lengthIsRight
+            && RoutineText.tooLong(draft.name, Routine.stepNameLimit) == nil && RoutineText.tooLong(draft.help ?? "", Routine.helpLimit) == nil
     }
     private var steps: [Routine.Step] { center.rules.routine(routineID)?.steps ?? [] }
     private var index: Int? { steps.firstIndex { $0.id == first.id } }
@@ -208,20 +259,26 @@ private struct RoutineStepEditor: View {
         RoutineSheetFrame(title: first.name, id: "routine-step-editor", isDirty: draft != first, onClose: onClose) {
             RoutineLabelled(title: "Nom") {
                 BlocageField(label: "Nom", placeholder: "Une étape", text: $draft.name).accessibilityIdentifier("routine-step-name")
-                    .onChange(of: draft.name) { if $0.count > Routine.stepNameLimit { draft.name = String($0.prefix(Routine.stepNameLimit)) } }
+                if let long = RoutineText.tooLong(draft.name, Routine.stepNameLimit) { BlocageHelp(long, error: true) }
             }
             if first.kind == .own {
                 RoutineLabelled(title: "Phrase d’aide") {
                     BlocageField(label: "Phrase d’aide", placeholder: "Facultatif", text: Binding { draft.help ?? "" } set: { text in
-                        draft.help = text.isEmpty ? nil : String(text.prefix(Routine.helpLimit))
+                        draft.help = text.isEmpty ? nil : text
                     }).accessibilityIdentifier("routine-step-help")
+                    if let long = RoutineText.tooLong(draft.help ?? "", Routine.helpLimit) { BlocageHelp(long, error: true) }
                 }
             }
             if first.seconds > 0 {
                 RoutineLabelled(title: "Durée") {
                     BlockingFlow(spacing: 8) {
-                        ForEach(lengths, id: \.self) { value in BlocageChip(title: RoutineText.length(value), selected: draft.seconds == value) { draft.seconds = value } }
+                        ForEach(lengths, id: \.self) { value in BlocageChip(title: RoutineText.length(value), selected: lengthIsRight && draft.seconds == value) { draft.seconds = value; lengthIsRight = true } }
                     }
+                    HStack(spacing: 10) {
+                        Text("Ou").homeText(13, HomeTheme.body)
+                        RoutineMinutes(seconds: $draft.seconds, isRight: $lengthIsRight, id: "routine-step-minutes")
+                    }.padding(.top, 2)
+                    if !lengthIsRight { BlocageHelp("Écris un nombre de minutes, de 1 à 180.", error: true) }
                 }
             }
             RoutineLabelled(title: "Comment c’est validé") {
@@ -251,48 +308,83 @@ private struct RoutineStepEditor: View {
                 refused = value.name.isEmpty || !center.save(value, in: routineID)
                 if !refused { onClose() }
             }
-            .buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).disabled(draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).disabled(!canSave)
             .accessibilityIdentifier("routine-step-save")
         }
     }
 }
 
+/// Several steps one after the other: the sheet stays, and the field keeps the keyboard.
 private struct RoutineStepAdder: View {
     let routineID: UUID
     @ObservedObject var center: RoutinesCenter
     let onClose: () -> Void
     @State private var name = ""
+    @State private var seconds = 120
+    @State private var lengthIsRight = true
+    @State private var added: [String] = []
+    @State private var refused = false
+    /// The ones to offer, as they were when the sheet opened: no row moves under the pointer.
+    @State private var ideas: [Routine.Step]
+    @FocusState private var writes: Bool
+
+    init(routineID: UUID, center: RoutinesCenter, onClose: @escaping () -> Void) {
+        self.routineID = routineID; self.center = center; self.onClose = onClose
+        let there = Set(center.rules.routine(routineID)?.steps.map(\.name) ?? [])
+        _ideas = State(initialValue: Routine.ideas(training: RoutinesCenter.hasTraining).filter { !there.contains($0.name) })
+    }
 
     var body: some View {
-        let routine = center.rules.routine(routineID)
-        let there = Set(routine?.steps.map(\.name) ?? []), ideas = Routine.ideas(training: RoutinesCenter.hasTraining).filter { !there.contains($0.name) }
-        RoutineSheetFrame(title: "Ajouter une étape", id: "routine-step-adder", isDirty: !name.isEmpty, onClose: onClose) {
-            VStack(spacing: 0) {
-                ForEach(Array(ideas.enumerated()), id: \.element.name) { index, step in
-                    if index > 0 { HomeLine() }
-                    Button { add(step) } label: {
-                        HStack(spacing: 12) {
-                            Text(step.name).homeText(13, HomeTheme.active)
-                            Spacer(minLength: 8)
-                            Text(step.seconds == 0 ? RoutineText.by(step) : "\(RoutineText.length(step.seconds)) · \(RoutineText.by(step))").homeText(12, HomeTheme.muted)
-                        }.frame(height: 40)
-                    }.buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).accessibilityHint("Ajoute cette étape")
-                }
-            }
+        let steps = center.rules.routine(routineID)?.steps ?? [], there = Set(steps.map(\.name)), isFull = steps.count >= Routine.stepLimit
+        RoutineSheetFrame(title: "Ajouter des étapes", id: "routine-step-adder", isDirty: !name.isEmpty, message: problem(isFull), messageID: "routine-step-problem", onClose: onClose) {
             RoutineLabelled(title: "Mon étape à moi") {
                 HStack(spacing: 8) {
-                    BlocageField(label: "Mon étape à moi", placeholder: "Arroser les plantes", text: $name).onSubmit(own).accessibilityIdentifier("routine-own-step")
-                        .onChange(of: name) { if $0.count > Routine.stepNameLimit { name = String($0.prefix(Routine.stepNameLimit)) } }
-                    Button("Ajouter", action: own).buttonStyle(HomeMainButtonStyle()).disabled(clean.isEmpty)
+                    BlocageField(label: "Mon étape à moi", placeholder: "Arroser les plantes", text: $name).focused($writes).onSubmit(own)
+                        .takesKeyboardWhenShown($writes).accessibilityIdentifier("routine-own-step")
+                    RoutineMinutes(seconds: $seconds, isRight: $lengthIsRight, id: "routine-own-minutes")
+                    Button("Ajouter", action: own).buttonStyle(HomeMainButtonStyle()).disabled(!canAdd || isFull).accessibilityIdentifier("routine-own-add")
                 }
+                BlocageHelp(added.isEmpty ? "Entrée l’ajoute, et tu peux écrire la suivante." : "Ajouté : \(added.joined(separator: ", ")).").accessibilityIdentifier("routine-added")
             }
+            if !ideas.isEmpty { RoutineLabelled(title: "Ou choisis") {
+                VStack(spacing: 0) {
+                    ForEach(Array(ideas.enumerated()), id: \.element.name) { index, step in
+                        let isIn = there.contains(step.name)
+                        if index > 0 { HomeLine() }
+                        Button { add(step) } label: {
+                            HStack(spacing: 12) {
+                                Text(step.name).homeText(13, isIn ? HomeTheme.muted : HomeTheme.active)
+                                Spacer(minLength: 8)
+                                Text(isIn ? "Ajouté" : step.seconds == 0 ? RoutineText.by(step) : "\(RoutineText.length(step.seconds)) · \(RoutineText.by(step))").homeText(12, HomeTheme.muted)
+                            }.frame(height: 40)
+                        }.buttonStyle(HomeRowButtonStyle(radius: 6, spread: 8)).disabled(isIn || isFull).accessibilityHint("Ajoute cette étape")
+                    }
+                }
+            } }
         } foot: {
             Spacer(minLength: 0)
-            Button("Fermer", action: onClose).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction)
+            Button("Terminé", action: finish).buttonStyle(HomeSecondaryButtonStyle(tall: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("routine-step-finish")
         }
     }
     private var clean: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private func own() { if !clean.isEmpty { add(Routine.Step(name: clean, seconds: 120)) } }
-    private func add(_ step: Routine.Step) { if center.add(step, to: routineID) { onClose() } }
+    private var canAdd: Bool { !clean.isEmpty && lengthIsRight && RoutineText.tooLong(name, Routine.stepNameLimit) == nil }
+    private func problem(_ isFull: Bool) -> String? {
+        if let long = RoutineText.tooLong(name, Routine.stepNameLimit) { return long }
+        if !lengthIsRight { return "Écris un nombre de minutes, de 1 à 180." }
+        if isFull { return "\(Routine.stepLimit) étapes au plus." }
+        return refused ? center.refusal ?? "Goalong n’a pas pu enregistrer. Rien n’a été perdu ; réessaie." : nil
+    }
+    private func own() {
+        if canAdd, add(Routine.Step(name: clean, seconds: seconds)) { name = "" }
+        writes = true
+    }
+    /// What is still typed is added too: nothing written is lost.
+    private func finish() { if clean.isEmpty || canAdd && add(Routine.Step(name: clean, seconds: seconds)) { onClose() } }
+    @discardableResult private func add(_ step: Routine.Step) -> Bool {
+        let count = center.rules.routine(routineID)?.steps.count ?? 0
+        refused = !center.add(step, to: routineID) || center.rules.routine(routineID)?.steps.count == count
+        if !refused { added.append(step.name) }
+        return !refused
+    }
 }
 #endif

@@ -86,7 +86,7 @@ struct RoundEditor: View {
                         Text("jours").homeText(13, HomeTheme.body)
                     }
                 }
-                RoutineLabelled(title: existing == nil ? "Premier jour" : "Premier jour de ce tour") {
+                RoutineLabelled(title: existing == nil ? "Premier jour" : "Premier jour, cette fois") {
                     DatePicker("Premier jour", selection: Binding(get: { start.start() }, set: { start = HabitDay($0) }), displayedComponents: .date)
                         .goalongDateField().frame(height: 34).accessibilityIdentifier("round-start")
                 }
@@ -157,10 +157,10 @@ struct RoundStepEditor: View {
             RoutineLabelled(title: "Jour") {
                 BlocageMenu(title: title(day), label: "Jour") { ForEach(1...round.every, id: \.self) { value in Button(title(value)) { day = value } } }
                     .accessibilityIdentifier("round-step-day")
-                if item.done != nil, day != item.at { BlocageHelp("Cette étape est faite : le nouveau jour compte au prochain tour.") }
+                if item.done != nil, day != item.at { BlocageHelp("Cette étape est faite : le nouveau jour compte la prochaine fois.") }
             }
             RoutineLabelled(title: "Quand") {
-                BlockingFlow(spacing: 8) { choice(.all, "Tous les tours"); choice(.only, "Seulement celui-ci"); choice(.skipped, "Pas celui-là") }
+                BlockingFlow(spacing: 8) { choice(.all, "Chaque fois"); choice(.only, "Seulement cette fois"); choice(.skipped, "Pas cette fois") }
             }
             HStack(spacing: 14) {
                 Button("Monter") { move(by: -1) }.disabled(index == 0).accessibilityIdentifier("round-step-up")
