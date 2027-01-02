@@ -2,7 +2,7 @@
 import LocalHistoryCore
 import SwiftUI
 
-/// Under the day, two closed lines: « Micro ou caméra » and « Temps sans geste ». They are said apart from the totals,
+/// Under the day, two closed lines: « Micro ou caméra » and « Mac allumé, sans clavier ni souris ». They are said apart from the totals,
 /// which they never change. The whole line opens.
 struct JournalDayExtras: View {
     let day: JournalDay
@@ -43,9 +43,9 @@ struct JournalDayExtras: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("journal-extras")
         .onAppearWhenShown { openGallery() }
         .taskWhenShown(id: Request(day: day, isStoppedNow: isStoppedNow, localEnabled: localEnabled)) {
+            model.readQuiet(day, now: now, every: quietIsOpen ? JournalDayExtrasModel.openPause : JournalDayExtrasModel.closedPause)
             await model.readCalls(day, isToday: isToday, isStoppedNow: isStoppedNow, localEnabled: localEnabled)
         }
-        .onChange(of: day) { new in if quietIsOpen { model.readQuiet(new, now: now) } }
         .onDisappear { model.leaveQuiet() }
     }
 
@@ -108,7 +108,7 @@ struct JournalDayExtras: View {
         .monospacedDigit().frame(minHeight: 32).accessibilityElement(children: .combine)
     }
 
-    // MARK: Temps sans geste
+    // MARK: Mac allumé, sans clavier ni souris
 
     private var quietDetail: some View {
         VStack(alignment: .leading, spacing: 0) {

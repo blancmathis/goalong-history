@@ -4,6 +4,8 @@ import LocalHistoryCore
 
 /// One wording for the global pause, shared by the window and the menu bar.
 enum GoalongGlobalPauseText {
+    /// Banner of the new interface: one sentence, the page does not say it again.
+    static let notice = "Rien n’est enregistré. Tes jours passés sont gardés."
     static let resume = "Reprendre tout l’enregistrement"
     static let failureTitle = "Pause non modifiée"
     static let repair = "Réparer et reprendre"
@@ -92,7 +94,7 @@ struct GoalongGlobalPauseBanner: View {
                     Image(systemName: "pause.circle.fill").foregroundStyle(LHTheme.secondaryText)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(pause.invalid ? "Tout l’enregistrement suspendu" : RecordingPauseWindow.title("Tout l’enregistrement suspendu", end: pause.endsAt, now: GoalongToday.now)).font(.system(size: 13, weight: .semibold))
-                        Text(pause.invalid ? GoalongGlobalPauseText.damagedNotice : tu("Tout l’enregistrement est arrêté : rien n’est enregistré et Jev ne repère rien. Reprenez l’enregistrement pour enregistrer à nouveau."))
+                        Text(pause.invalid ? GoalongGlobalPauseText.damagedNotice : GoalongNewInterface.current ? GoalongGlobalPauseText.notice : tu("Tout l’enregistrement est arrêté : rien n’est enregistré et Jev ne repère rien. Reprenez l’enregistrement pour enregistrer à nouveau."))
                             .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }

@@ -270,7 +270,7 @@ private struct MenuBarMainRoom: View {
         // A session keeps the panel to itself: what the dials open is here meanwhile.
         if model.focusRun != nil {
             values.append(.init(id: "today", title: "Aujourd’hui") { model.show(.today) })
-            if model.hasLight { values.append(.init(id: "light", title: "Lumière") { model.show(.light) }) }
+            if model.hasLight { values.append(.init(id: "light", title: "Écran") { model.show(.light) }) }
             // « Fait » ticks the action; this one only stops, and asks how it went.
             if model.focusRun?.lockedLine == nil { values.append(.init(id: "stop", title: "Arrêter sans finir") { model.menuOpen = false; model.stopFocus() }) }
         }
@@ -635,14 +635,14 @@ struct MenuBarSoundError: View {
     }
 }
 
-/// Lumière, the next routine, Entraînement and Aujourd’hui: a round button and its name.
+/// Écran, the next routine, Entraînement and Aujourd’hui: a round button and its name.
 private struct MenuBarDials: View {
     @ObservedObject var model: MenuBarPanelModel
     @ObservedObject private var routines = RoutinesCenter.current
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            if model.hasLight { dial("Lumière", MenuBarIcons.light, lit: model.redScreen.on, id: "menubar-light") { model.show(.light) } }
+            if model.hasLight { dial("Écran", MenuBarIcons.light, lit: model.redScreen.on, id: "menubar-light") { model.show(.light) } }
             if let next = routines.rules.next {
                 dial(next.routine.name, MenuBarRoutine.icon(next.routine), lit: next.isLive, value: next.isLive ? "En cours" : "", id: "menubar-routine") { model.show(.routine) }
             }

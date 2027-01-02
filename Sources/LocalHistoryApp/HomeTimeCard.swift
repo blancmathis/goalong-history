@@ -29,7 +29,7 @@ struct HomeTimeCard: View {
             return summary.isEmpty ? .nothing("Actualisation impossible. Goalong réessaie tout seul.")
                 : .figures(note: "Actualisation impossible. Ces chiffres sont ceux de la dernière lecture ; Goalong réessaie tout seul.")
         }
-        return paused ? .nothing("Tout l’enregistrement est suspendu : rien n’est lu pour l’instant.") : .figures(note: nil)
+        return paused ? .nothing("Tes chiffres reviennent quand tu reprends.") : .figures(note: nil)
     }
 
     var body: some View {
@@ -46,15 +46,18 @@ struct HomeTimeCard: View {
                 VStack(alignment: score == nil ? .leading : .trailing, spacing: 2) {
                     Text(total).homeText(22, .semibold, tracking: -0.5, HomeTheme.strong).monospacedDigit()
                         .accessibilityLabel(total == "–" ? "Aucun total" : total)
+                    let caption = (summary?.period ?? period).caption, change = summary?.changeText
                     HStack(spacing: 6) {
-                        // Beside the score, « 34 min de plus qu’hier » says the day by itself.
-                        let alone = score != nil && period == .today && summary?.changeText != nil
-                        if !alone { Text((summary?.period ?? period).caption).homeText(12, HomeTheme.muted) }
-                        if let change = summary?.changeText {
-                            if !alone { Text("·").homeText(12, HomeTheme.muted).accessibilityHidden(true) }
-                            Text(change).homeText(12, HomeTheme.muted)
+                        Text(Self.name).homeText(12, .medium, HomeTheme.body)
+                        if score == nil {
+                            ForEach([caption, change].compactMap { $0 }, id: \.self) { text in
+                                Text("·").homeText(12, HomeTheme.muted).accessibilityHidden(true)
+                                Text(text).homeText(12, HomeTheme.muted)
+                            }
                         }
                     }.lineLimit(1)
+                    // Beside the score, always two lines: « 34 min de plus qu’hier » says the day by itself.
+                    if score != nil { Text(change ?? caption).homeText(12, HomeTheme.muted).lineLimit(1) }
                 }.accessibilityElement(children: .combine).layoutPriority(score == nil ? 0 : 1)
                 if score == nil { Spacer(minLength: 0) }
             }
@@ -71,6 +74,8 @@ struct HomeTimeCard: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("home-time")
     }
 
+    /// What the big figure counts: Santé is beside it, in the legend and in the tubes.
+    static let name = "Temps sur le Mac"
     static func total(_ summary: HomeSummary?) -> String {
         guard let summary else { return " " }
         return summary.isEmpty ? "Rien de mesuré" : GoalongAnalyticsFormatting.duration(summary.parts.total)
@@ -217,12 +222,17 @@ struct HomeChart: View {
         return GoalongAnalyticsFormatting.duration(bar.parts.total)
     }
 
+    /// « 1 h 25 de santé », never counted in the time of the Mac. Nil: no workout.
+    private static func health(_ parts: HomeSummary.Parts) -> String? {
+        parts.health >= 60 ? GoalongAnalyticsFormatting.duration(parts.health) + " de santé" : nil
+    }
+    /// « 7 h 29 sur le Mac · 1 h 25 de santé ».
+    static func both(_ parts: HomeSummary.Parts) -> String {
+        [GoalongAnalyticsFormatting.duration(parts.total) + " sur le Mac", health(parts)].compactMap { $0 }.joined(separator: " · ")
+    }
     static func spoken(_ bar: HomeSummary.Bar) -> String {
-        let duration = GoalongAnalyticsFormatting.duration
-        let health = bar.parts.health >= 60 ? ". Santé : \(duration(bar.parts.health))" : ""
-        guard bar.measure != .none else { return "\(bar.fullLabel) : non mesuré" + health }
-        return "\(bar.fullLabel) : \(duration(bar.parts.total)), dont \(duration(bar.parts.work)) de travail"
-            + health + (bar.measure == .incomplete ? ". Mesure incomplète" : "")
+        guard bar.measure != .none else { return "\(bar.fullLabel) : non mesuré" + (health(bar.parts).map { " · " + $0 } ?? "") }
+        return "\(bar.fullLabel) : \(both(bar.parts)). Travail : \(GoalongAnalyticsFormatting.duration(bar.parts.work))" + (bar.measure == .incomplete ? ". Mesure incomplète" : "")
     }
 }
 
@@ -236,6 +246,7 @@ private struct HomeBarTip: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(bar.fullLabel).homeText(12, .semibold, HomeTheme.ink)
+            Text(HomeChart.both(bar.parts)).homeText(12, HomeTheme.soft).monospacedDigit()
             if bar.parts.work >= 60 { row(HomeTheme.lime, "Travail", bar.parts.work) }
             if bar.parts.other >= 60 { row(HomeTheme.rest, "Hors travail", bar.parts.other) }
             if bar.parts.unclassified >= 60 { row(HomeTheme.unclassified, "À classer", bar.parts.unclassified) }

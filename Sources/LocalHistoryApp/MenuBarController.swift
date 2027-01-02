@@ -219,7 +219,8 @@
 
         @MainActor func togglePauseFromPanel() {
             closePanel()
-            togglePause()
+            // « Reprendre… » under « Tout est suspendu »: the pause of the recording is another one, it would be added to it.
+            if GoalongGlobalPause.isPaused() { toggleGlobalPause() } else { togglePause() }
         }
 
         @objc private func statusItemClicked() {

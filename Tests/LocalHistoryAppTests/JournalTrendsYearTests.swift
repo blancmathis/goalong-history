@@ -155,8 +155,8 @@ import LocalHistoryQueryCLI
         func words(_ link: JournalTrendLink, _ period: JournalTrendPeriod = .week) -> String { let text = link.sentence(period); return text.before + text.figure + text.after }
         XCTAssertEqual(words(.init(together: 9, total: 11)), "Elles bougent ensemble : 9 semaines sur 11. Un lien, pas une preuve.")
         XCTAssertEqual(words(.init(together: 2, total: 11)), "L’une monte quand l’autre descend : 9 semaines sur 11.")
-        XCTAssertEqual(words(.init(together: 7, total: 11)), "Pas de lien net : 7 semaines sur 11.")
-        XCTAssertEqual(words(.init(together: 7, total: 9), .month), "Pas de lien net : 7 mois sur 9.")
+        XCTAssertEqual(words(.init(together: 7, total: 11)), "Pas de lien net : du même côté de l’habitude 7 semaines sur 11, il en faut 9.")
+        XCTAssertEqual(words(.init(together: 7, total: 9), .month), "Pas de lien net : du même côté de l’habitude 7 mois sur 9, il en faut 8.")
         XCTAssertEqual(words(.init(together: 7, total: 7)), "Trop peu de semaines en commun pour le dire.")
         let short = series(.sleep, [nil, nil, nil, nil, 1, 2, 3, 4, 5, 6, 7, 8])
         XCTAssertEqual(short.finished, 7); XCTAssertFalse(short.canCompare, "Seven finished weeks: no menu")

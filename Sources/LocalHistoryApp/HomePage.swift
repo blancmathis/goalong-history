@@ -134,12 +134,14 @@ struct HomePage: View {
                               controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
                               onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
                               onReturn: { session = .live }, onFocus: { focusing = $0 }, notes: notes,
-                              pills: habitPills(layout), moment: moment, only: only, isFirstDay: isBare)
+                              pills: habitPills(layout), moment: moment, only: only, isFirstDay: isBare,
+                              suspended: home.paused || isPausedByHand ? MenuBarPanelModel.resumeToFocus : nil, onResumeRecording: resumeByHand)
             } else {
                 if let only { HomeOnlyLine(text: only).padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let pills = habitPills(layout) { pills.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
-                HomeNoteBar(notes: notes)
+                HomeNoteBar(notes: notes, alone: true).frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
+                    .padding(.horizontal, 24).padding(.vertical, 4).homeCard()
             }
             if !ottoHasPlace { otto }
             if !goals.rules.tops.isEmpty {
@@ -148,8 +150,11 @@ struct HomePage: View {
             } else if !home.limits.isEmpty || !less.book.limits.isEmpty {
                 HomeLimitsCard(values: home.limits, less: lessToday, columns: layout.limitColumns, onOpen: { model.selectSection(.blocking) }, onLess: openLess)
             }
-            HomeActivityCard(period: home.summary?.period ?? period, usage: home.paused ? [] : home.summary?.usage ?? [],
-                             message: activityMessage, onOpen: openActivity)
+            // A first day: the card of the time already says that it fills by itself.
+            if !isBare {
+                HomeActivityCard(period: home.summary?.period ?? period, usage: home.paused ? [] : home.summary?.usage ?? [],
+                                 message: activityMessage, onOpen: openActivity)
+            }
         }
         .frame(maxWidth: HomeLayout.column)
         .padding(.horizontal, layout.margin).padding(.top, layout.top).padding(.bottom, layout.isNarrow ? 36 : 48)
@@ -186,6 +191,8 @@ struct HomePage: View {
     private var isPausedByHand: Bool {
         isRecordingChosen && [.paused, .suppressed(.manualPause)].contains(runtimeStore.runtime.state)
     }
+    /// « Tout suspendre » is resumed from its banner, always in view above the page.
+    private var resumeByHand: (() -> Void)? { isPausedByHand && !home.paused ? { model.resumeRecording() } : nil }
     private var activityMessage: String {
         if home.summary == nil, home.readError == nil, !home.paused { return " " }
         return isRecordingChosen && runtimeStore.runtime.state == .recording && !home.paused
@@ -209,7 +216,8 @@ struct HomePage: View {
         let series = hasHabits ? (days > 0 ? FrenchCount.count(days, "jour", "jours") : nil) : home.series
         // The chart grows with the card of the habits beside it.
         let rows = min(HomeHabitsCard.shown, habits.habits.count + routines.routines.count + min(2, rounds.rules.due.count))
-        let tall: CGFloat = rows > 7 ? 238 : rows == 7 ? 205 : rows == 6 ? 162 : 150
+        // Beside the score, the total has one line more.
+        let tall: CGFloat = (hasHabits ? -17 : 0) + (rows > 7 ? 238 : rows == 7 ? 205 : rows == 6 ? 162 : 150)
         let time = HomeTimeCard(summary: home.summary, period: period, series: series,
                                 score: hasHabits ? HomeScoreRow(value: score, period: period) { scoreIsOpen = true } : nil, paused: home.paused, error: home.readError,
                                 chartHeight: layout.isWide ? tall : 136, isBare: isBare) { date in

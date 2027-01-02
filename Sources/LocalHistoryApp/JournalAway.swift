@@ -68,8 +68,8 @@ enum JournalAway {
     static func unnamed(_ rows: [GoalongDayBlocks.Row], _ book: JournalAwayBook) -> [GoalongDayBlocks.Gap] {
         gaps(rows).filter { book.note($0) == nil }
     }
-    /// « 2 trous hors écran »
-    static func title(_ count: Int) -> String { FrenchCount.count(count, "trou", "trous") + " hors écran" }
+    /// « 2 moments à nommer »
+    static func title(_ count: Int) -> String { FrenchCount.count(count, "moment", "moments") + " à nommer" }
     /// By the start of its gap, for the band.
     static func names(_ rows: [GoalongDayBlocks.Row], _ book: JournalAwayBook) -> [Date: String] {
         var names: [Date: String] = [:]

@@ -74,7 +74,7 @@ import XCTest
         book.put(JournalAwayNote(start: gap(0, 20).start, end: gap(0, 20).end, text: "Café", goal: nil))
         XCTAssertEqual(JournalAway.unnamed(rows, book).map(\.start), [gap(140, 200).start])
         XCTAssertEqual(JournalAway.names(rows, book), [gap(0, 20).start: "Café (noté par toi)"])
-        XCTAssertEqual([1, 2].map(JournalAway.title), ["1 trou hors écran", "2 trous hors écran"])
+        XCTAssertEqual([1, 2].map(JournalAway.title), ["1 moment à nommer", "2 moments à nommer"])
     }
 
     func testTheSearchOfTheDayFindsAName() {

@@ -19,8 +19,23 @@ struct HomeReadySession: Identifiable, Equatable {
     static let starters: [HomeReadySession] = [("5E55104E-0000-4000-8000-000000000025", 25), ("5E55104E-0000-4000-8000-000000000050", 50)].compactMap { id, minutes -> HomeReadySession? in
         guard let id = UUID(uuidString: id) else { return nil }
         var session = PreparedSession(id: id)
-        session.intent = "Concentration"; session.span = .minutes(minutes)
-        return HomeReadySession(session: session, title: "Concentration", detail: session.summary(listNames: [:]))
+        session.intent = unnamed; session.span = .minutes(minutes)
+        return named(session, lists: [:])
+    }
+    private static let unnamed = "Concentration"
+    /// Without a name of its own, its length is its title (« 25 minutes »): two of them are never the same line.
+    private static func named(_ value: PreparedSession, lists: [UUID: String]) -> HomeReadySession {
+        let name = value.name.trimmingCharacters(in: .whitespacesAndNewlines), summary = value.summary(listNames: lists)
+        let given = name.isEmpty ? value.trimmedIntent : name
+        var session = value
+        if session.trimmedIntent.isEmpty { session.intent = String((name.isEmpty ? unnamed : name).prefix(140)) }
+        guard given.isEmpty || given == unnamed, !value.pomodoro, case .minutes(let minutes) = value.span else {
+            return HomeReadySession(session: session, title: given.isEmpty ? unnamed : given, detail: summary)
+        }
+        // The length is said once.
+        let rest = summary.components(separatedBy: " · ").dropFirst().joined(separator: " · ")
+        return HomeReadySession(session: session, title: minutes < 60 ? FrenchCount.count(minutes, "minute", "minutes") : BlockingFormat.duration(minutes: minutes),
+                                detail: rest.prefix(1).uppercased() + rest.dropFirst())
     }
     /// What the sheet shows: never an empty list.
     static func offered(_ ready: [HomeReadySession]) -> [HomeReadySession] { ready.isEmpty ? starters : ready }
@@ -40,11 +55,7 @@ struct HomeReadySession: Identifiable, Equatable {
     private static func offer(_ value: PreparedSession, lists: [UUID: String], now: Date) -> HomeReadySession? {
         guard value.lock == .free, !value.wholeMac, !value.holdsScreen, value.listIDs.allSatisfy({ lists[$0] != nil }),
               value.pomodoro || (5...240).contains(value.minutes(now: now)) else { return nil }
-        let name = value.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = name.isEmpty ? (value.trimmedIntent.isEmpty ? "Concentration" : value.trimmedIntent) : name
-        var session = value
-        if session.trimmedIntent.isEmpty { session.intent = String(title.prefix(140)) }
-        return HomeReadySession(session: session, title: title, detail: value.summary(listNames: lists))
+        return named(value, lists: lists)
     }
 
     /// A past session, to start again as it was. Without an end, or locked: not in one click.

@@ -5,11 +5,11 @@ import Foundation
 
 enum MenuBarLampKind: String { case screen, keys, red }
 
-/// One lamp of the room « Lumière »: how full it is, and what its line says.
+/// One lamp of the room « Écran »: how full it is, and what its line says.
 struct MenuBarLamp: Equatable {
     /// 1 = no limit.
     var level: Double = 1
-    var shown = "Sans limite"
+    var shown = "Normal"
     /// False: a rule or a protection holds it, or this Mac has nothing to set.
     var enabled = true
     var limited = false

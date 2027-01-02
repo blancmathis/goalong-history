@@ -217,9 +217,9 @@ struct HomeScoreRow: View {
 
     static func title(_ period: HomePeriod) -> String {
         switch period {
-        case .today: return "Ta journée"
-        case .week: return "Ta semaine"
-        case .month: return "Ton mois"
+        case .today: return "Score du jour"
+        case .week: return "Score, 7 jours"
+        case .month: return "Score, 28 jours"
         }
     }
 
@@ -236,7 +236,7 @@ struct HomeScoreRow: View {
                     Text(Self.title(period))
                     HomeIcon(path: HomeIcons.arrow, size: 11, stroke: 2.2)
                 }
-                .homeText(12, HomeTheme.muted).fixedSize().frame(width: 100, alignment: .leading).padding(.leading, 8)
+                .homeText(12, HomeTheme.muted).fixedSize().frame(width: 112, alignment: .leading).padding(.leading, 8)
             }.frame(height: 29)
         }
         .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).frame(maxWidth: 560)

@@ -101,8 +101,8 @@ struct RoundFocusButton: View {
     }
     private var button: some View {
         let length = BlockingFormat.duration(minutes: RoundFocus.minutes(in: step))
-        return Button("Concentration") { onAnswer(RoundFocus.start(step, in: runtime.controller)) }.buttonStyle(HomeSecondaryButtonStyle())
-            .help("Commencer une séance de \(length)").accessibilityLabel("Concentration, \(step)").accessibilityHint("Commence une séance de \(length)")
+        return Button("Se concentrer") { onAnswer(RoundFocus.start(step, in: runtime.controller)) }.buttonStyle(HomeSecondaryButtonStyle())
+            .help("Commencer une séance de \(length)").accessibilityLabel("Se concentrer, \(step)").accessibilityHint("Commence une séance de \(length)")
             .accessibilityIdentifier("round-focus")
     }
 }

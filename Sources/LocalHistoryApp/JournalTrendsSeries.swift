@@ -217,7 +217,8 @@ struct JournalTrendLink: Equatable {
         guard total >= Self.minimum else { return ("Trop peu de \(period == .week ? "semaines" : "mois") en commun pour le dire.", "", "") }
         if together * 10 >= total * 8 { return ("Elles bougent ensemble : ", period.count(together) + " sur \(total)", ". Un lien, pas une preuve.") }
         if together * 10 <= total * 2 { return ("L’une monte quand l’autre descend : ", period.count(total - together) + " sur \(total)", ".") }
-        return ("Pas de lien net : ", period.count(together) + " sur \(total)", ".")
+        // The same bound as above: eight in ten.
+        return ("Pas de lien net : du même côté de l’habitude ", period.count(together) + " sur \(total)", ", il en faut \((total * 8 + 9) / 10).")
     }
 }
 
