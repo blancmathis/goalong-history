@@ -26,7 +26,7 @@ struct Goal: Codable, Identifiable, Equatable {
     var kind: Kind = .finish
     /// « Fini quand » / « Ça va bien quand ».
     var doneWhen = ""
-    /// Why it matters, written on the phone (T-mobile D7). Nil: nothing was written. No page of the Mac shows it yet.
+    /// Why it matters, in the words of the person. Nil: nothing was written.
     var why: String?
     var due: HabitDay?
     let created: HabitDay

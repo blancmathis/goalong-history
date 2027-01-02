@@ -93,6 +93,12 @@ extension GalleryCatalog {
             page("objectifs/liste-contraste", .full, themes: GalleryTheme.withContrast),
             page("objectifs/nouveau", .full, sentence: "lire 12 livres d’ici décembre"),
             page("objectifs/fichier-abime", .damaged),
+            page("objectifs/resolutions", .resolutions, note: "Dix résolutions, rien à compter : une seule carte."),
+            page("objectifs/resolutions-900", .resolutions, sizes: [.full(900)]),
+            page("objectifs/coller", .empty, sentence: "lire 12 livres cette année\nappeler mes parents toutes les semaines\nranger le garage avant l’été\nsavoir nager le crawl"),
+            page("objectifs/coller-900", .empty, sizes: [.full(900)], sentence: "lire 12 livres cette année\nappeler mes parents toutes les semaines\nsavoir nager le crawl"),
+            page("objectifs/trop-long", .full, sentence: String(repeating: "écrire une phrase bien trop longue, ", count: 3)),
+            page("objectifs/pourquoi", .resolutions, goal: "Courir"),
             home("objectifs/accueil-aujourdhui", .full, sizes: [.full(1_240)], period: .today),
             page("objectifs/chiffre", .full, goal: "Lancer la plateforme"),
             page("objectifs/continu", .full, goal: "Retrouver la forme"),
@@ -106,18 +112,21 @@ extension GalleryCatalog {
 
 /// The goals of the mock-up, at the gallery's own Friday, written through the page's own store.
 @MainActor enum GalleryGoals {
-    enum State { case full, empty, damaged }
+    enum State { case full, empty, damaged, resolutions }
 
-    static func center(_ state: State, habits: HabitsCenter) throws -> GoalsCenter {
+    static func store() throws -> PageFileStore<GoalBook> {
         let support = AppPaths.applicationSupportDirectory
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         // The store follows no symbolic link: the HOME under `/tmp` goes through `realpath`.
         let real = realpath(support.path, nil).map { pointer -> String in defer { free(pointer) }; return String(cString: pointer) }
-        let directory = URL(fileURLWithPath: real ?? support.path, isDirectory: true).appendingPathComponent("gallery-goals", isDirectory: true)
+        return PageFileStore(directory: URL(fileURLWithPath: real ?? support.path, isDirectory: true).appendingPathComponent("gallery-goals", isDirectory: true), name: "goals")
+    }
+
+    static func center(_ state: State, habits: HabitsCenter) throws -> GoalsCenter {
+        let store = try store(), directory = store.directory
         if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
-        let store = PageFileStore<GoalBook>(directory: directory, name: "goals")
         if state != .empty {
-            try store.save(book())
+            try store.save(state == .resolutions ? resolutions() : book())
             if state == .damaged {
                 try store.save({ var book = book(); book.quiet = HabitDay(GalleryClock.now); return book }())
                 try Data("{\"version\":1,\"goals\":[".utf8).write(to: directory.appendingPathComponent("goals.json"))
@@ -160,6 +169,27 @@ extension GalleryCatalog {
             let url = AppPaths.eventsDirectory.appendingPathComponent("\(FocusCalendar.dayKey(GalleryClock.at(12, 0, dayOffset: -offset))).jsonl")
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
         }
+    }
+
+    /// Ten goals of a new year, as one writes them: nothing counted, some with a date.
+    private static func resolutions() -> GoalBook {
+        let today = HabitDay(GalleryClock.now), end = GoalPhrase.yearEnd(HabitDay(GalleryClock.now))
+        var book = GoalBook()
+        let lines: [(String, GoalSide, Goal.Kind, HabitDay?)] = [
+            ("Changer de métier", .time, .finish, end), ("Terminer la rénovation de la maison et pouvoir enfin y recevoir toute la famille", .time, .finish, end),
+            ("Savoir nager le crawl", .health, .finish, nil), ("Écrire à un ami chaque semaine", .time, .ongoing, nil), ("Passer le permis moto", .time, .finish, today + 75),
+            ("Courir dehors tous les dimanches", .health, .ongoing, nil), ("Apprendre à cuisiner dix plats simples", .time, .finish, nil),
+            ("Me coucher tôt tous les soirs", .health, .ongoing, nil), ("Ranger le garage", .time, .finish, nil), ("Lancer mon projet de livre", .time, .finish, end),
+        ]
+        for (title, side, kind, due) in lines {
+            var goal = Goal(id: UUID(), title: title, side: side, kind: kind, due: due, created: today)
+            if title.hasPrefix("Courir") {
+                goal.doneWhen = "je sors même quand il pleut, sans y penser."
+                goal.why = "je dors mieux, je suis plus patient avec les enfants, et c’est le seul moment de la semaine où je suis seul dehors."
+            }
+            book.goals.append(goal)
+        }
+        return book
     }
 
     private static func book() -> GoalBook {

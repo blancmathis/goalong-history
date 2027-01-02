@@ -1,6 +1,7 @@
 #if os(macOS)
 import Combine
 import Foundation
+import LocalHistoryCore
 
 /// The goals of the person and their file. One for the whole app.
 @MainActor final class GoalsCenter: ObservableObject {
@@ -30,6 +31,8 @@ import Foundation
     var book: GoalBook { rules.book }
     /// Which time of the Journal counts for them, in a file beside theirs.
     let time: GoalTimeCenter
+    /// What is being written in their fields, in a file beside theirs.
+    let drafts: GoalDrafts
     private let store: PageFileStore<GoalBook>
     /// Told the names and the sides of the goals.
     private weak var habits: HabitsCenter?
@@ -39,6 +42,7 @@ import Foundation
     init(store: PageFileStore<GoalBook>, habits: HabitsCenter? = nil, clock: @escaping () -> Date = { GoalongToday.now }) {
         self.store = store; self.habits = habits; self.clock = clock
         time = GoalTimeCenter(store: PageFileStore(directory: store.directory, name: "goal-time"), clock: clock)
+        drafts = GoalDrafts(store: PageFileStore(directory: store.directory, name: "goals-draft"))
         var book = GoalBook()
         do {
             let loaded = try store.load()
@@ -99,12 +103,25 @@ import Foundation
         }
     }
 
+    struct Entry { let title: String, phrase: GoalPhrase, side: GoalSide }
+    /// Nil: no words, or too many. Nothing is ever cut.
+    private func make(_ entry: Entry, under parent: UUID?) -> Goal? {
+        let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines), phrase = entry.phrase
+        guard !title.isEmpty, title.count <= Goal.nameLimit else { return nil }
+        return Goal(id: UUID(), title: title.prefix(1).uppercased() + title.dropFirst(), side: entry.side, parentID: parent, kind: phrase.kind,
+                    due: phrase.kind == .finish ? phrase.due : nil, created: today, measure: phrase.measure)
+    }
+    /// All of them or none. « Annuler » takes them away again.
+    func add(_ entries: [Entry], under parent: UUID? = nil) -> Bool {
+        let goals = entries.compactMap { make($0, under: parent) }, ids = goals.map(\.id)
+        guard !goals.isEmpty, goals.count == entries.count, change({ $0.goals += goals }) else { return false }
+        undo = PageUndo(text: FrenchCount.count(goals.count, "objectif ajouté.", "objectifs ajoutés.")) { [weak self] in
+            self?.change { book in for id in ids { self?.close(id, .dropped, &book) } }
+        }
+        return true
+    }
     @discardableResult func add(_ title: String, _ phrase: GoalPhrase = GoalPhrase(), side: GoalSide = .time, under parent: UUID? = nil) -> UUID? {
-        let title = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Goal.nameLimit))
-        guard !title.isEmpty else { return nil }
-        let goal = Goal(id: UUID(), title: title.prefix(1).uppercased() + title.dropFirst(), side: side, parentID: parent, kind: phrase.kind,
-                        due: phrase.kind == .finish ? phrase.due : nil, created: today, measure: phrase.measure)
-        guard change({ $0.goals.append(goal) }) else { return nil }
+        guard let goal = make(Entry(title: title, phrase: phrase, side: side), under: parent), change({ $0.goals.append(goal) }) else { return nil }
         if goal.measure != nil { asking = goal.id }
         return goal.id
     }
@@ -164,10 +181,12 @@ import Foundation
 
     // MARK: Actions
 
-    func addAction(_ title: String, to goal: UUID) {
-        let title = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Goal.nameLimit))
-        guard !title.isEmpty else { return }
-        change { $0.actions.append(GoalAction(id: UUID(), goalID: goal, title: title)) }
+    @discardableResult func addAction(_ title: String, to goal: UUID) -> Bool { addActions([title], to: goal) }
+    /// All of them or none. False: no words, or too many.
+    func addActions(_ titles: [String], to goal: UUID) -> Bool {
+        let titles = titles.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard !titles.isEmpty, titles.allSatisfy({ !$0.isEmpty && $0.count <= Goal.nameLimit }) else { return false }
+        return change { $0.actions += titles.map { GoalAction(id: UUID(), goalID: goal, title: $0) } }
     }
     func toggleAction(_ id: UUID) {
         change { book in

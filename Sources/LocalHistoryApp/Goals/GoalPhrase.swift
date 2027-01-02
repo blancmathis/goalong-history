@@ -21,10 +21,13 @@ struct GoalPhrase: Equatable {
 
     static func read(_ text: String, today: HabitDay) -> Self {
         var phrase = Self(), rest = plain(text)
+        // « 3 fois par semaine cette année » has no end; « 3 fois par semaine d’ici juin » has one.
+        let isWholeYear = match("(?:cette année|toute l'année|(?:en|pour|sur|courant) 20\\d{2})(?![a-zà-ÿ\\d])", rest) != nil
         if let found = date(rest, today: today) {
             phrase.due = found.day
             rest = found.rest
         }
+        if phrase.due == nil || isWholeYear, match(rhythm, rest) != nil { phrase.kind = .ongoing }
         if let found = figure(rest) {
             phrase.target = found.value
             // As it was written: « Elo », not « elo ».
@@ -34,6 +37,13 @@ struct GoalPhrase: Equatable {
         }
         return phrase
     }
+
+    /// « Fin 2027 »: the last day of this year; of the next one from December on.
+    static func yearEnd(_ today: HabitDay) -> HabitDay {
+        let parts = today.key.split(separator: "-").compactMap { Int($0) }
+        return HabitDay(key: "\(parts[1] == 12 ? parts[0] + 1 : parts[0])-12-31") ?? after(today, months: 12)
+    }
+    private static let rhythm = "(?<![a-zà-ÿ])(?:par|chaque|tous les|toutes les) (?:\\d{1,2} )?(?:jour|semaine|mois|matin|midi|soir|nuit|week-end|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)s?(?![a-zà-ÿ])"
 
     // MARK: Text
 
@@ -77,8 +87,13 @@ struct GoalPhrase: Equatable {
         }
         func day(_ year: Int, _ month: Int, _ day: Int) -> HabitDay? { HabitDay(key: String(format: "%04d-%02d-%02d", year, month, day)) }
         func last(_ year: Int, _ month: Int) -> HabitDay? { (month == 12 ? day(year + 1, 1, 1) : day(year, month + 1, 1)).map { $0 - 1 } }
+        let thisMonth = Int(today.text("MM")) ?? 1
+        /// The first days of the four seasons.
+        let seasons = ["printemps": (3, 20), "été": (6, 21), "automne": (9, 22), "hiver": (12, 21)], order = ["printemps", "été", "automne", "hiver"]
+        let ranks = ["premier": 1, "1er": 1, "deuxième": 2, "second": 2, "2e": 2, "2ème": 2, "troisième": 3, "3e": 3, "3ème": 3, "quatrième": 4, "4e": 4, "4ème": 4]
 
-        let readers: [(pattern: String, read: ([String]) -> HabitDay?)] = [
+        typealias Reader = (pattern: String, read: ([String]) -> HabitDay?)
+        let days: [Reader] = [
             ("(?:\(lead)?(?:au |le |la )?)(\\d{1,2})(?:er)? \(month)\(year)", { groups in
                 Int(groups[1]).flatMap { date in next(groups[3]) { day($0, number(groups[2]), date) } }
             }),
@@ -90,6 +105,34 @@ struct GoalPhrase: Equatable {
                 return groups[2].hasPrefix("jour") ? today + count : groups[2].hasPrefix("semaine") ? today + count * 7
                     : after(today, months: groups[2] == "mois" ? count : count * 12)
             }),
+        ]
+        let spans: [Reader] = [
+            ("(avant |d'ici (?:à )?|pour |dès )?(?:à )?(?:la )?(fin (?:de )?)?l'(?:année prochaine|an prochain)(?![a-zà-ÿ])", { groups in
+                day(groups[1] == "avant " && groups[2].isEmpty ? now : now + 1, 12, 31)
+            }),
+            ("(?:\(lead)|d'ici à |pendant |sur |durant )?(?:toute |la fin de )?(?:cette année|l'année en cours)(?![a-zà-ÿ])", { _ in day(now, 12, 31) }),
+            ("(?:dans|toute) l'année(?![a-zà-ÿ])", { _ in day(now, 12, 31) }),
+            ("\(lead)?(?:à )?(?:la )?fin (?:de )?(?:l'année |l'an )?(20\\d{2})(?!\\d)", { groups in Int(groups[1]).flatMap { day($0, 12, 31) } }),
+            // « avant l'été »: the day before it. « cet été »: its last day.
+            ("(?:avant|d'ici|d'ici à|pour) (?:l'|le )(printemps|été|automne|hiver)\(year)(?![a-zà-ÿ])", { groups in
+                seasons[groups[1]].flatMap { first in next(groups[2]) { day($0, first.0, first.1).map { $0 - 1 } } }
+            }),
+            ("(?<![a-zà-ÿ])(?:cet|ce|en|à l'|au|(?:à la |la )?fin de l'|(?:à la |la )?fin du) ?(printemps|été|automne|hiver)\(year)(?![a-zà-ÿ])", { groups in
+                guard let index = order.firstIndex(of: groups[1]), let first = seasons[order[(index + 1) % 4]] else { return nil }
+                return next(groups[2]) { day($0, first.0, first.1).map { $0 - 1 } }
+            }),
+            ("(avant le )?(?:(?:au|le|du|d'ici|durant|pendant|à|la|fin|avant|sur|pour|en)(?: |(?=l')))*(premier|1er|deuxième|second|2e|2ème|troisième|3e|3ème|quatrième|4e|4ème) (semestre|trimestre)(?: (?:de )?(20\\d{2}))?(?![a-zà-ÿ\\d])", { groups in
+                let size = groups[3] == "semestre" ? 6 : 3, rank = (ranks[groups[2]] ?? 1) - (groups[1].isEmpty ? 0 : 1)
+                guard rank * size <= 12 else { return nil }
+                return next(groups[4]) { rank == 0 ? day($0, 1, 1).map { $0 - 1 } : last($0, rank * size) }
+            }),
+            ("(?:\(lead))?(?:(?:à )?(?:la )?fin (?:du|de ce) mois|ce mois(?:-ci)?)(?! (?:de|d'|prochain)|[a-zà-ÿ])", { _ in last(now, thisMonth) }),
+            ("(?:\(lead))?(?:(?:à )?(?:la )?fin )?(?:du|le) mois prochain", { _ in thisMonth == 12 ? last(now + 1, 1) : last(now, thisMonth + 1) }),
+            ("(?:avant|d'ici|pour) noël(?![a-zà-ÿ])", { _ in next("") { day($0, 12, 24) } }),
+            ("(?:avant|d'ici|pour|à) la rentrée(?![a-zà-ÿ])", { _ in next("") { day($0, 8, 31) } }),
+            ("\(lead)?(?:à )?(?:la )?(?<![a-zà-ÿ])mi[- ]\(month)\(year)", { groups in next(groups[2]) { day($0, number(groups[1]), 15) } }),
+        ]
+        let wider: [Reader] = [
             ("\(lead)?(?:à )?(?:la )?fin (?:de )?(?:l'|d')?année", { _ in
                 next("") { day($0, 12, 31) }
             }),
@@ -102,11 +145,11 @@ struct GoalPhrase: Equatable {
             ("\(lead)\(month)\(year)", { groups in
                 next(groups[2]) { last($0, number(groups[1])) }
             }),
-            ("(?:d'ici |en |avant )(20\\d{2})(?!\\d)", { groups in
+            ("(?:d'ici |en |avant |pour |sur |courant )(20\\d{2})(?!\\d)", { groups in
                 Int(groups[1]).flatMap { text.contains("avant \($0)") ? day($0, 1, 1).map { $0 - 1 } : day($0, 12, 31) }
             }),
         ]
-        for reader in readers { if let value = found(reader.pattern, reader.read) { return value } }
+        for reader in days + spans + wider { if let value = found(reader.pattern, reader.read) { return value } }
         return nil
     }
 
@@ -130,7 +173,15 @@ struct GoalPhrase: Equatable {
         Double(whole.replacingOccurrences(of: " ", with: "") + (part.isEmpty ? "" : ".\(part)"))
     }
 
-    private static func figure(_ text: String) -> (value: Double, unit: String, before: String)? {
+    /// An hour of the day, a rank, an age: written in figures, and nothing is counted.
+    private static let uncounted = [
+        "(?<![a-zà-ÿ])(?:avant|vers|dès|jusqu'à) \\d{1,2} ?(?:h|heures?)(?: ?[0-5]\\d)?(?![\\w])",
+        "(?<![a-zà-ÿ])(?:lever|lève|réveiller|réveille|réveil|coucher|couche|lit|dormir|debout|commencer|commence|finir|arrêter|partir)(?: [a-zà-ÿ']+){0,3} à \\d{1,2} ?(?:h|heures?)(?: ?[0-5]\\d)?(?![\\w])",
+        "(?<![\\w])\\d{1,3}(?:er|re|e|ème|nd|nde)(?![\\w])", "(?<![a-zà-ÿ])(?:avant|pour) (?:mes|ses|nos) \\d{1,3} ans",
+    ]
+
+    private static func figure(_ sentence: String) -> (value: Double, unit: String, before: String)? {
+        let text = uncounted.reduce(sentence) { $0.replacingOccurrences(of: $1, with: " ", options: .regularExpression) }
         // « 1 h 45 », « 45 min »
         if let found = match("(?<![\\w,.])(\\d{1,4}) ?(?:h|heures?)(?: ?(\\d{1,2})(?: ?min(?:utes?)?)?)?(?![\\w])", text), let hours = Double(found.groups[1]) {
             let minutes = hours * 60 + (Double(found.groups[2]) ?? 0)
@@ -158,6 +209,8 @@ struct GoalPhrase: Equatable {
             tail = String(tail[thing.range.upperBound...]).trimmingCharacters(in: .whitespaces)
         }
         if let rhythm = match("^(?:par|chaque|tous les|toutes les) ?(jour|semaine|mois)s?(?![\\w])", tail) { unit.append("par \(rhythm.groups[1])") }
+        // « Mes résolutions 2027 »: a year, not two thousand things.
+        if unit.isEmpty, size.isEmpty, (2_020...2_099).contains(value), value == value.rounded() { return nil }
         return (value, String(unit.joined(separator: " ").prefix(40)), before)
     }
 
