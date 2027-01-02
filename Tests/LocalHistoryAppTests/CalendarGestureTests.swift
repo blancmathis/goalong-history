@@ -96,6 +96,27 @@ import XCTest
         mouse(.leftMouseDown, 362, 565); mouse(.leftMouseUp, 362, 565); wait(0.1)
         XCTAssertEqual(model.panel, .editor); XCTAssertEqual(model.draft?.date, day(5)); XCTAssertEqual(model.draft?.start, 540)
     }
+    /// « Ta journée »: a real click on a moment opens its small window; three things are written one after the other.
+    func testTheSheetOfTheDayAnswersClicksAndKeepsTheKeyboard() async throws {
+        let writer = CalendarPlanWriter(controller: focus, timeZoneID: "Europe/Paris")
+        _ = try writer.add(.init(title: "Lire", start: 840, end: 900), day: "2026-10-23")
+        let model = await page(.day), size = CalendarTodaySheet.size
+        show(CalendarTodaySheet(calendar: model, onJournal: { _ in }, onSettings: {}, onClose: {}), size)
+        // The line of now, then the only moment: under the title (22 + 26 + 2 + 17 + 12).
+        mouse(.leftMouseDown, 300, 114); mouse(.leftMouseUp, 300, 114); wait(0.1)
+        XCTAssertEqual(model.panel, model.today?.blocks.first.map { .detail($0.id) })
+        model.close(); wait(0.1)
+        mouse(.leftMouseDown, 150, size.height - 72); mouse(.leftMouseUp, 150, size.height - 72); wait(0.1)
+        for text in ["a\r", "b\r"] {
+            for character in text.map(String.init) {
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                   windowNumber: window.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character,
+                                                   isARepeat: false, keyCode: character == "\r" ? 36 : 0) else { return XCTFail("no event") }
+                window.sendEvent(event); wait(0.1)
+            }
+        }
+        XCTAssertEqual(model.waiting.map(\.title), ["a", "b"])
+    }
     /// D2: the red line goes with the first letter.
     func testTypingANameTakesTheRefusalAway() async throws {
         let model = await page(.week)

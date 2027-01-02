@@ -7,7 +7,8 @@ struct CalendarPopover: View {
     static let width: CGFloat = 320
     @ObservedObject var calendar: CalendarModel
     let links: CalendarLinks
-    let onPlan: () -> Void
+    /// Nil: « Ta journée » is already there.
+    let onPlan: (() -> Void)?
     let onJournal: (Date) -> Void
 
     var body: some View {
@@ -48,6 +49,9 @@ struct CalendarPopover: View {
                     if calendar.canFinish(block) {
                         Button("C’est fait") { calendar.finish(block) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("calendar-finish")
                     }
+                    if calendar.canExtend(block) {
+                        Button("15 min de plus") { calendar.extend(block) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-extend")
+                    }
                 }
                 .padding(.top, 16)
             }
@@ -62,7 +66,7 @@ struct CalendarPopover: View {
                 link("Ouvrir la routine →") { calendar.close(); open(id) }
             } else if block.slot != nil, let link = Self.planLink(block.day, today: calendar.now.key, span: calendar.span) {
                 switch link {
-                case .plan: self.link("Ta journée →") { calendar.close(); onPlan() }
+                case .plan: if let onPlan { self.link("Ta journée →") { calendar.close(); onPlan() } }
                 case .day: self.link("Voir toute cette journée →") { calendar.close(); calendar.showDay(block.date) }
                 }
             }
@@ -96,7 +100,8 @@ struct CalendarPopover: View {
             .padding(.top, 16)
             HStack(spacing: 14) {
                 if !value.isSlot { Button("Reporter à demain") { calendar.postpone(value) }.buttonStyle(HomeLinkButtonStyle()) }
-                Button("Ta journée →") { calendar.close(); onPlan() }.buttonStyle(HomeLinkButtonStyle())
+                Button("Supprimer") { calendar.remove(value) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-waiting-remove")
+                if let onPlan { Button("Ta journée →") { calendar.close(); onPlan() }.buttonStyle(HomeLinkButtonStyle()) }
             }
             .padding(.top, 10)
         }

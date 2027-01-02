@@ -15,7 +15,6 @@ struct CalendarPage: View {
     @State private var showsPlan = false
     @State private var shift: CGFloat = 0
     @State private var veil = 1.0
-    @State private var popoverHeight: CGFloat = 200
     @FocusState private var focus: String?
     @Environment(\.goalongReduceMotion) private var reduceMotion
     private let refreshTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
@@ -35,7 +34,9 @@ struct CalendarPage: View {
     var body: some View {
         GeometryReader { area in
             ScrollView { content(HomeLayout(width: area.size.width)) }
-                .overlayPreferenceValue(CalendarAnchors.self) { popover($0) }
+                .overlayPreferenceValue(CalendarAnchors.self) { anchors in
+                    CalendarPopoverLayer(calendar: calendar, anchors: anchors, links: links, onPlan: { showsPlan = true }, onJournal: journal)
+                }
         }
         .environment(\.calendarSides, CalendarSides(goals: goals.rules, workouts: training.book.workouts.map(\.name)))
         .background(HomeTheme.canvas)
@@ -166,29 +167,13 @@ struct CalendarPage: View {
     }
 
     private var plan: some View {
-        SettingsWorkSheet(part: .plan, maxHeight: 640, onRecording: { showsPlan = false; model.openRecordingSettings() },
-                          onWork: { showsPlan = false; model.openSettingsPane(.work) }, onClose: { showsPlan = false })
-            .goalongControls().goalongDismissOnOutsideClick()
+        CalendarTodaySheet(links: links, onJournal: { showsPlan = false; journal($0) },
+                           onSettings: { showsPlan = false; model.openWorkFold(.plan) }, onClose: { showsPlan = false })
+            .goalongControls()
     }
 
     // MARK: Popover
 
-    @ViewBuilder private func popover(_ anchors: [String: Anchor<CGRect>]) -> some View {
-        if calendar.panel != nil, let anchor = anchors[CalendarAnchors.open] ?? anchors[CalendarAnchors.add] {
-            GeometryReader { area in
-                let place = Self.place(area[anchor], in: area.size, height: popoverHeight, under: anchors[CalendarAnchors.open] == nil)
-                ZStack(alignment: .topLeading) {
-                    Color.clear.contentShape(Rectangle()).onTapGesture { calendar.close() }.accessibilityHidden(true)
-                    Button("") { calendar.close() }.keyboardShortcut(.cancelAction).buttonStyle(.plain)
-                        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
-                    CalendarPopover(calendar: calendar, links: links, onPlan: { showsPlan = true }, onJournal: journal)
-                        .background(GeometryReader { box in Color.clear.preference(key: CalendarPopoverHeight.self, value: box.size.height) })
-                        .offset(x: place.x, y: place.y)
-                }
-                .onPreferenceChange(CalendarPopoverHeight.self) { if $0 > 0, abs($0 - popoverHeight) > 0.5 { popoverHeight = $0 } }
-            }
-        }
-    }
     /// At the right of its block, else at its left, else under it; 12 pt from the edges.
     static func place(_ rect: CGRect, in size: CGSize, height: CGFloat, under: Bool) -> CGPoint {
         let width = CalendarPopover.width, edge: CGFloat = 12
@@ -217,6 +202,32 @@ struct CalendarPage: View {
         guard let window = NSApplication.shared.keyWindow else { return }
         NSAccessibility.post(element: window, notification: .announcementRequested,
                              userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+    }
+}
+
+/// The small window of the page and of « Ta journée », beside what it is about.
+struct CalendarPopoverLayer: View {
+    @ObservedObject var calendar: CalendarModel
+    let anchors: [String: Anchor<CGRect>]
+    let links: CalendarLinks
+    let onPlan: (() -> Void)?
+    let onJournal: (Date) -> Void
+    @State private var height: CGFloat = 200
+    var body: some View {
+        if calendar.panel != nil, let anchor = anchors[CalendarAnchors.open] ?? anchors[CalendarAnchors.add] {
+            GeometryReader { area in
+                let place = CalendarPage.place(area[anchor], in: area.size, height: height, under: anchors[CalendarAnchors.open] == nil)
+                ZStack(alignment: .topLeading) {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { calendar.close() }.accessibilityHidden(true)
+                    Button("") { calendar.close() }.keyboardShortcut(.cancelAction).buttonStyle(.plain)
+                        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+                    CalendarPopover(calendar: calendar, links: links, onPlan: onPlan, onJournal: onJournal)
+                        .background(GeometryReader { box in Color.clear.preference(key: CalendarPopoverHeight.self, value: box.size.height) })
+                        .offset(x: place.x, y: place.y)
+                }
+                .onPreferenceChange(CalendarPopoverHeight.self) { if $0 > 0, abs($0 - height) > 0.5 { height = $0 } }
+            }
+        }
     }
 }
 

@@ -9,6 +9,35 @@ import SwiftUI
 /// gallery's HOME; the agenda is the fake one, so no image reads a real calendar or asks for access.
 extension GalleryCatalog {
     static var calendarEntries: [GalleryEntry] {
+        /// « Ta journée » as its sheet, alone. `agents`: one that asks, one at work.
+        func today(_ id: String, _ state: GalleryCalendarFixtures.State = .full, agents: Bool = false, note: String? = nil,
+                   opens: ((CalendarModel) -> Void)? = nil) -> GalleryEntry {
+            var model: CalendarModel?
+            return GalleryEntry(id, sizes: [.fixed(CalendarTodaySheet.size.width, CalendarTodaySheet.size.height)], clock: .injected, note: note,
+                                ready: { _ in CalendarModel.inFlight == 0 && model != nil }) { ctx in
+                ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+                GoalongNewInterface.currentOverride = true
+                let backend = GoalongFakeCalendarBackend()
+                backend.setPermissions(events: .ready, reminders: .ready)
+                if state == .full { backend.events = GalleryCalendarFixtures.events }
+                GoalongCalendarBackends.install(backend)
+                GoalongCapabilityConsentStore.shared.set(.calendar, enabled: true, surface: .settings)
+                model = nil
+                GoalsCenter.gallery = try GalleryCalendarFixtures.goals(false)
+                let focus = try GalleryCalendarFixtures.make(state)
+                if agents, let controller = focus?.controller {
+                    var plan = controller.plan
+                    plan.processes = [FocusAgentProcess(title: "Écran du planning", status: .waitingForYou, question: "Je garde les deux boutons, ou un seul ?"),
+                                      FocusAgentProcess(title: "Tests du calendrier", status: .running)]
+                    try controller.applyDayPlan(plan, expectedRevision: plan.effectiveRevision)
+                }
+                CalendarModel.gallery = .init(concentration: focus?.controller, store: focus?.store, span: .day, showsTypical: true, opens: { model = $0; opens?($0) })
+                ctx.cleanups.append {
+                    CalendarModel.gallery = nil; GoalsCenter.gallery = nil; GoalongCalendarBackends.install(nil); GoalongNewInterface.currentOverride = nil
+                }
+                return AnyView(CalendarTodaySheet(onJournal: { _ in }, onSettings: {}, onClose: {}))
+            }
+        }
         func page(_ id: String, _ state: GalleryCalendarFixtures.State = .full, span: CalendarSpan = .week, sizes: [GallerySize] = [.full(1_240)],
                   themes: [GalleryTheme] = GalleryTheme.standard, agenda: GoalongSystemSourceStatus = .ready, typical: Bool = false, goals: Bool = false, note: String? = nil,
                   opens: ((CalendarModel) -> Void)? = nil, shows: ((CalendarModel) -> Bool)? = nil) -> GalleryEntry {
@@ -57,6 +86,11 @@ extension GalleryCatalog {
             page("calendrier/journee-type-jour", span: .day, typical: true), page("calendrier/journee-type-mois", span: .month, typical: true),
             page("calendrier/plus-tard", note: "Les dates les plus longues : l’en-tête passe sur deux lignes, rien ne se coupe.", opens: { model in model.showDay(GalleryClock.at(0, 0, dayOffset: 66)); model.show(.week) },
                  shows: { $0.span == .week && !$0.isAtStart && !$0.isReading }),
+            today("calendrier/ta-journee"), today("calendrier/ta-journee-vide", .empty),
+            today("calendrier/ta-journee-agents", agents: true, note: "Un agent attend une réponse, un autre travaille."),
+            today("calendrier/ta-journee-bulle", note: "Un clic ouvre la même petite fenêtre que le Calendrier.", opens: { model in
+                block(model, "Écrire les notes de version").map(model.open)
+            }),
             page("calendrier/passe-semaine", note: "La semaine d’avant, en lecture seule.", opens: { $0.step(-1) }, shows: { !$0.isAtStart && !$0.isReading }),
             page("calendrier/passe-jour", span: .day, opens: { $0.step(-1) }, shows: { !$0.isAtStart && !$0.isReading }),
             page("calendrier/passe-mois", span: .month, opens: { $0.step(-1) }, shows: { !$0.isAtStart && !$0.isReading }),

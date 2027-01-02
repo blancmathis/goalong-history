@@ -129,7 +129,7 @@ struct HomePage: View {
                 HomeTodayCard(today: home.today, tomorrow: home.tomorrow, blocks: home.blocks, refusal: home.refusal,
                               onAction: home.perform, onFinish: home.finish, onReplan: home.replan,
                               onPlan: { home.openPlan(); model.selectSection(.concentration) },
-                              onTomorrow: { model.openWorkFold(.plan) },
+                              onTomorrow: { model.selectSection(.calendar) },
                               onBlocks: { model.selectSection(.blocking) },
                               controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
                               onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,

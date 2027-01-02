@@ -312,6 +312,41 @@ import XCTest
         XCTAssertEqual(model.days?.first?.blocks.map(\.title), ["Lire"]); XCTAssertNil(model.done)
     }
 
+    // MARK: « Ta journée »
+
+    /// D11: « Commencer » for what runs now or starts in less than a quarter of an hour.
+    func testStartIsOfferedOnlyWhenItIsTime() async throws {
+        _ = try writer.add(fields("Bientôt", 595, 615), day: today) // 09:55, it is 09:41
+        _ = try writer.add(fields("Plus tard", 840, 900), day: today)
+        let model = await page(.day), blocks = try XCTUnwrap(model.today?.blocks)
+        XCTAssertEqual(blocks.map(model.canBegin), [true, false])
+        XCTAssertEqual(blocks.map(model.canFinish), [false, false])
+        now = at(9, 39); model.tick()
+        XCTAssertFalse(model.canBegin(blocks[0]))
+    }
+    func testAThingWithoutAnHourIsWrittenDoneReopenedAndRemoved() async throws {
+        let model = await page(.day)
+        XCTAssertFalse(model.addLoose("  ")); XCTAssertFalse(model.addLoose(String(repeating: "a", count: 141)))
+        XCTAssertTrue(model.addLoose("Appeler la mairie")); XCTAssertTrue(model.addLoose("Ranger"))
+        XCTAssertEqual(model.waiting.map(\.title), ["Appeler la mairie", "Ranger"])
+        model.finish(model.waiting[0]); await model.load()
+        XCTAssertEqual(model.finished.map(\.title), ["Appeler la mairie"]); XCTAssertEqual(model.waiting.map(\.title), ["Ranger"])
+        model.reopen(try XCTUnwrap(model.finished.first))
+        XCTAssertEqual(model.finished, []); XCTAssertEqual(model.waiting.count, 2)
+        model.remove(try XCTUnwrap(model.waiting.first { $0.title == "Ranger" }))
+        XCTAssertEqual(model.waiting.map(\.title), ["Appeler la mairie"]); XCTAssertEqual(model.done?.undoes, true)
+        model.undo()
+        XCTAssertEqual(Set(model.waiting.map(\.title)), ["Appeler la mairie", "Ranger"])
+    }
+    func testAnAgentGetsItsAnswer() async throws {
+        var plan = focus.plan
+        plan.processes = [FocusAgentProcess(title: "Essai", status: .waitingForYou, question: "A ou B ?")]
+        try focus.applyDayPlan(plan, expectedRevision: plan.effectiveRevision)
+        let model = await page(.day), agent = try XCTUnwrap(model.agents.first)
+        XCTAssertFalse(model.answer(agent, " ")); XCTAssertTrue(model.answer(agent, "A"))
+        XCTAssertEqual(try focus.plan(on: today).processes?.first?.answer, "A"); XCTAssertEqual(model.agents.first?.needsAnswer, false)
+    }
+
     func testMidnightMovesThePageToTheNewDay() async throws {
         let model = await page()
         now = at(0, 1, day: 1)

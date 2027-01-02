@@ -96,6 +96,17 @@ import Foundation
         return try move(slot, from: (old, old), to: target, reason: "Créneau trouvé dans Calendrier")
     }
 
+    /// An action taken out of its day, with the time it had there.
+    func removeItem(_ id: UUID, on day: String) throws -> Change {
+        let old = try controller.plan(on: day)
+        guard old.items.contains(where: { $0.id == id }) else { throw FocusFailure.notFound }
+        guard controller.currentSession?.planItemId != id else { throw Failure.running }
+        var next = old
+        next.items.removeAll { $0.id == id }
+        next.agenda?.slots.removeAll { $0.itemID == id }
+        return try save([(old, next)], reason: "Action retirée dans Ta journée")
+    }
+
     /// Takes one gesture back, only while nothing else changed those days.
     func undo(_ change: Change) throws {
         for old in change.before {

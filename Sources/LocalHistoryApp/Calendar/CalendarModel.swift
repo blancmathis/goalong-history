@@ -141,6 +141,9 @@ enum CalendarRefusal: Equatable {
     @Published private(set) var done: Done?
     @Published private(set) var drag: Drag?
     @Published private(set) var sketch: Sketch?
+    /// « Ta journée »: today's actions done that had no hour, and the agents of the day.
+    @Published private(set) var finished: [FocusPlanItem] = []
+    @Published private(set) var agents: [FocusAgentProcess] = []
     /// Nothing was planned when these days came on screen: Otto says so, and keeps his place after the first block, so the
     /// grid does not move under the pointer.
     @Published private(set) var opensEmpty = false
@@ -322,6 +325,10 @@ enum CalendarRefusal: Equatable {
         let left = CalendarLayout.waiting(plans[now.key], running: controller?.currentSession?.planItemId,
                                           hidden: showsTypical ? [] : Set(template.map(\.id)))
         if waiting != left { waiting = left }
+        let plan = plans[now.key], placed = Set(plan?.agenda?.slots.compactMap(\.itemID) ?? [])
+        let over = plan?.items.filter { $0.status == .done && !placed.contains($0.id) } ?? [], followed = plan?.processes ?? []
+        if finished != over { finished = over }
+        if agents != followed { agents = followed }
         switch panel {
         case .detail(let id) where block(id) == nil: close()
         case .waiting(let id) where !left.contains { $0.id == id }: close()
@@ -560,6 +567,40 @@ enum CalendarRefusal: Equatable {
             try controller.movePlanItem(value.id, day: now.key, to: key(CalendarLayout.add(1, to: now.date, calendar)))
             close(); tell("« \(value.title) » : reporté à demain.")
         }
+    }
+
+    // MARK: « Ta journée »
+
+    var today: CalendarDay? { days?.first { $0.key == now.key } }
+    /// A thing to do today, without an hour. False: nothing was written, the text stays in its field.
+    func addLoose(_ title: String) -> Bool {
+        let name = title.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, GoalText.over(name, CalendarDraft.nameLimit) == 0 else { return false }
+        guard let controller else { planning {}; return false }
+        do { _ = try controller.addPlanItem(title: name, day: now.key) } catch { tell(CalendarRefusal.of(error).text); return false }
+        reread([now.key])
+        return true
+    }
+    func remove(_ value: CalendarWaiting) {
+        guard let writer else { return }
+        attempt { wrote(try value.isSlot ? writer.remove(value.id, on: now.key) : writer.removeItem(value.id, on: now.key), "« \(value.title) » : supprimé.") }
+    }
+    func reopen(_ item: FocusPlanItem) {
+        guard let controller else { return }
+        attempt { try controller.reopenPlanItem(item.id, day: now.key); reread([now.key]); tell("« \(item.title) » : à refaire.") }
+    }
+    func canExtend(_ block: CalendarBlock) -> Bool { block.isRunning && block.day == now.key && block.slot != nil }
+    /// A quarter of an hour more for what runs.
+    func extend(_ block: CalendarBlock) {
+        guard let slot = block.slot, let controller else { return }
+        attempt { try controller.shiftAgendaSlot(slot.id, minutes: 15); close(); tell("« \(block.title) » : 15 min de plus.") }
+    }
+    func answer(_ agent: FocusAgentProcess, _ text: String) -> Bool {
+        let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !said.isEmpty, let controller else { return false }
+        do { try controller.answerProcess(agent.id, answer: said) } catch { tell(CalendarRefusal.of(error).text); return false }
+        reread([now.key]); tell("Réponse gardée. L’agent la lira à sa reprise.")
+        return true
     }
 
     // MARK: Drag
