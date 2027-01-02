@@ -108,13 +108,16 @@ struct GoalRow: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(goal.title).homeText(isTop ? 17 : 14, isTop ? .semibold : .medium, tracking: isTop ? -0.2 : 0, isTop ? HomeTheme.strong : HomeTheme.ink)
-                            .lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.9).help(goal.title)
+                            .lineLimit(2).truncationMode(.tail).multilineTextAlignment(.leading).help(goal.title)
                         if narrow, let line = narrowLine(stateText, rest) { Text(line).homeText(12, HomeTheme.muted).lineLimit(1) }
                     }
                     .padding(.leading, CGFloat(indent) * 24)
                     Spacer(minLength: 0)
-                    GoalProgress(goal: goal, rules: rules)
-                    figure.frame(width: 112, alignment: .trailing)
+                    // Nothing counted: its name takes the room.
+                    if goal.measure != nil {
+                        GoalProgress(goal: goal, rules: rules)
+                        figure.frame(width: 112, alignment: .trailing)
+                    }
                     if !narrow {
                         Text(stateText ?? "").homeText(13, isLate(state) ? .semibold : .regular, isLate(state) ? HomeTheme.strong : HomeTheme.muted)
                             .lineLimit(1).minimumScaleFactor(0.9).frame(width: 136, alignment: .leading)
@@ -122,7 +125,7 @@ struct GoalRow: View {
                             .help(goal.due.map { "Échéance : \(GoalText.day($0, today: rules.today))" } ?? "")
                     }
                 }
-                .monospacedDigit().padding(.trailing, 28).frame(height: narrow ? 50 : 44)
+                .monospacedDigit().padding(.trailing, 28).padding(.vertical, 3).frame(minHeight: narrow ? 50 : 44)
             }
             .buttonStyle(HomeRowButtonStyle(radius: 8, spread: 12))
             .accessibilityElement(children: .ignore).accessibilityAddTraits(.isButton).accessibilityAction { onOpen() }
@@ -201,7 +204,8 @@ struct GoalAsk: View {
     /// Nil: always there, on the page of the goal.
     var onClose: (() -> Void)?
     @State private var text = ""
-    @State private var months = 6
+    /// Zero: the end of the year.
+    @State private var months = 0
     @State private var wrong = false
 
     private var needsDate: Bool { onClose != nil && goal.kind == .finish && goal.due == nil }
@@ -213,8 +217,8 @@ struct GoalAsk: View {
                 HStack(spacing: 6) {
                     if onClose != nil, let quantity { Text(quantity).homeText(13, .semibold, HomeTheme.ink) }
                     if needsDate {
-                        BlocageMenu(title: Self.title(months), label: "Pour quand") {
-                            ForEach([3, 6, 12], id: \.self) { count in Button(Self.title(count)) { months = count } }
+                        BlocageMenu(title: title(months), label: "Pour quand") {
+                            ForEach([0, 3, 6, 12], id: \.self) { count in Button(title(count)) { months = count } }
                         }
                     }
                     Text("Où en es-tu aujourd’hui ?").homeText(13, HomeTheme.body).accessibilityHidden(true)
@@ -237,7 +241,9 @@ struct GoalAsk: View {
         .accessibilityElement(children: .contain).accessibilityIdentifier("goal-ask")
     }
 
-    static func title(_ months: Int) -> String { months == 12 ? "dans 1 an" : "dans \(months) mois" }
+    private func title(_ months: Int) -> String {
+        months == 0 ? "fin \(GoalPhrase.yearEnd(center.rules.today).text("yyyy"))" : months == 12 ? "dans 1 an" : "dans \(months) mois"
+    }
     private var quantity: String? {
         GoalPhrase(target: goal.measure?.target, unit: goal.measure?.unit ?? "", lowerIsBetter: goal.measure?.lowerIsBetter == true, due: goal.due, kind: goal.kind)
             .summary(today: center.rules.today).map { needsDate ? $0 : $0.hasSuffix(".") ? $0 : $0 + "." }
@@ -256,7 +262,7 @@ struct GoalAsk: View {
             value = GoalPhrase.value(typed, unit: goal.measure?.unit ?? "")
             if value == nil { wrong = true; return }
         } else if !needsDate { return }
-        let due = needsDate ? GoalPhrase.after(center.today, months: months) : goal.due, today = center.today
+        let due = !needsDate ? goal.due : months == 0 ? GoalPhrase.yearEnd(center.today) : GoalPhrase.after(center.today, months: months), today = center.today
         let isSaved = center.change { book in
             book.update(goal.id) { $0.due = due }
             if let value { book.set(goal.id, value, on: today) }
@@ -265,144 +271,54 @@ struct GoalAsk: View {
     }
 }
 
-/// The field « Je veux … » and, as soon as a sentence is read, what Goalong understands of it.
-struct GoalAdd: View {
-    @ObservedObject var center: GoalsCenter
-    /// Set on the page of a goal: the new one goes under it.
-    var parent: UUID?
-    var takesFocus = false
-    /// « moins de YouTube » opens a maximum instead of a goal. Nil: every sentence is a goal.
-    var onLess: ((LessDraft) -> Void)?
-    let onAdded: () -> Void
-    @State private var sentence: String
-    @State private var apps: [BlockAppRule] = []
-    /// « Ajouter comme objectif »: this sentence stays a goal.
-    @State private var isGoal = false
-    @State private var kind: Goal.Kind?
-    @State private var side: GoalSide = .time
-    @State private var chosen: UUID?
-
-    init(center: GoalsCenter, parent: UUID? = nil, takesFocus: Bool = false, sentence: String = "", onLess: ((LessDraft) -> Void)? = nil,
-         onAdded: @escaping () -> Void) {
-        self.center = center; self.parent = parent; self.takesFocus = takesFocus; self.onLess = onLess; self.onAdded = onAdded
-        _sentence = State(initialValue: sentence)
-    }
-
-    private var phrase: GoalPhrase {
-        var phrase = GoalPhrase.read(sentence, today: center.rules.today)
-        if let kind { phrase.kind = kind }
-        return phrase
-    }
-
-    /// The app or the site of a sentence « moins de … »; nil, the sentence is a goal.
-    private var less: LessDraft? {
-        guard onLess != nil, !isGoal, let found = LessPhrase.read(sentence), case .thing(let thing)? = LessPhrase.find(found.name, apps: apps) else { return nil }
-        return LessDraft(thing: thing, minutes: found.minutes)
-    }
-
-    var body: some View {
-        let isRead = !sentence.trimmingCharacters(in: .whitespaces).isEmpty, phrase = isRead ? phrase : GoalPhrase(), less = less
-        VStack(alignment: .leading, spacing: 14) {
-            PageSentenceField(lead: "Je veux", placeholder: "écris un objectif avec tes mots…", button: less == nil ? "Ajouter" : "Continuer", text: $sentence,
-                              limit: Goal.nameLimit, id: "goals-add", takesFocus: takesFocus) {
-                if let less { onLess?(less); sentence = ""; onAdded() } else { add(phrase) }
-            }
-            if let less, let thing = less.thing {
-                HomeLine()
-                HStack(spacing: 10) {
-                    BlockingIconStack(items: [thing.item], size: 20)
-                    Text(less.minutes.map { "\(thing.name), au maximum \(LessText.minutes($0)) par jour" } ?? "\(thing.name), avec un maximum par jour")
-                        .homeText(13, HomeTheme.body).lineLimit(1).truncationMode(.middle).accessibilityIdentifier("goal-less")
-                    Spacer(minLength: 0)
-                    Button("Garder comme objectif") { isGoal = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("goal-less-no")
-                }.frame(minHeight: 31)
-            } else if isRead {
-                HomeLine()
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 14) { type(phrase); Spacer(minLength: 14); place(phrase) }
-                    VStack(alignment: .leading, spacing: 10) { HStack(spacing: 14) { type(phrase) }; HStack(spacing: 14) { place(phrase) } }
-                }
-            }
-        }
-        .onChange(of: sentence) { if $0.isEmpty { isGoal = false } }
-        .taskWhenShown(id: LessPhrase.read(sentence) != nil) {
-            // The apps of this Mac are read once, and only for a sentence « moins de … ».
-            if onLess != nil, apps.isEmpty, LessPhrase.read(sentence) != nil { apps = await BlockingController.installedApps() }
-        }
-        .accessibilityElement(children: .contain).accessibilityIdentifier("goal-add")
-    }
-
-    @ViewBuilder private func type(_ phrase: GoalPhrase) -> some View {
-        GoalSegment(label: "Type d’objectif", values: Goal.Kind.allCases.map { ($0, $0.title) }, selected: phrase.kind, id: "goal-kind") { kind = $0 }
-        if let summary = phrase.summary(today: center.rules.today) {
-            Text(summary).homeText(13, HomeTheme.muted).lineLimit(1).accessibilityIdentifier("goal-read")
-        }
-    }
-    @ViewBuilder private func place(_ phrase: GoalPhrase) -> some View {
-        if parent == nil, chosen == nil {
-            GoalSegment(label: "Compte comme", values: GoalSide.allCases.map { ($0, $0.title) }, selected: side, id: "goal-side") { side = $0 }
-        }
-        if parent == nil, !choices.isEmpty {
-            HStack(spacing: 8) {
-                Text("Utile pour").homeText(13, HomeTheme.muted).accessibilityHidden(true)
-                BlocageMenu(title: center.book.goal(chosen)?.title ?? "Aucun autre objectif", label: "Utile pour") {
-                    Button("Aucun autre objectif") { chosen = nil }
-                    ForEach(choices) { goal in Button(goal.title) { chosen = goal.id } }
-                }.frame(maxWidth: 260, alignment: .leading)
-            }
-        }
-    }
-    private var choices: [Goal] { center.book.goals.filter { $0.status == .active } }
-
-    private func add(_ phrase: GoalPhrase) {
-        guard center.add(sentence, phrase, side: side, under: parent ?? chosen) != nil else { return }
-        sentence = ""; kind = nil; side = .time; chosen = nil
-        onAdded()
-    }
-}
-
-/// « + Ajouter une action… »: a link that becomes a field.
+/// « + Ajouter une action… »: a link that becomes a field. A list pasted in it gives one action a line.
 struct GoalInlineAdd: View {
     let title: String
     let placeholder: String
     let id: String
+    let center: GoalsCenter
+    let goal: UUID
     /// Escape: the field is a link again. Whoever opened it from elsewhere takes note.
     let onClose: () -> Void
-    let onAdd: (String) -> Void
+    @ObservedObject private var drafts: GoalDrafts
     @State private var isOpen: Bool
-    @State private var text = ""
     @FocusState private var focused: Bool
 
     /// `startsOpen`: the person already asked for it, or there is nothing else to do here. One click is enough.
-    init(title: String, placeholder: String, id: String, startsOpen: Bool = false, onClose: @escaping () -> Void = {}, onAdd: @escaping (String) -> Void) {
-        self.title = title; self.placeholder = placeholder; self.id = id; self.onClose = onClose; self.onAdd = onAdd
-        _isOpen = State(initialValue: startsOpen)
+    init(title: String, placeholder: String, id: String, center: GoalsCenter, goal: UUID, startsOpen: Bool = false, onClose: @escaping () -> Void = {}) {
+        self.title = title; self.placeholder = placeholder; self.id = id; self.center = center; self.goal = goal; self.onClose = onClose
+        _drafts = ObservedObject(wrappedValue: center.drafts)
+        _isOpen = State(initialValue: startsOpen || !center.drafts.text(.action(goal)).isEmpty)
     }
+
+    private var text: Binding<String> { Binding { drafts.text(.action(goal)) } set: { drafts.set($0, for: .action(goal)) } }
+    private var lines: [String] { GoalList.lines(drafts.text(.action(goal))) }
+    private var over: Int { lines.map { GoalText.over($0) }.max() ?? 0 }
 
     var body: some View {
         if isOpen {
-            HStack(spacing: 8) {
-                TextField("", text: $text).textFieldStyle(.plain).homeText(13, HomeTheme.ink).focused($focused)
-                    .overlay(alignment: .leading) {
-                        if text.isEmpty { Text(placeholder).homeText(13, HomeTheme.faint).allowsHitTesting(false).accessibilityHidden(true) }
-                    }
-                    .onChange(of: text) { if $0.count > Goal.nameLimit { text = String($0.prefix(Goal.nameLimit)) } }
-                    .onSubmit(add).onExitCommand { isOpen = false; text = ""; onClose() }
-                    .accessibilityLabel(title).accessibilityIdentifier("\(id)-field")
-                Button("Ajouter", action: add).buttonStyle(HomeSecondaryButtonStyle()).disabled(isEmpty)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    TextField("", text: text, axis: .vertical).lineLimit(1...6).textFieldStyle(.plain).homeText(13, HomeTheme.ink).focused($focused)
+                        .overlay(alignment: .leading) {
+                            if text.wrappedValue.isEmpty { Text(placeholder).homeText(13, HomeTheme.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+                        }
+                        .onSubmit(add).onExitCommand { isOpen = false; drafts.set("", for: .action(goal)); onClose() }
+                        .accessibilityLabel(title).accessibilityIdentifier("\(id)-field")
+                    Button("Ajouter", action: add).buttonStyle(HomeSecondaryButtonStyle()).disabled(lines.isEmpty || over > 0).accessibilityIdentifier("\(id)-submit")
+                }.frame(minHeight: 40)
+                if over > 0 { Text(GoalText.tooLong(over)).homeText(12, HomeTheme.error).accessibilityIdentifier("\(id)-too-long") }
             }
-            .frame(height: 40).takesKeyboardWhenShown($focused)
+            .takesKeyboardWhenShown($focused)
         } else {
             Button { isOpen = true } label: {
                 Text("+ \(title)…").homeText(13, HomeTheme.faint).frame(maxWidth: .infinity, alignment: .leading).frame(height: 40)
             }.buttonStyle(HomeRowButtonStyle(radius: 6, spread: 12)).accessibilityLabel(title).accessibilityIdentifier(id)
         }
     }
-    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespaces).isEmpty }
     private func add() {
-        guard !isEmpty else { return }
-        onAdd(text)
-        text = ""; focused = true
+        if !lines.isEmpty, center.addActions(lines, to: goal) { drafts.set("", for: .action(goal)) }
+        DispatchQueue.main.async { focused = true }
     }
 }
 

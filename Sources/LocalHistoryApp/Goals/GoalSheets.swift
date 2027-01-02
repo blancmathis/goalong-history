@@ -1,4 +1,5 @@
 #if os(macOS)
+import LocalHistoryCore
 import SwiftUI
 
 /// What the person clicked before « Modifier l’objectif »: its field takes the keyboard.
@@ -108,6 +109,8 @@ struct GoalEditSheet: View {
         return value == value.rounded() ? "\(Int(value))" : "\(value)".replacingOccurrences(of: ".", with: ",")
     }
 
+    private var yearEnd: HabitDay { GoalPhrase.yearEnd(center.today) }
+    private var endsWithYear: Bool { hasDate && HabitDay(date) == yearEnd }
     private var isDirty: Bool {
         title != goal.title || kind != goal.kind || hasDate != hadDate || (hasDate && HabitDay(date) != firstDate)
             || name != (goal.measure?.name ?? "") || unit != (goal.measure?.unit ?? "") || target != (goal.measure?.target.map { Self.typed($0, goal.measure?.unit ?? "") } ?? "")
@@ -123,7 +126,11 @@ struct GoalEditSheet: View {
                     labelled("Échéance") {
                         HStack(spacing: 12) {
                             BlocageChip(title: "Pas encore de date", selected: !hasDate) { hasDate = false }
-                            BlocageChip(title: "Le", selected: hasDate) { hasDate = true }.accessibilityLabel("À une date")
+                            BlocageChip(title: "Fin \(yearEnd.text("yyyy"))", selected: endsWithYear) { hasDate = true; date = yearEnd.start() }.accessibilityIdentifier("goal-edit-year-end")
+                            BlocageChip(title: "Le", selected: hasDate && !endsWithYear) {
+                                if endsWithYear { date = GoalPhrase.after(center.today, months: 6).start() }
+                                hasDate = true
+                            }.accessibilityLabel("À une date")
                             if hasDate {
                                 DatePicker("Échéance", selection: $date, displayedComponents: .date).labelsHidden().goalongDateField().accessibilityLabel("Échéance")
                                     .accessibilityIdentifier("goal-edit-date")
@@ -169,14 +176,17 @@ struct GoalEditSheet: View {
 
     private func save() {
         var next = goal
-        let unit = String(unit.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)), typed = target.trimmingCharacters(in: .whitespacesAndNewlines)
-        next.title = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Goal.nameLimit))
+        let unit = unit.trimmingCharacters(in: .whitespacesAndNewlines), typed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        next.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !next.title.isEmpty else { problem = "Écris l’objectif avec tes mots."; return }
+        for (label, text, limit) in [("L’objectif", title, Goal.nameLimit), ("Ce que tu comptes", name, Goal.nameLimit), ("L’unité", unit, 40)] where GoalText.over(text, limit) > 0 {
+            problem = "\(label) : \(FrenchCount.count(GoalText.over(text, limit), "lettre", "lettres")) de trop. Raccourcis un peu."; return
+        }
         next.kind = kind
         next.due = kind == .finish && hasDate ? HabitDay(date) : nil
         // A date behind is kept when it is not touched: the goal is late, and says it.
         if let due = next.due, due != goal.due, due <= center.today { problem = "Choisis une date après aujourd’hui."; return }
-        let name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Goal.nameLimit))
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if typed.isEmpty, unit.isEmpty, name.isEmpty { next.measure = nil } else {
             var measure = goal.measure ?? Goal.Measure()
             measure.name = name; measure.unit = unit

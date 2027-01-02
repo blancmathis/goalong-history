@@ -46,9 +46,11 @@ struct GoalsPage: View {
         _habits = ObservedObject(wrappedValue: HabitsCenter.current)
         _less = ObservedObject(wrappedValue: LessCenter.current)
         #if DEBUG
-        _adding = State(initialValue: Self.gallerySentence != nil)
+        if let sentence = Self.gallerySentence { center.drafts.set(sentence, for: .new(under: nil)) }
         if let opens = Self.galleryOpens { center.opened = opens(center) }
         #endif
+        // A goal begun before is still in its field.
+        _adding = State(initialValue: !center.drafts.text(.new(under: nil)).isEmpty)
     }
 
     /// A goal deleted meanwhile leads back to the list.
@@ -125,11 +127,12 @@ struct GoalsPage: View {
         if !center.isReadOnly {
             if let first = rules.first { otto(first, rules, narrow: narrow) }
             if adding || tops.isEmpty {
-                GoalAdd(center: center, takesFocus: !tops.isEmpty, sentence: startSentence, onLess: less.isReadOnly ? nil : { sheet = .less($0) }) { adding = false }
+                GoalAdd(center: center, takesFocus: true, onLess: less.isReadOnly ? nil : { sheet = .less($0) }, onOpen: { center.open($0) },
+                        onAdded: { adding = true }, onClose: { adding = false })
                     .padding(.horizontal, 24).padding(.vertical, 20).homeCard(shadow: true)
             }
             if tops.isEmpty, limits.values.isEmpty, less.book.limits.isEmpty, rules.drawer(.paused).isEmpty, rules.drawer(.finished).isEmpty {
-                Text("Tes objectifs s’affichent ici. Écris le premier ci-dessus, avec tes mots.")
+                Text("Tes objectifs s’affichent ici, dès le premier.")
                     .homeText(13, HomeTheme.soft).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 24).padding(.vertical, 22).homeCard().accessibilityIdentifier("goals-empty")
             }
@@ -139,7 +142,10 @@ struct GoalsPage: View {
                 if sides.count > 1 || linked[side] != nil {
                     head(side.title, side.tone, total: linked[side] == nil || totals.suspended ? nil : totals.sides[side])
                 }
-                ForEach(tops.filter { $0.side == side }) { goal in card(goal, rules, narrow: narrow) }
+                let own = tops.filter { $0.side == side }, plain = Self.plain(own, rules), isPlainFirst = own.first.map { plain.contains($0.id) } == true
+                if isPlainFirst { plainCard(own.filter { plain.contains($0.id) }, rules, narrow: narrow, id: "\(side)") }
+                ForEach(own.filter { !plain.contains($0.id) }) { goal in card(goal, rules, narrow: narrow) }
+                if !isPlainFirst, !plain.isEmpty { plainCard(own.filter { plain.contains($0.id) }, rules, narrow: narrow, id: "\(side)") }
             }
         }
         if let notice = less.notice { PageNotice(text: notice) }
@@ -149,14 +155,6 @@ struct GoalsPage: View {
                            onLess: { sheet = .less(LessDraft(limitID: $0)) }, onNew: less.isReadOnly ? nil : { sheet = .less(LessDraft()) })
         }
         if !center.isReadOnly { drawers(rules) }
-    }
-
-    private var startSentence: String {
-        #if DEBUG
-        return Self.gallerySentence ?? ""
-        #else
-        return ""
-        #endif
     }
 
     private func header(isEmpty: Bool) -> some View {
@@ -232,19 +230,40 @@ struct GoalsPage: View {
                     Button("Tout voir (\(more))") { full.insert(line.goal.id) }.buttonStyle(HomeLinkButtonStyle())
                         .padding(.leading, CGFloat(indent) * 24).frame(height: 36)
                 } else {
-                    GoalRow(goal: line.goal, rules: rules, indent: indent, isTop: line.level == 0, narrow: narrow, onOpen: { center.open(line.goal.id) },
-                            menu: GoalMenu(goal: line.goal, center: center, onChild: { addingUnder = line.goal.id; center.open(line.goal.id) },
-                                           onMove: { sheet = .move(line.goal.id) }, onEdit: { sheet = .edit(line.goal.id) }))
-                    if center.asking == line.goal.id {
-                        GoalAsk(goal: line.goal, center: center) { center.asking = nil }
-                            .padding(.leading, CGFloat(indent) * 24).padding(.top, 2).padding(.bottom, 12)
-                    }
+                    row(line.goal, rules, indent: indent, isTop: line.level == 0, narrow: narrow)
                 }
             }
         }
         .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 20)
         .frame(maxWidth: .infinity, alignment: .leading).homeCard(shadow: true)
         .accessibilityElement(children: .contain).accessibilityIdentifier("goals-card-\(goal.id.uuidString)")
+    }
+
+    @ViewBuilder private func row(_ goal: Goal, _ rules: GoalRules, indent: Int = 0, isTop: Bool = false, narrow: Bool) -> some View {
+        GoalRow(goal: goal, rules: rules, indent: indent, isTop: isTop, narrow: narrow, onOpen: { center.open(goal.id) },
+                menu: GoalMenu(goal: goal, center: center, onChild: { addingUnder = goal.id; center.open(goal.id) },
+                               onMove: { sheet = .move(goal.id) }, onEdit: { sheet = .edit(goal.id) }))
+        if center.asking == goal.id {
+            GoalAsk(goal: goal, center: center) { center.asking = nil }
+                .padding(.leading, CGFloat(indent) * 24).padding(.top, 2).padding(.bottom, 12)
+        }
+    }
+
+    /// The goals with nothing counted and nothing under them: from three on, one card holds them, one a line.
+    static func plain(_ goals: [Goal], _ rules: GoalRules) -> Set<UUID> {
+        let found = goals.filter { $0.measure == nil && rules.children($0.id).isEmpty }
+        return found.count < 3 ? [] : Set(found.map(\.id))
+    }
+    private func plainCard(_ goals: [Goal], _ rules: GoalRules, narrow: Bool, id: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(goals.enumerated()), id: \.element.id) { index, goal in
+                if index > 0 { HomeLine() }
+                row(goal, rules, narrow: narrow)
+            }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading).homeCard(shadow: true)
+        .accessibilityElement(children: .contain).accessibilityIdentifier("goals-plain-\(id)")
     }
 
     // MARK: Drawers
