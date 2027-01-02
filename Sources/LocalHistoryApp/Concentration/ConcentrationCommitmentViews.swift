@@ -889,7 +889,7 @@ enum FocusJokerWords {
             : "Un joker garde la série et lève l’enjeu d’une période non tenue."
     }
     static var declareHelp: String {
-        isNew ? "Lève l’enjeu sans compter un raté. Seulement si tu as vraiment tenu." : "Lève l’enjeu sans joker. Seulement si vous avez vraiment tenu."
+        isNew ? "Lève l’enjeu sans compter un raté. Seulement si tu as vraiment tenu." : tu("Lève l’enjeu sans joker. Seulement si vous avez vraiment tenu.")
     }
     static func left(_ count: Int) -> String {
         guard isNew else { return count == 0 ? "plus de joker ce mois-ci" : count == 1 ? "1 joker ce mois-ci" : "\(count) jokers ce mois-ci" }
