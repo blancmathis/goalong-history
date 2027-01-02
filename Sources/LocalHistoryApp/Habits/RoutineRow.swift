@@ -20,7 +20,7 @@ enum RoutineSheet: Identifiable {
 
 extension RoutineRules {
     func circle(_ routine: Routine) -> (fraction: Double, done: Bool, quiet: Bool) {
-        if isDone(routine) { return (1, true, false) }
+        if isKept(routine) { return (1, true, false) }
         switch mark(routine, day(routine)) {
         case .part(let share): return (share, false, false)
         case .rest: return (0, false, true)
@@ -60,7 +60,7 @@ struct RoutineRow: View {
                             HStack(alignment: .center, spacing: 8) {
                                 Text(RoutineText.title(routine)).homeText(13, .medium, HomeTheme.active).lineLimit(1).truncationMode(.tail).layoutPriority(1)
                                 HomeIcon(path: HomeIcons.chevron, size: 11, stroke: 2).foregroundStyle(HomeTheme.muted).rotationEffect(.degrees(isOpen ? -90 : 90))
-                                Text(RoutineText.size(routine)).homeText(12, HomeTheme.muted).lineLimit(1).truncationMode(.tail)
+                                Text(rules.partial(routine) ?? RoutineText.size(routine)).homeText(12, HomeTheme.muted).lineLimit(1).truncationMode(.tail)
                             }
                             Text(RoutineText.detail(routine)).homeText(12, HomeTheme.muted).lineLimit(1).truncationMode(.tail)
                         }
@@ -89,9 +89,12 @@ struct RoutineRow: View {
         .frame(width: 192).accessibilityElement(children: .ignore).accessibilityLabel("Cette semaine")
         .accessibilityValue(rules.today.week.map { "\($0.text("EEEE")) \(RoutineText.spoken(rules.mark(routine, $0), rules.book.run(routine.id, $0)))" }.joined(separator: ", "))
     }
-    private func figure(_ rules: RoutineRules) -> some View {
+    @ViewBuilder private func figure(_ rules: RoutineRules) -> some View {
         let week = rules.week(routine)
-        return HabitFigure(got: "\(week.kept)", of: "\(week.asked)")
+        // Added after its last day of the week: nothing is asked yet, and it says when it begins.
+        if week.asked == 0, let first = rules.first(routine) {
+            Text("Dès \(first.text("EEEE"))").homeText(12, HomeTheme.muted).lineLimit(1)
+        } else { HabitFigure(got: "\(week.kept)", of: "\(week.asked)") }
     }
 }
 

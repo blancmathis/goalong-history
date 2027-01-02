@@ -21,7 +21,7 @@ struct RoutineRules: Equatable {
     func isAsked(_ routine: Routine, _ day: HabitDay) -> Bool { day >= routine.created && routine.days.contains(day.weekday) }
 
     func mark(_ routine: Routine, _ day: HabitDay) -> HabitMark {
-        if let run = book.run(routine.id, day) { return run.done >= run.total ? .done : .part(run.share) }
+        if let run = book.run(routine.id, day) { return run.isKept ? .done : .part(run.share) }
         if let place = place(routine), place.day == day, place.results.contains(where: { $0.by != nil }) {
             return .part(Double(place.results.filter { $0.by != nil }.count) / Double(max(1, routine.steps.count)))
         }
@@ -33,11 +33,21 @@ struct RoutineRules: Equatable {
         guard let place = book.place, place.routineID == routine.id, place.day == day(routine) else { return nil }
         return place
     }
+    /// Followed today, whatever was passed over: it is not proposed again.
     func isDone(_ routine: Routine) -> Bool { book.run(routine.id, day(routine)) != nil }
+    /// Followed today for more than half of its steps: the day counts.
+    func isKept(_ routine: Routine) -> Bool { book.run(routine.id, day(routine))?.isKept == true }
+    /// « 3 étapes sur 8 »: followed today, and too little to count.
+    func partial(_ routine: Routine) -> String? {
+        guard let run = book.run(routine.id, day(routine)), !run.isKept else { return nil }
+        return "\(FrenchCount.count(run.done, "étape", "étapes")) sur \(run.total)"
+    }
+    /// The first day it is asked, from today.
+    func first(_ routine: Routine) -> HabitDay? { (0...7).map { today + $0 }.first { isAsked(routine, $0) } }
 
     /// « 4 / 5 »: the days kept of this week, over the days asked since the routine exists.
     func week(_ routine: Routine) -> (kept: Int, asked: Int) {
-        let days = today.week, kept = days.filter { book.run(routine.id, $0) != nil }
+        let days = today.week, kept = days.filter { book.run(routine.id, $0)?.isKept == true }
         return (kept.count, Set(days.filter { isAsked(routine, $0) }).union(kept).count)
     }
 
@@ -52,7 +62,7 @@ struct RoutineRules: Equatable {
     func fortnight(_ routine: Routine) -> Fortnight {
         let last = day(routine), days = (0..<14).map { last - (13 - $0) }, runs = days.compactMap { book.run(routine.id, $0) }
         let asked = days.filter { isAsked(routine, $0) && ($0 != last || book.run(routine.id, $0) != nil) }
-        return Fortnight(days: days, kept: runs.count, asked: Set(asked).union(runs.map(\.day)).count,
+        return Fortnight(days: days, kept: runs.filter(\.isKept).count, asked: Set(asked).union(runs.map(\.day)).count,
                          seconds: runs.isEmpty ? nil : runs.reduce(0) { $0 + $1.seconds } / runs.count)
     }
 
@@ -99,8 +109,8 @@ struct RoutineRules: Equatable {
 
     /// Today’s share in « x sur y ».
     var count: (done: Int, due: Int) {
-        let asked = book.routines.filter { !$0.steps.isEmpty && (isAsked($0, day($0)) || isDone($0)) }
-        return (asked.filter(isDone).count, asked.count)
+        let asked = book.routines.filter { !$0.steps.isEmpty && (isAsked($0, day($0)) || isKept($0)) }
+        return (asked.filter(isKept).count, asked.count)
     }
 
     /// Its block in the calendar: in fives of minutes, ten at least.
@@ -109,12 +119,22 @@ struct RoutineRules: Equatable {
 
 enum RoutineText {
     /// « Routine du matin »; a name of its own stays as it is.
-    static func title(_ routine: Routine) -> String {
-        switch routine.name.lowercased() {
+    static func title(_ routine: Routine) -> String { title(routine.name) }
+    static func title(_ name: String) -> String {
+        switch name.lowercased() {
         case "matin": return "Routine du matin"
         case "soir": return "Routine du soir"
-        default: return routine.name
+        default: return name
         }
+    }
+    /// The minutes typed for a step: from 1 to 180. Nil: it is no length.
+    static func minutes(_ text: String) -> Int? {
+        Int(text.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { (1...Routine.longestStep / 60).contains($0) ? $0 : nil }
+    }
+    /// Nothing is cut behind the back of the person: it is said, and they shorten it.
+    static func tooLong(_ text: String, _ limit: Int) -> String? {
+        let over = text.trimmingCharacters(in: .whitespacesAndNewlines).count - limit
+        return over > 0 ? "Trop long de \(FrenchCount.count(over, "lettre", "lettres")). Raccourcis un peu." : nil
     }
     static func length(_ seconds: Int) -> String {
         seconds == 0 ? "–" : seconds < 60 ? "\(seconds) s" : BlockingFormat.duration(minutes: Int((Double(seconds) / 60).rounded(.up)))

@@ -49,11 +49,19 @@ struct RoutinePlayerView: View {
                 }
             }.accessibilityHidden(true)
             HStack(spacing: 8) {
-                Text("\(routine.name) · \(player.results.count + 1) sur \(routine.steps.count)").homeText(13, HomeTheme.muted).monospacedDigit().lineLimit(1)
+                if player.canGoBack {
+                    Button(action: player.back) { HomeIcon(path: HomeIcons.chevronLeft, size: 13, stroke: 2) }
+                        .buttonStyle(HomeIconButtonStyle()).help("Étape d’avant").accessibilityLabel("Étape d’avant").accessibilityIdentifier("routine-back")
+                }
+                Text("\(RoutineText.title(routine)) · \(player.results.count + 1) sur \(routine.steps.count)").homeText(13, HomeTheme.muted).monospacedDigit().lineLimit(1)
                 Spacer(minLength: 0)
                 Button(action: onClose) { HomeIcon(path: HomeIcons.close, size: 13, stroke: 2) }
                     .buttonStyle(HomeIconButtonStyle()).help("Fermer, garder ma place").accessibilityLabel("Fermer, garder ma place")
                     .accessibilityIdentifier("routine-close")
+            }
+            if !player.already.isEmpty, player.flash == nil {
+                Text("Déjà fait aujourd’hui : \(player.already.joined(separator: ", "))").homeText(13, HomeTheme.soft).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("routine-already")
             }
         }
     }
@@ -124,13 +132,13 @@ struct RoutinePlayerView: View {
     private var notes: some View {
         VStack(spacing: 0) {
             clock
-            title("Qu’est-ce qui te trotte encore dans la tête ?", "Une ligne pour chaque chose. Ensuite, tu peux arrêter d’y penser.")
+            title("Qu’est-ce qui te trotte encore dans la tête ?", "Une ligne pour chaque chose. Tu les retrouves ensuite sur l’Accueil, dans tes notes.")
             HStack(spacing: 8) {
                 BlocageField(label: "Une ligne", placeholder: "Une ligne", text: $player.draft, size: 14, height: 42, radius: 8).focused($writes).onSubmit(keepLine)
                     .takesKeyboardWhenShown($writes).accessibilityIdentifier("routine-line")
                 Button("Garder", action: keepLine).buttonStyle(HomeSecondaryButtonStyle()).disabled(player.draft.trimmingCharacters(in: .whitespaces).isEmpty)
             }.frame(maxWidth: 480).padding(.top, 20).padding(.bottom, 8)
-            let kept = QuickNotes.current.texts(on: player.runDay.start())
+            let kept = QuickNotes.current.texts(on: player.runDay.start()).filter { !player.lines.contains($0) }
             RoutineScroll(cap: compact ? 120 : 220) {
                 VStack(spacing: 0) {
                     ForEach(Array(player.lines.enumerated()), id: \.offset) { index, text in
@@ -284,7 +292,10 @@ struct RoutinePlayerView: View {
             }
             .frame(maxWidth: 420).padding(.top, 24)
             Spacer(minLength: 0)
-            black("Fermer", onClose).padding(.top, 20)
+            HStack(spacing: 22) {
+                black("Fermer", onClose)
+                if player.canGoBack { Button("Étape d’avant", action: player.back).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("routine-back") }
+            }.padding(.top, 20)
         }
     }
 }

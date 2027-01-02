@@ -31,8 +31,9 @@ import XCTest
     private func checkin() -> CheckinCenter {
         CheckinCenter(store: .init(directory: directory, name: "checkin"), clock: { self.now }, plan: { title, day in self.planned.append("\(day.key) \(title)") })
     }
+    private lazy var notes = QuickNotes(folder: directory.deletingLastPathComponent().appendingPathComponent("Notes"), clock: { self.now })
     private func player(_ routines: RoutinesCenter, _ checkin: CheckinCenter) -> RoutinePlayer {
-        RoutinePlayer(centers: { (routines, checkin) }, uptime: { self.seconds }, flashes: 0, sound: { _, next in self.heard.append(next) })
+        RoutinePlayer(centers: { (routines, checkin) }, notes: { self.notes }, uptime: { self.seconds }, flashes: 0, sound: { _, next in self.heard.append(next) })
     }
     private func routine(_ name: String, _ minute: Int, days: [Int] = Habit.everyDay, start: Routine.Start = .time) -> Routine {
         Routine(name: name, minute: minute, start: start, days: days, steps: [.init(name: "A", seconds: 60), .init(name: "B", seconds: 60)], created: friday - 30)
@@ -111,6 +112,16 @@ import XCTest
         XCTAssertEqual(self.center().routines[0].steps[4], step)
     }
 
+    func testDeletingARoutineSaysThatItsQuestionsComeBack() throws {
+        let checkin = checkin(); CheckinCenter.gallery = checkin; defer { CheckinCenter.gallery = nil }
+        let center = center(); center.add(.morning, training: false)
+        let id = center.routines[0].id
+        XCTAssertTrue(center.delete(id))
+        XCTAssertEqual(center.undo?.text, "« Routine du matin » : supprimée. \(CheckinKind.morning.title) : maintenant chaque jour dès \(GoalongUIFormat.time(minuteOfDay: CheckinRules.morning.lowerBound)).")
+        center.undo?.restore(); checkin.pause(.morning, true); XCTAssertTrue(center.delete(id))
+        XCTAssertEqual(center.undo?.text, "« Routine du matin » : supprimée.", "paused, they ask nothing")
+    }
+
     // MARK: Which one, and when
 
     func testTheNextOneFollowsTheDay() {
@@ -132,6 +143,13 @@ import XCTest
         XCTAssertEqual(rules(book, 1, day: 1).day(evening), friday)
         XCTAssertEqual(rules(book, 4, day: 1).day(evening), friday + 1)
     }
+    /// Added on a Saturday, for the days of work: nothing is asked this week, and it says when it begins.
+    func testARoutineAddedOnADayOffSaysWhenItBegins() {
+        var work = routine("Matin", 420, days: Habit.workDays)
+        work = Routine(name: work.name, minute: 420, days: work.days, steps: work.steps, created: friday + 1)
+        let rules = rules(RoutineBook(routines: [work]), 9, day: 1)
+        XCTAssertEqual(rules.week(work).asked, 0); XCTAssertEqual(rules.first(work), friday + 3)
+    }
     func testTheDaysOffAreNotMissed() {
         let work = routine("Matin", 420, days: Habit.workDays), rules = rules(RoutineBook(routines: [work]), 9, day: 1)
         XCTAssertNil(rules.next.flatMap { $0.days == 0 ? $0 : nil }); XCTAssertEqual(rules.next?.days, 2, "Saturday: Monday is next")
@@ -143,7 +161,7 @@ import XCTest
         var book = RoutineBook(routines: [value])
         for day in [1, 2, 4] { book.record(run(value, friday - day, done: 1), of: value.id) }
         let rules = rules(book, 9), fortnight = rules.fortnight(value)
-        XCTAssertEqual(fortnight.kept, 3); XCTAssertEqual(fortnight.asked, 13, "today is not over"); XCTAssertEqual(fortnight.seconds, 100)
+        XCTAssertEqual(fortnight.kept, 0, "half of the steps is not a day kept"); XCTAssertEqual(fortnight.asked, 13, "today is not over"); XCTAssertEqual(fortnight.seconds, 100)
         XCTAssertEqual(rules.skipped(value)?.step, value.steps[1]); XCTAssertEqual(rules.skipped(value)?.times, 3)
         XCTAssertEqual(rules.mark(value, friday - 1), .part(0.5))
     }
@@ -166,6 +184,72 @@ import XCTest
         XCTAssertEqual(run.steps.map(\.by), [.you, .timer]); XCTAssertEqual(run.seconds, 90); XCTAssertEqual(run.day, friday)
         XCTAssertEqual(self.center().book.run(value.id, friday), run); XCTAssertNil(self.center().book.place)
         player.close(); XCTAssertNil(player.routine); XCTAssertNil(center.rules.due)
+    }
+    func testADayCountsFromMoreThanHalfOfItsSteps() {
+        var value = routine("Soir", 1_320); value.steps = (1...8).map { .init(name: "\($0)", seconds: 60) }
+        func after(_ done: Int) -> RoutineRules {
+            var book = RoutineBook(routines: [value])
+            book.record(RoutineRun(day: friday, minute: 1_320, seconds: 60, steps: value.steps.enumerated().map { .init(id: $1.id, name: $1.name, by: $0 < done ? .you : nil) }, total: 8), of: value.id)
+            return rules(book, 23)
+        }
+        let little = after(4), enough = after(5)
+        XCTAssertEqual(little.count.done, 0); XCTAssertEqual(little.week(value).kept, 0); XCTAssertEqual(little.partial(value), "4 étapes sur 8")
+        XCTAssertEqual(little.mark(value, friday), .part(0.5)); XCTAssertFalse(little.circle(value).done)
+        XCTAssertTrue(little.isDone(value), "it is over for today: it is not proposed again"); XCTAssertNil(little.due)
+        XCTAssertEqual(enough.count.done, 1); XCTAssertEqual(enough.week(value).kept, 1); XCTAssertNil(enough.partial(value)); XCTAssertEqual(enough.mark(value, friday), .done)
+    }
+    func testTheStepBeforeIsTakenBack() throws {
+        let center = center(), player = player(center, checkin()), value = routine("Matin", 420)
+        center.save(value); player.start(value.id)
+        XCTAssertFalse(player.canGoBack, "nothing before the first step")
+        player.skip(); XCTAssertEqual(player.step?.name, "B"); XCTAssertTrue(player.canGoBack)
+        player.back(); XCTAssertEqual(player.step?.name, "A"); XCTAssertTrue(player.results.isEmpty); XCTAssertEqual(player.left, 60)
+        XCTAssertNil(center.book.place)
+        player.done(); player.skip(); XCTAssertEqual(player.ending?.run.done, 1)
+        player.back(); XCTAssertNil(player.ending); XCTAssertEqual(player.step?.name, "B", "from the end too")
+        XCTAssertEqual(center.book.run(value.id, friday)?.done, 1, "the day written stays until the end comes again")
+        player.done(); XCTAssertEqual(try XCTUnwrap(center.book.run(value.id, friday)).done, 2); XCTAssertNil(center.book.place)
+    }
+    func testTheTickCanBeTakenBack() {
+        let center = center(), checkin = checkin(), value = routine("Matin", 420)
+        let player = RoutinePlayer(centers: { (center, checkin) }, notes: { self.notes }, uptime: { self.seconds }, flashes: 60, sound: { _, _ in })
+        center.save(value); player.start(value.id); player.done()
+        XCTAssertEqual(player.flash, .you); XCTAssertTrue(player.canGoBack)
+        player.back(); XCTAssertNil(player.flash); XCTAssertEqual(player.step?.name, "A"); XCTAssertEqual(player.left, 60)
+        player.close(); XCTAssertNil(center.book.place, "the tick taken back is not kept by the close")
+    }
+    /// A file written with a long step is still read by the Goalong from before: two hours, and no damaged file.
+    func testAStepOfThreeHoursIsReadByTheOneBefore() throws {
+        var value = routine("Sport", 1_000); value.steps[0].seconds = 10_800; value.steps[1].seconds = 2_700
+        let center = center(); XCTAssertTrue(center.save(value))
+        XCTAssertEqual(self.center().routines, [value])
+        struct Before: Decodable { struct One: Decodable { struct Step: Decodable { let seconds: Int }; let steps: [Step] }; let routines: [One] }
+        let file = directory.appendingPathComponent("routines.json"), before = try JSONDecoder().decode(Before.self, from: Data(contentsOf: file))
+        XCTAssertEqual(before.routines.first?.steps.map(\.seconds), [7_200, 2_700])
+        value.steps[0].seconds = 10_801; XCTAssertFalse(value.isValid)
+        XCTAssertEqual(["1", " 45 ", "180", "0", "181", "", "1h"].map(RoutineText.minutes), [1, 45, 180, nil, nil, nil, nil])
+    }
+    func testAReadyRoutineKeepsWhatWasWritten() {
+        let empty = Routine(name: "", minute: 1_110, days: Habit.everyDay, steps: [], created: friday)
+        let morning = Routine.ready(.morning, training: false, today: friday), evening = Routine.ready(.evening, training: false, today: friday)
+        var draft = empty; draft.name = "Lever"; draft.minute = 390
+        draft.fill(from: morning, over: empty)
+        XCTAssertEqual(draft.name, "Lever"); XCTAssertEqual(draft.minute, 390); XCTAssertEqual(draft.start, .time); XCTAssertEqual(draft.days, Habit.workDays); XCTAssertEqual(draft.steps, morning.steps)
+        draft = empty; draft.fill(from: morning, over: empty); draft.fill(from: evening, over: morning)
+        XCTAssertEqual(draft.name, "Soir"); XCTAssertEqual(draft.minute, 1_320); XCTAssertEqual(draft.days, Habit.everyDay); XCTAssertEqual(draft.steps, evening.steps)
+        XCTAssertEqual(draft.id, empty.id)
+    }
+    func testTheLinesOfTheEveningWaitInTheNotes() {
+        now = at(22)
+        let center = center(), checkin = checkin(), player = player(center, checkin)
+        center.save(Routine.ready(.evening, training: false, today: friday)); player.start(center.routines[0].id)
+        player.keep(line: "Appeler Léa"); player.keep(line: "Appeler Léa"); player.keep(line: "Rendre le livre")
+        XCTAssertEqual(notes.waiting.map(\.text), ["Appeler Léa", "Rendre le livre"], "never twice")
+        player.removeLine(at: 2); XCTAssertEqual(notes.waiting.map(\.text), ["Appeler Léa"])
+        let long = (1...60).map { "mot\($0)" }.joined(separator: " ")
+        player.keep(line: long)
+        XCTAssertEqual(player.lines.dropFirst(2).joined(separator: " "), long, "nothing is cut"); XCTAssertTrue(player.lines.allSatisfy { $0.count <= QuickNotes.longest })
+        XCTAssertEqual(checkin.lines(on: friday), player.lines)
     }
     func testClosingKeepsThePlaceForTheDay() {
         let center = center(), player = player(center, checkin()), value = routine("Matin", 420)
@@ -213,6 +297,10 @@ import XCTest
         XCTAssertEqual(player.step?.kind, .notes); player.done(.goalong)
         XCTAssertEqual(player.step?.name, "Se brosser les dents", "Tomorrow and the questions of the evening are done")
         XCTAssertEqual(player.results.map(\.by), [.goalong, .goalong, .goalong]); XCTAssertNil(player.questions)
+        XCTAssertEqual(player.already, ["Préparer demain", CheckinKind.evening.title], "and it is said")
+        player.back(); XCTAssertEqual(player.step?.kind, .notes, "the step before is the last one the person saw")
+        player.done(.goalong); XCTAssertEqual(player.already.count, 2)
+        player.done(); XCTAssertTrue(player.already.isEmpty)
         player.close()
         var only = routine("Bilan", 1_330); only.steps = [.init(name: "Questions", seconds: 60, kind: .evening)]
         center.save(only); player.start(only.id)
@@ -298,6 +386,7 @@ import XCTest
     func testTheWordsOfAMoment() {
         let morning = routine("Matin", 420, start: .wake), own = routine("Sport", 1_000, start: .mac)
         XCTAssertEqual(RoutineText.start(morning), "Au réveil, vers 07:00"); XCTAssertEqual(MenuBarRoutine.name(morning), "la routine du matin")
+        XCTAssertEqual(MenuBarRoutine.name(routine("Routine du matin", 420)), "la routine du matin", "renamed by its sheet")
         XCTAssertEqual(MenuBarRoutine.name(own), "« Sport »"); XCTAssertEqual(RoutineText.title(own), "Sport")
         XCTAssertEqual(RoutineText.when(.init(routine: morning, days: 1, isDue: false, isLive: false), today: friday), "Demain à 07:00")
         XCTAssertEqual(RoutineText.when(.init(routine: morning, days: 3, isDue: false, isLive: false), today: friday), "Lundi à 07:00")

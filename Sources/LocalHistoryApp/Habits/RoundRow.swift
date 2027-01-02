@@ -59,7 +59,7 @@ struct RoundDays: View {
                 }.frame(height: height)
             }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel("Ce tour")
+        .accessibilityElement(children: .ignore).accessibilityLabel("Ces \(RoundText.days(round.every))")
         .accessibilityValue(state.isSimple ? RoundText.line(round, rules) : "\(RoundText.status(round, rules)), \(state.count) sur \(FrenchCount.count(state.of, "étape", "étapes"))")
     }
 
@@ -93,7 +93,7 @@ struct RoundsSection: View {
             HStack(spacing: 12) {
                 Text("Sur plusieurs jours").homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Text("Ce tour").homeText(12, HomeTheme.muted)
+                Text("Jours").homeText(12, HomeTheme.muted)
             }.frame(height: 24).padding(.top, hasTop ? 34 : 6).padding(.bottom, 6)
             ForEach(Array(center.rounds.enumerated()), id: \.element.id) { index, round in
                 if index > 0 { HomeLine() }
@@ -189,10 +189,10 @@ private struct RoundBody: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 3) {
-                    RoundTitleField(title: round.title, number: round.number) { center.title(round.id, $0) }.id("\(round.id)-\(round.number)")
+                    RoundTitleField(title: round.title, number: round.number, every: round.every) { center.title(round.id, $0) }.id("\(round.id)-\(round.number)")
                     if let closed = round.closed {
                         (Text(RoundText.finished(round, closed)).fontWeight(.semibold).foregroundColor(HomeTheme.ink)
-                            + Text(" Le tour \(round.number + 1) commence \(RoundText.sentence(RoundText.soon(state.again, rules.today)))")).homeText(12, HomeTheme.muted)
+                            + Text(" Ça recommence \(RoundText.sentence(RoundText.soon(state.again, rules.today)))")).homeText(12, HomeTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     } else { Text(RoundText.status(round, rules)).homeText(12, HomeTheme.muted).monospacedDigit().fixedSize(horizontal: false, vertical: true) }
                 }
@@ -200,9 +200,9 @@ private struct RoundBody: View {
             Spacer(minLength: 0)
             Button("Modifier") { onSheet(.edit(round)) }.buttonStyle(HomeLinkButtonStyle()).padding(.top, 4).accessibilityIdentifier("round-edit")
             if !state.isSimple, round.closed != nil {
-                Button("Commencer le tour \(round.number + 1) maintenant") { center.begin(round.id) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("round-begin")
+                Button("Recommencer maintenant") { center.begin(round.id) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("round-begin")
             } else if !state.isSimple, state.over > 0 {
-                Button("Commencer le tour \(round.number + 1)") { center.begin(round.id) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("round-begin")
+                Button("Recommencer") { center.begin(round.id) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("round-begin")
             }
         }
     }
@@ -268,12 +268,12 @@ private struct RoundBody: View {
         let mean = Int((Double(round.past.map(\.days).reduce(0, +)) / Double(round.past.count)).rounded()), most = max(round.every, round.past.map(\.days).max() ?? 0)
         return VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Tours terminés").homeText(13, .semibold, HomeTheme.ink)
+                Text("Les fois d’avant").homeText(13, .semibold, HomeTheme.ink)
                 Text("\(RoundText.days(mean)) en moyenne").homeText(12, HomeTheme.muted).monospacedDigit()
             }
             ForEach(round.past.suffix(4).reversed(), id: \.number) { value in
                 HStack(spacing: 14) {
-                    Text(value.title.isEmpty ? "Tour \(value.number)" : value.title).homeText(12, HomeTheme.active).lineLimit(1).frame(width: 150, alignment: .leading)
+                    Text(value.title.isEmpty ? RoundText.time(value.number) : value.title).homeText(12, HomeTheme.active).lineLimit(1).frame(width: 150, alignment: .leading)
                     HomeBar(fraction: Double(value.days) / Double(max(1, most)), color: tone, height: 6)
                     Text(value.left > 0 ? FrenchCount.count(value.left, "étape restante", "étapes restantes") : RoundText.days(value.days))
                         .homeText(12, HomeTheme.muted).monospacedDigit().frame(width: 118, alignment: .trailing)
@@ -283,23 +283,24 @@ private struct RoundBody: View {
     }
 }
 
-/// « Nommer ce tour »: written when the person leaves the field.
+/// « Nommer ces 10 jours »: written when the person leaves the field.
 private struct RoundTitleField: View {
     let title: String
     let number: Int
+    let every: Int
     let onChange: (String) -> Void
     @State private var text: String
 
-    init(title: String, number: Int, onChange: @escaping (String) -> Void) {
-        self.title = title; self.number = number; self.onChange = onChange
+    init(title: String, number: Int, every: Int, onChange: @escaping (String) -> Void) {
+        self.title = title; self.number = number; self.every = every; self.onChange = onChange
         _text = State(initialValue: title)
     }
     var body: some View {
-        PageLinesField(text: $text, label: "Nom du tour \(number)", id: "round-title", onEnd: write, font: .systemFont(ofSize: 15, weight: .semibold)) {
+        PageLinesField(text: $text, label: "Nom de ces \(RoundText.days(every))", id: "round-title", onEnd: write, font: .systemFont(ofSize: 15, weight: .semibold)) {
             text = Round.lines($0).joined(separator: " ")
         }
             .overlay(alignment: .leading) {
-                if text.isEmpty { Text("Nommer ce tour").homeText(15, tracking: -0.2, HomeTheme.faint).allowsHitTesting(false).accessibilityHidden(true) }
+                if text.isEmpty { Text("Nommer ces \(RoundText.days(every))").homeText(15, tracking: -0.2, HomeTheme.faint).allowsHitTesting(false).accessibilityHidden(true) }
             }
             .frame(height: 24)
             .onChange(of: text) { if $0.count > Round.titleLimit { text = String($0.prefix(Round.titleLimit)) } }

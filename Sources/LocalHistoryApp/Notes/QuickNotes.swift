@@ -100,6 +100,24 @@ struct QuickNotesDocument: Codable, Equatable {
         return change { $0.notes.append(QuickNote(id: id, text: text, at: at)) }
     }
 
+    /// The same text in lines of `longest` letters, cut between two words: nothing is lost.
+    nonisolated static func pieces(_ text: String) -> [String] {
+        var lines: [String] = []
+        for word in text.components(separatedBy: CharacterSet.whitespacesAndNewlines.union(.controlCharacters)) where !word.isEmpty {
+            var rest = Substring(word)
+            if let last = lines.last, last.count + 1 + rest.count <= longest { lines[lines.count - 1] = last + " " + rest; continue }
+            while !rest.isEmpty { lines.append(String(rest.prefix(longest))); rest = rest.dropFirst(longest) }
+        }
+        return lines
+    }
+    /// A line of « Se vider la tête »: kept for tonight, unless it waits already.
+    @discardableResult func keep(once text: String) -> Bool { waiting.contains { $0.text == text } || add(text) }
+    /// Taken out of « Se vider la tête »: its note is dropped too, when it was not sorted yet.
+    @discardableResult func drop(_ text: String) -> Bool {
+        guard let note = document.notes.last(where: { $0.text == text && $0.place == nil }) else { return true }
+        return put(note.id, .dropped)
+    }
+
     @discardableResult func put(_ id: UUID, _ place: QuickNote.Place?, day: String? = nil, minute: Int? = nil, slotID: UUID? = nil) -> Bool {
         guard note(id) != nil else { return false }
         return change { document in

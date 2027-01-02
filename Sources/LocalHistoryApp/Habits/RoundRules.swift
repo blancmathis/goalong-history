@@ -184,9 +184,11 @@ enum RoundText {
     static func today(_ round: Round, _ state: RoundRules.Look, _ today: HabitDay) -> String {
         state.isSimple ? round.name : (state.todo.first ?? state.items.last { $0.done?.day == today })?.step.name ?? round.name
     }
-    /// Under the name of the round: « Tour 4 · jour 5 sur 12 · finit le vendredi 25 juillet ».
+    /// « 1re fois », « 4e fois ».
+    static func time(_ number: Int) -> String { number == 1 ? "1re fois" : "\(number)e fois" }
+    /// Under the name of the round: « 4e fois · jour 5 sur 12 · finit le vendredi 25 juillet ».
     static func status(_ round: Round, _ rules: RoundRules) -> String {
-        let state = rules.look(round), name = "Tour \(round.number)"
+        let state = rules.look(round), name = time(round.number)
         if state.day < 1 { return "\(name) · commence \(soon(round.start, rules.today))" }
         if state.over > 0 {
             let left = state.of - state.count
@@ -194,9 +196,9 @@ enum RoundText {
         }
         return "\(name) · jour \(state.day) sur \(round.every) · finit le \(state.end.text("EEEE d MMMM"))"
     }
-    static func finished(_ round: Round, _ closed: HabitDay) -> String { "Le tour \(round.number) est fini, en \(days(max(1, closed - round.start + 1)))." }
+    static func finished(_ round: Round, _ closed: HabitDay) -> String { "C’est fini, en \(days(max(1, closed - round.start + 1)))." }
     static func when(_ item: RoundRules.Item, _ round: Round, _ rules: RoundRules) -> String {
-        if item.isSkipped { return "Pas ce tour-ci" }
+        if item.isSkipped { return "Pas cette fois" }
         if let done = item.done { return date(done.day, rules.today) }
         let day = round.start + (item.at - 1)
         return day < rules.today ? since(day, rules.today) : date(day, rules.today)

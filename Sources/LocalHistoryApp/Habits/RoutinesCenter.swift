@@ -165,7 +165,7 @@ struct ParkedRoutine: Equatable {
     }
     /// The ones that are not there yet.
     var templates: [Routine.Template] {
-        Routine.Template.allCases.filter { template in !routines.contains { $0.name.compare(template.name, options: .caseInsensitive) == .orderedSame } }
+        Routine.Template.allCases.filter { template in !routines.contains { RoutineText.title($0).compare(RoutineText.title(template.name), options: .caseInsensitive) == .orderedSame } }
     }
 
     /// False: it is still there, and `refusal` or `notice` says why.
@@ -177,13 +177,21 @@ struct ParkedRoutine: Equatable {
             if book.place?.routineID == id { book.place = nil }
         }) else { return false }
         if unfolded == id { unfolded = nil }
-        undo = PageUndo(text: "« \(RoutineText.title(routine)) » : supprimée.") { [weak self] in
+        undo = PageUndo(text: "« \(RoutineText.title(routine)) » : supprimée." + askedAlone(routine.steps)) { [weak self] in
             self?.change { book in
                 guard !book.routines.contains(where: { $0.id == id }) else { return }
                 book.routines.insert(routine, at: min(index, book.routines.count)); book.runs[id.uuidString] = runs
             }
         }
         return true
+    }
+
+    /// The questions these steps asked and that no routine asks any more: they come back by themselves, and it is said.
+    private func askedAlone(_ gone: [Routine.Step]) -> String {
+        let paused = CheckinCenter.current.book.paused
+        return CheckinKind.allCases.filter { kind in
+            gone.contains { $0.questions == kind } && !paused.contains(kind) && !routines.contains { $0.asks(kind) }
+        }.map { kind in " \(kind.title) : maintenant \(kind.moment.prefix(1).lowercased() + kind.moment.dropFirst())." }.joined()
     }
 
     // MARK: Steps
@@ -218,7 +226,7 @@ struct ParkedRoutine: Equatable {
         guard let routine = rules.routine(id), let index = routine.steps.firstIndex(where: { $0.id == step }) else { return true }
         let value = routine.steps[index]
         guard edit(id, { $0.steps.remove(at: index) }) else { return false }
-        undo = PageUndo(text: "« \(value.name) » : retirée.") { [weak self] in
+        undo = PageUndo(text: "« \(value.name) » : retirée." + askedAlone([value])) { [weak self] in
             _ = self?.edit(id) { routine in
                 guard !routine.steps.contains(where: { $0.id == step }) else { return }
                 routine.steps.insert(value, at: min(index, routine.steps.count))
