@@ -275,7 +275,9 @@ struct WelcomeSetupPlan: Equatable {
         goal.kind == .ongoing ? "sans fin" : goal.due.map { GoalText.day($0, today: today) } ?? "sans date"
     }
     private static func measure(_ measure: Goal.Measure) -> String {
-        let goal = measure.target.map { GoalText.value($0, measure.unit) + (measure.lowerIsBetter ? " ou moins" : "") } ?? measure.unit
+        // `GoalText.value` leaves out the thing counted: here « 21 » alone would hide a change of unit.
+        let counted = ["€", "$", "min", "%", ""].contains(measure.unit) ? "" : " " + measure.unit
+        let goal = measure.target.map { GoalText.value($0, measure.unit) + counted + (measure.lowerIsBetter ? " ou moins" : "") } ?? measure.unit
         return [measure.name, goal].filter { !$0.isEmpty }.joined(separator: " : ")
     }
 

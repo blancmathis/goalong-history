@@ -174,6 +174,17 @@ import XCTest
         XCTAssertNil(mac.rules.list)
     }
 
+    /// « 21 » then « 21 » would hide it.
+    func testAChangeOfUnitIsSaid() async throws {
+        let mac = await mac("unit"), run = try XCTUnwrap(mac.goals.add("Courir"))
+        var goal = try XCTUnwrap(mac.goals.book.goal(run))
+        goal.measure = .init(name: "", unit: "km", target: 21); XCTAssertTrue(mac.goals.save(goal))
+        var reply = WelcomeReply()
+        reply.goals = [.init(title: "Courir", kind: goal.kind, measure: .init(name: "", unit: "sorties", target: 21))]
+        let model = await setup(mac, WelcomeExport([reply], now: now)), said = try XCTUnwrap(words(model))
+        XCTAssertEqual(said.entries.map(\.changes), [[.init(label: "Mesure", before: "21 km", after: "21 sorties")]])
+    }
+
     /// Something changed between the page shown and the click: it is shown again, nothing is written.
     func testWhatIsWrittenIsWhatWasShown() async throws {
         let mac = await mac("late")

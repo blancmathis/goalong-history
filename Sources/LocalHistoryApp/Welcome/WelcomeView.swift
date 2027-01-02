@@ -57,7 +57,8 @@ struct WelcomeView: View {
             WelcomePeople.current.keepTyped = { model.saveTyped() }
         }
         .onChange(of: model.step) { _ in if model.isGuest { WelcomePeople.current.record() } }
-        .accessibilityIdentifier("welcome")
+        // Without the container, the name of the page replaces the names of the buttons under it.
+        .accessibilityElement(children: .contain).accessibilityIdentifier("welcome")
     }
 
     @ViewBuilder private var page: some View {
@@ -297,7 +298,10 @@ struct WelcomeSheet: View {
         let seen = { (step: WelcomeStep, saved: Bool) in saved || model.step == step || model.done.contains(step) && place(step) < model.index }
         var parts = [Part(step: .hello, title: "Toi", lines: profile.firstName.isEmpty ? [] : [profile.firstName])]
         if model.steps.contains(.goals) {
-            parts.append(Part(step: .goals, title: "Tes objectifs", lines: Array((answers.goals.map(\.title) + model.olderGoals.map(\.title)).filter { !$0.isEmpty }.prefix(4))))
+            let titles: [String] = (answers.goals.map(\.title) + model.olderGoals.map(\.title)).filter { !$0.isEmpty }
+            // Five fit; above, four and how many are left.
+            let lines: [String] = titles.count > 5 ? Array(titles.prefix(4)) + ["et \(titles.count - 4) de plus"] : titles
+            parts.append(Part(step: .goals, title: "Tes objectifs", lines: lines))
         }
         parts.append(Part(step: .day, title: "Ta journée", lines: seen(.day, profile.day != nil)
             ? [WelcomeText.span(answers.day), WelcomeText.sentence(BlockingFormat.weekdays(Set(answers.workDays)))] : []))

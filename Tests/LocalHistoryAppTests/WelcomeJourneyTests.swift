@@ -12,6 +12,7 @@ import XCTest
         let screen: KeyAudit
         var window: NSWindow { screen.window }
         func pump(_ seconds: TimeInterval = 0.12) { GalleryRenderer.pump(seconds) }
+        private var ids: String { Set(screen.nodes().map(\.id)).filter { $0.hasPrefix("welcome") }.sorted().joined(separator: " ") }
         func shows(_ id: String) -> Bool { screen.nodes().contains { $0.id == id } }
         private func point(_ id: String, last: Bool) -> CGPoint? {
             let found = screen.nodes().filter { $0.id == id && $0.frame.width > 0 }
@@ -23,7 +24,7 @@ import XCTest
                                context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
         }
         func click(_ id: String, last: Bool = false, line: UInt = #line) {
-            guard let point = point(id, last: last) else { return XCTFail("\(id) is not on screen", line: line) }
+            guard let point = point(id, last: last) else { return XCTFail("\(id) is not on screen: \(ids)", line: line) }
             guard let content = window.contentView, content.bounds.contains(content.convert(point, from: nil)) else { return XCTFail("\(id) is out of sight", line: line) }
             if let down = mouse(.leftMouseDown, point) { window.sendEvent(down) }
             if let up = mouse(.leftMouseUp, point) { window.sendEvent(up) }
@@ -31,7 +32,7 @@ import XCTest
         }
         /// A field follows the mouse until it is released: the release waits in the queue.
         func clickField(_ id: String, last: Bool = false, line: UInt = #line) {
-            guard let point = point(id, last: last) else { return XCTFail("\(id) is not on screen", line: line) }
+            guard let point = point(id, last: last) else { return XCTFail("\(id) is not on screen: \(ids)", line: line) }
             if let up = mouse(.leftMouseUp, point) { NSApp.postEvent(up, atStart: false) }
             if let down = mouse(.leftMouseDown, point) { window.sendEvent(down) }
             pump()
