@@ -213,7 +213,7 @@ import XCTest
     func testOneLineForEachState() {
         let mine = rule(per: .week, amount: 3, limit: 20 * 60), value = controller([mine], unreadable: 1)
         var row = BlocageUntilRow.rows(value, now: now)[0]
-        XCTAssertEqual(row.sentence, "Bloquer Jeux tant que « Courir » n’est pas fait · 1 fois à passer")
+        XCTAssertEqual(row.sentence, "Bloquer Jeux tant que « Courir » n’est pas fait · tu peux passer 1 fois")
         XCTAssertEqual(row.note, "0 fois sur 3 cette semaine"); XCTAssertEqual(row.state, "jusqu’à 20:00"); XCTAssertTrue(row.running); XCTAssertNotNil(row.stop)
         XCTAssertEqual(value.unreadableUntilRules, 1); XCTAssertEqual(BlocageUntilRow.uses([games.id], value), 1)
         XCTAssertNil(value.takePass(blockID: mine.id))

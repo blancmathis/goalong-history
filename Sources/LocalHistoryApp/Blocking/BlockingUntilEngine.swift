@@ -682,9 +682,12 @@ extension BlockingController {
         if rule.things.count > 1 { return "tant que \(what) \(rule.need == .all ? "ne sont pas faits" : "n’est pas fait")" }
         return "tant que \(what) \(rule.things.first?.kind == .routine ? "n’est pas finie" : "n’est pas fait")"
     }
-    /// « Bloquer Jeux tant que « Courir » n’est pas fait · 1 fois à passer ».
+    /// « Bloquer Jeux tant que « Courir » n’est pas fait · tu peux passer 1 fois ».
     func untilSentence(_ rule: BlockUntilRule) -> String {
-        let left = rule.livePasses.map { " · " + FrenchCount.count(passUse($0).left, "fois à passer", "fois à passer") } ?? ""
+        let left = rule.livePasses.map { passes -> String in
+            let count = passUse(passes).left
+            return count > 0 ? " · tu peux passer " + FrenchCount.count(count, "fois", "fois") : " · plus de passage"
+        } ?? ""
         return "Bloquer \(listNames(rule.listIDs)) \(untilCondition(rule))\(left)"
     }
 
