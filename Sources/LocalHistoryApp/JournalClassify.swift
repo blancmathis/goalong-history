@@ -28,15 +28,26 @@ struct JournalClassify: Equatable {
         for use in days.flatMap(\.toClassify) {
             let seconds = use.parts.unclassified
             guard !use.name.isEmpty, use.isWebsite || !browsers.contains(use.id) else { rest += seconds; continue }
-            let target = use.isWebsite ? GoalongWorkRule.siteTarget(use.name)
-                : GoalongWorkRule.applicationTarget(application: use.name, bundleIdentifier: use.bundleIdentifier)
-            let id = (use.isWebsite ? "site:" : "app:") + target
+            let target = Self.target(use), id = Self.id(use)
             found[id, default: Place(id: id, scope: use.isWebsite ? .site : .application, target: target, name: use.name,
                                      application: use.isWebsite ? nil : use.name, bundleIdentifier: use.bundleIdentifier,
                                      host: use.isWebsite ? use.name : nil, seconds: 0)].seconds += seconds
         }
         places = found.values.sorted { $0.seconds == $1.seconds ? $0.id < $1.id : $0.seconds > $1.seconds }
         self.rest = rest
+    }
+    private static func target(_ use: GoalongTrendDay.Use) -> String {
+        use.isWebsite ? GoalongWorkRule.siteTarget(use.name)
+            : GoalongWorkRule.applicationTarget(application: use.name, bundleIdentifier: use.bundleIdentifier)
+    }
+    /// The place an application or a site of a list stands for.
+    static func id(_ use: GoalongTrendDay.Use) -> String { (use.isWebsite ? "site:" : "app:") + target(use) }
+    /// The place that was clicked comes first; unknown or nil changes nothing.
+    func starting(with id: String?) -> JournalClassify {
+        guard let id, let index = places.firstIndex(where: { $0.id == id }) else { return self }
+        var places = places
+        places.insert(places.remove(at: index), at: 0)
+        return JournalClassify(places: places, rest: rest)
     }
     private init(places: [Place], rest: TimeInterval) { self.places = places; self.rest = rest }
     /// What was just answered leaves at once; the days are read again after.
@@ -62,6 +73,8 @@ extension JournalClassify.Place {
 /// « Classer » and « Préciser »: one line by application or site, « Travail » or « Hors travail » on each.
 struct JournalClassifySheet: View {
     let days: [GoalongTrendDay]
+    /// The place clicked in a list: shown first.
+    var first: String? = nil
     let onClose: () -> Void
     @ObservedObject private var work = GoalongWorkStore.shared
     @State private var answered: Set<String> = []
@@ -71,7 +84,7 @@ struct JournalClassifySheet: View {
     static let limit = 12
 
     var body: some View {
-        let left = JournalClassify(days).without(answered)
+        let left = JournalClassify(days).without(answered).starting(with: first)
         let shown = showsAll ? left.places : Array(left.places.prefix(Self.limit))
         VStack(alignment: .leading, spacing: 0) {
             BlocageSheetHeader(title: Self.title(left.total), onClose: onClose)

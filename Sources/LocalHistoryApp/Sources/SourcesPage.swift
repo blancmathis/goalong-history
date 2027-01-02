@@ -45,7 +45,6 @@ struct SourcesPage: View {
     @State private var resuming = false
     @AppStorage("goalong.sources.gitIdeaDismissed") private var ideaDismissed = false
     @Environment(\.sourceAccessCheck) private var checkAccess
-    @Environment(\.goalongReduceMotion) private var reduceMotion
 
     /// What the gallery opens the page on.
     static var start: SourcesSheet?
@@ -75,9 +74,7 @@ struct SourcesPage: View {
     var body: some View {
         GeometryReader { area in
             let layout = HomeLayout(width: area.size.width)
-            ScrollViewReader { proxy in
-                ScrollView { content(layout, proxy: proxy) }
-            }
+            ScrollView { content(layout) }
         }
         .background(HomeTheme.canvas)
         .accessibilityIdentifier("sources-page")
@@ -95,7 +92,7 @@ struct SourcesPage: View {
         .onChange(of: time.rules) { _ in usesRevision += 1 }
         .onChange(of: consents.document) { _ in reread() }
         .onChange(of: phones.revision) { _ in sources.refreshChoices(devices: phones.devices.count) }
-        .onReceive(navigationStore.sectionRequests) { section in if section != .sources { sheet = nil } }
+        .onReceive(navigationStore.sectionRequests) { section in if section != .sources { sheet = nil; sources.forgetRemoved() } }
         .onReceive(NotificationCenter.default.publisher(for: .goalongRefreshPageRequested)) { _ in
             if navigationStore.selectedSection == .sources { reread() }
         }
@@ -134,9 +131,10 @@ struct SourcesPage: View {
 
     // MARK: Page
 
-    private func content(_ layout: HomeLayout, proxy: ScrollViewProxy) -> some View {
+    private func content(_ layout: HomeLayout) -> some View {
         VStack(alignment: .leading, spacing: 22) {
-            header(proxy)
+            header
+            if let kind = sources.removed, facts.state(kind) == .off { removedRow(kind) }
             if sources.suggestsProjects, !ideaDismissed { idea }
             block("Appareils", note: phones.devices.isEmpty ? nil : "Mêmes règles, séances et limites sur tous") {
                 SourceDevices(devices: phones.devices, mac: macState, seen: isRecent, open: { sheet = $0 })
@@ -150,7 +148,7 @@ struct SourcesPage: View {
             }
             let shown = self.served
             block("Connecté", legend: facts.linked.compactMap { shown[$0] }) { connected(layout, shown) }
-            if !facts.ready.isEmpty { block("Prêtes à connecter") { tiles(layout) }.id("ready") }
+            if !facts.ready.isEmpty { block("Prêtes à connecter") { tiles(layout) } }
             SourcesSoon()
         }
         .frame(maxWidth: 1_024)
@@ -158,7 +156,7 @@ struct SourcesPage: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func header(_ proxy: ScrollViewProxy) -> some View {
+    private var header: some View {
         HStack(spacing: 14) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text("Sources").homeText(26, .medium, tracking: -0.6, HomeTheme.strong).accessibilityAddTraits(.isHeader)
@@ -166,13 +164,35 @@ struct SourcesPage: View {
             }
             Spacer(minLength: 8)
             if !facts.ready.isEmpty {
-                Button("+ Ajouter une source") {
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { proxy.scrollTo("ready", anchor: .top) }
-                }
-                .buttonStyle(HomeSecondaryButtonStyle()).accessibilityLabel("Ajouter une source").accessibilityIdentifier("sources-add")
+                // The tiles are often on screen already: the button opens the choice itself.
+                Menu {
+                    ForEach(facts.ready) { kind in Button(kind.name) { choose(kind) } }
+                } label: { Text("+ Ajouter une source") }
+                .menuStyle(.button).buttonStyle(HomeSecondaryButtonStyle()).menuIndicator(.hidden).fixedSize().disabled(settingsStore.configLocked)
+                .accessibilityLabel("Ajouter une source").accessibilityIdentifier("sources-add")
             }
         }
         .frame(height: HomeLayout.titleHeight)
+    }
+
+    private func choose(_ kind: SourceKind) { sheet = kind == .health ? .health : .source(kind) }
+
+    /// « Retirer » asks nothing: it is taken back here.
+    private func removedRow(_ kind: SourceKind) -> some View {
+        HStack(spacing: 12) {
+            Text(sources.problem ?? "\(kind.name) : retiré. Rien n’est effacé.").homeText(13, HomeTheme.body).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Annuler") { putBack(kind) }.buttonStyle(HomeSecondaryButtonStyle()).disabled(sources.connecting != nil || settingsStore.configLocked)
+                .accessibilityLabel("Annuler, remettre \(kind.name)").accessibilityIdentifier("sources-undo-remove")
+            Button { sources.forgetRemoved() } label: { HomeIcon(path: HomeIcons.close, size: 12, stroke: 2) }
+                .buttonStyle(HomeIconButtonStyle()).help("Fermer").accessibilityLabel("Fermer")
+        }
+        .padding(.leading, 24).padding(.trailing, 16).padding(.vertical, 12).homeCard()
+        .accessibilityElement(children: .contain).accessibilityIdentifier("sources-removed")
+    }
+    /// The same road as « Connecter »: the access is checked again. No sheet when it is still there.
+    private func putBack(_ kind: SourceKind) {
+        sources.connect(kind, check: checkAccess, needsAccess: { sheet = .activate(kind, $0) }, done: { connected(kind) })
     }
 
     private var idea: some View {
@@ -223,7 +243,7 @@ struct SourcesPage: View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: layout.isNarrow ? 1 : 3)
         return LazyVGrid(columns: columns, spacing: layout.isNarrow ? 12 : 14) {
             ForEach(facts.ready) { kind in
-                SourceTile(kind: kind, isNarrow: layout.isNarrow, isLocked: settingsStore.configLocked) { sheet = kind == .health ? .health : .source(kind) }
+                SourceTile(kind: kind, isNarrow: layout.isNarrow, isLocked: settingsStore.configLocked) { choose(kind) }
             }
         }
     }
@@ -248,7 +268,8 @@ struct SourcesPage: View {
         case .mac:
             SourceMacSheet(settingsStore: settingsStore, state: macState, onChoose: { close(); model.openRecordingSettings() },
                            onPause: { if pause.mayPause() { sheet = .pause } },
-                           onResume: { pause.resume(recordingWasPaused: runtimeStore.runtime.state == .paused); close() }, onClose: close).goalongControls()
+                           onResume: { pause.resume(recordingWasPaused: runtimeStore.runtime.state == .paused); close() },
+                           onAccess: { if runtimeStore.runtime.accessibilityGranted { model.openInputMonitoringSettings() } else { model.openAccessibilitySettings() } }, onClose: close).goalongControls()
         case .pause: SettingsPauseSheet(pause: pause, model: model, onClose: close)
         case .pair: SourcePairSheet(phones: phones, onMore: { close(); model.selectSection(.phone) }, onClose: close)
         case .device(let id):

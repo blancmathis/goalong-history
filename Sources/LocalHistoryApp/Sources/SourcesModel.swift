@@ -115,13 +115,14 @@ struct SourceFacts: Equatable {
     var linked: [SourceKind] { SourceKind.allCases.filter { state($0).isLinked } }
     var ready: [SourceKind] { SourceKind.allCases.filter { !state($0).isLinked } }
     var stopped: Int { linked.filter { if case .stopped = state($0) { return true }; return false }.count }
-    /// « 5 connectées · 1 à l’arrêt »: the Mac, the devices and the sources.
+    /// « 5 connectées, dont 1 à l’arrêt »: the Mac, the devices and the sources. Those at a stop are among them.
     /// `macIsStopped`: this Mac records nothing (no access, or switched off); only « En pause » is not a stop.
     func count(macIsStopped: Bool = false) -> String {
         let stopped = self.stopped + (macIsStopped && recordsMac ? 1 : 0)
         let all = (recordsMac ? 1 : 0) + devices + linked.count
         let first = all == 0 ? "Aucune connectée" : FrenchCount.count(all, "connectée", "connectées")
-        return stopped == 0 ? first : "\(first) · \(stopped) à l’arrêt"
+        if stopped == 0 { return first }
+        return stopped == all ? (all == 1 ? "\(first), à l’arrêt" : "\(first), toutes à l’arrêt") : "\(first), dont \(stopped) à l’arrêt"
     }
 }
 
@@ -326,7 +327,7 @@ struct SourceWeek: Equatable {
         request = id; connecting = kind; problem = nil
         check(capability) { [weak self] status in
             guard let self, self.request == id else { return }
-            self.connecting = nil
+            self.connecting = nil; self.removed = nil
             guard status == .ready else { needsAccess(status); return }
             guard self.consents.set(capability, enabled: true, surface: .settings) else {
                 self.problem = "Ce réglage n’a pas pu être enregistré. Réessaie."
@@ -339,11 +340,16 @@ struct SourceWeek: Equatable {
     /// The sheet is closed: an answer that comes later changes nothing.
     func cancelConnect() { request = UUID(); connecting = nil; problem = nil }
 
+    /// The source just taken out, that one click puts back. Nil once it is back or the page is left.
+    @Published private(set) var removed: SourceKind?
+    func forgetRemoved() { if removed != nil { removed = nil } }
+
     /// « Retirer »: the choice goes off. Nothing is erased.
     func disconnect(_ kind: SourceKind) -> Bool {
         guard let capability = kind.capability, consents.set(capability, enabled: false, surface: .settings) else { return false }
         if kind == .calendar { Task { await GoalongCalendarSource.shared.disable() } }
         refreshChoices(devices: facts.devices)
+        removed = kind
         return true
     }
     var lastHealthDate: Date? {

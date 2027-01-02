@@ -182,12 +182,21 @@ import XCTest
         XCTAssertEqual(JournalTrendsText.note(week(date(-11), work: 4), .work, usual: 5_400), "trop peu de mesures pour comparer")
     }
 
+    func testWhatKeepsTheWeeksFromBeingComparedIsSaid() {
+        func text(_ thin: Int, _ unsorted: Int) -> String? { JournalTrendsText.missing(thin: thin, unsorted: unsorted, .week) }
+        XCTAssertNil(text(0, 0))
+        XCTAssertEqual(text(0, 1), "Pas de comparaison pour l’instant : 1 semaine a trop de temps à classer.")
+        XCTAssertEqual(text(2, 3), "Pas de comparaison pour l’instant : 2 semaines ont trop peu de jours mesurés, 3 ont trop de temps à classer.")
+    }
+
     func testAShareIsNeverRoundedToAll() {
         XCTAssertEqual(plain(JournalTrendsText.share(.init(work: 9_999, other: 1))), "99 % de travail")
         XCTAssertEqual(plain(JournalTrendsText.share(.init(work: 1, other: 9_999))), "1 % de travail")
         XCTAssertEqual(plain(JournalTrendsText.share(.init(work: 60))), "100 % de travail")
         XCTAssertEqual(JournalTrendsText.share(.init(other: 60, unclassified: 10)), "Hors travail")
         XCTAssertEqual(JournalTrendsText.share(.init(other: 10, unclassified: 60)), "À classer")
+        XCTAssertEqual(plain(JournalTrendsText.share(.init(work: 1, unclassified: 99))), "99 % à classer", "« 1 % de travail » would read as a day without work")
+        XCTAssertEqual(plain(JournalTrendsText.share(.init(work: 60, unclassified: 40))), "60 % de travail")
     }
 
     func testTheFirstCurvesComeAfterSevenDays() {

@@ -150,9 +150,10 @@
                             Text("Temps observé")
                                 .help("Temps au premier plan estimé d’après les observations. Les périodes non observées ne sont jamais comblées au-delà de 75 secondes.")
                                 .frame(width: 96, alignment: .trailing)
-                            Text("Saisie active")
-                                .help("Minutes distinctes avec des clics, frappes ou défilements observés.")
-                                .frame(width: 82, alignment: .trailing)
+                            // A count of minutes, not a duration: it may pass the time observed.
+                            Text("Minutes avec un geste")
+                                .help(tu("Nombre de minutes où vous avez cliqué, tapé ou fait défiler. Une minute compte dès le premier geste : ce nombre peut dépasser le temps observé."))
+                                .frame(width: 152, alignment: .trailing)
                             Text("Règle de partage")
                                 .frame(width: UsageRulesList.ruleColumnWidth, alignment: .trailing)
                             // Same trailing column in both sections so the rule pickers line up.
@@ -302,10 +303,11 @@
                     .font(.system(size: 12, weight: .semibold))
                     .frame(width: 96, alignment: .trailing)
 
-                Text(item.activeMinutes == 0 ? "—" : DashboardFormatters.duration(minutes: item.activeMinutes))
+                Text(item.activeMinutes == 0 ? "—" : GoalongUIFormat.number(item.activeMinutes))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(LHTheme.secondaryText)
-                    .frame(width: 82, alignment: .trailing)
+                    .frame(width: 152, alignment: .trailing)
+                    .accessibilityLabel(item.activeMinutes == 0 ? "Aucun geste" : "\(FrenchCount.count(item.activeMinutes, "minute", "minutes")) avec un geste")
 
                 // Same Goalong menu as « Par défaut », in both themes (UI-13B).
                 GoalongMenuPicker(

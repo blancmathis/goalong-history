@@ -41,6 +41,13 @@ import XCTest
         XCTAssertEqual(list.total, 140 * 60)
     }
 
+    func testThePlaceClickedComesFirst() {
+        let list = JournalClassify([day(visits), day([("Notes", nil, 30)])]), last = list.places[2]
+        let moved = list.starting(with: last.id)
+        XCTAssertEqual(moved.places.map(\.target), ["fixture.figma", "fixture.notes", "exemple.fr"]); XCTAssertEqual(moved.total, list.total)
+        XCTAssertEqual(list.starting(with: nil), list); XCTAssertEqual(list.starting(with: "app:inconnue"), list)
+    }
+
     func testAnAnswerIsARuleAndTheTotalDropsAtOnce() throws {
         let store = store(), list = JournalClassify([day(visits)]), site = try XCTUnwrap(list.places.first { $0.scope == .site })
         let undo = try XCTUnwrap(site.answer(.work, day: midnight, store: store))

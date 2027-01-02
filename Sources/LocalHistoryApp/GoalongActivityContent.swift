@@ -1246,7 +1246,7 @@ enum GoalongActivityEmptyCopy {
                 offersHistory: false)
         }
         return Copy(title: "Pas encore d’enregistrement",
-            message: "Choisissez une autre date ou consultez les sources \(GoalongPageName.inHistory). Une absence de données n’est pas une journée à zéro.")
+            message: tu("Choisissez une autre date ou consultez les sources \(GoalongPageName.inHistory). Une absence de données n’est pas une journée à zéro."))
     }
 
     /// Why nothing is written, after « tant que » (P-4: an unavailable storage cannot write, it refuses nothing).

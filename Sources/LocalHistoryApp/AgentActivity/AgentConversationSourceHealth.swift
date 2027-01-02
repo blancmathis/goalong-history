@@ -1,4 +1,5 @@
 #if os(macOS)
+import Foundation
 import LocalHistoryCore
 import AgentActivity
 
@@ -10,19 +11,29 @@ enum AgentConversationSourceHealth: Equatable {
     case readFailures(Int)
     case analysisPending
     case capacityLimited(Int)
+    /// Their file left this Mac (archived or deleted by its app): a fact, nothing to repair.
+    case gone(Int)
+
+    /// The sentence of a source that is no longer there, without its path.
+    private static let goneText = AgentSourceReadError.missing("").localizedDescription.trimmingCharacters(in: .whitespaces)
+    static func isGone(_ failure: String) -> Bool { failure.contains(goneText) }
+    /// What could really not be read.
+    static func problems(_ failures: [String]) -> [String] { failures.filter { !isGone($0) } }
 
     init(indexIsValid: Bool, scan: AgentScanResult) {
+        let problems = Self.problems(scan.failures)
         if !indexIsValid { self = .invalidIndex }
-        else if !scan.failures.isEmpty { self = .readFailures(scan.failures.count) }
+        else if !problems.isEmpty { self = .readFailures(problems.count) }
         else if scan.analysisIncomplete { self = .analysisPending }
         else if scan.capacityLimitedFolderCount > 0 { self = .capacityLimited(scan.capacityLimitedFolderCount) }
+        else if !scan.failures.isEmpty { self = .gone(scan.failures.count) }
         else { self = .ready }
     }
 
     var hasReadFailure: Bool {
         switch self {
         case .invalidIndex, .readFailures: return true
-        case .ready, .analysisPending, .capacityLimited: return false
+        case .ready, .analysisPending, .capacityLimited, .gone: return false
         }
     }
 
@@ -33,6 +44,7 @@ enum AgentConversationSourceHealth: Equatable {
         case .readFailures: return "Certaines sources de conversations sont illisibles"
         case .analysisPending: return "Analyse des conversations en cours"
         case .capacityLimited: return "Les conversations récentes sont affichées en priorité"
+        case .gone(let count): return "\(FrenchCount.count(count, "conversation n’est", "conversations ne sont")) plus sur ce Mac"
         }
     }
 
@@ -51,6 +63,7 @@ enum AgentConversationSourceHealth: Equatable {
             return "Les sources sont analysées par lots. Les conversations disponibles restent visibles ; gardez cette fenêtre active pour continuer, ou relancez l’analyse."
         case .capacityLimited(let count):
             return "\(FrenchCount.count(count, "dossier dépasse", "dossiers dépassent")) la limite de l’index local. Les conversations récentes restent disponibles. Réduisez le périmètre : réessayer ne lève pas cette limite."
+        case .gone(let count): return "\(FrenchCount.word(count, "Son app l’a archivée ou supprimée", "Leur app les a archivées ou supprimées")). Rien à faire."
         }
     }
 
@@ -58,7 +71,7 @@ enum AgentConversationSourceHealth: Equatable {
         switch self {
         case .invalidIndex, .readFailures: return "Réessayer"
         case .analysisPending: return "Reprendre l’analyse"
-        case .ready, .capacityLimited: return nil
+        case .ready, .capacityLimited, .gone: return nil
         }
     }
 
@@ -66,7 +79,7 @@ enum AgentConversationSourceHealth: Equatable {
         switch self {
         case .invalidIndex, .readFailures: return "exclamationmark.circle"
         case .analysisPending: return "clock.arrow.circlepath"
-        case .ready, .capacityLimited: return "info.circle"
+        case .ready, .capacityLimited, .gone: return "info.circle"
         }
     }
 }
