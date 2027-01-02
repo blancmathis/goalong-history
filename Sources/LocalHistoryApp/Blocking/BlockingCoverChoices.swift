@@ -16,7 +16,7 @@ enum BlockScreenMain: Hashable {
     case act(BlockScreenAct)
 
     /// A routine to finish leads. Then an app is hidden; a site, which nothing hides, shows what moves the rule on: what
-    /// Goalong can read comes before « C’est fait ». Nil: nothing to do but wait.
+    /// Goalong can read comes first. « C’est fait » is beside the thing itself (`BlockingUntilSteps`). Nil: nothing to do but wait.
     static func of(_ screen: BlockScreenOffer, app: Bool) -> Self? {
         if let routine = screen.routine { return .routine(routine.id) }
         if let until = screen.until, !until.isMarked, let id = until.routineID { return .untilRoutine(id) }
@@ -39,7 +39,7 @@ struct BlockScreenWay: Hashable, Identifiable {
     var note: String?
     var id: String
 
-    /// Every way of the rule, in the order of its things.
+    /// Every way of the rule, in the order of its things, except « C’est fait » for one thing: it is in the list above.
     static func all(_ offer: BlockUntilOffer) -> [Self] {
         var ways: [Self] = []
         func add(_ main: BlockScreenMain, _ title: String, note: String? = nil, _ id: String) {
@@ -49,9 +49,6 @@ struct BlockScreenWay: Hashable, Identifiable {
         if !offer.isMarked, let id = offer.routineID { add(.untilRoutine(id), BlockingUntilWords.routine(offer), "until-routine") }
         for (index, step) in offer.steps.enumerated() {
             if step.canResume { add(.act(.resume(offer.ruleID)), BlockingUntilWords.resumeRecording, "until-resume-\(index)") }
-            if step.canDeclare {
-                add(.act(.declareThing(offer.ruleID, step.thing)), "\(BlockingUntilWords.done) : \(step.title)", "until-done-\(index)")
-            }
             if let id = step.routineID { add(.untilRoutine(id), BlockingUntilWords.routine(begun: step.hasBegun), note: step.title, "until-routine-\(index)") }
         }
         if offer.canCheck { add(.act(.check(offer.ruleID)), BlockingUntilWords.check, "until-check") }
@@ -163,9 +160,29 @@ struct BlockingCoverChoiceBox<Content: View>: View {
     }
 }
 
+/// Where the column ends, from the top of what is seen.
+private struct BlockingCoverBottom: PreferenceKey {
+    static let space = "blocking-cover-scroll"
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// The page fades at the bottom while there is more to read. It takes no click.
+private struct BlockingCoverMore: View {
+    var body: some View {
+        LinearGradient(colors: [HomeTheme.canvas.opacity(0), HomeTheme.canvas], startPoint: .top, endPoint: .bottom).frame(height: 88)
+            .overlay(alignment: .bottom) {
+                HomeIcon(path: HomeIcons.chevron, size: 16, stroke: 2).rotationEffect(.degrees(90)).foregroundStyle(HomeTheme.muted).padding(.bottom, 12)
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// The column stays in the middle; opened in a small window, it scrolls, so that no way is out of reach.
 struct BlockingCoverScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
+    /// Something is hidden under the bottom edge.
+    @State private var hasMore = false
     /// The scaled preview of the page « Blocage » is disabled: it is drawn as it is.
     @Environment(\.isEnabled) private var isEnabled
 
@@ -177,7 +194,15 @@ struct BlockingCoverScroll<Content: View>: View {
         } else { content() }
     }
     private func scroll(_ size: CGSize) -> some View {
-        ScrollView(.vertical) { content().frame(maxWidth: .infinity, minHeight: size.height) }
+        ScrollView(.vertical) {
+            content().frame(maxWidth: .infinity, minHeight: size.height)
+                .background(GeometryReader { inner in
+                    Color.clear.preference(key: BlockingCoverBottom.self, value: inner.frame(in: .named(BlockingCoverBottom.space)).maxY)
+                })
+        }
+        .coordinateSpace(name: BlockingCoverBottom.space)
+        .onPreferenceChange(BlockingCoverBottom.self) { bottom in let more = bottom > size.height + 12; if more != hasMore { hasMore = more } }
+        .overlay(alignment: .bottom) { if hasMore { BlockingCoverMore() } }
     }
 }
 #endif

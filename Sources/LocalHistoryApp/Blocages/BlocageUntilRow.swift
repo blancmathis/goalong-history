@@ -44,7 +44,7 @@ struct BlocageUntilRow: Identifiable, Equatable {
         case .done: return value.rule.things.allSatisfy { $0.per == .week } ? "Fait cette semaine" : "Fait aujourd’hui"
         case .notPlanned: return "Pas prévu aujourd’hui"
         // A pass, or « Arrêter »: the engine keeps both the same way.
-        case .skipped(let end): return "Levé \(BlockingFormat.until(end, now: now))"
+        case .skipped(let end): return "Arrêtée \(BlockingFormat.until(end, now: now))"
         case .waiting(let next): return next.map { "Commence \(BlockingFormat.moment($0, now: now))" } ?? "Inactif"
         case .broken: return "Ne bloque rien"
         }

@@ -172,7 +172,7 @@ extension EnvironmentValues {
                 BlocageFoldRow(title: "Pourquoi", value: reasonText, id: "reason")
                 HomeLine()
             }
-            BlocageFoldRow(title: "Passages", value: BlocagePassWords.title(initial.livePasses), id: "passes")
+            BlocageFoldRow(title: BlocagePassWords.name(day: true), value: BlocagePassWords.title(initial.livePasses), id: "passes")
             HomeLine()
             BlocageFoldRow(title: "Pour l’arrêter", value: BlocageWords.level(initial.lock, passwordName: passwordName(initial)),
                            locked: initial.lock == .locked, id: "stop")

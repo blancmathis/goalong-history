@@ -13,6 +13,8 @@ import SwiftUI
     let now: Date
     var usage: () async -> [GoalongActivityUsageItem] = { [] }
     var maxHeight: CGFloat?
+    /// What a start of the empty page asks for: kept when the chosen list has no limit yet.
+    let start: BlocageLimits?
     let onOther: () -> Void
     let onList: (UUID) -> Void
     let onClose: () -> Void
@@ -30,16 +32,16 @@ import SwiftUI
     @State private var settingPassword = false
 
     init(blocking: BlockingController, thing: BlocageThing?, now: Date, usage: @escaping () async -> [GoalongActivityUsageItem] = { [] },
-         maxHeight: CGFloat? = nil, draft: BlocageLimits? = nil, chosen: UUID? = nil, openFold: Fold? = nil,
+         maxHeight: CGFloat? = nil, draft: BlocageLimits? = nil, chosen: UUID? = nil, openFold: Fold? = nil, start: BlocageLimits? = nil,
          onOther: @escaping () -> Void = {}, onList: @escaping (UUID) -> Void = { _ in }, onClose: @escaping () -> Void) {
-        self.blocking = blocking; self.thing = thing; self.now = now; self.usage = usage; self.maxHeight = maxHeight
+        self.blocking = blocking; self.thing = thing; self.now = now; self.usage = usage; self.maxHeight = maxHeight; self.start = start
         self.onOther = onOther; self.onList = onList; self.onClose = onClose
         let offered = thing == nil && chosen == nil ? Self.choices(in: blocking.lists) : []
         // One list only: nothing to choose.
         let first = thing?.lists.first?.id ?? chosen ?? (offered.count == 1 ? offered[0].id : nil)
         let limits = first.flatMap { BlocageLimits(Self.lists(of: $0, in: blocking.lists)) } ?? BlocageLimits()
         _chosen = State(initialValue: first); _initial = State(initialValue: limits)
-        _draft = State(initialValue: draft ?? limits); _openFold = State(initialValue: openFold)
+        _draft = State(initialValue: draft ?? (limits.isEmpty ? start : nil) ?? limits); _openFold = State(initialValue: openFold)
     }
 
     /// Every list that blocks the same thing, those without hours included.
@@ -96,7 +98,7 @@ import SwiftUI
             footer
         }
         .frame(width: BlockRuleEditor.sheetWidth).background(HomeTheme.card).foregroundStyle(HomeTheme.body)
-        .goalongDismissOnOutsideClick(isDirty: { draft != initial }, onCancel: onClose)
+        .goalongDismissOnOutsideClick(isDirty: { draft != initial && draft != start }, onCancel: onClose)
         .sheet(isPresented: $settingPassword) {
             BlockingPasswordSheet(controller: blocking, purpose: .create) { settingPassword = false }.goalongControls()
         }
@@ -139,7 +141,7 @@ import SwiftUI
     private func choose(_ id: UUID) {
         chosen = id; refusal = nil; unreadable = []; otherQuota = false
         let limits = BlocageLimits(Self.lists(of: id, in: blocking.lists)) ?? BlocageLimits()
-        initial = limits; draft = limits
+        initial = limits; draft = limits.isEmpty ? start ?? limits : limits
     }
 
     // MARK: Limits

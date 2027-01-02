@@ -154,7 +154,12 @@ extension BraiseRuntime {
     private func card(width: CGFloat, stacked: Bool, now: Date, braise: BraiseController?) -> some View {
         let shape = RoundedRectangle(cornerRadius: HomeTheme.cardRadius, style: .continuous)
         let red = RedRow(braise, stored: storedIntensity), light = BrightnessRow(braise, stored: brightnessLevel)
-        let preview = ScreenPreview(red: red.on ? 0 : red.level, brightness: light.on ? 1 : light.level, keyboard: limit.maximum)
+        let caption = Self.previewCaption(red: red, light: light, paused: braise?.isPaused == true)
+        // The line keeps its place when it is empty: the card does not move at a click.
+        let preview = VStack(spacing: 14) {
+            ScreenPreview(red: red.on ? 0 : red.level, brightness: light.on ? 1 : light.level, keyboard: limit.maximum)
+            Text(caption ?? " ").homeText(12, HomeTheme.muted).accessibilityHidden(caption == nil).accessibilityIdentifier("screen-preview-caption")
+        }
         let rows = VStack(spacing: 0) {
             redRow(red, braise: braise)
             HomeLine()
@@ -182,6 +187,14 @@ extension BraiseRuntime {
         }
         .clipShape(shape).homeCard(shadow: true)
         .accessibilityElement(children: .contain).accessibilityIdentifier("screen-card")
+    }
+
+    /// The drawing shows what is not on yet: the real screen already shows the rest.
+    static func previewCaption(red: RedRow, light: BrightnessRow, paused: Bool) -> String? {
+        let redWaits = !red.on && red.level > 0, lightWaits = !light.on && light.level < 1
+        if paused, redWaits { return "Aperçu, en pause" }
+        if !red.on, !light.on { return "Aperçu, pas encore allumé" }
+        return redWaits ? "Aperçu de la lumière rouge, pas encore allumée" : lightWaits ? "Aperçu de la luminosité, pas encore allumée" : nil
     }
 
     // MARK: Red
@@ -222,14 +235,14 @@ extension BraiseRuntime {
                                 value: Binding(get: { row.level }, set: { setRedLevel($0) }), range: 0...1, step: 0.05,
                                 shown: percent, spoken: "Lumière rouge, intensité", note: note, id: "red") {
             if let braise, braise.pendingStop != nil, braise.protectedWindow != nil {
-                pending("Cette commande attend l’arrêt de la règle en cours.", stop: "Arrêter la plage…", id: "red") {
+                pending("Cette commande attend l’arrêt de la règle en cours.", stop: "Arrêter la règle…", id: "red") {
                     let action = braise.pendingStop
                     braise.cancelStop()
                     // The listener opens the stop sheet on a new request.
                     if let action { DispatchQueue.main.async { braise.guardWeakening(action) } }
                 } cancel: { braise.cancelStop() }
             } else if let braise, let window = row.window, protected, window.lock != .locked {
-                Button("Arrêter la plage…") { braise.setManual(false) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("screen-stop-range")
+                Button("Arrêter la règle…") { braise.setManual(false) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("screen-stop-range")
             }
         }
     }
@@ -299,7 +312,7 @@ extension BraiseRuntime {
                 Button("Arrêter…") { _ = try? braise.setBrightnessLock(nil) }.buttonStyle(HomeLinkButtonStyle())
                     .accessibilityIdentifier("screen-stop-brightness")
             } else if let braise, let window = row.window, protected, window.lock != .locked, window.intensity == 0 {
-                Button("Arrêter la plage…") { braise.setManual(false) }.buttonStyle(HomeLinkButtonStyle())
+                Button("Arrêter la règle…") { braise.setManual(false) }.buttonStyle(HomeLinkButtonStyle())
                     .accessibilityIdentifier("screen-stop-brightness-range")
             }
         }
@@ -335,11 +348,11 @@ extension BraiseRuntime {
         else if limit.scheduled {
             note = runs ? "Activé par une règle, à \(ScreenRuleAction.keyboard.percent(limit.maximum))." : "Suit sa règle, plus bas."
         }
-        return ScreenControlRow(title: "Limite du rétroéclairage", isOn: Binding(get: { runs }, set: { keyboardOn = $0 }),
+        return ScreenControlRow(title: "Lumière du clavier, au plus", isOn: Binding(get: { runs }, set: { keyboardOn = $0 }),
                                 locked: missing || limit.scheduled,
                                 value: Binding(get: { limit.maximum }, set: { keyboardMaximum = Keyboard.clampedMaximum($0) }), range: Keyboard.range,
                                 step: Keyboard.step, snaps: true, sliderOff: missing, shown: ScreenRuleAction.keyboard.percent(limit.maximum),
-                                spoken: "Limite du rétroéclairage, niveau", note: note, id: "keyboard") { EmptyView() }
+                                spoken: "Lumière du clavier, niveau au plus", note: note, id: "keyboard") { EmptyView() }
     }
 
     /// The keyboard has one maximum and one range. Nil removes the range.

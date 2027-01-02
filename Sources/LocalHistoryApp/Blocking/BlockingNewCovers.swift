@@ -201,7 +201,7 @@ extension BlockedSiteVeil {
             } actions: {
                 if case .site = presentation.reason { small(detail) }
                 if let first { Text(first).homeText(15, .medium, HomeTheme.ink).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true) }
-                if let until { BlockingUntilSteps(offer: until) }
+                if let until { BlockingUntilSteps(offer: until, onAct: act) }
                 if let routine { BlockingRoutineButton(offer: routine, now: now, onRoutine: onRoutine) }
                 else if let way = BlockScreenWay.main(screen, app: false) { BlockingCoverWayButton(way: way, onAct: act, onRoutine: onRoutine) }
                 // A thing to do leads; else the way out is to leave the page.
@@ -305,7 +305,7 @@ extension CoveredAppShield {
                 BlockingCoverMark(mood: .stop, block: BlockingCoverMark.block(value.listName, end: value.end))
             } actions: {
                 Text("Bloquée par la liste « \(value.listName) ».").homeText(12, HomeTheme.muted)
-                if let until { BlockingUntilSteps(offer: until) }
+                if let until { BlockingUntilSteps(offer: until, onAct: act) }
                 if let routine { BlockingRoutineButton(offer: routine, now: now, isDefault: isDefault, onRoutine: onRoutine) }
                 else if let way = BlockScreenWay.main(screen, app: true) { BlockingCoverWayButton(way: way, isDefault: isDefault, onAct: act, onRoutine: onRoutine) }
                 else {

@@ -1063,6 +1063,8 @@ struct BlockingLockExplainer: View {
     @State private var passwordPurpose: BlockingPasswordSheet.Purpose?
     @Environment(\.goalongSectionTitleHidden) private var titleHidden
 
+    @State private var showsLimits = false
+
     var body: some View {
         Group {
             if part == .passwords {
@@ -1070,7 +1072,7 @@ struct BlockingLockExplainer: View {
                     passwordRow
                     BlockingPasswordProfileRows(controller: controller, purpose: $passwordPurpose)
                 }
-            } else { details }
+            } else if part == .level, GoalongNewInterface.current { newLevel } else { details }
         }
         .font(.system(size: 13))
         .sheet(isPresented: Binding(get: { passwordPurpose != nil }, set: { if !$0 { passwordPurpose = nil } })) {
@@ -1079,6 +1081,85 @@ struct BlockingLockExplainer: View {
                     .goalongControls()
             }
         }
+    }
+
+    /// « Niveau de protection » in Réglages: the level, what is missing with its button, what is fine, then what can still be got round.
+    private var newLevel: some View {
+        let protection = controller.protection, login = protection.launchAtLogin, sites = controller.siteBlockingAvailable
+        return VStack(alignment: .leading, spacing: 0) {
+            SettingsFoldRow(title: Self.levelTitle(protection), detail: Self.levelHelp(protection) ?? Self.levelMeaning(protection), first: true) {
+                HStack(spacing: 8) {
+                    if Self.showsRetry(protection) {
+                        Button("Réessayer") { controller.retryGuardService() }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("blocking-guard-retry")
+                    }
+                    if Self.levelHelp(protection) != nil, login { newLoginButton }
+                }
+            }
+            .accessibilityElement(children: .contain).accessibilityIdentifier("blocking-level-help")
+            if !login { loginRow(false) }
+            if !sites { sitesRow(false) }
+            if login { loginRow(true) }
+            if sites { sitesRow(true) }
+            if !controller.browsers.isEmpty { SettingsFoldRow(title: "Navigateurs", detail: Self.browserWords(controller.browsers)) { EmptyView() } }
+            if controller.showsRemoveGuard {
+                SettingsFoldRow(title: "Service de protection", detail: controller.guardRemovalRefusal ?? "Il relance Goalong après une fermeture forcée.") {
+                    Button("Retirer") { controller.removeGuardService() }.buttonStyle(HomeSecondaryButtonStyle())
+                        .disabled(!controller.canRemoveGuard).accessibilityLabel("Retirer le service de protection").accessibilityIdentifier("blocking-remove-guard")
+                }
+            }
+            SettingsFoldRow(title: "Ce qui peut encore être contourné", detail: nil) {
+                Button(showsLimits ? "Masquer" : "Voir") { showsLimits.toggle() }.buttonStyle(HomeSecondaryButtonStyle())
+                    .accessibilityLabel(showsLimits ? "Masquer ce qui peut encore être contourné" : "Voir ce qui peut encore être contourné")
+                    .accessibilityIdentifier("blocking-limits")
+            }
+            if showsLimits {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Self.limits, id: \.self) { Text($0).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true) }
+                }
+                .padding(.bottom, 14).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var newLoginButton: some View {
+        Button("Ouvrir Réglages Système…") { SMAppService.openSystemSettingsLoginItems() }.buttonStyle(HomeSecondaryButtonStyle())
+            .accessibilityIdentifier("blocking-open-login-items")
+    }
+
+    private func loginRow(_ on: Bool) -> some View {
+        SettingsFoldRow(title: "Ouverture avec le Mac", detail: on ? nil : "Sans elle, rien n’est bloqué après un redémarrage tant que Goalong est fermé.") {
+            if on { Text("Active").homeText(12, HomeTheme.muted) } else { newLoginButton }
+        }
+    }
+
+    private func sitesRow(_ on: Bool) -> some View {
+        SettingsFoldRow(title: "Lecture des adresses web", detail: on ? nil : "Il faut l’accès Accessibilité pour bloquer des sites.") {
+            if on { Text("Autorisée").homeText(12, HomeTheme.muted) } else {
+                Button("Ouvrir Réglages Système…") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
+                }
+                .buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("blocking-open-accessibility")
+            }
+        }
+    }
+
+    static func levelTitle(_ protection: BlockingProtectionState) -> String {
+        switch levelLabel(protection) {
+        case "Renforcé": return "Protection renforcée"
+        case "Standard": return "Protection standard"
+        case let other: return "Protection \(other.lowercased())"
+        }
+    }
+
+    static func levelMeaning(_ protection: BlockingProtectionState) -> String {
+        protection.level == .strict ? "Goalong se relance après une fermeture forcée." : "Le blocage tient tant que Goalong est ouvert."
+    }
+
+    /// « Un par un : Safari, Chrome. En entier : Arc. »
+    static func browserWords(_ browsers: [BlockingBrowserSupport]) -> String {
+        let one = browsers.filter(\.supported).map(\.name), whole = browsers.filter { !$0.supported }.map(\.name)
+        return [one.isEmpty ? nil : "Sites bloqués un par un : \(one.joined(separator: ", ")).",
+                whole.isEmpty ? nil : "Couverts en entier pendant un blocage de sites : \(whole.joined(separator: ", "))."].compactMap { $0 }.joined(separator: " ")
     }
 
     private var details: some View {

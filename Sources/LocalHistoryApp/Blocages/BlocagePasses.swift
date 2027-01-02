@@ -2,13 +2,15 @@
 import LocalHistoryCore
 import SwiftUI
 
-/// The words and the choices of « Passages » (T-deblocage D1b): one row, for a rule « tant que… » and for a rule with
+/// The words and the choices of « Jours où je peux passer » (T-deblocage D1b): one row, for a rule « tant que… » and for a rule with
 /// fixed hours.
 enum BlocagePassWords {
     /// The three choices in one click: a count and its period, nothing carried over.
     static let quick: [(count: Int, per: BlockPasses.Per)] = [(1, .week), (2, .week), (1, .month)]
-    static let lockedHelp = "« Verrouillé » n’a pas de passage."
+    static let lockedHelp = "Avec « Verrouillé », tu ne peux jamais passer."
 
+    /// A pass lifts the day, or only the hours in progress.
+    static func name(day: Bool) -> String { day ? "Jours où je peux passer" : "Fois où je peux passer" }
     static func per(_ per: BlockPasses.Per) -> String {
         switch per {
         case .week: return "par semaine"
@@ -26,7 +28,7 @@ enum BlocagePassWords {
     }
 
     static func help(day: Bool) -> String {
-        day ? "Un passage lève la règle pour la journée, sans mot de passe." : "Un passage lève la règle jusqu’à la fin de la plage, sans mot de passe."
+        day ? "Passer arrête la règle pour la journée, sans mot de passe." : "Passer arrête la règle jusqu’à la fin de ses heures, sans mot de passe."
     }
 
     /// The setting with this count and period. The counter stays the one of the rule: never full again.
@@ -43,7 +45,7 @@ enum BlocagePassWords {
     }
 }
 
-/// « Passages »: how many times the rule may be lifted, chosen beforehand.
+/// « Jours où je peux passer »: how many times the rule may be lifted, chosen beforehand.
 @MainActor struct BlocagePassesRow: View {
     let passes: BlockPasses?
     let counter: UUID
@@ -60,7 +62,7 @@ enum BlocagePassWords {
     @State private var other = false
 
     var body: some View {
-        BlocageFoldRow(title: "Passages", value: locked ? "Aucun" : BlocagePassWords.title(passes), open: open, toggle: toggle, id: "passes") {
+        BlocageFoldRow(title: BlocagePassWords.name(day: day), value: locked || passes == nil ? none : BlocagePassWords.title(passes), open: open, toggle: toggle, id: "passes") {
             if locked {
                 BlocageHelp(BlocagePassWords.lockedHelp).accessibilityIdentifier("block-rule-passes-locked")
             } else {
@@ -72,11 +74,13 @@ enum BlocagePassWords {
         }
     }
 
+    private var none: String { day ? "Aucun" : "Aucune" }
+
     private var showsOther: Bool { other || passes.map { !BlocagePassWords.isQuick($0) } == true }
 
     private var chips: some View {
         BlockingFlow(spacing: 6) {
-            BlocageChip(title: "Aucun", selected: passes == nil) { other = false; set(nil) }
+            BlocageChip(title: none, selected: passes == nil) { other = false; set(nil) }
                 .accessibilityIdentifier("block-rule-passes-none")
             ForEach(BlocagePassWords.quick.indices, id: \.self) { index in
                 let choice = BlocagePassWords.quick[index]
@@ -101,10 +105,10 @@ enum BlocagePassWords {
             HStack(spacing: 10) {
                 Stepper(value: Binding(get: { passes.count }, set: { set(BlocagePassWords.setting($0, passes.per, from: passes, counter: counter)) }),
                         in: BlockPasses.countRange) {
-                    Text(FrenchCount.count(passes.count, "passage", "passages")).homeText(13, HomeTheme.ink).monospacedDigit()
+                    Text(FrenchCount.count(passes.count, "fois", "fois")).homeText(13, HomeTheme.ink).monospacedDigit()
                 }
                 .fixedSize().accessibilityIdentifier("block-rule-passes-count")
-                BlocageMenu(title: BlocagePassWords.per(passes.per), label: "Période des passages") {
+                BlocageMenu(title: BlocagePassWords.per(passes.per), label: "Période") {
                     Button("par semaine") { change(passes, .week) }
                     Button("par mois") { change(passes, .month) }
                     Button("tous les X jours") { change(passes, .days(14)) }

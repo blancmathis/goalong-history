@@ -8,6 +8,8 @@ import SwiftUI
         case turnOn(BlockRule), turnOff(BlockRule), delete(BlockRule)
         /// What holds now over one thing, with its own window.
         case stop(BlocageStop)
+        /// A free screen rule in progress, this time only: it stays on.
+        case stopRed(BlockRule)
     }
 
     @Binding var request: Request?
@@ -69,6 +71,7 @@ import SwiftUI
         case .turnOn(let rule): onResult(BlockRuleSwitchAction.turnOn(rule, braise: braise))
         case .delete(let rule): deleting = rule
         case .stop(let stop): begin(stop)
+        case .stopRed(let rule): onResult(BlockRuleSheetStop.stopRed(rule, braise: braise))
         case .turnOff(let rule):
             // The lists of a rule: the window that says what stops and until when.
             if BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil) != .hidden, rule.red == nil,

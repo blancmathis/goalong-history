@@ -40,7 +40,7 @@ extension BlockRuleEditor {
         if let note = screenNote(screen) { BlocageHelp(note).accessibilityIdentifier("block-rule-screen-note") }
         if let notice = braise?.previewNotice { BlocageHelp(notice).accessibilityIdentifier("block-rule-preview-notice") }
         if rule != nil {
-            Toggle("Désactiver la règle", isOn: $draft.paused).toggleStyle(.goalongSwitchInline).accessibilityIdentifier("block-rule-paused")
+            activeSwitch
         }
     }
 

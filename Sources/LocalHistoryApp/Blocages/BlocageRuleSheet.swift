@@ -345,7 +345,7 @@ extension BlockRuleEditor {
                     brightnessPart
                     if let notice = braise?.previewNotice { BlocageHelp(notice).accessibilityIdentifier("block-rule-preview-notice") }
                     if rule != nil, draft.listIDs.isEmpty, draft.hasRedPart {
-                        Toggle("Désactiver la règle", isOn: $draft.paused).toggleStyle(.goalongSwitchInline).accessibilityIdentifier("block-rule-paused")
+                        activeSwitch
                     }
                 }
             }
@@ -503,6 +503,12 @@ extension BlockRuleEditor {
         return ruleProblem
     }
 
+    /// « Règle active »: for good, written with the rule. The link of the footer is for this time only.
+    var activeSwitch: some View {
+        Toggle("Règle active", isOn: Binding(get: { !draft.paused }, set: { draft.paused = !$0 })).toggleStyle(.goalongSwitchInline)
+            .accessibilityIdentifier("block-rule-active")
+    }
+
     private var blocageFooter: some View {
         VStack(alignment: .trailing, spacing: 10) {
             // With « Supprimer » and « Arrêter… » in the row, the reason of a grey button has its own line.
@@ -527,10 +533,9 @@ extension BlockRuleEditor {
             } else {
                 if let rule {
                     Button("Supprimer") { confirmingDelete = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-delete")
-                    switch BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil) {
-                    case .on: Button("Désactiver…") { stopRequest = .turnOff(rule) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-turn-off")
-                    case .off: Button("Allumer") { stopRequest = .turnOn(rule) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-turn-on")
-                    case .hidden: EmptyView()
+                    if let link = BlockRuleSheetStop.of(rule, canVerifyPassword: blocking != nil) {
+                        Button(link.title) { stopRequest = link.isThisTimeOnly && rule.isRedOnly ? .stopRed(rule) : .turnOff(rule) }
+                            .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-turn-off")
                     }
                 } else if let keyboard = screen?.keyboard {
                     Button("Supprimer") { confirmingDelete = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("block-rule-delete")
