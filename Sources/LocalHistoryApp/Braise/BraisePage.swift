@@ -499,11 +499,15 @@ private struct RedScreenChallenge: Identifiable {
                     .accessibilityIdentifier("braise-stop-password")
                 CapsLockNotice(fixed: capsLock)
             }
-            if let message = message ?? initialMessage { Text(message).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true) }
+            if let message = message ?? initialMessage {
+                Text(message).foregroundStyle(LHTheme.warning).fixedSize(horizontal: false, vertical: true)
+                Text(BlockingPasswordHelp.forgotten).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
+            }
             HStack {
                 Spacer()
                 Button("Annuler") { if let cancel { cancel() } else { controller.cancelStop() }; onClose() }.buttonStyle(LHSecondaryButtonStyle()).keyboardShortcut(.cancelAction)
                 Button("Arrêter", action: submit).buttonStyle(LHPrimaryButtonStyle()).keyboardShortcut(.defaultAction).disabled(password.isEmpty || busy)
+                    .accessibilityIdentifier("braise-stop-submit")
             }
         }.font(.system(size: 13)).padding(28).frame(width: 460)
             .background(LHTheme.pageBackground).foregroundStyle(LHTheme.text)
@@ -534,9 +538,9 @@ private struct RedScreenChallenge: Identifiable {
     private func show(_ result: RedScreenStopResult) {
         switch result {
         case .stopped: onClose()
-        case .wrongText: message = "Texte différent."
+        case .wrongText: message = "Texte différent."; passwordFocused = true
         case .locked(let until): message = BraiseController.lockedText(until: until, now: GoalongToday.now)
-        case .password(let answer): message = Self.text(answer)
+        case .password(let answer): message = Self.text(answer); passwordFocused = true
         }
     }
     /// Nil = stopped; otherwise the words of the refusal.

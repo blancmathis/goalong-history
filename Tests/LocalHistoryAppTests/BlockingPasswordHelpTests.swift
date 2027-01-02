@@ -75,7 +75,8 @@ import XCTest
                 + text.components(separatedBy: "BlockingPasswordHelp.accessory(").count - 1
             XCTAssertGreaterThan(helps, 0, "\(file.lastPathComponent): a password field without « Verr. Maj activé »")
         }
-        XCTAssertGreaterThanOrEqual(withField, 7, "the guard reads the app sources")
+        // Six files since 2027-01-02: the quit window uses the field of `ProofWindow`, no longer its own in `AppDelegate`.
+        XCTAssertGreaterThanOrEqual(withField, 6, "the guard reads the app sources")
     }
 }
 #endif

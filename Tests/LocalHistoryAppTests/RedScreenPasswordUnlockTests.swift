@@ -55,6 +55,20 @@ import XCTest
         return c
     }
 
+    /// With real clicks and keys: the first try is wrong, the second stops the range.
+    func testTheStopSheetTakesASecondTry() throws {
+        let (controller, _) = try braise()
+        var closed = false
+        let window = RealClick.window(RedScreenPasswordSheet(controller: controller, onClose: { closed = true }, deriving: nil), width: 460)
+        defer { window.orderOut(nil) }
+        XCTAssertTrue(RealClick.wait { RealClick.hasField(window) }, "the field has the keyboard at once")
+        RealClick.type("faux", in: window); RealClick.press("braise-stop-submit", in: window); RealClick.pump(0.3)
+        XCTAssertFalse(closed); XCTAssertNotNil(controller.protectedWindow)
+        XCTAssertTrue(RealClick.wait { RealClick.hasField(window) }, "ready for the second try")
+        RealClick.type(password, in: window); RealClick.press("braise-stop-submit", in: window)
+        XCTAssertTrue(RealClick.wait { closed }); XCTAssertNil(controller.protectedWindow)
+    }
+
     private func nightRule(_ braise: BraiseController) throws -> BlockRule {
         try XCTUnwrap(BlockRules.current(blocking: nil, braise: braise, now: now, calendar: paris).first { $0.red?.rangeID == night })
     }
