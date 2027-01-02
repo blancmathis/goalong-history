@@ -5,11 +5,11 @@ import SwiftUI
 /// What one day did for one of the « Sur plusieurs jours »: its steps, and where the round stood that evening.
 struct JournalRoundDay: Equatable, Identifiable {
     let id: UUID
-    /// « Sortir une app · tour 4 ».
+    /// « Sortir une app · 4e fois ».
     let title: String
     /// The steps done that day; empty for a round without steps, and for one whose steps are no longer kept by day.
     let steps: [String]
-    /// « 2 sur 9 », « Tour terminé », « Fait ».
+    /// « 2 sur 9 », « Fini », « Fait ».
     let state: String
 
     /// Read only. The file keeps the days of the steps for the round that goes on; of the ones before, only their end.
@@ -23,7 +23,7 @@ struct JournalRoundDay: Equatable, Identifiable {
         guard !done.isEmpty else { return nil }
         let count = look.items.filter { item in item.done.map { $0.day <= day } ?? false }.count
         return JournalRoundDay(id: round.id, title: title(round.name, round.number, round.title), steps: done.map(\.step.name),
-                     state: look.of > 0 && count >= look.of ? "Tour terminé" : "\(count) sur \(look.of)")
+                     state: look.of > 0 && count >= look.of ? "Fini" : "\(count) sur \(look.of)")
     }
     private static func past(_ round: Round, _ day: HabitDay) -> JournalRoundDay? {
         for (index, value) in round.past.enumerated() where value.left == 0 && value.start + (value.days - 1) == day {
@@ -31,12 +31,12 @@ struct JournalRoundDay: Equatable, Identifiable {
             // Without steps, a round replaced the very day it ends may never have been done: nothing is said.
             guard !round.steps.isEmpty || next > day else { continue }
             return JournalRoundDay(id: round.id, title: round.steps.isEmpty ? round.name : title(round.name, value.number, value.title), steps: [],
-                         state: round.steps.isEmpty ? "Fait" : "Tour terminé")
+                         state: round.steps.isEmpty ? "Fait" : "Fini")
         }
         return nil
     }
     private static func title(_ name: String, _ number: Int, _ title: String) -> String {
-        "\(name) · \(title.isEmpty ? "tour \(number)" : title)"
+        "\(name) · \(title.isEmpty ? RoundText.time(number) : title)"
     }
 }
 
