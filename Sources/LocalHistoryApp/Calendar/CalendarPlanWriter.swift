@@ -24,6 +24,7 @@ import Foundation
         var end: Int
         var instructions: String?
         var reminder: FocusAgendaSlot.Reminder = .inherit
+        var reminderLead: Int?
     }
 
     let controller: ConcentrationController
@@ -35,7 +36,7 @@ import Foundation
         var next = old
         // A block with a time is « fixe »: the automatic adjustment of the day moves flexible slots only.
         try append(FocusAgendaSlot(id: id, title: fields.title, startMinute: fields.start, endMinute: fields.end, fixed: true,
-                               instructions: fields.instructions, reminder: fields.reminder), to: &next)
+                               instructions: fields.instructions, reminder: fields.reminder, reminderLead: fields.reminderLead), to: &next)
         return try save([(old, next)], reason: "Bloc ajouté dans Calendrier")
     }
 
@@ -46,7 +47,7 @@ import Foundation
         guard slot.state != .active else { throw Failure.running }
         let gone = slot, moves = target != day || slot.startMinute != fields.start || slot.endMinute != fields.end
         slot.title = fields.title; slot.startMinute = fields.start; slot.endMinute = fields.end
-        slot.instructions = fields.instructions; slot.reminder = fields.reminder
+        slot.instructions = fields.instructions; slot.reminder = fields.reminder; slot.reminderLead = fields.reminderLead
         slot.fixed = true
         if slot.state == .unscheduled { slot.state = .planned }
         // The bounds of a flexible slot do not hold the hour a person chose.
@@ -82,7 +83,7 @@ import Foundation
         if waiting.isSlot {
             guard let slot = try controller.plan(on: day).agenda?.slots.first(where: { $0.id == waiting.id }) else { throw FocusFailure.notFound }
             return try update(waiting.id, on: day, to: target, fields: Fields(title: slot.title, start: start, end: start + length,
-                                                                             instructions: slot.instructions, reminder: slot.reminder))
+                                                                             instructions: slot.instructions, reminder: slot.reminder, reminderLead: slot.reminderLead))
         }
         let old = try controller.plan(on: day)
         guard let item = old.items.first(where: { $0.id == waiting.id }), item.status == .open else { throw FocusFailure.notFound }

@@ -41,7 +41,8 @@ struct CalendarPage: View {
         .background(HomeTheme.canvas)
         .overlay(alignment: .bottom) {
             if let done = calendar.done {
-                CalendarDoneLine(done: done, onUndo: calendar.undo) { calendar.holdsDone = $0 }.padding(.bottom, 18).padding(.horizontal, 28)
+                PageDoneBar(text: done.text, identifier: "calendar-undo", onUndo: done.undoes ? { calendar.undo() } : nil)
+                    .onHover { calendar.holdsDone = $0 }.accessibilityIdentifier("calendar-done")
             }
         }
         .sheet(isPresented: $showsPlan, onDismiss: calendar.refresh) { plan }
@@ -66,7 +67,7 @@ struct CalendarPage: View {
             if runtimeStore.dashboardIsVisible { calendar.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in calendar.tick() }
-        .onReceiveWhileShown(refreshTimer) { _ in if runtimeStore.dashboardIsVisible, calendar.drag == nil { calendar.tick() } }
+        .onReceiveWhileShown(refreshTimer) { _ in if runtimeStore.dashboardIsVisible, calendar.drag == nil, calendar.sketch == nil { calendar.tick() } }
         .onDisappear { calendar.close(); calendar.cancelDrag(); calendar.drop(); showsPlan = false }
     }
 
@@ -80,14 +81,17 @@ struct CalendarPage: View {
             Group {
                 if let days = calendar.days {
                     switch calendar.span {
-                    case .day: if let day = days.first { CalendarDayList(calendar: calendar, day: day, focus: $focus) }
-                    case .week: CalendarWeek(calendar: calendar, days: days, focus: $focus, onDay: calendar.showDay)
-                    case .month: CalendarMonth(calendar: calendar, days: days, month: calendar.start, focus: $focus, onDay: open)
+                    // The day has the same hours as the week, in one column: its free part is drawn on the same way.
+                    case .day, .week: CalendarWeek(calendar: calendar, days: days, focus: $focus, onDay: calendar.showDay)
+                    case .month: CalendarMonth(calendar: calendar, days: days, month: calendar.start, focus: $focus)
                     }
                 } else { Color.clear.frame(height: 640).homeCard(shadow: true).accessibilityLabel("Lecture du calendrier") }
             }
             .offset(x: shift).opacity(veil)
             if calendar.span == .day, let day = calendar.days?.first {
+                if day.key < calendar.now.key {
+                    Button("Voir ce jour dans le Journal →") { journal(day.date) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-journal")
+                }
                 let deadlines = CalendarDeadline.make(goals.rules, from: HabitDay(day.date))
                 if !deadlines.isEmpty { CalendarDeadlinesCard(values: deadlines, onOpen: links.openGoal) }
             }
@@ -122,8 +126,7 @@ struct CalendarPage: View {
     private var dates: some View {
         let range = CalendarText.range(calendar.span, start: calendar.start, today: calendar.now.date)
         return HStack(spacing: 3) {
-            CalendarArrow(path: HomeIcons.chevronLeft, label: "Plus tôt", help: calendar.isAtStart ? "Les jours passés sont dans le Journal" : nil) { calendar.step(-1) }
-                .disabled(calendar.isAtStart).accessibilityIdentifier("calendar-earlier")
+            CalendarArrow(path: HomeIcons.chevronLeft, label: "Plus tôt") { calendar.step(-1) }.accessibilityIdentifier("calendar-earlier")
             CalendarArrow(path: HomeIcons.chevron, label: "Plus tard") { calendar.step(1) }.accessibilityIdentifier("calendar-later")
             Text(range).homeText(14, .medium, HomeTheme.ink).monospacedDigit().lineLimit(1).fixedSize().padding(.leading, 6)
                 .accessibilityAddTraits(.isHeader)
@@ -139,9 +142,10 @@ struct CalendarPage: View {
         if calendar.agenda == .denied {
             CalendarOttoLine(title: "macOS ne laisse pas Goalong lire tes agendas.", text: "Autorise-le une fois, et tes rendez-vous arrivent ici.",
                              action: "Ouvrir Réglages Système…") { GoalongCalendarSettings.open() }
-        } else if calendar.span != .day, calendar.isEmpty, calendar.isAtStart {
-            CalendarOttoLine(title: calendar.hasTypical ? "Rien de prévu en plus de ta journée type." : "Tes journées sont libres pour l’instant.",
-                             text: "Un rendez-vous, une chose à faire : ajoute-les ici, à l’heure que tu veux.",
+        } else if calendar.span != .day, calendar.opensEmpty, calendar.isAtStart {
+            CalendarOttoLine(title: !calendar.isEmpty ? "C’est posé." : calendar.hasTypical ? "Rien de prévu en plus de ta journée type." : "Tes journées sont libres pour l’instant.",
+                             text: !calendar.isEmpty ? "Un clic pour le changer. En Semaine, glisse-le pour le déplacer."
+                                : "Un rendez-vous, une chose à faire : ajoute-les ici, à l’heure que tu veux.",
                              action: "Ajouter un créneau") { calendar.add() }
         }
     }
@@ -156,7 +160,6 @@ struct CalendarPage: View {
         }
     }
 
-    private func open(_ day: CalendarDay) { if day.key < calendar.now.key { journal(day.date) } else { calendar.showDay(day.date) } }
     private func journal(_ date: Date) {
         model.selectDay(date)
         model.selectSection(.history)

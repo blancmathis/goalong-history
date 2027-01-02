@@ -1006,8 +1006,8 @@ struct FocusPanel: Equatable {
                           promptState.eveningReminded ? nil : promptState.eveningReminderAt].compactMap { $0 }
         boundaries += commitmentCards.compactMap(\.exitUntil)
         if settings.dayGuideSettings.enabled, let agenda = plan.agenda {
-            boundaries += agenda.slots.filter { !$0.state.isFinished && $0.state != .unscheduled }.compactMap {
-                FocusDayPlanner.date(day: plan.day, minute: $0.startMinute, timeZoneID: agenda.timeZoneID)
+            boundaries += agenda.slots.filter { !$0.state.isFinished && $0.state != .unscheduled }.flatMap { [$0.reminderMinute, $0.startMinute] }.compactMap {
+                FocusDayPlanner.date(day: plan.day, minute: $0, timeZoneID: agenda.timeZoneID)
             }
             if let until = promptState.agendaSnoozedUntil { boundaries.append(until) }
         }
@@ -1407,7 +1407,7 @@ extension ConcentrationController {
         // No replay of the day's missed reminders on wake, and no mid-session work interruption.
         let shown = Set(promptState.agendaShownIDs ?? [])
         let candidates = agenda.slots.filter { slot in
-            guard let start = FocusDayPlanner.date(day: plan.day, minute: slot.startMinute, timeZoneID: agenda.timeZoneID),
+            guard let start = FocusDayPlanner.date(day: plan.day, minute: slot.reminderMinute, timeZoneID: agenda.timeZoneID),
                   let end = FocusDayPlanner.date(day: plan.day, minute: slot.endMinute, timeZoneID: agenda.timeZoneID) else { return false }
             return (slot.reminder == .notify || (slot.reminder == .inherit && agenda.guided))
                 && slot.state == .planned && start <= promptTime && promptTime < end
@@ -1422,7 +1422,8 @@ extension ConcentrationController {
         promptState = prompts
         let action = FocusDayPlanner.task(for: slot, in: plan)?.nextAction
         let instructions = slot.instructions?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let text = instructions.flatMap { $0.isEmpty ? nil : $0 } ?? action ?? slot.title
+        let what = instructions.flatMap { $0.isEmpty ? nil : $0 } ?? action ?? slot.title
+        let text = minute < slot.startMinute ? "Dans \(slot.startMinute - minute) min. \(what)" : what
         showPanel(.init(kind: .agenda, text: text, expiresAt: promptTime.addingTimeInterval(45), slotID: slot.id))
     }
     func snoozeAgendaPrompt() {

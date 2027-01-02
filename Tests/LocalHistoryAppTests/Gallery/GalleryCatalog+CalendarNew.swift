@@ -57,6 +57,17 @@ extension GalleryCatalog {
             page("calendrier/journee-type-jour", span: .day, typical: true), page("calendrier/journee-type-mois", span: .month, typical: true),
             page("calendrier/plus-tard", note: "Les dates les plus longues : l’en-tête passe sur deux lignes, rien ne se coupe.", opens: { model in model.showDay(GalleryClock.at(0, 0, dayOffset: 66)); model.show(.week) },
                  shows: { $0.span == .week && !$0.isAtStart && !$0.isReading }),
+            page("calendrier/passe-semaine", note: "La semaine d’avant, en lecture seule.", opens: { $0.step(-1) }, shows: { !$0.isAtStart && !$0.isReading }),
+            page("calendrier/passe-jour", span: .day, opens: { $0.step(-1) }, shows: { !$0.isAtStart && !$0.isReading }),
+            page("calendrier/passe-mois", span: .month, opens: { $0.step(-1) }, shows: { !$0.isAtStart && !$0.isReading }),
+            page("calendrier/glisser", note: "Pendant le geste : le contour et ses heures.", opens: { model in
+                if let day = model.days?[2] { model.sketch(on: day, from: 15 * 60, to: 17 * 60) }
+            }, shows: { $0.sketch != nil }),
+            page("calendrier/premier-pose", .empty, note: "La bande d’Otto garde sa place : la grille ne bouge pas.", opens: { model in
+                model.draft = CalendarDraft(title: "Lire", date: GalleryClock.at(0, 0, dayOffset: 1), start: 600, end: 660)
+                Task { await model.save() }
+            }, shows: { $0.done != nil }),
+            editor("calendrier/ajout-trop-long", { $0.draft?.title = String(repeating: "Appeler la mairie et demander ", count: 5) }),
             page("calendrier/fait-de-la-place", note: "Un bloc posé sur la journée type : elle cède ce jour-là, et la ligne le dit.", opens: { model in
                 model.draft = CalendarDraft(title: "Cinéma", date: GalleryClock.at(0, 0, dayOffset: 1), start: 20 * 60 + 30, end: 22 * 60 + 30)
                 Task { await model.save() }

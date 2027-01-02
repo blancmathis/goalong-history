@@ -114,7 +114,11 @@ struct FocusAgendaSlot: Codable, Equatable, Identifiable {
     var latestEndMinute: Int? = nil
     var instructions: String? = nil
     var reminder: Reminder = .inherit
+    /// Minutes before the start, with `notify` only. Absent: at the start, and that is what an older Goalong does.
+    var reminderLead: Int? = nil
     var contextURL: String? = nil
+    /// The minute of its reminder.
+    var reminderMinute: Int { max(0, startMinute - (reminder == .notify ? reminderLead ?? 0 : 0)) }
     var durationMinutes: Int { endMinute - startMinute }
     var valid: Bool {
         FocusValidation.text(title, maximum: 140, required: true)
@@ -128,14 +132,14 @@ struct FocusAgendaSlot: Codable, Equatable, Identifiable {
             && (state == .unscheduled || ((earliestMinute.map { startMinute >= $0 } ?? true)
                 && (latestEndMinute.map { endMinute <= $0 } ?? true)))
     }
-    enum CodingKeys: String, CodingKey { case id, itemID, title, startMinute, endMinute, fixed, state, earliestMinute, latestEndMinute, instructions, reminder, contextURL }
+    enum CodingKeys: String, CodingKey { case id, itemID, title, startMinute, endMinute, fixed, state, earliestMinute, latestEndMinute, instructions, reminder, reminderLead, contextURL }
     init(id: UUID = UUID(), itemID: UUID? = nil, title: String, startMinute: Int, endMinute: Int,
          fixed: Bool = false, state: State = .planned, earliestMinute: Int? = nil, latestEndMinute: Int? = nil,
-         instructions: String? = nil, reminder: Reminder = .inherit, contextURL: String? = nil) {
+         instructions: String? = nil, reminder: Reminder = .inherit, reminderLead: Int? = nil, contextURL: String? = nil) {
         self.id = id; self.itemID = itemID; self.title = title
         self.startMinute = startMinute; self.endMinute = endMinute; self.fixed = fixed
         self.state = state; self.earliestMinute = earliestMinute; self.latestEndMinute = latestEndMinute
-        self.instructions = instructions; self.reminder = reminder; self.contextURL = contextURL
+        self.instructions = instructions; self.reminder = reminder; self.reminderLead = reminderLead; self.contextURL = contextURL
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -150,6 +154,8 @@ struct FocusAgendaSlot: Codable, Equatable, Identifiable {
         latestEndMinute = try c.decodeIfPresent(Int.self, forKey: .latestEndMinute)
         instructions = try c.decodeIfPresent(String.self, forKey: .instructions)
         reminder = try c.decodeIfPresent(Reminder.self, forKey: .reminder) ?? .inherit
+        // A value that makes no sense is left out: it never makes the plan unreadable.
+        reminderLead = (try? c.decodeIfPresent(Int.self, forKey: .reminderLead)).flatMap { $0 }.flatMap { (1...120).contains($0) ? $0 : nil }
         contextURL = try c.decodeIfPresent(String.self, forKey: .contextURL)
     }
 }

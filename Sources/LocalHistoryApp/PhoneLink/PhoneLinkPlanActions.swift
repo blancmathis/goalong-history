@@ -116,7 +116,7 @@ extension PhoneLinkCalendarPage {
         guard let slot = source.slot(id) else { throw Self.closed(source, id) }
         try source.check(action)
         guard let block = source.block(id), source.can(block, "edit") else { throw Self.closed(source, id) }
-        let fields = CalendarPlanWriter.Fields(title: title ?? slot.title, start: start ?? slot.startMinute, end: end ?? slot.endMinute, instructions: slot.instructions, reminder: slot.reminder)
+        let fields = CalendarPlanWriter.Fields(title: title ?? slot.title, start: start ?? slot.startMinute, end: end ?? slot.endMinute, instructions: slot.instructions, reminder: slot.reminder, reminderLead: slot.reminderLead)
         try arrival.check(CalendarDraft(editing: block, title: fields.title, date: arrival.day.date, start: fields.start, end: fields.end))
         let until = try write(source, action) { try source.writer.update(id, on: day.key, to: target.key, fields: fields) }
         return done(source, day, slot: id, applied: true, undoUntil: until)

@@ -178,6 +178,22 @@ final class FocusDayControllerTests: XCTestCase {
         XCTAssertEqual(c.settings.agendaTemplate?.slots.map(\.title), ["Repas"])
         XCTAssertEqual(c.plan.agenda?.slots.count, 2)
     }
+    /// T-portage R8b: « 10 min avant » comes ten minutes before, once, and says so.
+    @MainActor func testAReminderMayComeTenMinutesBefore() throws {
+        let s = try store(guided: true); var instant = now
+        let c = try ConcentrationController(store: s, clock: { instant }, calendar: calendar)
+        c.sessionAvailable = { true }
+        let slot = FocusAgendaSlot(title: "Train", startMinute: 615, endMinute: 645, fixed: true, reminder: .notify, reminderLead: 10)
+        var plan = FocusPlan(day: day); plan.agenda = FocusAgenda(timeZoneID: "UTC", slots: [slot])
+        try c.applyDayPlan(plan, expectedRevision: 0)
+        c.refresh()
+        XCTAssertNil(c.panel)
+        instant = now.addingTimeInterval(5 * 60); c.refresh()
+        XCTAssertEqual(c.panel?.slotID, slot.id); XCTAssertEqual(c.panel?.text, "Dans 10 min. Train")
+        c.dismissPanel(); instant = now.addingTimeInterval(15 * 60); c.refresh()
+        XCTAssertNil(c.panel)
+        XCTAssertEqual(try s.prompts()?.agendaPromptCount, 1)
+    }
     /// bugs-cycle-de-vie-02: a reminder due behind a locked screen is not used up; it shows once on return while its slot
     /// still runs, and never after the slot ended.
     @MainActor func testAgendaReminderWaitsForTheUnlockedSessionAndIsNotReplayedAfterItsSlot() throws {
