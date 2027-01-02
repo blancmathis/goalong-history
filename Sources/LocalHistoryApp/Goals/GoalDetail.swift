@@ -22,10 +22,8 @@ struct GoalDetail: View {
     /// Test gallery only: « + Temps » was clicked.
     static var galleryShowsTime = false
     #endif
-    @State private var sentence: String
     @State private var childField: Bool
-    @State private var actionField = false
-    @FocusState private var sentenceFocused: Bool
+    @State private var actionField: Bool
 
     init(goal: Goal, center: GoalsCenter, habits: HabitsCenter, narrow: Bool, addsChild: Bool, onSheet: @escaping (GoalSheet) -> Void,
          onClassify: @escaping () -> Void, onChild: @escaping (UUID) -> Void, onRound: @escaping (UUID) -> Void,
@@ -39,7 +37,9 @@ struct GoalDetail: View {
         #else
         _showsTime = State(initialValue: false)
         #endif
-        _sentence = State(initialValue: goal.doneWhen); _childField = State(initialValue: addsChild)
+        // What was begun here is still in its field.
+        _childField = State(initialValue: addsChild || !center.drafts.text(.new(under: goal.id)).isEmpty)
+        _actionField = State(initialValue: !center.drafts.text(.action(goal.id)).isEmpty)
     }
 
     private var rules: GoalRules { center.rules }
@@ -55,7 +55,7 @@ struct GoalDetail: View {
             VStack(alignment: .leading, spacing: 14) {
                 path
                 title
-                doneWhen
+                words
                 if isActive, rules.parent(goal) == nil { counts }
             }
             if let notice = center.notice { PageNotice(text: notice) }
@@ -70,7 +70,6 @@ struct GoalDetail: View {
             if isActive { foot(hasChildren: !children.isEmpty || !finished.isEmpty || childField, hasActions: !actions.isEmpty || actionField, hasHabits: !own.isEmpty) }
         }
         .onChange(of: addsChild) { if $0 { childField = true } }
-        .onDisappear(perform: saveSentence)
         .accessibilityElement(children: .contain).accessibilityIdentifier("goal-page")
     }
 
@@ -121,24 +120,16 @@ struct GoalDetail: View {
         }
     }
 
-    private var doneWhen: some View {
-        let lead = goal.kind == .finish ? "Fini quand" : "Ça va bien quand"
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(lead).homeText(14, HomeTheme.muted).fixedSize().accessibilityHidden(true)
-            TextField("", text: $sentence).textFieldStyle(.plain).homeText(14, HomeTheme.body).focused($sentenceFocused).disabled(!isActive)
-                .overlay(alignment: .leading) {
-                    if sentence.isEmpty { Text(isActive ? "écris à quoi tu le verras…" : "–").homeText(14, HomeTheme.faint).allowsHitTesting(false).accessibilityHidden(true) }
-                }
-                .onChange(of: sentence) { if $0.count > Goal.sentenceLimit { sentence = String($0.prefix(Goal.sentenceLimit)) } }
-                .onSubmit { saveSentence(); sentenceFocused = false }
-                .onChange(of: sentenceFocused) { if !$0 { saveSentence() } }
-                .accessibilityLabel("\(lead)…").accessibilityIdentifier("goal-done-when")
+    /// What the goal looks like once there, and why it matters.
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            GoalWords(lead: goal.kind == .finish ? "Fini quand" : "Ça va bien quand", placeholder: "écris à quoi tu le verras…", value: goal.doneWhen, isActive: isActive,
+                      id: "goal-done-when", place: .doneWhen(goal.id), drafts: center.drafts) { text in center.change { $0.update(goal.id) { $0.doneWhen = text } } }
+            if isActive || goal.why?.isEmpty == false {
+                GoalWords(lead: "Pourquoi", placeholder: "écris ce que ça change pour toi…", value: goal.why ?? "", isActive: isActive,
+                          id: "goal-why", place: .why(goal.id), drafts: center.drafts) { text in center.change { $0.update(goal.id) { $0.why = text.isEmpty ? nil : text } } }
+            }
         }
-    }
-    private func saveSentence() {
-        let text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isActive, center.book.goal(goal.id).map({ $0.doneWhen != text }) == true else { return }
-        center.change { $0.update(goal.id) { $0.doneWhen = text } }
     }
 
     private var counts: some View {
@@ -230,7 +221,7 @@ struct GoalDetail: View {
             }
             if isActive {
                 if childField {
-                    GoalAdd(center: center, parent: goal.id, takesFocus: true) { childField = false }.padding(.vertical, 12)
+                    GoalAdd(center: center, parent: goal.id, takesFocus: true, onOpen: { center.open($0) }, onClose: { childField = false }).padding(.vertical, 12)
                 } else {
                     Button { childField = true } label: {
                         Text("+ Ajouter un sous-objectif…").homeText(13, HomeTheme.faint).frame(maxWidth: .infinity, alignment: .leading).frame(height: 40)
@@ -251,8 +242,8 @@ struct GoalDetail: View {
                 GoalActionRow(action: action, tone: tone, today: rules.today, onToggle: { center.toggleAction(action.id) }, onDelete: { center.deleteAction(action.id) })
             }
             if isActive {
-                GoalInlineAdd(title: "Ajouter une action", placeholder: "La prochaine chose à faire", id: "goal-add-action", startsOpen: actionField,
-                              onClose: { actionField = false }) { center.addAction($0, to: goal.id) }
+                GoalInlineAdd(title: "Ajouter une action", placeholder: "La prochaine chose à faire", id: "goal-add-action", center: center, goal: goal.id, startsOpen: actionField,
+                              onClose: { actionField = false })
             }
         }
     }

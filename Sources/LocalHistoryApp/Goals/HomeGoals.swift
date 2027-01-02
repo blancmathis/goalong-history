@@ -35,7 +35,7 @@ struct HomeGoalsCard: View {
                     }.buttonStyle(HomeLinkButtonStyle()).padding(.leading, 12).accessibilityLabel(adding ? "Fermer" : "Ajouter un objectif").accessibilityIdentifier("home-goals-add")
                 }
             }.frame(height: 24).padding(.bottom, 6)
-            if adding { GoalAdd(center: center, takesFocus: true) { adding = false }.padding(.vertical, 12) }
+            if adding { GoalAdd(center: center, takesFocus: true, onOpen: { onOpen($0) }, onClose: { adding = false }).padding(.vertical, 12) }
             let values = showsAll ? goals : Array(goals.prefix(Self.shown))
             ForEach(Array(values.enumerated()), id: \.element.id) { index, goal in
                 if index > 0 { HomeLine() }
@@ -80,7 +80,7 @@ struct HomeGoalsCard: View {
             ForEach(rules.actions(goal.id).filter { $0.done == nil || $0.done == rules.today }) { action in
                 GoalActionRow(action: action, tone: rules.side(goal).tone, today: rules.today, onToggle: { center.toggleAction(action.id) }, onDelete: { center.deleteAction(action.id) })
             }
-            GoalInlineAdd(title: "Ajouter une action", placeholder: "La prochaine chose à faire", id: "home-goal-add-action", startsOpen: rules.openActions(goal.id) == 0) { center.addAction($0, to: goal.id) }
+            GoalInlineAdd(title: "Ajouter une action", placeholder: "La prochaine chose à faire", id: "home-goal-add-action", center: center, goal: goal.id, startsOpen: rules.openActions(goal.id) == 0)
             Button { onOpen(goal.id) } label: { HStack(spacing: 5) { Text("Voir l’objectif"); HomeIcon(path: HomeIcons.arrow, size: 11, stroke: 2.2) } }
                 .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("home-goal-page")
         }
