@@ -1,0 +1,55 @@
+name: Lot
+
+# One lot, one job, on a hosted Mac: types of the app and its tests, the named tests, the named images.
+# Written by T-portage/outils/verif-lot.sh into the pushed commit only. Synthetic data. Never signs nor publishes.
+on:
+  push:
+    branches: ['lot/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lot:
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: What to check
+        run: |
+          git log -1 --format=%B > "$RUNNER_TEMP/message"
+          echo "TESTS=$(sed -n 's/^Tests: //p' "$RUNNER_TEMP/message" | head -1)" >> "$GITHUB_ENV"
+          echo "IMAGES=$(sed -n 's/^Images: //p' "$RUNNER_TEMP/message" | head -1)" >> "$GITHUB_ENV"
+      - name: Audit
+        run: ./scripts/audit_privacy_boundaries.sh
+      - name: Types
+        timeout-minutes: 35
+        run: xcrun swift build --build-tests -Xswiftc -continue-building-after-errors
+      - name: Tests
+        if: env.TESTS != ''
+        env:
+          TZ: Europe/Paris
+          GOALONG_TEST_HOME: /tmp/goalong-test-${{ github.run_id }}-${{ github.run_attempt }}
+          CFFIXED_USER_HOME: /tmp/goalong-test-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          mkdir -p "$GOALONG_TEST_HOME"
+          xcrun swift test --skip-build --filter "$TESTS"
+      - name: Images
+        if: success() && env.IMAGES != ''
+        env:
+          GALLERY_PATIENCE: 4
+        run: python3 scripts/gallery.py run --no-build --shards 3 --only "$IMAGES"
+      - name: Keep the images
+        if: always() && env.IMAGES != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gallery
+          path: qa/gallery/runs/
+          if-no-files-found: warn
+          retention-days: 3
