@@ -1261,7 +1261,22 @@ struct BlockingLockExplainer: View {
         }
     }
 
+    /// New interface: a cross reads « not protected », yet these browsers are covered during a block of sites. A shield says it.
+    private func browserMark(_ supported: Bool) -> String {
+        supported ? "checkmark.circle.fill" : GoalongNewInterface.current ? "shield.fill" : "xmark.circle.fill"
+    }
+
     private var browsersRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            browsersLine
+            if GoalongNewInterface.current, controller.browsers.contains(where: { !$0.supported }) {
+                Text("Coche : sites bloqués un par un. Bouclier : tout le navigateur est couvert pendant un blocage de sites.")
+                    .homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
+            }
+        }
+    }
+
+    private var browsersLine: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: "macwindow").font(.system(size: 13, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
                 .frame(width: 20).accessibilityHidden(true)
@@ -1271,8 +1286,8 @@ struct BlockingLockExplainer: View {
                 ForEach(controller.browsers) { browser in
                     ZStack(alignment: .bottomTrailing) {
                         AppIconView(bundleIdentifier: browser.bundleIdentifier, appName: browser.name, size: 20)
-                            .opacity(browser.supported ? 1 : 0.45)
-                        Image(systemName: browser.supported ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .opacity(browser.supported || GoalongNewInterface.current ? 1 : 0.45)
+                        Image(systemName: browserMark(browser.supported))
                             .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(browser.supported ? LHTheme.success : LHTheme.secondaryText)
                             .background(Circle().fill(LHTheme.cardBackground).padding(1))

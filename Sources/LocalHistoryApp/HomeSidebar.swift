@@ -35,9 +35,6 @@ struct HomeSidebar: View {
     @ObservedObject private var ambianceDownload = AmbianceDownloadSignal.shared
     @ObservedObject private var sounds = SoundsDeck.shared
     @ObservedObject private var pages = ExtraPageStore.shared
-    @AppStorage(GoalongNewInterface.key) private var stored: Bool?
-    /// Why the new interface stays on, after a click that was refused.
-    @State private var oldInterfaceRefusal: String?
     @State private var globalPause = GoalongGlobalPause.load()
     /// Entries wait under the bottom of a low window.
     @State private var hasMoreBelow = false
@@ -168,32 +165,6 @@ struct HomeSidebar: View {
             status(compact: compact)
             Rectangle().fill(HomeTheme.border).frame(height: 1).padding(.top, 4).padding(.bottom, 8)
             entry(.settings, compact: compact)
-            Button {
-                oldInterfaceRefusal = GoalongNewInterface.offRefusal
-                guard oldInterfaceRefusal == nil else { return }
-                GoalongNewInterface.follow(false)
-                stored = false
-                // Accueil exists only in the new interface: its place is Activité.
-                if navigationStore.selectedSection.isNewInterfaceOnly { model.selectSection(.overview) }
-            } label: {
-                if compact {
-                    HomeIcon(path: HomeIcons.back, size: 14).foregroundStyle(HomeTheme.muted)
-                } else {
-                    HStack(spacing: 0) {
-                        Text("Revenir à l’ancienne interface").font(.system(size: 12)).foregroundStyle(HomeTheme.muted).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                }
-            }
-            .buttonStyle(HomeMenuButtonStyle(selected: false, compact: compact, height: 28))
-            .help("Revenir à l’ancienne interface (Réglages › Agent et confort)")
-            .accessibilityLabel("Revenir à l’ancienne interface")
-            .accessibilityIdentifier("home-menu-old-interface")
-            .alert("La nouvelle interface reste allumée", isPresented: Binding(get: { oldInterfaceRefusal != nil }, set: { if !$0 { oldInterfaceRefusal = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(oldInterfaceRefusal ?? "")
-            }
         }
     }
 

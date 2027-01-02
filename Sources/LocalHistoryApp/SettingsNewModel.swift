@@ -2,9 +2,9 @@
 import Foundation
 import LocalHistoryCore
 
-/// The seven parts of Réglages in the new interface, in the order of the mock-up.
+/// The eight parts of Réglages in the new interface, in the order of the mock-up.
 enum SettingsFold: String, CaseIterable, Identifiable {
-    case extras, records, leaves, work, comfort, data, mac
+    case extras, records, leaves, work, blocking, comfort, data, mac
     var id: String { rawValue }
 
     var title: String {
@@ -13,7 +13,8 @@ enum SettingsFold: String, CaseIterable, Identifiable {
         case .records: return "Ce que Goalong enregistre"
         case .leaves: return "Ce qui sort de ce Mac"
         case .work: return "Travail et concentration"
-        case .comfort: return "Agent et confort"
+        case .blocking: return "Blocage et surveillance"
+        case .comfort: return "Affichage"
         // « Export et sauvegardes » once the app can make a backup.
         case .data: return "Export"
         case .mac: return "Ce Mac"
@@ -28,11 +29,12 @@ enum SettingsFold: String, CaseIterable, Identifiable {
 enum SettingsRow: String, CaseIterable {
     case appearance
     case training, food, breathe, sounds, screen, practices
-    case recording, typing, windowTitles, browserURLs, exclusions, idle, sources, details, privacy
+    case recording, typing, windowTitles, browserURLs, exclusions, idle, sources, health, details, privacy
     case together, chatGPT, jev
-    case definition, start, plan, commitments, past, surveillance, words, level, browsers, passwords, redSafety, modules
-    case guidance, motion, newInterface
-    case exportActivity, signedFile, health, dayFile, dataFolder
+    case definition, start, plan, commitments, past, guidance
+    case surveillance, words, level, browsers, passwords, redSafety, modules
+    case motion, newInterface
+    case exportActivity, signedFile, dayFile, dataFolder
     case permissions, updates, automaticUpdates, retention, storage, soundFiles, welcome, login, background, account
     case phone
 
@@ -40,11 +42,12 @@ enum SettingsRow: String, CaseIterable {
     var fold: SettingsFold? {
         switch self {
         case .appearance, .phone: return nil
-        case .recording, .typing, .windowTitles, .browserURLs, .exclusions, .idle, .sources, .details, .privacy: return .records
+        case .recording, .typing, .windowTitles, .browserURLs, .exclusions, .idle, .sources, .health, .details, .privacy: return .records
         case .together, .chatGPT, .jev: return .leaves
-        case .definition, .start, .plan, .commitments, .past, .surveillance, .words, .level, .browsers, .passwords, .redSafety, .modules: return .work
-        case .guidance, .motion, .newInterface: return .comfort
-        case .exportActivity, .signedFile, .health, .dayFile, .dataFolder: return .data
+        case .definition, .start, .plan, .commitments, .past, .guidance: return .work
+        case .surveillance, .words, .level, .browsers, .passwords, .redSafety, .modules: return .blocking
+        case .motion, .newInterface: return .comfort
+        case .exportActivity, .signedFile, .dayFile, .dataFolder: return .data
         case .permissions, .updates, .automaticUpdates, .retention, .storage, .soundFiles, .welcome, .login, .background, .account: return .mac
         // « Pages en plus » : the lines of `ExtraPage.all`.
         default: return .extras
@@ -77,8 +80,8 @@ enum SettingsRow: String, CaseIterable {
         case .jev: return "Jev"
         case .definition: return "Ce qui compte comme travail"
         case .start, .plan, .commitments, .past, .surveillance, .words, .level, .passwords, .redSafety: return workPart?.title ?? ""
-        case .browsers: return "Navigateurs qu’il peut bloquer"
-        case .modules: return "Blocage et séances"
+        case .browsers: return "Navigateurs pris en charge"
+        case .modules: return "Allumer ou éteindre le blocage"
         case .guidance: return "Tes consignes"
         case .motion: return "Animations"
         case .newInterface: return "Nouvelle interface"
@@ -120,31 +123,31 @@ enum SettingsRow: String, CaseIterable {
         case .jev: return "surveillance distraction typesafe envoi rappels activer autoriser temps réel"
         case .definition: return "travail définition classement classer reclasser corriger verdict projet objectif productif comprendre mon travail ce qui part"
         case .start: return "séance pomodoro concentration démarrer lancer minuteur blocage ponctuel tout le mac"
-        case .plan: return "plan du jour journée guidée programme agenda actions rappels matin soir bilan concentration son"
+        case .plan: return "plan du jour journée guidée guide de la journée coach programme agenda actions notification notifications rappels matin soir bilan concentration son"
         case .commitments: return "limites engagements jokers heures semaine fin de journée série"
         case .past: return "séances préparées passées relancer bilan du soir revue"
-        case .surveillance: return "réglages de jev clé api paliers rappels voile position vérifications distraction pause rappel"
+        case .surveillance: return "réglages de jev clé api paliers rappels voile position vérifications distraction pause rappel notification notifications"
         case .words: return "exemples distraction hors travail suggestions"
         case .level: return "protection garde service relance fermeture forcée contournable difficulté désinstaller"
         case .browsers: return "safari chrome arc firefox navigateur sites bloqués"
         case .passwords: return "mot de passe changer supprimer choisir verrou"
         case .redSafety: return "écran rouge secours raccourci urgence ouverture de session filtre luminosité du filtre"
-        case .modules: return "module modules allumer éteindre désactiver garde-fous guide de la journée coach supprimer données des séances"
-        case .guidance: return "consignes bilan personnaliser prompt ton omettre écrire agent"
-        case .motion: return "mouvement réduire transitions affichage"
-        case .newInterface: return "ancienne interface revenir accueil menu affichage"
-        case .exportActivity: return "export exporter csv tableur excel numbers totaux apps sites"
+        case .modules: return "module modules blocage et séances allumer éteindre désactiver garde-fous supprimer données des séances"
+        case .guidance: return "consignes bilan personnaliser prompt ton omettre écrire agent et confort"
+        case .motion: return "mouvement réduire transitions affichage agent et confort"
+        case .newInterface: return "ancienne interface revenir accueil menu affichage agent et confort"
+        case .exportActivity: return "export exporter sauvegarde sauvegarder csv tableur excel numbers totaux apps sites"
         case .signedFile: return "export signature signé vérifiable partager preuve transmettre"
         case .health: return "santé sommeil importer récupération"
         case .dayFile: return "journal d’origine json fichier jour ouvrir"
-        case .dataFolder: return "dossier finder fichiers données ouvrir"
+        case .dataFolder: return "dossier finder fichiers données ouvrir sauvegarde sauvegarder copie"
         case .permissions: return "accès accessibilité surveillance de l’entrée accès complet au disque permission autoriser réparer rétablir problème diagnostic"
         case .updates: return "version mise à jour installer vérifier build perso nouveautés histoire"
         case .automaticUpdates: return "mise à jour automatique vérification"
         case .retention: return "conservation modifier garder durée mois ancien effacer automatiquement supprimer preuves type de donnée"
         case .storage: return "espace disque libre partie effacer supprimer vider historique mémoire place taille"
         case .soundFiles: return "musique son ambiance paquet télécharger supprimer effacer espace disque place taille orchestre textures micro"
-        case .welcome: return "revoir le démarrage prise en main présentation premiers pas tutoriel recommencer accueil fichier json importer mettre en place"
+        case .welcome: return "revoir le démarrage prise en main présentation premiers pas tutoriel recommencer accueil fichier json sauvegarde importer mettre en place"
         case .login: return "démarrage démarrer ouvrir goalong ouverture de session login automatique"
         case .background: return "arrière-plan quitter fermer fenêtre actif interruption"
         case .account: return "mon compte relier déconnecter signaler un problème bug aide support rapport cli terminal agents commandes diagnostics preuves journaux heure du problème fichier de configuration json mode développeur outils avancé"
@@ -157,9 +160,9 @@ enum SettingsRow: String, CaseIterable {
     var worksWithUnreadableConfig: Bool {
         switch self {
         case .appearance, .phone, .recording, .jev, .motion, .newInterface, .updates, .soundFiles, .login, .background, .account: return true
-        case .modules: return false
+        case .modules, .guidance: return false
         case _ where fold == .extras: if case .key? = ExtraPage.of(self)?.choice { return true } else { return false }
-        default: return fold == .work
+        default: return fold == .work || fold == .blocking
         }
     }
 
@@ -177,6 +180,11 @@ enum SettingsRow: String, CaseIterable {
         let words = query.split { $0.isWhitespace || $0.isPunctuation }.map(String.init).filter { !small.contains($0.lowercased()) }
         let asked = words.isEmpty ? query : words.joined(separator: " ")
         return Set(SettingsSearchIndex.search(asked, in: rows.map(\.entry)).compactMap { SettingsRow(rawValue: $0.id) })
+    }
+    /// What to say when nothing answers and the app knows why.
+    static func note(_ query: String) -> String? {
+        let asked = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        return ["langue", "language", "anglais", "english", "espagnol"].contains(where: asked.contains) ? "Goalong n’existe qu’en français pour l’instant." : nil
     }
     private static let small: Set<String> = ["l", "d", "m", "n", "s", "j", "le", "la", "les", "un", "une", "des", "de", "du", "à", "au", "aux", "et", "ou", "en", "pour", "par", "mon", "ma", "mes"]
 }
@@ -230,7 +238,7 @@ struct SettingsAddress: Equatable {
         case .website: (fold, sheet) = (.leaves, .together)
         case .chatGPT: (fold, sheet) = (.leaves, .chatGPT)
         case .work: (fold, sheet) = (.work, .definition)
-        case .modules: (fold, sheet) = (.work, .modules)
+        case .modules: (fold, sheet) = (.blocking, .modules)
         case .permissions: (fold, sheet) = (.mac, .permissions)
         case .storage: (fold, sheet) = (.mac, nil)
         case .advanced: (fold, sheet) = (.mac, .tools)

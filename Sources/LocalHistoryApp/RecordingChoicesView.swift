@@ -12,7 +12,7 @@ enum RecordingSignal: String, CaseIterable, Identifiable {
         switch self {
         case .clicks: return "Clics"
         case .scrolling: return "Défilement"
-        case .typing: return "Activité de frappe"
+        case .typing: return GoalongNewInterface.current ? "Activité au clavier" : "Activité de frappe"
         case .shortcuts: return "Raccourcis"
         case .windowTitles: return "Titres des fenêtres"
         case .interfaceLabels: return "Libellés des boutons"
@@ -49,6 +49,8 @@ struct RecordingChoicesView: View {
     var columns = 2
     /// Locks the switches only, so each « En savoir plus » stays usable (R281-7). nil: locked when the view is disabled.
     var locked: Bool? = nil
+    /// Signals that have their switch on the page already: one switch, one place.
+    var elsewhere: Set<RecordingSignal> = []
     @Environment(\.isEnabled) private var environmentEnabled
     private var isEnabled: Bool { !(locked ?? !environmentEnabled) }
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
@@ -89,7 +91,7 @@ struct RecordingChoicesView: View {
         let isOn: Binding<Bool>
     }
     private func choices(_ signals: [RecordingSignal]) -> [Choice] {
-        signals.map { signal in
+        signals.filter { !elsewhere.contains($0) }.map { signal in
             Choice(id: signal.rawValue, title: signal.title, detail: signal.detail,
                    isOn: Binding(get: { draft[keyPath: signal.keyPath] }, set: { draft[keyPath: signal.keyPath] = $0 }))
         }

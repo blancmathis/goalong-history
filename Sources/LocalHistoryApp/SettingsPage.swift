@@ -402,7 +402,7 @@ import AppKit
     /// Jev's settings are in its rule, on the page « Blocages »: this row opens that rule.
     private var jevLink: some View {
         GoalongSettingsLink(title: "Jev", value: consents.isEnabled(.jevMonitoring) ? "Activé" : "Désactivé",
-                            symbol: "eye.circle", detail: GoalongPageName.choose("Une règle de la page \(GoalongPageName.blocking)", "Dans « \(SettingsWorkFold.title) »")) { model.selectSection(.monitoring) }
+                            symbol: "eye.circle", detail: GoalongPageName.choose("Une règle de la page \(GoalongPageName.blocking)", "Dans « \(SettingsWorkPart.jev.fold.title) »")) { model.selectSection(.monitoring) }
     }
     /// The value column holds a state only (UI-12B, 20); descriptions go under the title (`detail`).
     private func summary(_ item: SettingsPane) -> String {

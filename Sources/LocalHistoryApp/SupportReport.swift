@@ -274,12 +274,14 @@ enum SupportFindings {
         if let current = state(live, .state), [.permissionRequired, .permissionAppearsEnabledButStaleForBuild,
                                                  .accessibilityContextUnavailable].contains(current), flag(.localSource) {
             findings.append(SupportFinding(severity: .warning, code: .permissionMissing,
-                title: "Autorisation macOS à vérifier", detail: "État de capture : \(current.rawValue)."))
+                title: "Autorisation macOS à vérifier", detail: current == .permissionRequired ? "Goalong n’a pas l’accès Accessibilité."
+                    : current == .accessibilityContextUnavailable ? "Goalong ne peut pas lire la fenêtre ouverte."
+                    : tu("L’accès donné vaut pour une ancienne version de Goalong. Retirez Goalong de la liste de macOS, puis ajoutez-le de nouveau.")))
         }
         let froze = timeline.filter { $0.event == .mainThreadUnresponsive }.count
         if froze > 0 {
             findings.append(SupportFinding(severity: .warning, code: .interfaceFroze,
-                title: "L’interface a cessé de répondre \(froze) fois", detail: "Blocage de plus de 30 secondes détecté."))
+                title: "L’interface a cessé de répondre \(froze) fois", detail: "Goalong est resté figé plus de 30 secondes."))
         }
         if !diagnosticsEnabled {
             findings.append(SupportFinding(severity: .info, code: .diagnosticsDisabled,

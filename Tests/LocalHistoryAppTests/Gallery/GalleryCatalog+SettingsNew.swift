@@ -48,8 +48,8 @@ extension GalleryCatalog {
             entries.append(panel("accueil/reglages-verrouille-" + (open ? "ouvert" : "ferme"), width: 1_000, clock: .injected) { ctx in
                 new(ctx)
                 let blocking = blocageRules(at: F.blockingNow)
-                return AnyView(SettingsFoldCard(title: SettingsWorkFold.title, summary: SettingsWorkFold.summary(defined: true, blocks: blocking.activeBlocks, now: F.blockingNow), open: .constant(open), id: "work") {
-                    SettingsWorkContent(blocking: blocking, focus: nil, now: F.blockingNow, onOpen: { _ in }, onDefinition: {}, onModules: {}, onBlocking: {})
+                return AnyView(SettingsFoldCard(title: SettingsFold.blocking.title, summary: SettingsWorkFold.summary(blocks: blocking.activeBlocks, now: F.blockingNow), open: .constant(open), id: "blocking") {
+                    SettingsWorkContent(half: .blocking, blocking: blocking, focus: nil, now: F.blockingNow, onOpen: { _ in }, onDefinition: {}, onModules: {}, onBlocking: {})
                 }.padding(24).background(HomeTheme.canvas))
             })
         }

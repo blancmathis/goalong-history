@@ -1,11 +1,19 @@
 #if os(macOS)
 import SwiftUI
 
-/// What « Réglages › Travail et concentration » opens: everything the page « Blocage » of the new interface no longer
+/// What « Travail et concentration » and « Blocage et surveillance » open in Réglages: everything the page « Blocage » of the new interface no longer
 /// shows. Each part is the one of its engine, unchanged: same writes, same refusals, same stops.
 enum SettingsWorkPart: String, Identifiable, CaseIterable {
     case start, plan, commitments, past, review, jev, words, level, passwords, redSafety
     var id: String { rawValue }
+
+    /// The part of Réglages that has its line.
+    var fold: SettingsFold {
+        switch self {
+        case .start, .plan, .commitments, .past, .review: return .work
+        case .jev, .words, .level, .passwords, .redSafety: return .blocking
+        }
+    }
 
     var title: String {
         switch self {
@@ -27,10 +35,9 @@ enum SettingsWorkPart: String, Identifiable, CaseIterable {
 struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
 
 @MainActor struct SettingsWorkFold: View {
-    static let title = "Travail et concentration"
-
-    @Binding var open: Bool
-    var filter = SettingsFilter()
+    /// `.work` or `.blocking`: the two parts share their engines.
+    let half: SettingsFold
+    let context: SettingsFoldContext
     let onOpen: (SettingsWorkPart) -> Void
     let onDefinition: () -> Void
     let onModules: () -> Void
@@ -40,18 +47,20 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
 
     var body: some View {
         ObservedOptional(object: blocking.controller) { blocking in
-            SettingsFoldCard(title: Self.title, summary: Self.summary(defined: !work.context.isEmpty, blocks: blocking?.activeBlocks ?? [], now: GoalongToday.now),
-                             open: $open, id: "work") {
-                SettingsWorkRows(filter: filter, onOpen: onOpen, onDefinition: onDefinition, onModules: onModules, onBlocking: onBlocking)
+            SettingsFoldCard(title: half.title, summary: half == .work ? Self.summary(defined: !work.context.isEmpty) : Self.summary(blocks: blocking?.activeBlocks ?? [], now: GoalongToday.now),
+                             open: context.open(half), id: half.rawValue) {
+                SettingsWorkRows(half: half, context: context, onOpen: onOpen, onDefinition: onDefinition, onModules: onModules, onBlocking: onBlocking)
             }
         }
     }
 
-    /// « Verrouillé jusqu’à 18:00 · Définie ».
-    static func summary(defined: Bool, blocks: [BlockingActiveBlock], now: Date) -> SettingsSummary {
+    static func summary(defined: Bool) -> SettingsSummary { SettingsSummary(defined ? "Définition écrite" : "Définition à écrire") }
+
+    /// « Verrouillé jusqu’à 18:00 · Protection, mots de passe ».
+    static func summary(blocks: [BlockingActiveBlock], now: Date) -> SettingsSummary {
         let end = blocks.filter { $0.lock == .locked && $0.end > now }.map(\.end).max()
         let lock = end.map { BlockingFormat.isOpenEnded($0) ? "Verrouillé" : "Verrouillé jusqu’à \(BlocageWords.end($0))" }
-        return SettingsSummary(strong: lock, defined ? "Définition écrite" : "Définition à écrire")
+        return SettingsSummary(strong: lock, "Protection, mots de passe")
     }
 }
 
@@ -59,7 +68,8 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
     @ObservedObject private var blocking = BlockingRuntime.shared
     @ObservedObject private var focus = ConcentrationRuntime.shared
     @ObservedObject private var modules = GoalongModuleStore.shared
-    var filter = SettingsFilter()
+    let half: SettingsFold
+    let context: SettingsFoldContext
     let onOpen: (SettingsWorkPart) -> Void
     let onDefinition: () -> Void
     let onModules: () -> Void
@@ -68,8 +78,8 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
     var body: some View {
         ObservedOptional(object: blocking.controller) { blocking in
             ObservedOptional(object: modules.isEnabled(.concentration) ? focus.controller : nil) { focus in
-                SettingsWorkContent(blocking: blocking, focus: focus, focusFailed: self.focus.error != nil && modules.isEnabled(.concentration),
-                                    filter: filter, onOpen: onOpen, onDefinition: onDefinition, onModules: onModules, onBlocking: onBlocking)
+                SettingsWorkContent(half: half, blocking: blocking, focus: focus, focusFailed: self.focus.error != nil && modules.isEnabled(.concentration),
+                                    filter: context.filter, context: context, onOpen: onOpen, onDefinition: onDefinition, onModules: onModules, onBlocking: onBlocking)
             }
         }
     }
@@ -77,17 +87,21 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
 
 /// The rows, with the controllers given: the gallery and the tests give their own.
 @MainActor struct SettingsWorkContent: View {
+    let half: SettingsFold
     let blocking: BlockingController?
     let focus: ConcentrationController?
     var focusFailed = false
     var now: Date?
     var filter = SettingsFilter()
+    /// Nil in the gallery: the line of the instructions needs the page.
+    var context: SettingsFoldContext?
     let onOpen: (SettingsWorkPart) -> Void
     let onDefinition: () -> Void
     let onModules: () -> Void
     let onBlocking: () -> Void
     @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
     @ObservedObject private var work = JevWorkContextStore.shared
+    @ObservedObject private var jev = JevMonitor.shared
 
     /// « Travail : verrouillé. Les réglages qui peuvent l’affaiblir rouvrent à 18:00. » Nil = nothing is locked now.
     static func lockNotice(_ blocks: [BlockingActiveBlock], name: (UUID) -> String?, now: Date) -> String? {
@@ -98,13 +112,29 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
         return "\(what) : verrouillé. Les réglages qui peuvent l’affaiblir \(opens)."
     }
 
-    var body: some View {
-        let now = self.now ?? GoalongToday.now
+    var body: some View { if half == .work { workRows } else { blockingRows } }
+
+    @ViewBuilder private var workRows: some View {
         if filter.shows(.definition) {
             SettingsFoldRow(title: "Ce qui compte comme travail", detail: "Goalong trie ton temps d’après ça. Tu peux toujours corriger.", first: filter.first(.definition, true)) {
                 button(work.context.isEmpty ? "Définir…" : "Modifier…", id: "definition", action: onDefinition)
             }
         }
+        group("Séances")
+        sessions
+        if let context, filter.shows(.guidance) {
+            group("Bilan")
+            SettingsGuidanceRow(context: context)
+        }
+    }
+
+    private var surveillanceDetail: String {
+        guard consents.isEnabled(.jevMonitoring) else { return "Éteinte. Un rappel quand une distraction dure : elle demande d’abord ton accord." }
+        return jev.hasKey ? "Allumée. Ce qui part, la connexion et les rappels, pour toutes tes règles." : "En attente : Jev n’est pas connecté, aucun rappel ne part."
+    }
+
+    @ViewBuilder private var blockingRows: some View {
+        let now = self.now ?? GoalongToday.now
         if let notice = Self.lockNotice(blocking?.activeBlocks ?? [], name: { blocking?.list($0)?.name }, now: now) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "lock").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
@@ -114,18 +144,15 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.chip)).padding(.bottom, 14)
             .accessibilityElement(children: .combine).accessibilityIdentifier("settings-work-locked")
         }
-        group("Séances")
-        sessions
         group("Surveillance")
-        row(.surveillance, consents.isEnabled(.jevMonitoring) ? "Autorisée. Accord d’envoi, connexion et contexte, communs à chaque règle."
-            : "Non autorisée. Un rappel quand une distraction dure : elle demande d’abord ton accord.", "Régler…", first: true)
+        row(.surveillance, surveillanceDetail, "Régler…", first: true)
         row(.words, "Tes exemples de ce qui te distrait.", "Modifier…")
         group("Protection")
         protection
         row(.redSafety, "Le raccourci ⌃ ⌥ ⌘ R, l’ouverture de session et la confidentialité de l’écran rouge.", "Voir…")
         if filter.shows(.modules) {
-            SettingsFoldRow(title: "Blocage et séances", detail: "Allumer ou éteindre ces parties de Goalong.", first: filter.first(.modules)) {
-                button("Modules…", id: "modules", action: onModules)
+            SettingsFoldRow(title: SettingsRow.modules.title, detail: "Les séances avec. Tes règles et tes données restent gardées.", first: filter.first(.modules)) {
+                button("Ouvrir…", id: "modules", action: onModules)
             }
         }
     }
@@ -144,13 +171,13 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
                 row(.start, "Travail ou Pomodoro, avec ou sans blocage.", "Lancer une séance…", first: true)
             }
             row(.plan, "Plan du jour, journée guidée, rappels du matin et du soir. \(BlocagesPageContent.planSummary(focus.plan)).", "Ouvrir…")
-            row(.commitments, "Heures par jour et par semaine, fin de journée, engagements et jokers.", "Ouvrir…")
+            row(.commitments, "Heures par jour et par semaine, fin de journée, et ce que tu promets de tenir.", "Ouvrir…")
             row(.past, "Relancer une séance préparée, relire celles d’aujourd’hui, faire le bilan du soir.", "Ouvrir…")
         } else {
             if filter.shows([.plan, .commitments]) {
                 SettingsFoldRow(title: "Séances et plan du jour",
                                 detail: focusFailed ? "Les séances n’ont pas pu démarrer. Tes données restent intactes."
-                                    : "Éteints : ils viennent du module Concentration.", first: true) {
+                                    : "Éteints. Allume-les pour planifier ta journée.", first: true) {
                     if !focusFailed {
                         button("Allumer", id: "enable-concentration") { GoalongModuleStore.shared.setEnabled(.concentration, true) }
                     }
@@ -166,7 +193,7 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
             row(.level, "\(BlockingProtectionDetails.levelLabel(blocking.protection)). Relance en cas de fermeture forcée, accès, ce qui reste contournable.",
                 "Voir…", first: true)
             if filter.shows(.browsers) {
-                SettingsFoldRow(title: "Navigateurs qu’il peut bloquer",
+                SettingsFoldRow(title: SettingsRow.browsers.title,
                                 detail: blocking.browsers.isEmpty ? "Aucun navigateur trouvé." : Self.browsers(blocking.browsers), first: filter.first(.browsers)) { EmptyView() }
             }
             row(.passwords, blocking.hasPassword || !blocking.passwordProfiles.isEmpty ? "Défini. Impossible de le retrouver." : "Non défini.",
@@ -273,6 +300,11 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
             if let focus {
                 ObservedOptional(object: focus) { _ in
                     ConcentrationDayView(controller: focus, now: now, onReview: { reviewing = true })
+                    // The guided day is set here, where its plan is: nothing sends the member elsewhere.
+                    FocusDayGuideModuleSettings(runtime: focusRuntime, onEnableModule: {
+                        modules.setEnabled(.concentration, true)
+                        return modules.isEnabled(.concentration)
+                    }, onOpen: { focusRuntime.controller?.requestDayPlan() })
                     FocusSettingsSection(controller: focus, open: .constant(true), part: .reminders)
                 }
             } else { off }

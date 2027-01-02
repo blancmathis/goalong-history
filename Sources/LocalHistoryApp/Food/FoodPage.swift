@@ -64,7 +64,7 @@ import SwiftUI
                 }
             }
         }
-        .frame(width: ScreenPageContent.contentWidth(page), alignment: .leading).padding(.top, 32).padding(.bottom, 56).frame(maxWidth: .infinity)
+        .frame(width: ScreenPageContent.contentWidth(page), alignment: .leading).padding(.top, HomeLayout(width: page).top).padding(.bottom, 56).frame(maxWidth: .infinity)
     }
 
     // MARK: The sentence

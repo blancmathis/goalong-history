@@ -26,7 +26,7 @@ enum SettingsSearchIndex {
     /// What the page « Blocage » of the new interface no longer shows (`SettingsWorkFold`): one entry per sheet.
     private static var workEntries: [SettingsSearchEntry] {
         func entry(_ part: SettingsWorkPart, _ group: String, _ words: String, _ symbol: String) -> SettingsSearchEntry {
-            .init(id: "work-\(part.rawValue)", kind: .setting, path: ["Réglages", SettingsWorkFold.title, group], title: part.title, words: words, symbol: symbol, pane: nil)
+            .init(id: "work-\(part.rawValue)", kind: .setting, path: ["Réglages", part.fold.title, group], title: part.title, words: words, symbol: symbol, pane: nil)
         }
         return [
             entry(.start, "Séances", "séance pomodoro concentration démarrer lancer minuteur blocage ponctuel tout le mac", "play"),
@@ -68,7 +68,7 @@ enum SettingsSearchIndex {
               words: "site compte goalong partager envoyer synchroniser quotidien fréquence", symbol: "arrow.up.circle", pane: .website),
         .init(id: "adv-version", kind: .setting, path: ["Avancé", "Version"], title: "Version et mise à jour",
               words: "version mise à jour build vérifier installer développeur diagnostic", symbol: "wrench.and.screwdriver", pane: .advanced),
-        .init(id: "jev", kind: .setting, path: GoalongNewInterface.current ? ["Réglages", SettingsWorkFold.title, "Surveillance"] : [GoalongPageName.blocking, "Règles"], title: "Réglages de Jev",
+        .init(id: "jev", kind: .setting, path: GoalongNewInterface.current ? ["Réglages", SettingsWorkPart.jev.fold.title, "Surveillance"] : [GoalongPageName.blocking, "Règles"], title: "Réglages de Jev",
               words: "jev surveillance temps réel clé api typesafe rappel distraction pause", symbol: "eye.circle", pane: nil),
         .init(id: "cmd-report", kind: .command, path: ["Aide"], title: "Signaler un problème…",
               words: "signaler problème bug aide support diagnostic envoyer", symbol: "stethoscope", pane: nil),

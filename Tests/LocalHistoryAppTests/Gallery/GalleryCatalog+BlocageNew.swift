@@ -76,9 +76,9 @@ extension GalleryCatalog {
             panel("accueil/reglages-travail-" + id, width: 720, clock: .injected) { ctx in
                 new(ctx)
                 let state = try make()
-                return AnyView(SettingsFoldCard(title: "Travail et concentration", summary: "Séances, surveillance et protection", open: .constant(true), id: "gallery") {
-                    SettingsWorkContent(blocking: state.0, focus: state.1, now: state.2, onOpen: { _ in }, onDefinition: {}, onModules: {}, onBlocking: {})
-                }.padding(24).background(HomeTheme.canvas))
+                return AnyView(VStack(spacing: 12) { ForEach([SettingsFold.work, .blocking]) { half in SettingsFoldCard(title: half.title, summary: "", open: .constant(true), id: half.rawValue) {
+                    SettingsWorkContent(half: half, blocking: state.0, focus: state.1, now: state.2, onOpen: { _ in }, onDefinition: {}, onModules: {}, onBlocking: {})
+                } } }.padding(24).background(HomeTheme.canvas))
             }
         }
         func part(_ part: SettingsWorkPart) -> GalleryEntry {

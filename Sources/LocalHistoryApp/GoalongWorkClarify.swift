@@ -487,7 +487,10 @@ enum GoalongWorkUsageText {
         return "Part du quota de la semaine : pas encore connue"
     }
 
-    static var cap: String { "Plafond : \(tokens(GoalongWorkSchedule.dailyTokenCap)) jetons par jour, passage manuel compris" }
+    static var cap: String {
+        GoalongNewInterface.current ? "Goalong s’arrête à \(tokens(GoalongWorkSchedule.dailyTokenCap)) jetons par jour (ce que ChatGPT compte), tes lancements compris"
+            : "Plafond : \(tokens(GoalongWorkSchedule.dailyTokenCap)) jetons par jour, passage manuel compris"
+    }
 
     static func scope(_ rule: GoalongWorkRule) -> String {
         switch rule.scope {
