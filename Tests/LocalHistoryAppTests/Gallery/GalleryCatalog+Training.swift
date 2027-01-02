@@ -78,6 +78,7 @@ extension GalleryCatalog {
             panel("entrainement/direct-" + id, width: 1_240, height: 900, clock: .injected) { ctx in
                 new(ctx)
                 var player = WorkoutPlayer(all[4], now: 0)!
+                if done == 3 { _ = player.advance(to: 100_000) }
                 player.finish(Double(seconds))
                 let live = TrainingLive(store: TrainingStore(), clock: { 0 }, beep: { _ in })
                 live.show(player, now: Double(seconds), ending: .init(run: .init(workoutID: all[4].id, workoutName: all[4].name, startedAt: GalleryClock.today, day: "2026-09-07",

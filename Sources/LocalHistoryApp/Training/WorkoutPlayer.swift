@@ -42,7 +42,8 @@ struct WorkoutPlayer: Equatable {
     /// What the timer shows; nil without a timer.
     func left(_ now: Double) -> Int? { current.timer.map { max(0, Int((Double($0) - elapsed(now)).rounded(.up))) } }
     func fraction(of item: Int, now: Double) -> Double {
-        if isOver || item < index { return 1 }
+        if item < index || completed.contains(item) { return 1 }
+        // Stopped before the end: the bar stays where the workout stopped.
         guard item == index, let timer = current.timer, timer > 0 else { return 0 }
         return min(1, elapsed(now) / Double(timer))
     }
@@ -99,7 +100,7 @@ struct WorkoutPlayer: Equatable {
 
     mutating func finish(_ now: Double) {
         guard !isOver else { return }
-        spentBefore = spent(now); isOver = true
+        (spentBefore, elapsedBefore) = (spent(now), elapsed(now)); isOver = true
     }
 
     private mutating func move(finished: Bool, now: Double) -> [Cue] {

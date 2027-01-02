@@ -149,7 +149,8 @@ import SwiftUI
         .frame(width: 620).fixedSize(horizontal: false, vertical: true).background(HomeTheme.card)
         .goalongDismissOnOutsideClick(isDirty: { isDirty }, onCancel: onClose)
         .onAppear { field = isNew ? .words : .name; if !isNew { caretToEnd(of: name) } } // own layout
-        .accessibilityIdentifier("workout-editor")
+        // A container: without it, its identifier covers those of its buttons.
+        .accessibilityElement(children: .contain).accessibilityIdentifier("workout-editor")
     }
 
     private var fields: some View {

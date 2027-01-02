@@ -213,6 +213,7 @@ import XCTest
         XCTAssertEqual(live.ending?.canKeep, false); XCTAssertEqual(WorkoutLiveView.verdict(try XCTUnwrap(live.ending)), "Moins d’une minute : il n’y a rien à garder.")
         live.keep(); XCTAssertNil(live.player); XCTAssertTrue(store.runs.isEmpty)
         live.start(run); time.seconds += 599; live.end()
+        XCTAssertEqual(live.player?.fraction(of: 1, now: time.seconds), 0, "the bar stops with the workout")
         XCTAssertEqual(live.ending?.canKeep, true); XCTAssertEqual(live.ending?.isShort, true); XCTAssertEqual(live.ending?.ticked, false)
         live.keep(); XCTAssertEqual(store.runs.map(\.finished), [false], "kept, not counted"); XCTAssertEqual(store.state(weekday: 3, now: wednesday), .none)
         store.remove(store.runs[0], text: "x")
