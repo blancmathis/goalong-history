@@ -11,8 +11,12 @@ import SwiftUI
 
     struct Ending: Equatable {
         var run: TrainingRun
-        /// Today's planned workout, done for the first time today.
+        /// Today's planned workout, done for the first time today: « Garder » ticks the day.
         let ticked: Bool
+        /// Today's planned workout, stopped too early to count.
+        var isShort = false
+        /// A minute, or every step done. Less: there is nothing to keep.
+        var canKeep = true
     }
 
     @Published private(set) var player: WorkoutPlayer?
@@ -66,7 +70,7 @@ import SwiftUI
     func done() { change { player, now in player.done(now) } }
     func skip() { change { player, now in player.skip(now) } }
     func back() { change { player, now in player.back(now) } }
-    /// « Terminer »: under ten minutes and with steps left, it closes and keeps nothing.
+    /// « Terminer »: the summary always comes; it says what counts, and asks whether to keep it.
     func end() { change { player, now in player.finish(now); return [] } }
 
     func setEffort(_ value: Int) {
@@ -75,14 +79,27 @@ import SwiftUI
         if store.record(ending.run) { self.ending = ending }
     }
 
-    /// After the end only: a workout is never lost by one key.
-    func close() {
+    /// « Garder »: the run is in the file since the end; the day is ticked now. Not written: the summary stays and says it.
+    func keep() {
         guard player?.isOver == true else { return }
+        guard let ending, ending.canKeep else { shut(); return }
+        guard store.runs.contains(ending.run) || store.record(ending.run) else { return }
+        if ending.ticked { links().plannedWorkoutDone?(ending.run.workoutName, startedAt) }
         shut()
     }
 
-    /// Escape: pauses, then closes only once it is over.
-    func escape() { if player?.isOver == true { close() } else { pause() } }
+    /// « Ne pas garder »: the run leaves the file, and « Annuler » brings it back with its tick.
+    func discard() {
+        guard player?.isOver == true, let ending else { return }
+        let day = startedAt, links = links
+        guard store.remove(ending.run, text: "Séance « \(ending.run.workoutName) » pas gardée.", also: {
+            if ending.ticked { links().plannedWorkoutDone?(ending.run.workoutName, day) }
+        }) else { return }
+        shut()
+    }
+
+    /// Escape: pauses; once it is over, it keeps. A workout is never lost by one key.
+    func escape() { if player?.isOver == true { keep() } else { pause() } }
 
     // MARK: Time
 
@@ -101,14 +118,13 @@ import SwiftUI
 
     private func finish(_ player: WorkoutPlayer, at time: Double) {
         follow()
-        guard player.counts(time) else { shut(); return }
         let day = GoalongSystemSourceFiles.dayKey(startedAt)
         let planned = store.todaysWorkout(now: startedAt)?.id == player.workoutID
         let before = store.runs.contains { $0.finished && $0.day == day && $0.workoutID == player.workoutID }
-        let run = self.run(player, at: time, finished: true)
-        store.record(run)
-        ending = .init(run: run, ticked: planned && !before)
-        if planned, !before { links().plannedWorkoutDone?(player.name, startedAt) }
+        let counts = player.counts(time), run = self.run(player, at: time, finished: counts), isDue = planned && !before
+        ending = .init(run: run, ticked: isDue && counts, isShort: isDue && !counts, canKeep: counts || player.spent(time) >= WorkoutPlayer.keptSeconds)
+        // Written at once: a Mac that stops on the summary loses nothing.
+        if ending?.canKeep == true { store.record(run) }
         sound([.high])
     }
 
@@ -119,9 +135,11 @@ import SwiftUI
 
     /// Goalong quits: what is done is kept, and the day is ticked only by the rule of ten minutes or every step.
     func quit() {
-        guard let player, !player.isOver else { return }
+        guard let player else { return }
+        // On the summary, nothing said « Ne pas garder ».
+        if player.isOver { keep(); shut(); return }
         let time = clock()
-        if player.stepsDone > 0 || player.counts(time) { store.record(run(player, at: time, finished: player.counts(time))) }
+        if player.stepsDone > 0 || player.counts(time) || player.spent(time) >= WorkoutPlayer.keptSeconds { store.record(run(player, at: time, finished: player.counts(time))) }
         shut()
     }
 

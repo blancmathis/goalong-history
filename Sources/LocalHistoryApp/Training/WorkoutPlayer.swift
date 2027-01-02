@@ -7,6 +7,8 @@ struct WorkoutPlayer: Equatable {
     enum Cue: Equatable { case low, high }
 
     static let enoughSeconds = 600.0
+    /// From here a workout can be kept, even when it does not count as done.
+    static let keptSeconds = 60.0
 
     let workoutID: UUID
     let name: String

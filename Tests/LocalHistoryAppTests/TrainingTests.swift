@@ -158,7 +158,7 @@ import XCTest
         let live = live(store, time, links: TrainingLinks(plannedWorkoutDone: { name, _ in ticked.append(name) }))
         live.start(other); live.done()
         XCTAssertEqual(live.ending?.ticked, false); XCTAssertEqual(store.state(weekday: 3, now: wednesday), .none)
-        live.close()
+        live.keep(); XCTAssertNil(live.player)
         live.start(planned); live.start(other)
         XCTAssertEqual(live.player?.name, "Boxe", "one at a time")
         live.escape(); XCTAssertEqual(live.player?.isPaused, true, "Escape never loses a workout"); live.togglePause()
@@ -167,21 +167,58 @@ import XCTest
         XCTAssertEqual(store.runs.count, 2); XCTAssertEqual(store.runs.last?.effort, 4)
         XCTAssertEqual(store.state(weekday: 3, now: wednesday), .done); XCTAssertNil(store.due(now: wednesday))
         live.escape(); XCTAssertNil(live.player)
-        live.start(planned); live.done(); XCTAssertEqual(live.ending?.ticked, false, "already ticked"); live.close()
+        live.start(planned); live.done(); XCTAssertEqual(live.ending?.ticked, false, "already ticked"); live.keep()
         XCTAssertEqual(ticked, ["Boxe"])
         XCTAssertEqual(self.store().runs, store.runs, "kept in the file")
     }
 
-    func testTenMinutesCountAndLessKeepsNothing() throws {
+    /// Walk of 2027-01-02, n° 9: « Terminer » always shows the summary, and the member decides.
+    func testNotKeepingAWorkoutCanBeTakenBack() throws {
+        let store = store(), time = Time()
+        let planned = Workout(name: "Boxe", steps: [step("a", 1, .reps(5))])
+        XCTAssertTrue(store.save(planned, days: [3], now: wednesday))
+        var ticked: [String] = []
+        let live = live(store, time, links: TrainingLinks(plannedWorkoutDone: { name, _ in ticked.append(name) }))
+        live.start(planned); live.done()
+        XCTAssertEqual(store.runs.count, 1, "written before the answer: a Mac that stops loses nothing"); XCTAssertTrue(ticked.isEmpty)
+        live.discard()
+        XCTAssertNil(live.player); XCTAssertTrue(self.store().runs.isEmpty); XCTAssertTrue(ticked.isEmpty)
+        let undo = try XCTUnwrap(store.undo); undo.restore()
+        XCTAssertEqual(self.store().runs.count, 1); XCTAssertEqual(ticked, ["Boxe"])
+        // Goalong quits on the summary: it is kept.
+        live.start(planned); live.done(); live.quit()
+        XCTAssertNil(live.player); XCTAssertEqual(self.store().runs.count, 2)
+    }
+
+    /// N° 16: a run is corrected or deleted, and « Annuler » gives it back as it was.
+    func testARunIsCorrectedAndDeleted() throws {
+        let store = store()
+        let run = TrainingRun(workoutID: UUID(), workoutName: "Vélo", startedAt: wednesday, day: "2026-09-09", activeSeconds: 125, finished: false, stepsDone: 0, stepsTotal: 2)
+        XCTAssertTrue(store.record(run))
+        XCTAssertTrue(store.correct(run, seconds: 2_700, effort: 4))
+        XCTAssertEqual(store.runs.first?.activeSeconds, 2_700); XCTAssertEqual(store.runs.first?.effort, 4)
+        XCTAssertEqual(store.runs.first?.finished, false, "a typed length never opens a rule « tant que »")
+        store.undo?.restore(); XCTAssertEqual(self.store().runs, [run])
+        XCTAssertTrue(store.remove(run, text: "x")); XCTAssertTrue(self.store().runs.isEmpty)
+        store.undo?.restore(); XCTAssertEqual(self.store().runs, [run])
+        XCTAssertEqual(TrainingText.spent(40), "moins d’une minute"); XCTAssertEqual(TrainingText.spent(125), TrainingText.length(125))
+    }
+
+    func testTenMinutesCountAndAMinuteCanBeKept() throws {
         let store = store(), time = Time()
         let run = Workout(name: "Footing", steps: [step("Footing", 1, .metres(5_000)), step("Marche", 1, .seconds(300))])
         XCTAssertTrue(store.save(run, days: [3], now: wednesday))
         let live = live(store, time)
-        live.start(run); time.seconds = 599; live.end()
-        XCTAssertNil(live.player); XCTAssertTrue(store.runs.isEmpty)
+        live.start(run); time.seconds = 59; live.end()
+        XCTAssertEqual(live.ending?.canKeep, false); XCTAssertEqual(WorkoutLiveView.verdict(try XCTUnwrap(live.ending)), "Moins d’une minute : il n’y a rien à garder.")
+        live.keep(); XCTAssertNil(live.player); XCTAssertTrue(store.runs.isEmpty)
+        live.start(run); time.seconds += 599; live.end()
+        XCTAssertEqual(live.ending?.canKeep, true); XCTAssertEqual(live.ending?.isShort, true); XCTAssertEqual(live.ending?.ticked, false)
+        live.keep(); XCTAssertEqual(store.runs.map(\.finished), [false], "kept, not counted"); XCTAssertEqual(store.state(weekday: 3, now: wednesday), .none)
+        store.remove(store.runs[0], text: "x")
         live.start(run); time.seconds += 600; live.end()
         XCTAssertEqual(store.runs.first?.finished, true); XCTAssertEqual(store.runs.first?.activeSeconds, 600)
-        live.close()
+        live.keep()
         // Goalong quits: what is done is kept, without ticking under ten minutes.
         live.start(run); time.seconds += 60; live.done(); time.seconds += 5; live.quit()
         XCTAssertNil(live.player); XCTAssertEqual(store.runs.last?.finished, false); XCTAssertEqual(store.runs.last?.stepsDone, 1)
@@ -198,7 +235,7 @@ import XCTest
         // What an older Goalong writes again does not carry the goals, and loses none.
         XCTAssertFalse(try String(contentsOf: folder.appendingPathComponent("workouts.json"), encoding: .utf8).contains(goal.uuidString))
         XCTAssertEqual(self.store().chosenGoals(workout.id), [goal])
-        store.delete(workout.id); store.undoDelete(); XCTAssertEqual(store.chosenGoals(workout.id), [goal])
+        store.delete(workout.id); store.undo?.restore(); XCTAssertEqual(store.chosenGoals(workout.id), [goal])
         XCTAssertTrue(store.save(workout, days: [3], goals: [], now: wednesday)); XCTAssertEqual(self.store().chosenGoals(workout.id), [], "no goal, said by the member")
         XCTAssertTrue(store.save(workout, days: [3], goals: nil, now: wednesday)); XCTAssertNil(self.store().chosenGoals(workout.id))
     }
@@ -220,7 +257,7 @@ import XCTest
         let workout = Workout(name: "x", steps: [step("a", 1, .seconds(10))])
         live.start(workout); time.seconds = 8; live.tick(); XCTAssertEqual(cues, [.high, .low])
         store.setSilent(true); time.seconds = 9; live.tick(); time.seconds = 11; live.tick()
-        XCTAssertEqual(cues, [.high, .low]); XCTAssertNotNil(live.ending); live.close()
+        XCTAssertEqual(cues, [.high, .low]); XCTAssertNotNil(live.ending); live.keep()
         XCTAssertTrue(self.store().book.silent)
         let wave = TrainingBeep.wave(hertz: 520, seconds: 0.14)
         XCTAssertEqual(wave.count, 44 + Int(44_100 * 0.14) * 2); XCTAssertNotNil(NSSound(data: wave))
@@ -240,14 +277,21 @@ import XCTest
         let bike = Workout(name: "Vélo", steps: [step("a", 1, .seconds(60))])
         XCTAssertTrue(store.save(bike, days: [2, 3], now: wednesday))
         XCTAssertEqual(store.state(weekday: 2, now: wednesday), .none); XCTAssertEqual(store.days(of: boxing.id), [1, 5], "the day changed hands")
+        XCTAssertTrue(store.wasNotPlanned(weekday: 2, now: wednesday), "n° 7"); XCTAssertFalse(store.wasNotPlanned(weekday: 1, now: wednesday)); XCTAssertFalse(store.wasNotPlanned(weekday: 3, now: wednesday))
+        // N° 13: the day says who loses it, and « Annuler » gives it back.
+        XCTAssertNil(store.handover([2, 3], to: bike.id, name: "Vélo"))
+        XCTAssertEqual(store.handover([1, 2, 5], to: bike.id, name: "Vélo"), "Lun., ven. passent de « Boxe » à « Vélo ».")
+        XCTAssertTrue(store.save(bike, days: [2, 3, 5], goals: nil, now: wednesday))
+        XCTAssertEqual(store.undo?.text, "Ven. passe de « Boxe » à « Vélo »."); XCTAssertEqual(store.days(of: boxing.id), [1])
+        store.undo?.restore(); XCTAssertEqual(store.days(of: boxing.id), [1, 5]); XCTAssertEqual(store.days(of: bike.id), [2, 3])
         XCTAssertTrue(store.isNameTaken("boxe", except: nil)); XCTAssertFalse(store.isNameTaken("Boxe", except: boxing.id))
         var renamed = boxing; renamed.name = "Boxe anglaise"
         XCTAssertTrue(store.save(renamed, days: [1, 5], now: wednesday)); XCTAssertEqual(store.workout(weekday: 5)?.name, "Boxe anglaise")
         XCTAssertEqual(store.state(weekday: 1, now: wednesday), .missed, "a new name keeps the past")
         store.delete(boxing.id)
         XCTAssertNil(store.workout(weekday: 1)); XCTAssertEqual(store.book.workouts.map(\.name), ["Vélo"])
-        store.undoDelete()
-        XCTAssertEqual(store.book.workouts.map(\.name), ["Boxe anglaise", "Vélo"]); XCTAssertEqual(store.days(of: boxing.id), [1, 5]); XCTAssertNil(store.deleted)
+        store.undo?.restore()
+        XCTAssertEqual(store.book.workouts.map(\.name), ["Boxe anglaise", "Vélo"]); XCTAssertEqual(store.days(of: boxing.id), [1, 5])
         XCTAssertEqual(self.store().book, store.book)
     }
 

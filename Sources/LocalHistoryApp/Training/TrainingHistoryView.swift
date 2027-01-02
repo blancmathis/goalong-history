@@ -31,7 +31,7 @@ struct TrainingHistoryView: View {
         let runs = store.runs.sorted { $0.startedAt > $1.startedAt }
         VStack(alignment: .leading, spacing: 20) {
             if let run = choice.run.flatMap({ id in runs.first { $0.id == id } }) {
-                TrainingRunSheet(run: run, runs: runs, change: TrainingHistory.changes(runs)[run.id], isNarrow: isNarrow, onOpen: { choice.run = $0 }, onDay: onDay)
+                TrainingRunSheet(store: store, run: run, runs: runs, change: TrainingHistory.changes(runs)[run.id], isNarrow: isNarrow, onOpen: { choice.run = $0 }, onDay: onDay).id(run.id)
             } else if store.runs.isEmpty, !store.hasPlan {
                 JournalMessage(title: "Aucune séance pour l’instant", text: "Suis une séance dans Entraînement : elle arrive ici dès qu’elle est finie.") {
                     Button("Ouvrir Entraînement", action: onTraining).buttonStyle(HomeMainButtonStyle()).accessibilityIdentifier("training-past-open")
@@ -43,6 +43,7 @@ struct TrainingHistoryView: View {
                 let names = choice.name.map { first.contains($0) || !all.contains($0) ? first : Array(first.prefix(2)) + [$0] } ?? first
                 let history = Self.history(store, weeks: range.rawValue, now: now, name: choice.name)
                 let chosen = week.flatMap { week in starts.firstIndex(of: week) }
+                Button("← Entraînement", action: onTraining).buttonStyle(HomeLinkButtonStyle()).accessibilityLabel("Retour à Entraînement").accessibilityIdentifier("training-past-back")
                 TrainingWeeksCard(history: history, starts: starts, names: names, isNarrow: isNarrow, chosen: chosen, choice: $choice) { week = chosen == $0 ? nil : starts[$0] }
                 TrainingRunsCard(history: history, range: range, week: chosen.map { ($0, starts[$0]) }, isNarrow: isNarrow,
                                  onShowAll: { week = nil }, onOpen: { choice.run = $0 })
@@ -357,6 +358,7 @@ private struct TrainingRunsCard: View {
 // MARK: One workout
 
 private struct TrainingRunSheet: View {
+    @ObservedObject var store: TrainingStore
     let run: TrainingRun
     /// The newest first.
     let runs: [TrainingRun]
@@ -364,6 +366,9 @@ private struct TrainingRunSheet: View {
     let isNarrow: Bool
     let onOpen: (UUID?) -> Void
     let onDay: (Date) -> Void
+    /// The correction being typed; nil: the run as it is.
+    @State private var draft: Draft?
+    private struct Draft { var minutes: String; var effort: Int? }
 
     private var entry: TrainingHistory.Entry { .init(id: run.id.uuidString, date: run.startedAt, name: run.workoutName, run: run, change: change) }
     private var index: Int { runs.firstIndex { $0.id == run.id } ?? 0 }
@@ -439,7 +444,7 @@ private struct TrainingRunSheet: View {
     private var side: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .top, spacing: 32) {
-                number(TrainingText.length(run.activeSeconds), "Durée")
+                number(TrainingText.spent(run.activeSeconds).capitalizedFirst, "Durée")
                 number("\(run.stepsDone) sur \(run.stepsTotal)", "Étapes faites")
             }
             VStack(spacing: 0) {
@@ -448,6 +453,39 @@ private struct TrainingRunSheet: View {
                 fact("Effort ressenti") {
                     if let effort = run.effort { TrainingEffortSquares(effort: effort) } else { Text("Pas noté").homeText(13, HomeTheme.muted) }
                 }
+            }
+            if let draft { correction(draft) } else {
+                HStack(spacing: 14) {
+                    Button("Corriger") { draft = Draft(minutes: Self.minutes(run), effort: run.effort) }.accessibilityIdentifier("training-run-correct")
+                    Button("Supprimer") { if store.remove(run, text: "Séance « \(run.workoutName) » supprimée.") { onOpen(nil) } }.accessibilityIdentifier("training-run-delete")
+                }
+                .buttonStyle(HomeLinkButtonStyle())
+            }
+            if let notice = store.notice { Text(notice).homeText(12, HomeTheme.error).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    private static func minutes(_ run: TrainingRun) -> String { String(max(1, (run.activeSeconds + 30) / 60)) }
+    /// Nil: not a length from a minute to a day. A length left as it was keeps its seconds.
+    private func seconds(_ draft: Draft) -> Int? {
+        if draft.minutes == Self.minutes(run) { return run.activeSeconds }
+        return Int(draft.minutes.trimmingCharacters(in: .whitespaces)).flatMap { (1...1_440).contains($0) ? $0 * 60 : nil }
+    }
+    private func correction(_ value: Draft) -> some View {
+        let typed = Binding(get: { draft?.minutes ?? "" }, set: { draft?.minutes = $0 }), seconds = seconds(value)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text("Durée").homeText(13, HomeTheme.muted)
+                TextField("Durée en minutes", text: typed).textFieldStyle(.plain).modifier(TrainingFieldBox(error: seconds == nil)).frame(width: 72)
+                    .accessibilityLabel("Durée en minutes").accessibilityIdentifier("training-run-minutes")
+                Text("min").homeText(13, HomeTheme.muted)
+            }
+            if seconds == nil { Text("Un nombre de minutes, de 1 à 1440.").homeText(12, HomeTheme.error) }
+            TrainingEffortPills(effort: value.effort) { draft?.effort = value.effort == $0 ? nil : $0 }
+            HStack(spacing: 8) {
+                Button("Annuler") { draft = nil }.buttonStyle(HomeSecondaryButtonStyle())
+                Button("Enregistrer") { if let seconds, store.correct(run, seconds: seconds, effort: value.effort) { draft = nil } }
+                    .buttonStyle(HomeSecondaryButtonStyle()).disabled(seconds == nil).keyboardShortcut(.defaultAction).accessibilityIdentifier("training-run-save")
             }
         }
     }

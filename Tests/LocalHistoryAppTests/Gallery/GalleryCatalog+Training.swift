@@ -40,7 +40,7 @@ extension GalleryCatalog {
             GoalongNewInterface.currentOverride = true
             ctx.cleanups.append {
                 GoalongNewInterface.currentOverride = nil; TrainingPage.startDay = nil; TrainingLive.shared.show(nil, now: 0)
-                TrainingStore.shared.notice = nil; TrainingStore.shared.deleted = nil
+                TrainingStore.shared.notice = nil; TrainingStore.shared.undo = nil
             }
         }
         func page(_ id: String, sizes: [GallerySize] = [.full(1_240)], themes: [GalleryTheme] = GalleryTheme.standard, note: String? = nil,
@@ -74,14 +74,15 @@ extension GalleryCatalog {
                 return AnyView(WorkoutLiveView(live: live).goalongControls())
             }
         }
-        func over(_ id: String, ticked: Bool, seconds: Int, effort: Int? = nil) -> GalleryEntry {
+        func over(_ id: String, ticked: Bool, seconds: Int, effort: Int? = nil, done: Int = 3, isShort: Bool = false, canKeep: Bool = true) -> GalleryEntry {
             panel("entrainement/direct-" + id, width: 1_240, height: 900, clock: .injected) { ctx in
                 new(ctx)
                 var player = WorkoutPlayer(all[4], now: 0)!
                 player.finish(Double(seconds))
                 let live = TrainingLive(store: TrainingStore(), clock: { 0 }, beep: { _ in })
                 live.show(player, now: Double(seconds), ending: .init(run: .init(workoutID: all[4].id, workoutName: all[4].name, startedAt: GalleryClock.today, day: "2026-09-07",
-                                                                                activeSeconds: seconds, finished: true, stepsDone: 3, stepsTotal: 3, effort: effort), ticked: ticked))
+                                                                                activeSeconds: seconds, finished: done == 3, stepsDone: done, stepsTotal: 3, effort: effort),
+                                                                      ticked: ticked, isShort: isShort, canKeep: canKeep))
                 return AnyView(WorkoutLiveView(live: live).goalongControls())
             }
         }
@@ -107,7 +108,9 @@ extension GalleryCatalog {
             sheet("nouvelle") { WorkoutEditorSheet(workout: nil, store: $0) {} },
             sheet("lue") { WorkoutEditorSheet(workout: nil, store: $0, name: "Boxe technique", words: "5 min d’échauffement, 4 x 3 min de sac de frappe avec 1 min de repos, 3 x 12 pompes") {} },
             sheet("nom-pris") { WorkoutEditorSheet(workout: nil, store: $0, name: "course 8 km", words: "Footing 5 km") {} },
-            sheet("modifier") { WorkoutEditorSheet(workout: all[1], store: $0) {} },
+            sheet("modifier") { WorkoutEditorSheet(workout: all[1], store: $0, onStart: { _ in }) {} },
+            sheet("sans-nom") { WorkoutEditorSheet(workout: nil, store: $0, words: "Footing 5 km") {} },
+            sheet("valeur-fausse") { WorkoutEditorSheet(workout: Workout(id: all[1].id, name: all[1].name, steps: [.init(name: "Corde à sauter", sets: 0, goal: .seconds(60))]), store: $0, openStep: 0) {} },
             sheet("etape") { WorkoutEditorSheet(workout: all[1], store: $0, openStep: 2) {} },
             sheet("jours") { WorkoutEditorSheet(workout: all[1], store: $0, showsDays: true) {} },
             sheet("reecrire") { WorkoutEditorSheet(workout: all[4], store: $0, showsWords: true) {} },
@@ -117,6 +120,7 @@ extension GalleryCatalog {
             live("prepare", 1) { _ = $0.advance(to: 120); return 148 }, live("pause", 1) { $0.pause(42); return 42 },
             live("distance", 5) { _ in 751 },
             over("fini", ticked: false, seconds: 2_730), over("fini-effort", ticked: true, seconds: 40, effort: 3),
+            over("arretee", ticked: false, seconds: 240, done: 1, isShort: true), over("trop-courte", ticked: false, seconds: 20, done: 0, isShort: true, canKeep: false),
             dashboard("entrainement/direct-fenetre", section: .training, sizes: [.window], note: "Le direct couvre toute la fenêtre, menu compris.", prepare: { ctx in
                 new(ctx); try install(done: false)
                 TrainingLive.shared.show(WorkoutPlayer(all[4], now: 0), now: 9.2)
