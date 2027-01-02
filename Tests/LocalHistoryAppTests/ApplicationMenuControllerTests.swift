@@ -61,13 +61,13 @@
             var asked: [String] = []
             let controller = ApplicationMenuController(
                 onOpenSettings: {}, onCheckForUpdates: {}, canCheckForUpdates: { true }, onQuit: {},
-                onNewWelcome: { asked.append("new") }, onWelcomeFiles: { asked.append("files") }
+                onNewWelcome: { asked.append("new") }, onWelcomeFiles: { asked.append("files") }, onWelcomeSetup: { asked.append("setup") }
             )
             let file = try XCTUnwrap(controller.mainMenu.items.first { $0.submenu?.title == "Fichier" }?.submenu)
             XCTAssertEqual(file.items.filter { !$0.isSeparatorItem }.map(\.title),
-                           ["Nouvel onboarding pour quelqu’un…", "Réponses de chacun et fichiers JSON…", "Fermer la fenêtre"])
-            for entry in file.items.prefix(2) { _ = (entry.target as? NSObject)?.perform(entry.action, with: entry) }
-            XCTAssertEqual(asked, ["new", "files"])
+                           ["Nouvel onboarding pour quelqu’un…", "Réponses de chacun et fichiers JSON…", "Mettre en place depuis un fichier JSON…", "Fermer la fenêtre"])
+            for entry in file.items.prefix(3) { _ = (entry.target as? NSObject)?.perform(entry.action, with: entry) }
+            XCTAssertEqual(asked, ["new", "files", "setup"])
         }
 
         func testUpdateItemTracksWhetherTheInstalledBuildCanCheck() throws {

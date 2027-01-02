@@ -91,14 +91,92 @@ import XCTest
         XCTAssertTrue(mac.enabled.isEmpty && mac.added.isEmpty && mac.opened.isEmpty)
     }
 
-    func testPassingWritesNothing() async throws {
+    func testPassingWritesNothingThatWasNotTyped() async throws {
         let center = center(), goals = goals(), model = await model(center, goals: goals)
-        model.answers.firstName = "Alex"
         while model.step != .ready { model.skip() }
         center.flush()
         XCTAssertEqual(try written(), MemberProfile())
         XCTAssertTrue(goals.book.goals.isEmpty)
         XCTAssertTrue(model.rows(login: false, asks: false).allSatisfy { !$0.isDone })
+    }
+
+    /// « Passer » and « Tout passer » lost what was typed at the end, when the draft went.
+    func testWhatWasTypedIsKeptWhateverTheButton() async throws {
+        let center = center(), goals = goals(), model = await model(center, goals: goals)
+        model.answers.firstName = "Alex"; model.skip()
+        model.answers.goals = [WelcomeGoal(text: "courir", why: " Parce que j’aime ça ")]; model.skip()
+        model.answers.day.end = 1_000; model.skip()
+        model.skip()
+        model.answers.otherSite = "https://www.lequipe.fr/"; model.skipAll()
+        XCTAssertEqual(model.step, .ready)
+        model.finish(); center.flush()
+        let profile = try written()
+        XCTAssertEqual(profile.firstName, "Alex"); XCTAssertEqual(profile.day?.end, 1_000); XCTAssertNil(profile.workNight); XCTAssertEqual(profile.sites, ["lequipe.fr"])
+        XCTAssertEqual(goals.book.goals.map(\.title), ["Courir"]); XCTAssertEqual(goals.book.goals.first?.why, "Parce que j’aime ça")
+        XCTAssertEqual(goals.book.goals.first?.side, .time)
+    }
+
+    // MARK: Goals
+
+    func testAGoalTooLongIsSaidAndNeverCut() async throws {
+        let center = center(), goals = goals(), model = await model(center, goals: goals), long = String(repeating: "a", count: Goal.nameLimit + 12)
+        model.advance()
+        model.write("lire", in: model.answers.goals[0].id)
+        let id = model.addGoal()
+        model.write(long, in: id)
+        XCTAssertEqual(model.answers.goals[1].text, long); XCTAssertEqual(model.answers.goals[1].excess, 12)
+        model.advance()
+        XCTAssertEqual(model.step, .goals); XCTAssertNotNil(model.error); XCTAssertTrue(goals.book.goals.isEmpty, "all of them, or none")
+        model.skip(); model.skipAll(); model.finish(); center.flush()
+        let again = await self.model(self.center(), goals: goals)
+        XCTAssertEqual(again.step, .goals, "it opens again where something is missing"); XCTAssertEqual(again.answers.goals.map(\.text), ["lire", long])
+        again.write(String(long.dropLast(12)), in: id); again.advance()
+        XCTAssertEqual(goals.book.goals.count, 2)
+        again.back(); again.answers.goals[0].why = String(repeating: "b", count: Goal.sentenceLimit + 1); again.advance()
+        XCTAssertEqual(again.step, .goals); XCTAssertNotNil(again.error)
+    }
+
+    func testTenGoalsInOnePaste() async throws {
+        let goals = goals(), model = await model(center(), goals: goals)
+        model.advance()
+        model.write((1...10).map { "- objectif \($0)" }.joined(separator: "\n"), in: model.answers.goals[0].id)
+        model.advance()
+        XCTAssertEqual(goals.book.goals.map(\.title), (1...10).map { "Objectif \($0)" })
+    }
+
+    func testAProposedReasonKeepsTheWordsTyped() {
+        let health = WelcomeModel.health, free = "Pour la liberté"
+        XCTAssertEqual(WelcomeGoal.toggled(nil, health), health); XCTAssertNil(WelcomeGoal.toggled(health, health))
+        XCTAssertEqual(WelcomeGoal.toggled("Je dors mal", free), "Je dors mal, pour la liberté")
+        XCTAssertEqual(WelcomeGoal.toggled("Je dors mal, pour la liberté", free), "Je dors mal")
+        XCTAssertEqual(WelcomeGoal.toggled("Pour la liberté, pour ma santé", free), health)
+        XCTAssertTrue(WelcomeGoal(why: "Je dors mal, pour ma santé").isHealth); XCTAssertFalse(WelcomeGoal(why: "Je dors mal").isHealth)
+    }
+
+    /// The questions left open, the goal changed in « Objectifs », then the questions again: that change stays.
+    func testAGoalChangedSinceIsNotWrittenOver() async throws {
+        let center = center(), goals = goals(), model = await model(center, goals: goals)
+        model.advance()
+        model.answers.goals = [WelcomeGoal(text: "courir"), WelcomeGoal(text: "lire"), WelcomeGoal(text: "dormir")]; model.advance()
+        var run = goals.book.goals[0]
+        run.title = "Courir un semi"; run.why = "Pour voir"; run.side = .health; run.doneWhen = "La ligne passée"; run.due = goals.today + 30
+        XCTAssertTrue(goals.save(run)); goals.finish(goals.book.goals[1].id)
+        model.close(); center.flush()
+        let again = await self.model(self.center(), goals: goals)
+        XCTAssertEqual(again.answers.goals.map(\.title), ["Courir un semi", "dormir"], "the finished one is not asked again")
+        again.open(.goals); again.answers.goals[1].why = "Pour tenir"; again.advance()
+        XCTAssertEqual(goals.book.goal(run.id), run)
+        XCTAssertEqual(goals.book.goals[2].why, "Pour tenir"); XCTAssertEqual(goals.book.goals.count, 3)
+    }
+
+    func testASiteTypedAndNotAddedIsKept() async throws {
+        let center = center(), model = await model(center, review: true)
+        model.open(.blocks)
+        model.answers.otherSite = "pas un site"
+        model.advance()
+        XCTAssertEqual(model.step, .blocks); XCTAssertNotNil(model.error); XCTAssertEqual(model.answers.otherSite, "pas un site")
+        model.answers.otherSite = "lequipe.fr"; model.advance()
+        XCTAssertEqual(center.profile.sites, ["lequipe.fr"]); XCTAssertNil(model.answers.otherSite)
     }
 
     func testItStartsAgainAtTheSameQuestionWithWhatWasTyped() async throws {

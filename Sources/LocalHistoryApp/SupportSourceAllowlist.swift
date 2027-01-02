@@ -582,6 +582,8 @@ enum SupportSourceAllowlist {
         "WelcomePeople.swift",
         "WelcomeProfile.swift",
         "WelcomeRules.swift",
+        "WelcomeSetup.swift",
+        "WelcomeSetupSheet.swift",
         "WelcomeStrip.swift",
         "WelcomeSystem.swift",
         "WelcomeView.swift",

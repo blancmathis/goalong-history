@@ -1,4 +1,5 @@
 #if os(macOS)
+import LocalHistoryCore
 import SwiftUI
 
 /// The questions about the person.
@@ -11,6 +12,10 @@ extension WelcomeView {
                 .focused($focus, equals: .name).frame(maxWidth: 380)
                 .accessibilityIdentifier("welcome-name")
             Text("Tes réponses restent sur ce Mac. Tu peux tout passer, et tout changer plus tard.").homeText(13, HomeTheme.muted)
+            if !flow.isGuest {
+                Button("Mettre en place depuis un fichier") { WelcomePeople.current.pickSetup() }.buttonStyle(HomeLinkButtonStyle())
+                    .help("Le fichier JSON de tes réponses, fait sur ce Mac ou sur un autre").accessibilityIdentifier("welcome-from-file")
+            }
         }
         .onAppearWhenShown { ask(.name) }
     }
@@ -24,7 +29,7 @@ extension WelcomeView {
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
                 if let index = rows.firstIndex(where: { $0.id == row.id }) {
-                    goalRow(row, binding(row), isOpen: row.id == open, isFirst: index == 0)
+                    goalRow(row, binding(row), isOpen: row.id == open, isFirst: index == 0).id(row.id)
                     if index < rows.count - 1 { HomeLine().padding(.vertical, 6) }
                 }
             }
@@ -32,7 +37,7 @@ extension WelcomeView {
                 HStack(spacing: 6) { HomeIcon(path: HomeIcons.plus, size: 13, stroke: 2); Text("Un autre objectif") }
             }
             .buttonStyle(HomeLinkButtonStyle()).padding(.top, 14)
-            .disabled(rows.contains { $0.title.isEmpty }).accessibilityIdentifier("welcome-goal-add")
+            .disabled(rows.contains { $0.title.isEmpty }).accessibilityIdentifier("welcome-goal-add").id(Self.goalsEnd)
             let older = flow.olderGoals
             if !older.isEmpty {
                 Text("Déjà dans tes objectifs : \(older.prefix(4).map(\.title).joined(separator: ", "))\(older.count > 4 ? ", et \(older.count - 4) de plus" : ""). Je n’y touche pas.")
@@ -41,6 +46,7 @@ extension WelcomeView {
         }
         .onAppearWhenShown { if let id = rows.last?.id, rows.last?.title.isEmpty == true { ask(.goal(id)) } }
     }
+    static let goalsEnd = "welcome-goals-end"
     private func binding(_ row: WelcomeGoal) -> Binding<WelcomeGoal> {
         Binding { flow.answers.goals.first { $0.id == row.id } ?? row } set: { next in
             if let index = flow.answers.goals.firstIndex(where: { $0.id == row.id }) { flow.answers.goals[index] = next }
@@ -50,12 +56,16 @@ extension WelcomeView {
         let id = flow.addGoal()
         openGoal = id; ask(.goal(id))
     }
+    private func tooLong(_ letters: Int, _ then: String) -> some View {
+        Text("Trop long de \(FrenchCount.count(letters, "lettre", "lettres")). \(then)").homeText(12, HomeTheme.error).fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("welcome-goal-too-long")
+    }
 
     private func goalRow(_ row: WelcomeGoal, _ goal: Binding<WelcomeGoal>, isOpen: Bool, isFirst: Bool) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Text("Je veux").homeText(17, .medium, HomeTheme.muted).accessibilityHidden(true)
-                WelcomeField(label: "Je veux", placeholder: isFirst ? "sortir mon projet" : "courir un semi-marathon", text: Binding { goal.wrappedValue.text } set: { goal.wrappedValue.text = String($0.prefix(Goal.nameLimit)) }, size: 17)
+                WelcomeField(label: "Je veux", placeholder: isFirst ? "sortir mon projet" : "courir un semi-marathon", text: Binding { goal.wrappedValue.text } set: { flow.write($0, in: row.id) }, size: 17)
                     .focused($focus, equals: .goal(row.id))
                     .onSubmit { if !row.title.isEmpty { newGoal() } }
                     .accessibilityIdentifier("welcome-goal")
@@ -64,9 +74,10 @@ extension WelcomeView {
                         .buttonStyle(HomeIconButtonStyle()).help("Enlever").accessibilityLabel("Enlever cet objectif")
                 }
             }
+            if row.excess > 0 { tooLong(row.excess, "Raccourcis-le : la suite peut aller dans « Pourquoi ».") }
             if !isOpen {
                 if !row.title.isEmpty {
-                    Button { openGoal = row.id } label: { Text(summary(row)).homeText(13, HomeTheme.muted) }
+                    Button { openGoal = row.id } label: { Text(summary(row)).homeText(13, HomeTheme.muted).lineLimit(2).multilineTextAlignment(.leading) }
                         .buttonStyle(.plain).accessibilityHint("Changer la date et la raison")
                 }
             } else if !row.title.isEmpty {
@@ -74,21 +85,30 @@ extension WelcomeView {
                     Text("Pour quand ?").homeText(13, .medium, HomeTheme.ink)
                     whenRow(goal)
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Pourquoi ?").homeText(13, .medium, HomeTheme.ink)
-                    WelcomeFlow(spacing: 7) {
-                        ForEach(WelcomeModel.whys, id: \.self) { why in
-                            WelcomeChip(title: why, isOn: row.why == why) { goal.wrappedValue.why = row.why == why ? nil : why }
-                        }
-                    }
-                }
+                whyRow(goal)
             }
         }
         .padding(.vertical, 6)
     }
+    private func whyRow(_ goal: Binding<WelcomeGoal>) -> some View {
+        let row = goal.wrappedValue
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Pourquoi ?").homeText(13, .medium, HomeTheme.ink)
+            WelcomeField(label: "Pourquoi", placeholder: "Avec tes mots", text: Binding { goal.wrappedValue.why ?? "" } set: { goal.wrappedValue.why = $0.isEmpty ? nil : $0 }, size: 14, grows: true)
+                .focused($focus, equals: .why(row.id))
+                .onSubmit { newGoal() }
+                .accessibilityIdentifier("welcome-goal-why")
+            if row.reasonExcess > 0 { tooLong(row.reasonExcess, "Garde l’essentiel.") }
+            WelcomeFlow(spacing: 7) {
+                ForEach(WelcomeModel.whys, id: \.self) { why in
+                    WelcomeChip(title: why, isOn: WelcomeGoal.holds(row.why, why)) { goal.wrappedValue.why = WelcomeGoal.toggled(row.why, why) }
+                }
+            }
+        }
+    }
     private func summary(_ row: WelcomeGoal) -> String {
         let due = row.due(today: flow.today).map { "D’ici le \(GoalText.day($0, today: flow.today))" }
-        return [due ?? "Sans date", row.why.map { $0.prefix(1).lowercased() + $0.dropFirst() }].compactMap { $0 }.joined(separator: ", ")
+        return [due ?? "Sans date", row.reason.map { $0.prefix(1).lowercased() + $0.dropFirst() }].compactMap { $0 }.joined(separator: ", ")
     }
 
     private func whenRow(_ goal: Binding<WelcomeGoal>) -> some View {
@@ -172,16 +192,13 @@ extension WelcomeView {
                 ForEach(WelcomeSite.catalog + mine.map(WelcomeSite.of)) { site in siteButton(site) }
             }
             HStack(spacing: 8) {
-                WelcomeField(label: "Un autre site", placeholder: "Un autre site : lequipe.fr", text: $otherSite, size: 13).focused($focus, equals: .site)
+                WelcomeField(label: "Un autre site", placeholder: "Un autre site : lequipe.fr", text: Binding { flow.answers.otherSite ?? "" } set: { flow.answers.otherSite = $0.isEmpty ? nil : $0 }, size: 13).focused($focus, equals: .site)
                     .onSubmit(addSite).frame(maxWidth: 270).accessibilityIdentifier("welcome-site-field")
-                Button("Ajouter", action: addSite).buttonStyle(HomeSecondaryButtonStyle(tall: true)).disabled(otherSite.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Ajouter", action: addSite).buttonStyle(HomeSecondaryButtonStyle(tall: true)).disabled(flow.typedSite.isEmpty)
             }
         }
     }
-    private func addSite() {
-        guard !otherSite.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        if flow.addSite(otherSite) { otherSite = ""; flow.error = nil } else { flow.error = "Ce n’est pas une adresse de site. Écris par exemple lequipe.fr." }
-    }
+    private func addSite() { flow.takeSite() }
     private func siteButton(_ site: WelcomeSite) -> some View {
         let isOn = flow.answers.sites.contains(site.id)
         return Button { flow.toggleSite(site.id) } label: {
@@ -270,14 +287,17 @@ struct WelcomeField: View {
     let placeholder: String
     @Binding var text: String
     var size: CGFloat = 15
+    /// Up to four lines, for a sentence.
+    var grows = false
     var body: some View {
         // The example is drawn apart: in the field it takes the colour of an answer.
-        TextField("", text: $text).textFieldStyle(.plain)
+        Group { if grows { TextField("", text: $text, axis: .vertical).lineLimit(1...4) } else { TextField("", text: $text) } }
+            .textFieldStyle(.plain)
             .homeText(size, .medium, HomeTheme.ink)
             .overlay(alignment: .leading) {
                 if text.isEmpty { Text(placeholder).homeText(size, HomeTheme.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
             }
-            .padding(.horizontal, 12).frame(height: max(34, size * 2.35))
+            .padding(.horizontal, 12).padding(.vertical, grows ? 8 : 0).frame(minHeight: max(34, size * 2.35), maxHeight: grows ? nil : max(34, size * 2.35))
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(HomeTheme.card))
             .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(HomeTheme.lineStrong, lineWidth: 1))
             .accessibilityLabel(label)

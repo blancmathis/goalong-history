@@ -408,6 +408,12 @@ import AppleScreenTime
                         WelcomePeople.current.sheet = .init()
                         dashboardWindowController.show(section: dashboardViewModel.navigationStore.selectedSection)
                     },
+                    onWelcomeSetup: { [weak self] in
+                        guard let self else { return }
+                        dashboardWindowController.show(section: dashboardViewModel.navigationStore.selectedSection)
+                        // Once the window is there: the panel hangs from it.
+                        DispatchQueue.main.async { WelcomePeople.current.pickSetup() }
+                    },
                     onFindInPage: { [weak self] in self?.dashboardWindowController.focusSearch() },
                     canFindInPage: { [weak self] in self?.dashboardWindowController.canFocusSearch ?? false }
                 )

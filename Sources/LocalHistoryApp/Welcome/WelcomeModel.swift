@@ -78,6 +78,7 @@ struct WelcomeFacts: Equatable {
             done = Set(draft.done.compactMap(WelcomeStep.init))
             if let saved = WelcomeStep(rawValue: draft.step), steps.contains(saved) { step = saved }
         }
+        if steps.contains(.goals) { followGoals() }
         if answers.goals.isEmpty { answers.goals = [WelcomeGoal()] }
         isLoaded = true
         refresh()
@@ -95,7 +96,7 @@ struct WelcomeFacts: Equatable {
         case .goals: return answers.goals.contains { !$0.title.isEmpty } || answers.goals.contains { $0.goalID != nil }
         case .day: return answers.workDays != written.workDays || answers.day != written.day
         case .sleep: return answers.workNight != written.workNight || answers.freeNight != written.freeNight
-        case .blocks: return answers.sites != written.sites
+        case .blocks: return answers.sites != written.sites || !typedSite.isEmpty
         default: return false
         }
     }
@@ -110,20 +111,23 @@ struct WelcomeFacts: Equatable {
 
     func advance() {
         error = nil
-        guard commit() else { return }
+        guard commit(step) else { return }
         done.insert(step)
         go(isReturning ? .ready : steps[min(index + 1, steps.count - 1)])
     }
+    /// « Passer » leaves the question: what was already written there is kept.
     func skip() {
-        error = nil
+        leave()
         go(isReturning ? .ready : steps[min(index + 1, steps.count - 1)])
     }
     func back() { leave(); go(isReturning ? .ready : steps[max(index - 1, 0)]) }
-    /// « Retour », « Fermer », another question: what was changed here is written too. A refusal stays said, and the draft keeps the answer.
+    /// « Retour », « Passer », « Fermer », another question: what was changed here is written too. A refusal stays said, and the draft keeps the answer.
     private func leave() {
         error = nil
-        if isChanged(step), commit() { done.insert(step) }
+        if isChanged(step), commit(step) { done.insert(step) }
     }
+    /// Before something else reads the answers: what is typed on screen is one.
+    func saveTyped() { if isLoaded { leave(); keep() } }
     /// « Fermer »: it opens again at the same question.
     func close() {
         leave()
@@ -138,7 +142,7 @@ struct WelcomeFacts: Equatable {
     }
     /// A question not reached yet waits its turn.
     func canOpen(_ next: WelcomeStep) -> Bool { isReview || (steps.firstIndex(of: next) ?? 0) <= index || done.contains(next) }
-    func skipAll() { error = nil; go(.ready) }
+    func skipAll() { leave(); go(.ready) }
     private func go(_ next: WelcomeStep) {
         isReturning = false
         step = next
@@ -149,11 +153,17 @@ struct WelcomeFacts: Equatable {
         guard isLoaded else { return }
         center.keep(.init(step: step.rawValue, done: done.map(\.rawValue).sorted(), answers: answers))
     }
-    func finish() { center.clearDraft() }
+    /// The draft goes once every answer is written. One that was refused opens again at its question.
+    func finish() {
+        let refused = [WelcomeStep.hello, .goals, .day, .sleep, .blocks].filter { steps.contains($0) && isChanged($0) && !commit($0) }
+        guard let first = refused.first else { return center.clearDraft() }
+        center.keep(.init(step: first.rawValue, done: done.subtracting(refused).map(\.rawValue).sorted(), answers: answers)); center.keepNow()
+    }
 
     // MARK: Answers
 
-    private func commit() -> Bool {
+    private func commit(_ step: WelcomeStep) -> Bool {
+        if step == .blocks, !takeSite() { return false }
         let answers = answers
         var saved = true
         switch step {
@@ -179,26 +189,59 @@ struct WelcomeFacts: Equatable {
     }
     var today: HabitDay { goals().today }
 
+    /// « Courir », as it is written.
+    nonisolated static func sentence(_ title: String) -> String { title.prefix(1).uppercased() + title.dropFirst() }
+    /// A draft opened again after a while: a goal changed since in « Objectifs » is shown as it is there, and one closed there is gone.
+    private func followGoals() {
+        let book = goals().book, today = goals().today
+        answers.goals = answers.goals.compactMap { row in
+            guard let id = row.goalID else { return row }
+            var row = row
+            guard let goal = book.goal(id), goal.status == .active else {
+                if let saved = row.saved, saved.title == row.title { return nil }
+                row.goalID = nil; row.saved = nil
+                return row
+            }
+            guard let saved = row.saved else { return row }
+            let isSameDay = row.due(today: today)?.key == saved.due
+            if row.title == saved.title, goal.title != Self.sentence(saved.title) { row.text = goal.title; row.saved?.title = goal.title }
+            if row.reason == saved.why, goal.why != saved.why { row.why = goal.why; row.saved?.why = goal.why }
+            if isSameDay, goal.due?.key != saved.due {
+                row.when = goal.due == nil ? .open : .date; row.date = goal.due?.key; row.saved?.due = goal.due?.key
+            }
+            return row
+        }
+    }
+
     private func saveGoals() -> String? {
         let center = goals(), unsaved = "Cet objectif n’a pas pu être enregistré. Réessaie."
+        if answers.goals.contains(where: { $0.excess > 0 }) { return "Un objectif est trop long. Raccourcis-le pour l’enregistrer." }
+        if answers.goals.contains(where: { $0.reasonExcess > 0 }) { return "Une raison est trop longue. Raccourcis-la pour l’enregistrer." }
         for index in answers.goals.indices {
-            let row = answers.goals[index], title = String(row.title.prefix(Goal.nameLimit))
+            let row = answers.goals[index], title = row.title
             guard !title.isEmpty else {
-                if let id = row.goalID { center.drop(id); answers.goals[index].goalID = nil }
+                if let id = row.goalID { center.drop(id); answers.goals[index].goalID = nil; answers.goals[index].saved = nil }
                 continue
             }
             let phrase = GoalPhrase.read(title, today: center.today), known = row.goalID.flatMap(center.book.goal)?.id
-            guard let id = known ?? center.add(title, phrase, side: row.why == Self.health ? .health : .time), var goal = center.book.goal(id) else {
+            guard let id = known ?? center.add(title, phrase, side: row.isHealth ? .health : .time), var goal = center.book.goal(id) else {
                 return center.notice ?? unsaved
             }
             answers.goals[index].goalID = id
-            let before = goal
-            goal.title = title.prefix(1).uppercased() + title.dropFirst()
-            goal.why = row.why; goal.side = row.why == Self.health ? .health : .time
-            goal.due = row.due(today: center.today)
-            if row.when != nil, goal.due != nil { goal.kind = .finish }
-            if goal.kind == .ongoing { goal.due = nil }
+            // Only what was changed here: the rest may have been changed in « Objectifs ».
+            let before = goal, saved = known == nil ? nil : row.saved, due = row.due(today: center.today)
+            if saved?.title != title { goal.title = Self.sentence(title) }
+            if saved == nil || saved?.why != row.reason {
+                goal.why = row.reason
+                if row.isHealth != WelcomeGoal.holds(saved?.why, Self.health) { goal.side = row.isHealth ? .health : .time }
+            }
+            if saved == nil || saved?.due != due?.key {
+                goal.due = due
+                if row.when != nil, due != nil { goal.kind = .finish }
+                if goal.kind == .ongoing { goal.due = nil }
+            }
             if goal != before, !center.save(goal) { return center.notice ?? unsaved }
+            answers.goals[index].saved = .init(title: title, why: row.reason, due: goal.due?.key)
         }
         return nil
     }
@@ -207,6 +250,16 @@ struct WelcomeFacts: Equatable {
         let row = WelcomeGoal()
         answers.goals.append(row)
         return row.id
+    }
+    /// What is typed or pasted in a goal: a list of several lines gives one goal a line.
+    func write(_ text: String, in id: UUID) {
+        guard let index = answers.goals.firstIndex(where: { $0.id == id }) else { return }
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-–•* \t")) }.filter { !$0.isEmpty }
+        guard lines.count > 1 else { answers.goals[index].text = text.filter { !$0.isNewline }; return }
+        var next = answers.goals
+        next[index].text = lines[0]
+        next.insert(contentsOf: lines.dropFirst().prefix(max(0, 100 - next.count)).map { WelcomeGoal(text: $0) }, at: index + 1)
+        answers.goals = next
     }
     func removeGoal(_ id: UUID) {
         if let goal = answers.goals.first(where: { $0.id == id })?.goalID { goals().drop(goal) }
@@ -222,14 +275,22 @@ struct WelcomeFacts: Equatable {
     }
     /// « https://www.lequipe.fr/ »: the site, chosen. False: it is not one.
     func addSite(_ text: String) -> Bool {
-        guard let host = BlockingRules.normalizeSite(text), host.contains(".") else { return false }
-        let id = WelcomeSite.catalog.first { $0.id == host || $0.site == host }?.id ?? host
+        guard let id = WelcomeSite.id(text) else { return false }
         if !answers.sites.contains(id) { answers.sites.append(id) }
         return true
     }
 
-    static let health = "Pour ma santé"
-    static let whys = ["Pour le plaisir", "Pour la liberté", health, "Pour les gens que j’aime", "Pour me prouver que je peux", "Parce qu’il le faut"]
+    var typedSite: String { (answers.otherSite ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The site typed and not added yet. False: it is not one, and it stays in its field.
+    @discardableResult func takeSite() -> Bool {
+        guard !typedSite.isEmpty else { return true }
+        guard addSite(typedSite) else { error = "« \(typedSite) » n’est pas une adresse de site. Écris par exemple lequipe.fr."; return false }
+        answers.otherSite = nil
+        return true
+    }
+
+    nonisolated static let health = "Pour ma santé"
+    nonisolated static let whys = ["Pour le plaisir", "Pour la liberté", health, "Pour les gens que j’aime", "Pour me prouver que je peux", "Parce qu’il le faut"]
 
     // MARK: Rules
 
