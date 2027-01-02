@@ -13,8 +13,8 @@ struct CheckinPage: View {
     let onHome: () -> Void
     let onJournal: (Date) -> Void
     @State private var run: CheckinRun
-    /// A click just answered: the next question is on its way.
-    @State private var goesOn = false
+    /// The question came with its answer: « Suivant » is there from the start, and stays while a click changes it.
+    @State private var wasAnswered: Bool
     @State private var whyIsOpen = false
     @State private var refused = false
     @State private var saved = false
@@ -26,15 +26,18 @@ struct CheckinPage: View {
         self.onClose = onClose ?? onHome
         title = kind.title; keep = { center.finish($0) }; day = { center.day(kind) }
         self.onHome = onHome; self.onJournal = onJournal
-        _run = State(initialValue: run ?? center.run(kind))
+        let start = run ?? center.run(kind)
+        _run = State(initialValue: start); _wasAnswered = State(initialValue: Self.isAnswered(start))
     }
     init(set: QuestionSet, center: QuestionSetCenter? = nil, run: CheckinRun? = nil, onClose: (() -> Void)? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
         let center = center ?? .current
         self.onClose = onClose ?? onHome
         title = set.name; keep = { center.finish($0) }; day = { center.day(set) }
         self.onHome = onHome; self.onJournal = onJournal
-        _run = State(initialValue: run ?? center.run(set))
+        let start = run ?? center.run(set)
+        _run = State(initialValue: start); _wasAnswered = State(initialValue: Self.isAnswered(start))
     }
+    private static func isAnswered(_ run: CheckinRun) -> Bool { !run.isOver && run.canGoOn }
 
     var body: some View {
         GeometryReader { area in
@@ -103,15 +106,16 @@ struct CheckinPage: View {
         }
         HomeLine().padding(.top, 30)
         HStack(spacing: 14) {
-            if run.index > 0 { Button("Retour") { whyIsOpen = false; run.back() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-back") }
+            if run.index > 0 { Button("Retour") { whyIsOpen = false; run.back(); wasAnswered = Self.isAnswered(run) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-back") }
             Spacer(minLength: 0)
             Button("Passer") { step { $0.skip() } }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-skip")
             // A click answers and goes on; the button is for what is written, and for an answer seen again.
-            let isShown = run.isWritten || (run.canGoOn && !goesOn)
-            Button(run.isLast ? "Terminer" : "Suivant", action: next).buttonStyle(HomeMainButtonStyle())
-                .opacity(isShown ? 1 : 0).accessibilityHidden(!isShown).disabled(!run.canGoOn || !isShown).keyboardShortcut(.defaultAction).accessibilityIdentifier("checkin-next")
+            if run.isWritten || wasAnswered || refused {
+                Button(run.isLast ? "Terminer" : "Suivant", action: next).buttonStyle(HomeMainButtonStyle())
+                    .disabled(!run.canGoOn).keyboardShortcut(.defaultAction).accessibilityIdentifier("checkin-next")
+            }
         }
-        .padding(.top, 20)
+        .frame(minHeight: 34).padding(.top, 20)
     }
     @ViewBuilder private func asked(_ question: CheckinQuestion) -> some View {
         heading(question).accessibilityAddTraits(.isHeader)
@@ -132,9 +136,7 @@ struct CheckinPage: View {
     /// The time to see one's answer, then the next question; the last one ends.
     private func choose() {
         let index = run.index
-        goesOn = true
         DispatchQueue.main.asyncAfter(deadline: .now() + CheckinAnswerView.pause) {
-            goesOn = false
             if run.index == index, !run.isOver { next() }
         }
     }
@@ -150,7 +152,7 @@ struct CheckinPage: View {
             saved = !value.answers.isEmpty
             if value.kind == .evening, let first = value.text(CheckinQuestion.first) { notes.choose(first, for: day() + 1) }
         }
-        run = value
+        run = value; wasAnswered = Self.isAnswered(value)
     }
 
     static func ending(_ run: CheckinRun) -> String {

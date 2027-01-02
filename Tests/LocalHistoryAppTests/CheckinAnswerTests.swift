@@ -84,6 +84,8 @@ import XCTest
         defer { window.orderOut(nil) }
         RealClick.press("checkin-scale-4", in: window); RealClick.pump(0.4)
         RealClick.press("checkin-back", in: window)
+        RealClick.press("checkin-next", in: window); RealClick.pump(0.2)
+        RealClick.press("checkin-back", in: window)
         RealClick.press("checkin-scale-2", in: window); RealClick.pump(0.4)
         RealClick.type("5", in: window); RealClick.pump(0.4)
         XCTAssertTrue(RealClick.wait { RealClick.hasField(window) }, "the third one is written")
