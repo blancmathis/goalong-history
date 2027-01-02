@@ -53,6 +53,11 @@ struct HomeIconButtonStyle: ButtonStyle {
         }
     }
 }
+/// A rectangle wider than what it is on.
+private struct HomeWideShape: Shape {
+    let spread: CGFloat
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: -spread, dy: 0)) }
+}
 /// A whole row or tile that opens something: only its ground answers.
 struct HomeRowButtonStyle: ButtonStyle {
     var radius: CGFloat = 8
@@ -60,7 +65,8 @@ struct HomeRowButtonStyle: ButtonStyle {
     var spread: CGFloat = 0
     func makeBody(configuration: Configuration) -> some View {
         HomeHover { hovered in
-            configuration.label.contentShape(Rectangle())
+            // The ground past the text answers too: it shows under the mouse.
+            configuration.label.contentShape(HomeWideShape(spread: spread))
                 .background(homeShape(radius).fill(hovered || configuration.isPressed ? HomeTheme.well : .clear).padding(.horizontal, -spread))
         }
     }

@@ -40,6 +40,7 @@ LocalHistoryAppTests.ConcentrationRuntimeCostTests/testDetectionCPUCost  # other
 LocalHistoryAppTests.DashboardDataReaderIncrementalTests/testOptInRealDashboardRootLoadsExistingDayWithoutEmptyReplacement  # GOALONG_TEST_REAL_DASHBOARD_ROOT + GOALONG_TEST_REAL_DASHBOARD_DAY
 LocalHistoryAppTests.ForegroundPresenceRuntimeTests/testLiveForegroundReadingProbeWithoutControlLabels  # other: Opt-in native foreground probe
 LocalHistoryAppTests.GallerySmokeTests/testKeyEntriesRenderRealContentInvisibly  # other: WindowServer: no Aqua session on the console
+LocalHistoryAppTests.ClickMapTests/testEverythingThatShowsAnswersAClick  # other: Opt-in click map: scripts/click_map.sh
 LocalHistoryAppTests.GalleryTests/testRenderGallery  # other: Opt-in gallery render: make gallery
 LocalHistoryAppTests.GoalongAnalyticsRenderingTests/testRenderActivityDrillDownsWithSyntheticData  # other: Opt-in native rendering with synthetic data only
 LocalHistoryAppTests.GoalongAnalyticsRenderingTests/testRenderAnalyticsWithSyntheticData  # other: Opt-in native rendering with synthetic data only
