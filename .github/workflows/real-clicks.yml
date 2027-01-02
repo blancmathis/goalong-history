@@ -24,3 +24,49 @@ jobs:
           persist-credentials: false
       - name: The mouse of this Mac
         run: bash scripts/real_mouse_probe.sh "$RUNNER_TEMP/sonde"
+
+  carte:
+    if: ${{ !contains(github.ref_name, 'sonde') }}
+    runs-on: xcode-27
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each screen belongs to the first prefix that names it.
+        include:
+          - part: 0
+            only: 'accueil/blocage-,menubar-nouveau/,accueil/page-blocage,accueil/page-ecran,accueil/ecran-,tant-que-ecran/,routine-bloque/,ecran-bloque/,blocking-surfaces/,concentration,blocages/,menubar/,temps-ecran/,agenda/'
+          - part: 1
+            only: 'accueil/reglages-,settings-sheets/,telephone/,sources/,conversations-ia/,partage/,onboarding/,mises-a-jour/,compte/,permissions/,confidentialite/,settings/,support/,activite'
+          - part: 2
+            only: 'tours/,routines/,pratiques/,calendrier/,objectifs/,habitudes/,accueil/page-sons,accueil/,entrainement/,journal/,bilan-semaine/,seance-notes/,pause-minuteur/,bilan/'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build
+        timeout-minutes: 30
+        run: xcrun swift build --build-tests
+      - name: The held click of a screen rule, synthetic, 20 new processes, then 6 after its neighbours
+        if: ${{ matrix.part == 0 }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/clics"; LOG="$RUNNER_TEMP/clics/tenu.txt"; lost=0
+          for at in $(seq 1 26); do
+            FILTER='RuleRowClickTests/testAHeldClickOpensTheRuleOnBothPages'; [ "$at" -gt 20 ] && FILTER='RoutinesWalkTests|RuleRowClickTests'
+            xcrun swift test --skip-build --filter "$FILTER" > "$RUNNER_TEMP/one.txt" 2>&1 || { lost=$((lost + 1)); echo "run $at: red"; }
+            grep -E "error:|R9a back" "$RUNNER_TEMP/one.txt" | sed "s/^/$at: /" >> "$LOG" || true
+          done
+          echo "held click: $lost of 26 runs red"; grep "error:" "$LOG" | cut -c1-600 | head -30 || true
+          [ "$lost" -eq 0 ]
+      - name: Real clicks
+        run: bash scripts/real_clicks.sh "$RUNNER_TEMP/clics" 42 "${{ matrix.only }}" ${{ matrix.part }}
+      - name: Keep the click map
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vrais-clics-${{ matrix.part }}
+          path: ${{ runner.temp }}/clics
+          if-no-files-found: warn
+          retention-days: 7

@@ -25,6 +25,10 @@ if os.path.exists(known_path):
 
 for one in kinds["calibration"][:4]:
     print("calibration:", {k: one[k] for k in ("way", "button", "tap", "drag")})
+for one in kinds["real"][:1]:
+    print("real mouse:", ", ".join(("" if good else "NOT ") + name for name, good in sorted(one["found"].items())))
+for one in kinds["gesture"]:
+    print(f"gesture {one['verdict']}: {one['name']} ({one['screen']}) {one['why'][:600]}")
 screens = {one["screen"]: one for one in kinds["screen"]}
 print(f"screens: {len(screens)}, elements seen: {sum(one['elements'] for one in screens.values())}, off: {sum(one['off'] for one in screens.values())}")
 missed = sorted({name for one in kinds["end"] for name in one["missed"]})

@@ -71,7 +71,7 @@ final class ClickMapTests: XCTestCase {
 }
 
 /// Leaves the process when nothing moved for 45 s: the script starts it again after the element that stopped it.
-private final class ClickWatch: @unchecked Sendable {
+final class ClickWatch: @unchecked Sendable {
     private let lock = NSLock()
     private var last = Date(), what = ""
     func beat(_ now: String) { lock.lock(); last = Date(); what = now; lock.unlock() }
@@ -99,16 +99,19 @@ private final class ClickWatch: @unchecked Sendable {
     /// How a synthetic click is sent: the release already waiting, or after the press, or through the application.
     enum Way: String, CaseIterable { case apart, queue, application, slow }
     enum Point: String, CaseIterable { case centre, gauche, droite, haut, bas }
+    /// The system's own mouse in a visible window (RealClickTests), instead of synthetic events in a hidden one.
+    var real = false
+    func pump(_ seconds: TimeInterval) { real ? RealMouse.run(seconds) : GalleryRenderer.pump(seconds) }
     /// Never done for good, only pressed without letting go: they ask macOS for something, or leave the app.
-    private static let careful = ["autoriser", "réglages système", "réglages de macos", "ouvrir macos", "quitter", "redémarr", "relancer", "désinstall", "se connecter", "connexion",
+    static let careful = ["autoriser", "réglages système", "réglages de macos", "ouvrir macos", "quitter", "redémarr", "relancer", "désinstall", "se connecter", "connexion",
                                   "installer", "mettre à jour", "permission"]
     /// Screens of the interface before T-portage: last, if there is time.
-    private static let old: Set = ["programme", "blocages", "activite", "settings", "historique", "concentration", "concentration-panneaux", "concentration-maintenant",
+    static let old: Set = ["programme", "blocages", "activite", "settings", "historique", "concentration", "concentration-panneaux", "concentration-maintenant",
                                    "concentration-engagements", "concentration-distractions", "agenda", "ambiance", "braise", "mon-travail", "modules", "telephone", "temps-ecran",
                                    "distractions", "menubar-menu", "menubar", "menubar-bouton", "temoin", "toast", "conversations-ia", "terminal", "support", "fenetre", "bandeau", "sante"]
 
-    private let folder: String, shard: Int, until: Date, traps: ClickTraps, watch = ClickWatch()
-    private var done: Set<String> = [], good: Set<String> = [], tries: [String: Int] = [:], skipped: Set<String> = [], way = Way.apart, tapsProven = false, clicks = 0, keysTried = 0
+    let folder: String, shard: Int, until: Date, traps: ClickTraps, watch = ClickWatch()
+    var done: Set<String> = [], good: Set<String> = [], tries: [String: Int] = [:], skipped: Set<String> = [], way = Way.apart, tapsProven = false, clicks = 0, keysTried = 0
 
     init(folder: String, shard: Int, until: Date, traps: ClickTraps) throws {
         self.folder = folder; self.shard = shard; self.until = until; self.traps = traps
@@ -136,24 +139,24 @@ private final class ClickWatch: @unchecked Sendable {
     }
 
     // MARK: Files
-    private func path(_ name: String) -> String { "\(folder)/\(name)-\(shard)" }
-    private func read(_ name: String) -> String { (try? String(contentsOfFile: path(name), encoding: .utf8)) ?? "" }
-    private func write(_ name: String, _ text: String) { try? text.write(toFile: path(name), atomically: false, encoding: .utf8) }
-    private func append(_ name: String, _ text: String) {
+    func path(_ name: String) -> String { "\(folder)/\(name)-\(shard)" }
+    func read(_ name: String) -> String { (try? String(contentsOfFile: path(name), encoding: .utf8)) ?? "" }
+    func write(_ name: String, _ text: String) { try? text.write(toFile: path(name), atomically: false, encoding: .utf8) }
+    func append(_ name: String, _ text: String) {
         if !FileManager.default.fileExists(atPath: path(name)) { write(name, "") }
         guard let file = FileHandle(forWritingAtPath: path(name)) else { return }
         file.seekToEndOfFile(); file.write(Data((text + "\n").utf8)); try? file.close()
     }
-    private func line(_ json: [String: Any]) {
+    func line(_ json: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: json, options: .sortedKeys) else { return }
         append("map", String(decoding: data, as: UTF8.self))
     }
-    private func now(_ what: String) { watch.beat(what); write("now", what) }
-    private var hasTime: Bool { Date() < until }
+    func now(_ what: String) { watch.beat(what); write("now", what) }
+    var hasTime: Bool { Date() < until }
 
     // MARK: Pages
     /// A new page, with its own state, closed after.
-    private func page<T>(_ entry: GalleryEntry, _ body: (KeyAudit) throws -> T) throws -> T {
+    func page<T>(_ entry: GalleryEntry, _ body: (KeyAudit) throws -> T) throws -> T {
         let ctx = GalleryContext()
         defer { ctx.finish() }
         try GalleryStateReset.all(home: ctx.home)
@@ -162,12 +165,13 @@ private final class ClickWatch: @unchecked Sendable {
             var window: NSWindow? = screen.window
             while let one = window?.attachedSheet { window?.endSheet(one); window = one }
             screen.window.childWindows?.forEach { screen.window.removeChildWindow($0); $0.orderOut(nil) }
+            if real { others(screen).forEach { $0.orderOut(nil) } }
             screen.close(); GalleryRenderer.pump(0.01)
         }
-        KeyAudit.answersAsKey(screen.window)
+        if real { try inFront(screen) } else { KeyAudit.answersAsKey(screen.window) }
         return try body(screen)
     }
-    private func items(_ window: NSWindow) -> [Item] {
+    func items(_ window: NSWindow) -> [Item] {
         var found: [Item] = [], seen = Set<ObjectIdentifier>()
         func visit(_ value: Any, _ depth: Int) {
             guard let object = value as? NSObject, found.count < 20_000, seen.insert(ObjectIdentifier(object)).inserted else { return }
@@ -180,12 +184,12 @@ private final class ClickWatch: @unchecked Sendable {
         return found
     }
     /// Without its UUID: it is another one each time the page is made.
-    private static func key(_ node: KeyAudit.Node) -> String { plain("\(node.role)|\(node.id)|\(node.name)", uuid) }
-    private static func acts(_ node: KeyAudit.Node) -> Bool {
+    static func key(_ node: KeyAudit.Node) -> String { plain("\(node.role)|\(node.id)|\(node.name)", uuid) }
+    static func acts(_ node: KeyAudit.Node) -> Bool {
         node.interacts && node.frame.width > 0 && node.frame.height > 0
             && !["AXIncrementPage", "AXDecrementPage", "AXIncrementArrow", "AXDecrementArrow"].contains(node.subrole)
     }
-    private func targets(_ screen: KeyAudit) -> [Target] {
+    func targets(_ screen: KeyAudit) -> [Target] {
         var count: [String: Int] = [:]
         return items(screen.window).map(\.node).filter(Self.acts).map { node in
             let key = Self.key(node), nth = count[key, default: 0]
@@ -194,7 +198,7 @@ private final class ClickWatch: @unchecked Sendable {
         }
     }
     /// The element on this page, scrolled into sight: its frame is in the window.
-    private func locate(_ target: Target, _ screen: KeyAudit) -> (item: Item, frame: NSRect)? {
+    func locate(_ target: Target, _ screen: KeyAudit) -> (item: Item, frame: NSRect)? {
         func find() -> Item? {
             let twins = items(screen.window).filter { Self.acts($0.node) && Self.key($0.node) == target.key }
             return twins.indices.contains(target.nth) ? twins[target.nth] : nil
@@ -205,7 +209,7 @@ private final class ClickWatch: @unchecked Sendable {
             guard let scroll = scrolls(screen).first(where: { $0.document.contains(middle) && !$0.clip.insetBy(dx: 0, dy: 2).contains(middle) }), let document = scroll.view.documentView else { break }
             document.scrollToVisible(document.convert(frame, from: nil).insetBy(dx: 0, dy: -30))
             scroll.view.reflectScrolledClipView(scroll.view.contentView)
-            GalleryRenderer.pump(0.05)
+            pump(0.05)
             guard let again = find() else { return nil }
             item = again
         }
@@ -213,7 +217,7 @@ private final class ClickWatch: @unchecked Sendable {
         guard let content = screen.window.contentView, content.bounds.contains(NSPoint(x: frame.midX, y: frame.midY)) else { return nil }
         return (item, frame)
     }
-    private func scrolls(_ screen: KeyAudit) -> [(view: NSScrollView, document: NSRect, clip: NSRect)] {
+    func scrolls(_ screen: KeyAudit) -> [(view: NSScrollView, document: NSRect, clip: NSRect)] {
         var found: [(NSScrollView, NSRect, NSRect)] = []
         func visit(_ view: NSView) {
             if let scroll = view as? NSScrollView, let document = scroll.documentView {
@@ -224,7 +228,7 @@ private final class ClickWatch: @unchecked Sendable {
         screen.window.contentView.map(visit)
         return found
     }
-    private static func point(_ place: Point, _ frame: NSRect) -> NSPoint {
+    static func point(_ place: Point, _ frame: NSRect) -> NSPoint {
         let x = min(4, frame.width / 4), y = min(3, frame.height / 4)
         switch place {
         case .centre: return NSPoint(x: frame.midX, y: frame.midY)
@@ -236,20 +240,21 @@ private final class ClickWatch: @unchecked Sendable {
     }
 
     // MARK: Events
-    private func event(_ type: NSEvent.EventType, _ point: NSPoint, _ window: NSWindow) -> NSEvent? {
+    func event(_ type: NSEvent.EventType, _ point: NSPoint, _ window: NSWindow) -> NSEvent? {
         clicks += 1
         return NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                   context: nil, eventNumber: clicks, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
     }
     /// The AppKit control under a point, if it is one: it follows the mouse itself, the release must already wait in the queue.
-    private func control(_ point: NSPoint, _ window: NSWindow) -> NSView? {
+    func control(_ point: NSPoint, _ window: NSWindow) -> NSView? {
         guard let content = window.contentView, let above = content.superview else { return nil }
         var view = content.hitTest(above.convert(point, from: nil))
         while let one = view, one !== content { if one is NSControl || one is NSTextView { return one }; view = one.superview }
         return nil
     }
     /// `redraw`: the window changes by a point while the button is down, so the page draws itself again.
-    private func click(_ point: NSPoint, _ window: NSWindow, way: Way? = nil, redraw: Bool = false) {
+    func click(_ point: NSPoint, _ window: NSWindow, way: Way? = nil, redraw: Bool = false) {
+        if real { return RealMouse.click(aim(point, window)) }
         KeyAudit.answersAsKey(window)
         let way = way ?? self.way
         if control(point, window) != nil || way == .queue {
@@ -296,13 +301,13 @@ private final class ClickWatch: @unchecked Sendable {
     }
 
     // MARK: What happened
-    private static let uuid = try! NSRegularExpression(pattern: "[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27}")
-    private static let digits = try! NSRegularExpression(pattern: "[0-9]+")
-    private static func plain(_ text: String, _ expression: NSRegularExpression) -> String {
+    static let uuid = try! NSRegularExpression(pattern: "[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27}")
+    static let digits = try! NSRegularExpression(pattern: "[0-9]+")
+    static func plain(_ text: String, _ expression: NSRegularExpression) -> String {
         expression.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "#")
     }
     /// Everything the page says: its elements, what is open above it, its preferences, and what asked for the system.
-    private func state(_ screen: KeyAudit) -> Set<String> {
+    func state(_ screen: KeyAudit) -> Set<String> {
         var count: [String: Int] = [:], found = Set<String>()
         func add(_ text: String) {
             let text = Self.plain(String(text.prefix(220)), Self.uuid)
@@ -317,43 +322,48 @@ private final class ClickWatch: @unchecked Sendable {
             for child in window.childWindows ?? [] where child !== window.attachedSheet { visit(child, place + "window>") }
         }
         visit(screen.window, "")
+        if real { for window in others(screen) { visit(window, "other>") } }
         for (name, value) in traps.count { add("trap|\(name)=\(value)") }
         return found
     }
     /// What changed between before and after, without what changes by itself.
-    private func effect(_ screen: KeyAudit, _ act: () -> Void) -> Set<String> {
+    func effect(_ screen: KeyAudit, _ act: () -> Void) -> Set<String> {
         traps.count = [:]
         let first = state(screen)
-        GalleryRenderer.pump(0.12)
+        pump(0.12)
         let before = state(screen), noise = Set(first.symmetricDifference(before).map { Self.plain($0, Self.digits) })
         traps.count = [:]
         act()
-        GalleryRenderer.pump(0.3)
+        pump(0.3)
+        let done = Self.change(before, state(screen), noise)
+        guard real, done.isEmpty else { return done }
+        // Nothing yet: a slow answer is an answer.
+        pump(0.6)
         return Self.change(before, state(screen), noise)
     }
-    private static func change(_ before: Set<String>, _ after: Set<String>, _ noise: Set<String>) -> Set<String> {
+    static func change(_ before: Set<String>, _ after: Set<String>, _ noise: Set<String>) -> Set<String> {
         Set(after.subtracting(before).map { "+" + $0 } + before.subtracting(after).map { "-" + $0 }).filter { !noise.contains(Self.plain(String($0.dropFirst()), Self.digits)) }
     }
-    private static func alike(_ one: Set<String>, _ other: Set<String>) -> Bool {
+    static func alike(_ one: Set<String>, _ other: Set<String>) -> Bool {
         let all = one.union(other).count
         return all > 0 && Double(one.intersection(other).count) >= 0.5 * Double(all)
     }
-    private static func short(_ effect: Set<String>) -> String { effect.sorted().prefix(3).map { String($0.prefix(110)) }.joined(separator: " ; ") }
+    static func short(_ effect: Set<String>) -> String { effect.sorted().prefix(3).map { String($0.prefix(110)) }.joined(separator: " ; ") }
 
-    private func press(_ object: NSObject) -> Bool {
+    func press(_ object: NSObject) -> Bool {
         let selector = NSSelectorFromString("accessibilityPerformPress")
         guard object.responds(to: selector), let method = object.method(for: selector) else { return false }
         typealias Press = @convention(c) (AnyObject, Selector) -> Bool
         return unsafeBitCast(method, to: Press.self)(object, selector)
     }
-    private func pressed(_ entry: GalleryEntry, _ target: Target) -> Set<String>? {
+    func pressed(_ entry: GalleryEntry, _ target: Target) -> Set<String>? {
         now("\(entry.id)\t\(target.key)\tpress")
         return try? page(entry) { screen in
             guard let found = locate(target, screen) else { return nil }
             return effect(screen) { _ = press(found.item.object) }
         }
     }
-    private func clicked(_ entry: GalleryEntry, _ target: Target, _ place: Point) -> Set<String>? {
+    func clicked(_ entry: GalleryEntry, _ target: Target, _ place: Point) -> Set<String>? {
         now("\(entry.id)\t\(target.key)\t\(place.rawValue)")
         return try? page(entry) { screen in
             guard let found = locate(target, screen) else { return nil }
@@ -362,7 +372,7 @@ private final class ClickWatch: @unchecked Sendable {
     }
 
     // MARK: Pressed, not let go
-    private func picture(_ area: NSRect, _ screen: KeyAudit) -> NSBitmapImageRep? {
+    func picture(_ area: NSRect, _ screen: KeyAudit) -> NSBitmapImageRep? {
         let host = screen.host, rect = host.convert(area, from: nil).intersection(host.bounds).integral
         guard rect.width > 1, rect.height > 1 else { return nil }
         func mark(_ view: NSView) {
@@ -375,14 +385,14 @@ private final class ClickWatch: @unchecked Sendable {
         host.cacheDisplay(in: rect, to: rep)
         return rep
     }
-    private static func differ(_ a: NSBitmapImageRep?, _ b: NSBitmapImageRep?) -> Bool {
+    static func differ(_ a: NSBitmapImageRep?, _ b: NSBitmapImageRep?) -> Bool {
         guard let a, let b, let x = a.bitmapData, let y = b.bitmapData, a.bytesPerRow == b.bytesPerRow, a.pixelsHigh == b.pixelsHigh else { return false }
         var count = 0
         for at in 0..<(a.bytesPerRow * a.pixelsHigh) where abs(Int(x[at]) - Int(y[at])) > 1 { count += 1 }
         return count > 8
     }
     /// Does the element draw itself pressed when the mouse goes down at this point? The release is far away: nothing is done.
-    private func shows(_ point: NSPoint, _ frame: NSRect, _ screen: KeyAudit) -> Bool {
+    func shows(_ point: NSPoint, _ frame: NSRect, _ screen: KeyAudit) -> Bool {
         let window = screen.window, far = NSPoint(x: -4_000, y: -4_000)
         let rest = picture(frame, screen)
         guard let down = event(.leftMouseDown, point, window) else { return false }
@@ -436,7 +446,7 @@ private final class ClickWatch: @unchecked Sendable {
     }
     /// A real click on the centre of each element. What was held at its five points and then acts is right: the page is kept for the
     /// next one as long as nothing is open above it. Everything else is judged on new pages. False: no time left.
-    private func clickAll(_ entry: GalleryEntry, _ held: [(target: Target, answers: [Point: Bool], small: Bool)]) -> Bool {
+    func clickAll(_ entry: GalleryEntry, _ held: [(target: Target, answers: [Point: Bool], small: Bool)]) -> Bool {
         var queue: [(target: Target, answers: [Point: Bool], small: Bool)] = [], lostOnce: String?
         for one in held {
             let node = one.target.node, name = (node.id + " " + node.name).lowercased()
@@ -498,7 +508,7 @@ private final class ClickWatch: @unchecked Sendable {
         }
         return true
     }
-    private func record(_ entry: GalleryEntry, _ target: Target, _ held: [Point: Bool], _ small: Bool, _ verdict: String, _ why: String, _ bad: [String] = []) {
+    func record(_ entry: GalleryEntry, _ target: Target, _ held: [Point: Bool], _ small: Bool, _ verdict: String, _ why: String, _ bad: [String] = []) {
         tries[target.key, default: 0] += 1
         // A silent button held at its five points is known enough.
         if verdict == "bon" || verdict == "muet" && held.count == Point.allCases.count && !held.values.contains(false) { good.insert(target.key) }
@@ -507,7 +517,7 @@ private final class ClickWatch: @unchecked Sendable {
         write("now", "")
     }
     /// The points where the element is the one that answers, without doing anything; whether it is under 24 points, hit zone included.
-    private func hold(_ target: Target, _ frame: NSRect, _ all: [Target], _ screen: KeyAudit) -> ([Point: Bool], Bool) {
+    func hold(_ target: Target, _ frame: NSRect, _ all: [Target], _ screen: KeyAudit) -> ([Point: Bool], Bool) {
         let node = target.node, window = screen.window
         var answers: [Point: Bool] = [:], small = false
         // Inside another button, the picture also changes for the other one: the clicks tell them apart.
@@ -533,7 +543,7 @@ private final class ClickWatch: @unchecked Sendable {
         return (answers, small)
     }
     /// The verdict: the click against the press of accessibility, each on a new page.
-    private func judge(_ entry: GalleryEntry, _ target: Target, _ held: [Point: Bool], _ small: Bool) {
+    func judge(_ entry: GalleryEntry, _ target: Target, _ held: [Point: Bool], _ small: Bool) {
         let node = target.node, name = (node.id + " " + node.name).lowercased()
         func end(_ verdict: String, _ why: String = "", _ bad: [String] = []) {
             // A switch whose words are a tap gesture: a synthetic click proves nothing there.
@@ -567,13 +577,13 @@ private final class ClickWatch: @unchecked Sendable {
         end(bad.isEmpty ? "bon" : "en partie mort", other, bad)
     }
     /// A field: a click gives it the cursor. Just outside its text, the drawn box should too.
-    private func field(_ entry: GalleryEntry, _ target: Target, _ screen: KeyAudit) {
+    func field(_ entry: GalleryEntry, _ target: Target, _ screen: KeyAudit) {
         guard !skipped.contains("\(entry.id)\t\(target.key)\tfield") else { return record(entry, target, [:], false, "arrêt", "the process stopped on it") }
         now("\(entry.id)\t\(target.key)\tfield")
         guard let (_, frame) = locate(target, screen) else { return record(entry, target, [:], false, "sans preuve", "not found again") }
         @MainActor func takes(_ point: NSPoint) -> Bool {
-            screen.window.makeFirstResponder(nil); GalleryRenderer.pump(0.02)
-            click(point, screen.window); GalleryRenderer.pump(0.1)
+            screen.window.makeFirstResponder(nil); pump(0.02)
+            click(point, screen.window); pump(0.1)
             let text = screen.window.firstResponder as? NSText
             guard let view = (text?.delegate as? NSView) ?? text else { return false }
             return view.convert(view.bounds, to: nil).intersects(frame)
@@ -584,7 +594,7 @@ private final class ClickWatch: @unchecked Sendable {
         record(entry, target, [:], false, bad.isEmpty ? "bon" : bad.count == 3 ? "mort" : "en partie mort", around.isEmpty ? "" : "cadre sans curseur : " + around.joined(separator: ", "), bad)
     }
     /// At 900 × 650, what can no longer be reached: out of the window, and in nothing that scrolls.
-    private func edges(_ entry: GalleryEntry) {
+    func edges(_ entry: GalleryEntry) {
         now("\(entry.id)\tedges")
         guard !skipped.contains("\(entry.id)\tedges") else { return }
         var entry = entry
@@ -606,7 +616,7 @@ private final class ClickWatch: @unchecked Sendable {
 
     // MARK: Keyboard
     /// Tab up to the element, then Space, on a new page: the same effect as the click. One element in five; Return too on one in twenty-five.
-    private func keyboard(_ entry: GalleryEntry, _ target: Target, _ effect: Set<String>, return withReturn: Bool) {
+    func keyboard(_ entry: GalleryEntry, _ target: Target, _ effect: Set<String>, return withReturn: Bool) {
         for (name, text, code) in [("space", " ", UInt16(49))] + (withReturn ? [("return", "\r", UInt16(36))] : []) {
             let what = "\(entry.id)\t\(target.key)\t\(name)"
             guard hasTime, !skipped.contains(what) else { continue }

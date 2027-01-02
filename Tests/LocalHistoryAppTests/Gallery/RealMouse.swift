@@ -38,6 +38,11 @@ import SwiftUI
         }
         play(steps, after: whileHeld.map { (0.06 + hold / 2, $0) })
     }
+    /// The button goes down, then the mouse leaves before it goes up: nothing is done.
+    static func pressAndLeave(_ point: NSPoint, whileHeld: @escaping () -> Void) {
+        let far = NSPoint(x: point.x + 400, y: point.y + 250)
+        play([mouse(.mouseMoved, point, count: 0, wait: 0.06), mouse(.leftMouseDown, point, wait: 0.3), mouse(.leftMouseDragged, far, wait: 0.06), mouse(.leftMouseUp, far, wait: 0.05)], after: (0.2, whileHeld))
+    }
     static func drag(_ from: NSPoint, _ to: NSPoint, steps count: Int = 12) {
         var steps = [mouse(.mouseMoved, from, count: 0, wait: 0.06), mouse(.leftMouseDown, from, wait: 0.12)]
         for one in 1...count {

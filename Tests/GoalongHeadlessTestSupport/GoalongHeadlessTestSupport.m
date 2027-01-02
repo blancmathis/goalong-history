@@ -855,6 +855,14 @@ BOOL GoalongHeadlessSetKeyboardNavigation(BOOL on) {
     static const int signals[] = {SIGINT, SIGTERM, SIGHUP, SIGABRT, SIGTRAP, SIGSEGV, SIGBUS, SIGILL};
     for (size_t i = 0; i < sizeof signals / sizeof signals[0]; i++) signal(signals[i], cleanOnSignal);
     if ([environment[@"GOALONG_TESTS_VISIBLE"] isEqualToString:@"1"]) return;
+    // The real mouse (RealClickTests) needs a visible window in front: on a throwaway Mac of GitHub only. Nothing else opens there either.
+    if ([environment[@"GITHUB_ACTIONS"] isEqualToString:@"true"] && [environment[@"RUNNER_ENVIRONMENT"] isEqualToString:@"github-hosted"]
+        && [environment[@"GOALONG_TESTS_REAL_MOUSE"] isEqualToString:@"1"]) {
+        installGalleryGuards();
+        blockLaunchServices();
+        fprintf(stderr, "[headless-tests] real mouse: windows visible on this throwaway Mac, LaunchServices opens blocked\n");
+        return;
+    }
     installGalleryGuards();
     hideWindows();
     hideStatusItems();

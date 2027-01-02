@@ -801,9 +801,8 @@ private struct BlocagesRuleRow: View {
                 }
                 prepared
                 if let error = controller.error {
-                    GoalongNote(FocusUIError.message(raw: error), tone: .warning)
-                        .onTapGesture { controller.error = nil }
-                        .accessibilityAddTraits(.isButton)
+                    Button { controller.error = nil } label: { GoalongNote(FocusUIError.message(raw: error), tone: .warning).contentShape(Rectangle()) }
+                        .buttonStyle(.plain)
                         .accessibilityHint("Masquer ce message")
                         .accessibilityAction(named: "Masquer") { controller.error = nil }
                         .accessibilityIdentifier("concentration-error")
