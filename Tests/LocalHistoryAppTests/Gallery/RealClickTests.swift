@@ -175,7 +175,7 @@ extension ClickMap {
             let moved: [Set<String>]? = try? page(entry) { screen in
                 guard let found = locate(target, screen) else { return nil }
                 let frame = found.frame, tall = frame.height > frame.width * 1.5
-                func at(_ part: CGFloat) -> NSPoint { aim(tall ? NSPoint(x: frame.midX, y: frame.minY + frame.height * part) : NSPoint(x: frame.minX + frame.width * part, y: frame.midY), screen.window) }
+                @MainActor func at(_ part: CGFloat) -> NSPoint { aim(tall ? NSPoint(x: frame.midX, y: frame.minY + frame.height * part) : NSPoint(x: frame.minX + frame.width * part, y: frame.midY), screen.window) }
                 _ = at(0.5)
                 return [effect(screen) { RealMouse.drag(at(0.3), at(0.8)) }, effect(screen) { RealMouse.click(at(0.15)) }]
             }

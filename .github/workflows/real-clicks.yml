@@ -26,6 +26,7 @@ jobs:
         run: bash scripts/real_mouse_probe.sh "$RUNNER_TEMP/sonde"
 
   carte:
+    name: carte ${{ matrix.part }}
     if: ${{ !contains(github.ref_name, 'sonde') }}
     runs-on: xcode-27
     timeout-minutes: 75
