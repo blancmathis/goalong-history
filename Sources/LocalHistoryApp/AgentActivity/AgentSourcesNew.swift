@@ -31,7 +31,7 @@ extension AgentActivityPage {
 
     private var sourcesHeader: some View {
         HStack(spacing: 10) {
-            Text("Conversations").homeText(26, .medium, tracking: -0.6, HomeTheme.strong).lineLimit(1).accessibilityAddTraits(.isHeader)
+            Text("Conversations IA").homeText(26, .medium, tracking: -0.6, HomeTheme.strong).lineLimit(1).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             if isOn {
                 DateSelectionControl(date: agents.selectedDay, onChange: selectDay)
@@ -136,7 +136,7 @@ extension AgentActivityPage {
     // MARK: Told at once
 
     private var sourcesSignals: some View {
-        part("Être prévenu tout de suite", note: "Facultatif. Sans cela, Goalong regarde tes dossiers de temps en temps.") {
+        part("Prévenir Goalong tout de suite", note: "Facultatif. Sans cela, Goalong regarde tes dossiers de temps en temps.") {
             Button("Voir les fichiers") { agents.openSignalsFolder() }.buttonStyle(HomeSecondaryButtonStyle())
                 .help("Ouvrir le dossier des signaux reçus")
         } content: {
@@ -169,7 +169,7 @@ extension AgentActivityPage {
             Spacer(minLength: 12)
             if status.isInstalled {
                 Button("Arrêter") { agents.uninstallIntegration(kind) }.buttonStyle(HomeSecondaryButtonStyle())
-                    .accessibilityLabel("Arrêter d’être prévenu par \(kind.frenchName)")
+                    .accessibilityLabel("\(kind.frenchName) : ne plus prévenir Goalong")
             } else if isElsewhere {
                 Button("Retirer") { agents.uninstallIntegration(kind) }.buttonStyle(HomeSecondaryButtonStyle())
                     .accessibilityLabel("Retirer \(kind.frenchName)")
@@ -177,7 +177,7 @@ extension AgentActivityPage {
                     .help("Régler pour cette copie de Goalong").accessibilityLabel("Régler \(kind.frenchName) pour cette copie de Goalong")
             } else {
                 Button("Activer") { agents.installIntegration(kind) }.buttonStyle(HomeSecondaryButtonStyle())
-                    .accessibilityLabel("Être prévenu par \(kind.frenchName)")
+                    .accessibilityLabel("\(kind.frenchName) : prévenir Goalong tout de suite")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -321,7 +321,7 @@ extension AgentActivityPage {
         "Un fichier disparu ou illisible reste noté comme tel.",
         "Un outil qui prévient Goalong envoie un signal, jamais le contenu.",
         "Goalong cherche partout de temps en temps. Entre-temps, il suit les fichiers qu’il connaît.",
-        "Codex est lu dans ~/.codex. Être prévenu tout de suite change seulement ces fichiers de réglages :",
+        "Codex est lu dans ~/.codex. « Prévenir Goalong tout de suite » change seulement ces fichiers de réglages :",
     ]
 }
 #endif

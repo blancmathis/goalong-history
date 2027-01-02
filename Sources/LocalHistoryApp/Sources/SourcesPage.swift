@@ -207,7 +207,8 @@ struct SourcesPage: View {
     @ViewBuilder private func connected(_ layout: HomeLayout, _ served: [SourceKind: SourceServed]) -> some View {
         let linked = facts.linked
         if linked.isEmpty {
-            Text("Rien pour l’instant. Choisis une source plus bas : tu verras ce qu’elle lit avant d’accepter.").homeText(13, HomeTheme.muted)
+            // The count beside the title includes the Mac: « Rien » would deny it.
+            Text((facts.recordsMac ? "Seulement ce Mac pour l’instant." : "Rien pour l’instant.") + " Choisis une source plus bas : tu verras ce qu’elle lit avant d’accepter.").homeText(13, HomeTheme.muted)
                 .frame(maxWidth: .infinity, minHeight: 78).padding(.horizontal, 24).homeCard(shadow: true).accessibilityIdentifier("sources-none")
         } else {
             VStack(spacing: 0) {

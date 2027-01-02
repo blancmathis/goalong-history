@@ -133,7 +133,7 @@ import SwiftUI
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text("Aujourd’hui").homeText(14, .semibold, HomeTheme.ink).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                if !day.lines.isEmpty { Text(day.unknownCount == 0 ? "Estimations" : "Estimations, sans " + FrenchCount.count(day.unknownCount, "aliment non compté", "aliments non comptés"))
+                if !day.lines.isEmpty { Text(day.unknownCount == 0 ? "Estimations" : "Estimations · " + FrenchCount.count(day.unknownCount, "aliment non compté", "aliments non comptés"))
                     .homeText(12, HomeTheme.muted).lineLimit(1).help(FoodTable.source).accessibilityIdentifier("food-estimates") }
                 Button(targets.isEmpty ? "Fixer un repère…" : "Mes repères…") { targetsOpen = true }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("food-targets")
             }

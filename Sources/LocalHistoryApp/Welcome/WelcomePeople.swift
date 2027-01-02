@@ -376,7 +376,7 @@ struct WelcomePeopleSheet: View {
 
     private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Chacun répond à son tour sur ce Mac. Les réponses des autres restent à part : elles ne changent ni ton profil, ni tes objectifs, ni tes règles.")
+            Text("Chacun répond à son tour sur ce Mac. Les réponses des autres restent à part : elles ne changent ni ton profil, ni tes objectifs, ni tes règles. Le fichier contient les personnes cochées.")
                 .homeText(13, HomeTheme.muted).lineSpacing(3).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 14)
             GoalongSheetScroll(cap: 340) {
                 VStack(spacing: 0) {

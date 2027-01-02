@@ -113,7 +113,7 @@
 
         private var controls: some View {
             HStack(spacing: 12) {
-                GoalongSearchField("Rechercher des apps, sites, pages ou catégories", text: $settingsStore.usageSearch)
+                GoalongSearchField(GoalongNewInterface.current ? "Chercher une app, un site ou une catégorie" : "Rechercher des apps, sites, pages ou catégories", text: $settingsStore.usageSearch)
 
                 if showsDefaultRule {
                     Text("Par défaut")
@@ -213,7 +213,9 @@
                                 sharedAppName: sharedApp,
                                 showsGestures: !isNarrow
                             )
-                            if index < items.count - 1 { Divider().padding(.leading, 58) }
+                            if index < items.count - 1 {
+                                if GoalongNewInterface.current { HomeLine().padding(.leading, 58) } else { Divider().padding(.leading, 58) }
+                            }
                         }
         }
 
@@ -225,9 +227,8 @@
                 HStack(spacing: 8) {
                     Text(title).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
                     Text("\(items.count)").homeText(12, HomeTheme.muted).monospacedDigit()
-                }
-                if sites, let note = Self.websiteNote(items, sharedApp: sharedApp) {
-                    Text(note).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true)
+                    // Said once here, not on every row. The limit of the older entries is behind the « i » of the page.
+                    if let sharedApp { Text("Vus dans \(sharedApp)").homeText(12, HomeTheme.muted).lineLimit(1) }
                 }
                 SourceLines {
                     HStack(spacing: 12) {

@@ -181,9 +181,10 @@ import SwiftUI
 
     private func tileText<Below: View>(_ day: Int, isToday: Bool, state: TrainingStore.DayState, @ViewBuilder _ below: () -> Below) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(TrainingText.shortDays[day - 1]).homeText(12, isToday ? .semibold : .regular, isToday ? HomeTheme.strong : HomeTheme.muted)
-                Spacer(minLength: 0)
+            // « mer. » and « Manqué » both fit in the narrowest window (900).
+            HStack(spacing: 0) {
+                Text(TrainingText.shortDays[day - 1]).homeText(12, isToday ? .semibold : .regular, isToday ? HomeTheme.strong : HomeTheme.muted).lineLimit(1).fixedSize()
+                Spacer(minLength: 4)
                 switch state {
                 case .done:
                     HomeIcon(path: HomeIcons.check, size: 10, stroke: 3).foregroundStyle(HomeTheme.onHealth).frame(width: 16, height: 16).background(Circle().fill(HomeTheme.health))

@@ -336,7 +336,7 @@ struct SoundsActions {
         if state == .loading { return "Préparation…" }
         guard case .piece(let piece) = shown else { return kind }
         switch tileState(piece) {
-        case .absent: return "\(kind) · à télécharger"
+        case .absent: return "À télécharger"
         case .downloading(let progress, let bytes): return Self.progressText(progress, bytes)
         case .ready, .playing, .failed, .unknown: return kind
         }
@@ -394,9 +394,15 @@ struct SoundsActions {
     // MARK: Tiles
 
     /// A click takes the whole pack: its size is said once, beside the title, while it is not on this Mac.
+    /// On its way: how much came down is said here too, and each tile keeps to the percentage.
     func taken(_ what: String, _ pieces: [SoundsCatalog.Piece]) -> String? {
-        guard let first = pieces.first, case .absent(let bytes) = tileState(first) else { return nil }
-        return "\(what), \(AmbiancePageContent.megabytes(bytes)) en une fois."
+        guard let first = pieces.first else { return nil }
+        switch tileState(first) {
+        case .absent(let bytes): return "\(what), \(AmbiancePageContent.megabytes(bytes)) en une fois."
+        case .downloading(let progress, let bytes):
+            return progress < 0.5 ? "Téléchargement : \(Self.progressText(progress, bytes))." : Self.progressText(progress, bytes)
+        case .ready, .playing, .failed, .unknown: return nil
+        }
     }
 
     private func title(_ text: String, phrase: String? = nil) -> some View {
@@ -565,8 +571,7 @@ private struct SoundTile: View {
     @ViewBuilder private func trailing(playing: Bool, short: Bool) -> some View {
         switch state {
         case .absent: if hovered { Image(systemName: "arrow.down").font(.system(size: 11, weight: .medium)).foregroundStyle(HomeTheme.ink) }
-        case .downloading(let progress, let bytes):
-            size(short ? GoalongUIFormat.percent(SoundsPageContent.downloaded(progress) * 100) : SoundsPageContent.progressText(progress, bytes))
+        case .downloading(let progress, _): size(GoalongUIFormat.percent(SoundsPageContent.downloaded(progress) * 100))
         case .failed where short: Image(systemName: "arrow.clockwise").font(.system(size: 11, weight: .medium)).foregroundStyle(HomeTheme.ink)
         case .failed: Text("Réessayer").underline().homeText(12, HomeTheme.ink).lineLimit(1).fixedSize()
         case .ready, .playing, .unknown:

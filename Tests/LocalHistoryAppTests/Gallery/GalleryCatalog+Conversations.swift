@@ -101,7 +101,7 @@ extension GalleryCatalog {
             day: GalleryClock.today, captures: records, sessionCount: records.count, analyzedSessionCount: records.count,
             messageCount: records.reduce(0) { $0 + $1.summary.messageCount },
             visibleMessageCount: records.reduce(0) { $0 + $1.summary.visibleMessages.count },
-            sourceBytes: records.reduce(0) { $0 + $1.byteCount }, indexBytes: 4_096,
+            sourceBytes: records.reduce(0) { $0 + $1.byteCount }, indexBytes: 96,
             lastCaptureAt: records.first?.capturedAt)
         var scan = AgentScanResult(scannedSourceCount: records.count)
         var usage: AgentDailyTokenUsage?

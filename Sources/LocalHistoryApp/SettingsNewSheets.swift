@@ -120,7 +120,7 @@ import SwiftUI
                 }
             }
         case .tools:
-            SettingsSheetFrame(title: "CLI et diagnostics", width: 560, maxHeight: maxHeight, onClose: onClose) {
+            SettingsSheetFrame(title: "Outils et diagnostic", width: 560, maxHeight: maxHeight, onClose: onClose) {
                 SettingsSheetRows {
                     SettingsFoldRow(title: "Terminal et agents", detail: "Les commandes pour toi et pour tes agents.", first: true) {
                         Button("Ouvrir") { leave { model.selectSection(.cli) } }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-cli")

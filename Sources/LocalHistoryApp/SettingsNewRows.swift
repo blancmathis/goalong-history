@@ -716,7 +716,7 @@ struct SettingsSoundFiles: View {
             HStack(spacing: 16) {
                 Button("Mon compte") { context.sheet(.account) }.accessibilityIdentifier("settings-account").disabled(context.locked)
                 Button("Signaler un problème") { SupportRequestController.shared.present() }.accessibilityIdentifier("settings-report-problem")
-                Button("CLI et diagnostics") { context.sheet(.tools) }.accessibilityIdentifier("settings-tools")
+                Button("Outils et diagnostic") { context.sheet(.tools) }.accessibilityIdentifier("settings-tools")
             }
             .buttonStyle(HomeLinkButtonStyle())
         }

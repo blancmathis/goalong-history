@@ -29,14 +29,14 @@ struct SoundWaveStill: View {
     }
 }
 
-/// Drawn in a box of 160 × 28, centered, as large as the tile allows.
+/// Drawn in a box of 160 × 28. It fills the width: the first bar is above the name, in a wide tile too.
 private struct SoundWaveStillShape: Shape {
     let heights: [Double]
     func path(in rect: CGRect) -> Path {
-        let scale = min(1, rect.width / 160), left = rect.midX - 80 * scale
+        let across = rect.width / 160, scale = min(1, across)
         var path = Path()
         for (index, height) in heights.enumerated() {
-            let x = left + (Double(index) * 4 + 1.5) * scale, half = max(0.05, (height - 2) / 2) * scale
+            let x = rect.minX + (Double(index) * 4 + 1.5) * across, half = max(0.05, (height - 2) / 2) * scale
             path.move(to: CGPoint(x: x, y: rect.midY - half)); path.addLine(to: CGPoint(x: x, y: rect.midY + half))
         }
         return path

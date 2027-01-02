@@ -93,6 +93,7 @@ import XCTest
         calls.log = []
         let coming = page(Catalog.soundSources(textures: false), Catalog.soundPacks(.installed, .downloading(0.25)), calls)
         for texture in SoundsCatalog.textures { XCTAssertEqual(coming.tileState(texture), .downloading(0.25, 83_363_840)) }
+        XCTAssertEqual(coming.taken("Les 5 textures", SoundsCatalog.textures), "Téléchargement : 41 sur 83 Mo.")
         coming.press(try piece("rain"))
         XCTAssertEqual(calls.log, ["cancel textures"])
 

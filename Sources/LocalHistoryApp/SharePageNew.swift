@@ -10,14 +10,13 @@ extension SharePage {
             VStack(alignment: .leading, spacing: 16) {
                 signedFileHeader
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Choisis ce que le fichier montre de chaque app et de chaque site.").homeText(13, HomeTheme.body)
-                    Text("Ces choix servent aussi aux prochains partages. Le choix d’un site passe avant celui du navigateur. « Afficher le nom » montre le nom du site, jamais la page ni son adresse.")
-                        .homeText(12, HomeTheme.muted)
-                    if !snapshotStore.snapshot.trackedUsage.isEmpty {
-                        Text(counts).homeText(12, .medium, HomeTheme.soft).monospacedDigit().padding(.top, 4)
+                    HStack(spacing: 4) {
+                        Text("Choisis ce que le fichier montre de chaque app et de chaque site.").homeText(13, HomeTheme.body)
+                        GoalongHelpButton(text: choicesHelp)
                     }
+                    if let counts { Text(counts).homeText(12, .medium, HomeTheme.soft).monospacedDigit() }
                 }
-                .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                .fixedSize(horizontal: false, vertical: true)
                 UsageRulesList(model: model, showsDefaultRule: true, recordingEnabled: consents.isEnabled(.localComputerHistory),
                                isNarrow: layout.isNarrow)
                     .frame(maxHeight: .infinity)
@@ -31,9 +30,22 @@ extension SharePage {
         .accessibilityIdentifier("signed-file-page")
     }
 
-    private var counts: String {
-        [(SharingVisibility.identity, "Nom affiché"), (.categoryOnly, "Catégorie seulement"), (.hidden, "Masqué")]
-            .map { "\($0.1) : \(count(for: $0.0))" }.joined(separator: " · ")
+    /// Only what there is: never « Masqué : 0 ».
+    private var counts: String? { Self.countsLine(count(for:)) }
+    static func countsLine(_ count: (SharingVisibility) -> Int) -> String? {
+        let parts = [(SharingVisibility.identity, "Nom affiché"), (.categoryOnly, "Catégorie seulement"), (.hidden, "Masqué")]
+            .map { ($0.1, count($0.0)) }.filter { $0.1 > 0 }.map { "\($0.0) : \($0.1)" }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Behind the « i »: what the choices also do, and the limit of the older days when a site has one.
+    private var choicesHelp: String {
+        var lines = ["Ces choix servent aussi aux prochains partages.", "Le choix d’un site passe avant celui du navigateur.",
+                     "« Afficher le nom » montre le nom du site, jamais la page ni son adresse."]
+        if snapshotStore.snapshot.trackedUsage.contains(where: { $0.kind == .website && !$0.identityProofAvailable }) {
+            lines.append("Pour certains sites, les entrées plus anciennes n’indiquent que la catégorie.")
+        }
+        return lines.joined(separator: "\n\n")
     }
 
     private var signedFileHeader: some View {

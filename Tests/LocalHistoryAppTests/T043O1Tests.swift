@@ -95,6 +95,8 @@ final class T043O1Tests: XCTestCase {
             XCTAssertTrue(label.hasPrefix("Ouvrir "))
         }
         XCTAssertEqual(SharePage.openRecordingSettingsAccessibilityLabel, "Ouvrir les réglages d’enregistrement")
+        XCTAssertEqual(SharePage.countsLine { $0 == .categoryOnly ? 7 : 0 }, "Catégorie seulement : 7", "what is at zero is not said")
+        XCTAssertNil(SharePage.countsLine { _ in 0 })
     }
 
     // MARK: Helpers
