@@ -139,7 +139,7 @@ struct HabitEditor: View {
                 .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
             GoalongSheetScroll(cap: 520) {
                 VStack(alignment: .leading, spacing: 18) {
-                    if let habit = draft.existing { past(habit) } else { kinds; if draft.kind == .simple, !draft.isRound, Self.showsIdeas(draft.name) { ideas } }
+                    if let habit = draft.existing { past(habit) } else { labelled("Type") { kinds }; if draft.kind == .simple, !draft.isRound, Self.showsIdeas(draft.name) { labelled("Exemples") { ideas } } }
                     fields
                     if !draft.isRound || !center.goalChoices.isEmpty {
                         BlocageFoldFrame {
@@ -218,7 +218,7 @@ struct HabitEditor: View {
         switch kind {
         case .simple: return "Simple"
         case .time: return "Durée"
-        case .count: return "Nombre de fois"
+        case .count: return "Nombre"
         case .plan: return "Programme"
         }
     }
@@ -244,10 +244,13 @@ struct HabitEditor: View {
     }
 
     private var ideas: some View {
-        BlockingFlow(spacing: 6) {
-            ForEach(Self.ideas, id: \.self) { idea in BlocageChip(title: idea, selected: draft.name == idea) { draft.name = idea } }
+        // Plain words: they fill the name, they are not a choice like the types over them.
+        BlockingFlow(spacing: 12) {
+            ForEach(Self.ideas, id: \.self) { idea in
+                Button(idea) { draft.name = idea }.buttonStyle(HomeLinkButtonStyle()).accessibilityAddTraits(draft.name == idea ? .isSelected : [])
+            }
         }
-        .accessibilityElement(children: .contain).accessibilityLabel("Idées")
+        .accessibilityElement(children: .contain).accessibilityLabel("Exemples")
     }
 
     // MARK: Fields

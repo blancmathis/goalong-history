@@ -219,7 +219,7 @@ final class HabitsRulesTests: XCTestCase {
 
     func testTheWordsOfAHabit() {
         var stretch = Habit.simple("Étirements", anchor: "Après ma course", from: monday); stretch.mini = "2 min"
-        XCTAssertEqual(HabitText.detail(stretch), "Après ma course · ou 2 min")
+        XCTAssertEqual(HabitText.detail(stretch), "Après ma course · au minimum 2 min")
         XCTAssertEqual(HabitText.detail(.simple("Lire", days: Habit.threeDays, from: monday)), "3× par semaine · lun., mer., ven.")
         XCTAssertEqual(HabitText.detail(.time("Travail", minutes: 360, days: Habit.workDays, from: monday)), "6\u{00A0}h par jour · En semaine")
         XCTAssertEqual(HabitText.detail(.count("Séances", times: 12, per: .week, from: monday)), "12 par semaine")

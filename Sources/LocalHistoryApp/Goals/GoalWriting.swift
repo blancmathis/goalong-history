@@ -57,6 +57,29 @@ private struct GoalSentenceField: View {
     }
 }
 
+/// The first day: three resolutions of a year. A click writes one in the field, and it is added like any other. Beside words
+/// already written, they are only noise.
+struct GoalExamples: View {
+    @ObservedObject var drafts: GoalDrafts
+    static let all = ["lire 12 livres d’ici décembre", "courir 10 km d’ici juin", "mettre 3 000 € de côté d’ici décembre"]
+    static func shows(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || all.contains(text) }
+
+    var body: some View {
+        if Self.shows(drafts.text(.new(under: nil))) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Par exemple").homeText(12, .medium, HomeTheme.soft)
+                BlockingFlow(spacing: 8) {
+                    ForEach(Self.all, id: \.self) { example in
+                        Button(example) { drafts.set(example, for: .new(under: nil)) }.buttonStyle(HomeSecondaryButtonStyle())
+                            .accessibilityHint("Écrit cet objectif dans le champ").accessibilityIdentifier("goals-example")
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain).accessibilityIdentifier("goals-examples")
+        }
+    }
+}
+
 /// The field « Je veux … » and, as soon as a sentence is read, what Goalong understands of it. A list pasted in it
 /// becomes one goal a line, each shown before any is added.
 struct GoalAdd: View {
@@ -162,6 +185,10 @@ struct GoalAdd: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) { type(phrase, lacks); Spacer(minLength: 14); serves() }
                 VStack(alignment: .leading, spacing: 10) { HStack(spacing: 14) { type(phrase, lacks) }; HStack(spacing: 14) { serves() } }
+            }
+            if parent == nil, chosen == nil {
+                Text("\(side.title) : \(side.effect.prefix(1).lowercased() + side.effect.dropFirst())").homeText(13, HomeTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("goal-side-effect")
             }
         } else if let said {
             HStack(spacing: 10) {

@@ -90,8 +90,10 @@ extension GoalText {
 struct GoalRow: View {
     let goal: Goal
     let rules: GoalRules
-    /// Steps to the right, under the first level.
+    /// Steps to the right: one for each goal over it.
     var indent = 0
+    /// « Encore 11 semaines », « Pas encore de date » at their full size.
+    static let restWidth: CGFloat = 126
     var isTop = false
     let narrow: Bool
     let onOpen: () -> Void
@@ -121,7 +123,7 @@ struct GoalRow: View {
                     if !narrow {
                         Text(stateText ?? "").homeText(13, isLate(state) ? .semibold : .regular, isLate(state) ? HomeTheme.strong : HomeTheme.muted)
                             .lineLimit(1).minimumScaleFactor(0.9).frame(width: 136, alignment: .leading)
-                        Text(rest ?? "").homeText(13, HomeTheme.muted).lineLimit(1).minimumScaleFactor(0.8).frame(width: 106, alignment: .trailing)
+                        Text(rest ?? "").homeText(13, HomeTheme.muted).lineLimit(1).minimumScaleFactor(0.9).frame(width: Self.restWidth, alignment: .trailing)
                             .help(goal.due.map { "Échéance : \(GoalText.day($0, today: rules.today))" } ?? "")
                     }
                 }

@@ -6,6 +6,8 @@ enum GoalSide: String, Codable, CaseIterable {
     case time, health
     var tone: Color { self == .health ? HomeTheme.health : HomeTheme.lime }
     var title: String { self == .health ? "Santé" : "Temps d’objectif" }
+    /// What the choice changes, under it.
+    var effect: String { self == .health ? "Un bonus : ne compte pas dans ton score." : "Compte dans ton score." }
 }
 
 /// The circle of a habit: empty, an arc while it is measured, full with its tick.

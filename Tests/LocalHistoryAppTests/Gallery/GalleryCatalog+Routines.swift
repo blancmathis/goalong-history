@@ -23,10 +23,10 @@ extension GalleryCatalog {
                 GoalongNewInterface.currentOverride = nil
             }
         }
-        func page(_ id: String, _ state: GalleryRoutines.State, sizes: [GallerySize] = [.full(1_240)], themes: [GalleryTheme] = GalleryTheme.standard,
+        func page(_ id: String, _ state: GalleryRoutines.State, at now: Date = GalleryClock.now, sizes: [GallerySize] = [.full(1_240)], themes: [GalleryTheme] = GalleryTheme.standard,
                   _ change: @escaping @MainActor (RoutinesCenter) -> Void = { _ in }) -> GalleryEntry {
             dashboard("routines/" + id, section: .habits, sizes: sizes, themes: themes, prepare: { ctx in
-                try use(state, ctx); change(.current)
+                try use(state, at: now, ctx); change(.current)
             })
         }
         func home(_ id: String, at now: Date, size: CGFloat = 1_240) -> GalleryEntry {
@@ -141,6 +141,7 @@ extension GalleryCatalog {
             page("page-contraste", .full, themes: GalleryTheme.withContrast) { $0.unfolded = $0.routines.last?.id },
             page("ouverte", .full) { $0.unfolded = $0.routines.last?.id },
             page("ouverte-900", .full, sizes: [.full(900)]) { $0.unfolded = $0.routines.first?.id },
+            page("a-l-heure", .full, at: GalleryClock.at(21, 30)), page("a-l-heure-900", .full, at: GalleryClock.at(21, 30), sizes: [.full(900)]),
             page("vide", .empty), page("vide-900", .empty, sizes: [.full(900)]),
             sheet("fiche") { .edit($0.routines[0]) }, sheet("fiche-nouvelle") { _ in .new },
             sheet("fiche-etape") { .step($0.routines[0].id, $0.routines[0].steps[2]) }, sheet("fiche-ajouter") { .addStep($0.routines[1].id) },
