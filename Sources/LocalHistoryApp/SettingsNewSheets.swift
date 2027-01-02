@@ -80,7 +80,7 @@ import SwiftUI
             }
         case .modules:
             SettingsSheetFrame(title: SettingsRow.modules.title, width: 620, maxHeight: maxHeight, onClose: onClose) {
-                GoalongModulesSettings(onOpen: { section in leave { model.selectSection(section) } }, onChange: { module, on in
+                GoalongModulesSettings(blockingOnly: true, onOpen: { section in leave { model.selectSection(section) } }, onChange: { module, on in
                     if module == .ambiance { model.ambianceModule.setEnabled(on) }
                 }).disabled(locked)
             }
@@ -198,13 +198,12 @@ struct SettingsSheetCross: ViewModifier {
     var body: some View {
         SettingsSheetFrame(title: "Suspendre l’enregistrement", onClose: onClose) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Rien n’est gardé pendant la pause. Les analyses, les envois et la surveillance s’arrêtent aussi. Tes règles restent actives.")
+                Text("Rien n’est gardé ni envoyé pendant la pause, et la surveillance s’arrête. Tes règles de blocage restent actives.")
                     .homeText(13, HomeTheme.soft).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 8) {
                     ForEach(RecordingPauseLength.choices(now: now)) { choice($0) }
                 }
-                BlocageHelp("Pour arrêter seulement les rappels, décoche « Surveillance » dans la règle ou la séance : l’historique continue.")
-                BlocageHelp("Apple et les autres apps gardent leur propre historique, que Goalong peut relire après la reprise. Un envoi déjà commencé peut aboutir.")
+                BlocageHelp("Apple et les autres apps gardent leur historique : Goalong peut le lire après la pause. Un envoi déjà parti peut aboutir.")
             }
         }
     }
@@ -226,7 +225,7 @@ struct SettingsSheetCross: ViewModifier {
         VStack(alignment: .leading, spacing: 18) {
             GoalongRecordingCoverageNotice(model: model)
             RecordingChoicesView(draft: Binding(get: { settingsStore.appliedSettings }, set: { _ = model.applyRecordingChoice($0) }), columns: 1,
-                                 locked: !consents.isEnabled(.localComputerHistory))
+                                 locked: !consents.isEnabled(.localComputerHistory), elsewhere: [.typing, .windowTitles, .browserURLs])
             VisibleContextControl().disabled(!consents.isEnabled(.localComputerHistory))
         }
     }

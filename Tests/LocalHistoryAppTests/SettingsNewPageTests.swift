@@ -92,13 +92,26 @@ import XCTest
         // Every line is in a part, but the two that are always there; every part has lines.
         XCTAssertEqual(SettingsRow.allCases.filter { $0.fold == nil }, [.appearance, .phone])
         for fold in SettingsFold.allCases { XCTAssertFalse(fold.rows.isEmpty, fold.rawValue) }
-        XCTAssertEqual(SettingsFold.allCases.count, 7)
+        XCTAssertEqual(SettingsFold.allCases.count, 8)
         // Each line is on the page, and found by its own name.
         let page = try ["SettingsNewPage", "SettingsNewRows", "SettingsWorkFold", "ExtraPages"].map(source).joined()
         for row in SettingsRow.allCases {
             XCTAssertTrue(page.contains(".\(row.rawValue)"), row.rawValue)
             XCTAssertTrue(SettingsRow.search(row.title, in: rows)?.contains(row) == true, row.title)
         }
+    }
+
+    /// Lot R9D: the words people type, and each link to the part that has its line.
+    func testTheMissingWordsAndTheTwoPartsOfWork() {
+        XCTAssertEqual(SettingsRow.search("notification")?.contains(.plan), true)
+        XCTAssertEqual(SettingsRow.search("sauvegarde")?.contains(.dataFolder), true)
+        XCTAssertEqual(SettingsRow.search("agent et confort")?.isSuperset(of: [.guidance, .motion]), true, "the former title still leads there")
+        XCTAssertEqual(SettingsRow.search("langue"), [])
+        XCTAssertNotNil(SettingsRow.note("Langue")); XCTAssertNil(SettingsRow.note("zzz"))
+        XCTAssertEqual(SettingsWorkPart.allCases.filter { $0.fold == .blocking }, [.jev, .words, .level, .passwords, .redSafety])
+        XCTAssertEqual(SettingsAddress(.modules)?.fold, .blocking)
+        XCTAssertFalse(SettingsRow.guidance.worksWithUnreadableConfig, "it writes the choices of ChatGPT")
+        for width: CGFloat in [790, 836, 1_000] { XCTAssertEqual(ScreenPageContent.margin(width), HomeLayout(width: width).margin) }
     }
 
     // MARK: Pages en plus

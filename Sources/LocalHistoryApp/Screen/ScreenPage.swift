@@ -107,7 +107,8 @@ extension BraiseRuntime {
 
     // MARK: Layout
 
-    static func margin(_ page: CGFloat) -> CGFloat { stacks(page) ? 24 : 48 }
+    /// The margin of every page: the title does not move from one to the next.
+    static func margin(_ page: CGFloat) -> CGFloat { HomeLayout(width: page).margin }
     static func contentWidth(_ page: CGFloat) -> CGFloat { max(0, min(1_024, page - 2 * margin(page))) }
     /// One column in a window under 860 (the menu is then 64 wide).
     static func stacks(_ page: CGFloat) -> Bool { page < 860 - HomeShellLayout.narrow }

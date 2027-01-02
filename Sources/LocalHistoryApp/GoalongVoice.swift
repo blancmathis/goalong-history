@@ -34,6 +34,11 @@ enum GoalongVoice {
         // The places of the former Réglages.
         ("Réglages › Envoyer au site Goalong › Configurer les envois", "Réglages › Ce qui sort de ce Mac › Together"),
         ("Réglages › Analyse ChatGPT", "Réglages › Ce qui sort de ce Mac"), ("Réglages › Enregistrement", "Réglages › Ce que Goalong enregistre"),
+        // « Blocage » has its own part; the guided day stays in « Travail et concentration ».
+        ("le blocage dans Réglages › Modules", "le blocage dans Réglages › Blocage et surveillance"), ("Blocage dans Réglages › Modules", "Blocage dans Réglages › Blocage et surveillance"),
+        ("Activez-le dans Réglages › Modules", "Activez-le dans Réglages › Blocage et surveillance"),
+        ("groupes de contextes en attente", "moments en attente"), ("jetons par jour, passage manuel compris", "jetons par jour (ce que ChatGPT compte), tes lancements compris"),
+        ("Pour chaque groupe : nom", "Pour chaque moment : nom"),
         ("Réglages › Apps et sites", "Réglages › Ce que Goalong enregistre"), ("Réglages › Modules", "Réglages › Travail et concentration"),
         ("Réglages › Permissions", "Réglages › Ce Mac"), ("Réglages › Stockage", "Réglages › Ce Mac"),
         ("suivi du programme dans Concentration", "suivi du programme de ta journée"),

@@ -141,9 +141,15 @@ enum SettingsIdle {
             }
             .disabled(context.inert(.sources))
         }
+        if filter.shows(.health) {
+            SettingsFoldRow(title: SettingsRow.health.title, detail: "Sommeil, récupération et activité, lus sur ce Mac.", first: filter.first(.health)) {
+                Button("Importer…") { context.sheet(.health) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-data-health")
+            }
+            .disabled(context.inert(.health))
+        }
         if !filter.searching { SettingsGroupTitle("Plus de détails") }
         if filter.shows(.details) {
-            SettingsFoldRow(title: SettingsRow.details.title, detail: "Clics, défilement, raccourcis, boutons, appels et texte affiché.", first: filter.first(.details, true)) {
+            SettingsFoldRow(title: SettingsRow.details.title, detail: "Clics, défilement, raccourcis, noms des boutons, appels et texte affiché.", first: filter.first(.details, true)) {
                 Button("Choisir…") { context.sheet(.details) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("settings-details")
             }
             .disabled(context.inert(.details))
@@ -331,7 +337,7 @@ enum SettingsIdle {
     }
 }
 
-// MARK: Agent et confort
+// MARK: Affichage
 
 @MainActor struct SettingsComfortFold: View {
     let context: SettingsFoldContext
@@ -345,8 +351,6 @@ enum SettingsIdle {
         let offered = GoalongNewInterface.isOffered(stored: newInterface)
         SettingsFoldCard(title: SettingsFold.comfort.title, summary: SettingsSummary(offered ? "Animations · Nouvelle interface" : "Animations"), open: context.open(.comfort), id: "comfort") {
             let filter = context.filter
-            if filter.shows(.guidance) { SettingsGuidanceRow(context: context) }
-            if !filter.searching { SettingsGroupTitle("Cette app") }
             if filter.shows(.motion) {
                 SettingsFoldRow(title: SettingsRow.motion.title, detail: system ? "« Réduire les animations » est actif dans macOS : Goalong n’anime rien." : "Des passages en douceur d’une page à l’autre.",
                                 first: filter.first(.motion, true)) {
@@ -372,7 +376,8 @@ enum SettingsIdle {
     }
 }
 
-@MainActor private struct SettingsGuidanceRow: View {
+/// The last line of « Travail et concentration ».
+@MainActor struct SettingsGuidanceRow: View {
     let context: SettingsFoldContext
     @State private var selection = GoalongAnalysisSelection.load()
 
@@ -399,7 +404,6 @@ enum SettingsIdle {
         SettingsFoldCard(title: SettingsFold.data.title, summary: "Tableur, fichier signé, dossier", open: context.open(.data), id: "data") {
             row(.exportActivity, "Tes totaux de chaque jour, par app ou par site, dans un fichier pour tableur.", "Exporter…", first: true) { context.sheet(.export) }
             row(.signedFile, "Un fichier vérifiable de tes journées, à transmettre toi-même.", "Préparer…") { context.model.selectSection(.share) }
-            row(.health, "Sommeil, récupération et activité, lus sur ce Mac.", "Importer…") { context.sheet(.health) }
             row(.dayFile, "Goalong écrit chaque journée dans un fichier lisible.", "Ouvrir") { context.model.revealTodayJSON() }
             row(.dataFolder, "Tout ce que Goalong garde sur ce Mac.", "Afficher") { context.model.openDataFolder() }
         }

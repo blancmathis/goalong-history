@@ -111,10 +111,10 @@ struct UncheckedSendable<T>: @unchecked Sendable { let value: T }
         var message: String {
             switch self {
             case .ready: return ""
-            case .noDefinition: return "Décrivez d’abord ce qui compte comme travail pour vous."
+            case .noDefinition: return tu("Décrivez d’abord ce qui compte comme travail pour vous.")
             case .historyOff: return "L’enregistrement est désactivé : il n’y a rien à classer."
-            case .noConsent: return "Autorisez le classement automatique de votre temps."
-            case .notConnected: return "Connectez votre compte ChatGPT pour lancer le classement."
+            case .noConsent: return tu("Autorisez le classement automatique de votre temps.")
+            case .notConnected: return tu("Connectez votre compte ChatGPT pour lancer le classement.")
             case .paused: return "Goalong est en pause : le classement reprendra ensuite."
             }
         }
@@ -465,7 +465,7 @@ struct UncheckedSendable<T>: @unchecked Sendable { let value: T }
                 runningDay = nil; progress = nil; busyNotice = nil
                 if !userInitiated, Self.isHomeBusy(error) { waiting = .codexBusy; return }
                 SupportDiagnostics.shared.failure(error, component: .analysis)
-                lastError = (error as? LocalizedError)?.errorDescription ?? "Le classement n’a pas abouti. Réessayez."
+                lastError = (error as? LocalizedError)?.errorDescription ?? tu("Le classement n’a pas abouti. Réessayez.")
                 // An expired session: show « non connecté » instead of the cached connected state.
                 if case CodexAppServerError.signedOut = error { ChatGPTRecapRuntime.shared.refreshAccount() }
             }

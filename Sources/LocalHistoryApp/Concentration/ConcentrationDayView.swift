@@ -179,7 +179,8 @@ import SwiftUI
 
     private func agendaReminderSummary(_ agenda: FocusAgenda) -> String {
         guard controller.settings.dayGuideSettings.enabled else {
-            return tu("Programme consultable. Activez la journée guidée dans Réglages › Modules pour ses rappels et ajustements.")
+            return GoalongNewInterface.current ? "Programme consultable. Allume la journée guidée, plus bas, pour ses rappels et ajustements."
+                : "Programme consultable. Activez la journée guidée dans Réglages › Modules pour ses rappels et ajustements."
         }
         guard controller.settings.dayGuideSettings.remindersEnabled else {
             return tu("Rappels en pause. Votre programme reste visible.")
@@ -672,7 +673,8 @@ private struct FocusDayAgendaRow: View {
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             } else if !controller.settings.dayGuideSettings.remindersEnabled {
-                Text("Les rappels sont en pause dans Réglages › Modules › Journée guidée. Les ajustements restent indépendants.")
+                Text(GoalongNewInterface.current ? "Les rappels sont en pause, dans « Plan et rappels ». Les ajustements restent indépendants."
+                    : "Les rappels sont en pause dans Réglages › Modules › Journée guidée. Les ajustements restent indépendants.")
                     .font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }

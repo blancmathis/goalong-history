@@ -73,7 +73,7 @@ enum GoalongAnalysisField: String, CaseIterable, Identifiable {
         case .interfaceLabels: return "Libellés des boutons"
         case .clicks: return "Clics"
         case .scrolling: return "Défilement"
-        case .typing: return "Activité de frappe"
+        case .typing: return GoalongNewInterface.current ? "Activité au clavier" : "Activité de frappe"
         case .shortcuts: return "Raccourcis"
         case .timestamps: return "Horaires précis"
         }

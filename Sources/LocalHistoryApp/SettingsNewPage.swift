@@ -51,7 +51,7 @@ import SwiftUI
     }
 }
 
-/// Réglages of the new interface (T-portage, lot C1): the title and the search on one line, « Apparence », seven parts that
+/// Réglages of the new interface (T-portage, lot C1): the title and the search on one line, « Apparence », eight parts that
 /// open, « Téléphone ». Every setting of the former panes is on a line or in the sheet of a line (`SettingsRow`).
 @MainActor struct SettingsNewPage: View {
     let model: DashboardViewModel
@@ -192,7 +192,7 @@ import SwiftUI
             }
             ForEach(SettingsFold.allCases.filter(filter.shows)) { fold in self.fold(fold, filter: filter).id(fold) }
             if filter.found?.isEmpty == true {
-                Text("Aucun réglage pour « \(search.trimmingCharacters(in: .whitespacesAndNewlines)) ».").homeText(13, HomeTheme.muted)
+                Text(SettingsRow.note(search) ?? "Aucun réglage pour « \(search.trimmingCharacters(in: .whitespacesAndNewlines)) ».").homeText(13, HomeTheme.muted)
                     .frame(maxWidth: .infinity).frame(height: 82).homeCard(shadow: true).accessibilityIdentifier("settings-search-empty")
             }
             if filter.shows(.phone) {
@@ -217,8 +217,8 @@ import SwiftUI
         case .extras: SettingsExtrasFold(context: context)
         case .records: SettingsRecordsFold(context: context, pause: pause, resume: resume)
         case .leaves: SettingsLeavesFold(context: context)
-        case .work:
-            SettingsWorkFold(open: isOpen(.work, filter), filter: filter, onOpen: { sheet = .work($0) }, onDefinition: { sheet = .definition },
+        case .work, .blocking:
+            SettingsWorkFold(half: fold, context: context, onOpen: { sheet = .work($0) }, onDefinition: { sheet = .definition },
                              onModules: { sheet = .modules }, onBlocking: { model.selectSection(.blocking) })
         case .comfort: SettingsComfortFold(context: context)
         case .data: SettingsDataFold(context: context)
@@ -260,7 +260,7 @@ import SwiftUI
     private func follow() {
         if let request = navigationStore.workRequest {
             navigationStore.workRequest = nil
-            reveal(.work)
+            reveal(request.part?.fold ?? .work)
             sheet = request.part.map(SettingsSheet.work)
         }
         guard let address = SettingsAddress(navigationStore.settingsPane) else { return }

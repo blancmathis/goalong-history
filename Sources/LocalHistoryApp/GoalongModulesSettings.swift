@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Réglages › Modules: one switch per optional part of Goalong.
 @MainActor struct GoalongModulesSettings: View {
+    /// New interface: the other switches are in « Pages en plus », the guided day in « Plan et rappels ».
+    var blockingOnly = false
     var onOpen: (DashboardSection) -> Void
     /// Lets a module stop at once when it is turned off (Ambiance stops its music).
     var onChange: (GoalongModule, Bool) -> Void = { _, _ in }
@@ -24,9 +26,10 @@ import SwiftUI
         VStack(alignment: .leading, spacing: 12) {
             LHCard(padding: 0) {
                 VStack(spacing: 0) {
-                    ForEach(GoalongModule.listed) { module in
+                    let listed = blockingOnly ? [.blocking] : GoalongModule.listed
+                    ForEach(listed) { module in
                         row(module)
-                        if module != GoalongModule.listed.last { GoalongRowDivider() }
+                        if module != listed.last { GoalongRowDivider() }
                     }
                 }
             }
@@ -35,6 +38,7 @@ import SwiftUI
             } else if let deleteMessage {
                 GoalongNote(deleteMessage).accessibilityIdentifier("settings-concentration-delete-result")
             }
+            if !blockingOnly {
             GoalongNote("Un module désactivé ne tourne pas, n’installe rien et ne demande aucun accès.")
             FocusDayGuideModuleSettings(runtime: concentration,
                                         onEnableModule: { turn(.concentration, true) },
@@ -43,6 +47,7 @@ import SwiftUI
                                             onOpen(.concentration)
                                         })
                 .padding(.top, 14)
+            }
         }
         .onChange(of: concentration.error) { if $0 != nil { deleteMessage = nil } }
         .alert("Supprimer les données des séances ?", isPresented: $confirmingDelete) {

@@ -204,7 +204,7 @@ struct JevRecentCheck: Identifiable {
         if activeSettings == nil { return Self.waitingText }
         if let issue = JevWorkContextStore.shared.error { return issue }
         if keyStorageInvalid { return "Clé d’accès Jev illisible : Jev suspendu" }
-        if !hasKey { return tu("Configurez la connexion à Jev pour l’activer") }
+        if !hasKey { return GoalongNewInterface.current ? "En attente : Jev n’est pas connecté" : "Configurez la connexion à Jev pour l’activer" }
         if circuitOpen { return circuitReason?.errorDescription.map(GoalongPageName.renamed) ?? tu("Jev suspendu après erreur : vérifiez la connexion") }
         if GoalongGlobalPause.isPaused() { return "Tout l’enregistrement suspendu : enregistrement et Jev suspendus" }
         if !consents.isEnabled(.localComputerHistory) { return tu("Activez l’enregistrement pour utiliser Jev") }

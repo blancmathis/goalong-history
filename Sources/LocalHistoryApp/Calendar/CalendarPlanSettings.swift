@@ -12,6 +12,7 @@ struct CalendarPlanSettings: View {
 
     private var guide: FocusDayGuideSettings { controller.settings.dayGuideSettings }
     private var agenda: FocusAgenda { controller.plan.agenda ?? controller.settings.agendaTemplate ?? FocusAgenda(timeZoneID: TimeZone.current.identifier) }
+    private var adjusts: Bool { guide.enabled && agenda.autoAdjust }
     private var repeats: Bool { controller.settings.agendaTemplate != nil }
     private var scope: String { repeats ? "Aujourd’hui et les jours suivants." : "Pour aujourd’hui." }
 
@@ -42,10 +43,12 @@ struct CalendarPlanSettings: View {
                 }
             }
             HomeLine()
-            toggle("Décaler la suite quand tu prends du retard", "Les moments placés par toi à une heure précise ne bougent pas. \(scope)", agenda.autoAdjust, "plan-adjust") { value in
+            toggle("Décaler la suite quand tu prends du retard", "Les moments placés par toi à une heure précise ne bougent pas. \(scope)", adjusts, "plan-adjust") { value in
                 change { $0.autoAdjust = value }
+                // Nothing moves while the guided day is off: it comes on too, without bringing reminders nobody asked for.
+                if value, !guide.enabled { guided { $0.enabled = true; $0.remindersEnabled = false } }
             }
-            if agenda.autoAdjust {
+            if adjusts {
                 HStack(spacing: 10) {
                     time("Placer de", agenda.startMinute) { value in change { $0.startMinute = value } }
                     time("à", agenda.endMinute % 1_440) { value in change { $0.endMinute = value == 0 ? 1_440 : value } }

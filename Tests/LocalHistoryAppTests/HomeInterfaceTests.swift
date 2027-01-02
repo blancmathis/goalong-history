@@ -43,7 +43,7 @@ import XCTest
         use(newInterface: true)
         XCTAssertEqual(said(), [["Journal", "Blocage", "Sons", "Écran"], ["Journal", "Blocage", "Sons", "Écran"], ["Blocage", "Sons", "Écran"]])
         XCTAssertEqual(GoalongPageName.renamed("Garde-fous › Surveillance"), "Blocage › Surveillance")
-        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.path == ["Réglages", "Travail et concentration", "Protection"] })
+        XCTAssertTrue(SettingsSearchIndex.entries.contains { $0.path == ["Réglages", "Blocage et surveillance", "Protection"] })
         XCTAssertFalse(SettingsSearchIndex.entries.contains { $0.path.contains("Garde-fous") })
         XCTAssertTrue(DashboardSection.homeMenuGroups(modules: [.ambiance]).flatMap { $0 }.map(\.homeMenuTooltip)
             .allSatisfy { text in !["Historique", "Garde-fous", "Ambiance", "rouge"].contains(where: text.contains) })
