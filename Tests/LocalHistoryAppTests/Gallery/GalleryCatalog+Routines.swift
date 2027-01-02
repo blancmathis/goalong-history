@@ -129,6 +129,7 @@ extension GalleryCatalog {
         var calendar: CalendarModel?
         return [
             owned("a-soi-page"), owned("a-soi-page-900", size: 900),
+            ownSheet("questions-matin-fiche") { .checkin(.morning) },
             ownSheet("a-soi-fiche") { .new }, ownSheet("a-soi-fiche-nombre", open: 1) { .edit(GalleryRoutines.owned[0]) }, ownSheet("a-soi-fiche-choix", open: 0) { .edit(GalleryRoutines.owned[1]) },
             own("echelle", .init(text: "À quel point étais-tu concentré ?", kind: .scale, steps: 10, numbers: true, low: "Dispersé", high: "Concentré"), .scale(7)),
             own("choix", .init(text: "Qu’est-ce qui t’a aidé ?", kind: .choice, options: ["Un plan clair", "Le calme", "Des pauses"], other: true), .text("Le calme")),

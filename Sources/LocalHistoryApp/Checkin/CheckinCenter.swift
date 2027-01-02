@@ -52,7 +52,10 @@ import LocalHistoryCore
     /// The day these questions are for, now.
     func day(_ kind: CheckinKind) -> HabitDay { let now = now; return CheckinRules.day(kind, today: now.today, minute: now.minute) }
     /// Opened again the same day, the questions show what was answered.
-    func run(_ kind: CheckinKind) -> CheckinRun { CheckinRun(kind, noted: book.record(kind, day(kind))?.answers ?? [:]) }
+    func run(_ kind: CheckinKind) -> CheckinRun {
+        let questions = book.questions(kind)
+        return CheckinRun(kind, questions: questions, noted: book.record(kind, day(kind))?.noted(questions) ?? [:])
+    }
     /// The questions to offer now; nil once they are answered, or paused.
     func asked(dayIsOver: Bool) -> CheckinKind? {
         guard !isReadOnly, let kind = CheckinRules.asked(minute: now.minute, dayIsOver: dayIsOver), !book.paused.contains(kind),
@@ -83,13 +86,20 @@ import LocalHistoryCore
     /// `plans`: false for an answer that comes late, when the next day has begun.
     @discardableResult func finish(_ run: CheckinRun, on day: HabitDay? = nil, plans: Bool = true) -> Bool {
         guard let kind = run.kind else { return false }
-        let day = day ?? self.day(kind), answers = run.answers.compactMapValues(\.clean)
-        guard !answers.isEmpty else { return true }
-        var record = CheckinRecord(kind: kind, day: day, minute: now.minute, answers: answers)
+        let day = day ?? self.day(kind)
+        guard run.questions.contains(where: { $0.clean(run.answers[$0.id]) != nil }) else { return true }
         // A question that was not asked this time keeps its answer (« Préparer demain » already gave the first thing).
-        let asked = Set(run.questions.map(\.id))
-        let before = book.record(kind, day)?.answers ?? [:]
-        for (id, value) in before where !asked.contains(id) { record.answers[id] = value }
+        let old = book.record(kind, day), before = old?.answers ?? [:]
+        var record = old ?? CheckinRecord(kind: kind, day: day, minute: now.minute, answers: [:])
+        record.minute = now.minute
+        for question in run.questions {
+            let id = question.id
+            // The phone only has the beginning of a long text: sent back as it is, the whole of it stays.
+            if let old, old.isLong(id), !run.saw(id), run.answers[id] == old.answers[id] { continue }
+            // Its question changed since: what was answered could not be shown, so passing it takes nothing out.
+            if case .own = question.form, run.answers[id] == nil, !run.saw(id) { continue }
+            record.put(run.answers[id], to: question)
+        }
         guard change({ $0.keep(record) }) else { return false }
         // Seen again and left as it is, the first thing is already in the plan of the day after.
         if plans, kind == .evening, let first = run.text(CheckinQuestion.first), before[CheckinQuestion.first] != run.answers[CheckinQuestion.first] { plan(first, day + 1) }
@@ -107,6 +117,16 @@ import LocalHistoryCore
     @discardableResult func keep(_ lines: [String], on day: HabitDay) -> Bool {
         let clean = lines.compactMap { CheckinAnswer.text($0).clean?.words }
         return change { $0.lines[day.key] = clean.isEmpty ? nil : clean }
+    }
+    /// The list of the morning or of the evening: taken out, put back, moved, added. The answers already given do not change. False: nothing was saved.
+    @discardableResult func set(_ items: [CheckinItem], for kind: CheckinKind) -> Bool {
+        let value = items.map { item in item.own.map { CheckinItem(own: $0.clean) } ?? item }
+        guard !value.isEmpty, value.allSatisfy({ $0.question(kind) != nil }), Set(value.map(\.id)).count == value.count else { return false }
+        return change { book in
+            var lists = book.lists ?? [:]
+            lists[kind.rawValue] = value == CheckinItem.standard(kind) ? nil : value
+            book.lists = lists.isEmpty ? nil : lists
+        }
     }
     func pause(_ kind: CheckinKind, _ paused: Bool) {
         change { book in

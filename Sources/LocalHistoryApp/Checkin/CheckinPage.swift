@@ -8,27 +8,36 @@ struct CheckinPage: View {
     /// False: nothing was saved.
     private let keep: @MainActor (CheckinRun) -> Bool
     private let day: @MainActor () -> HabitDay
+    /// Back to the page behind, whichever it is.
+    private let onClose: () -> Void
     let onHome: () -> Void
     let onJournal: (Date) -> Void
     @State private var run: CheckinRun
+    /// The question came with its answer: « Suivant » is there from the start, and stays while a click changes it.
+    @State private var wasAnswered: Bool
     @State private var whyIsOpen = false
     @State private var refused = false
     @State private var saved = false
     @ObservedObject private var notes = QuickNotes.current
     @Environment(\.goalongReduceMotion) private var reduceMotion
 
-    init(kind: CheckinKind, center: CheckinCenter? = nil, run: CheckinRun? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
+    init(kind: CheckinKind, center: CheckinCenter? = nil, run: CheckinRun? = nil, onClose: (() -> Void)? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
         let center = center ?? .current
+        self.onClose = onClose ?? onHome
         title = kind.title; keep = { center.finish($0) }; day = { center.day(kind) }
         self.onHome = onHome; self.onJournal = onJournal
-        _run = State(initialValue: run ?? center.run(kind))
+        let start = run ?? center.run(kind)
+        _run = State(initialValue: start); _wasAnswered = State(initialValue: Self.isAnswered(start))
     }
-    init(set: QuestionSet, center: QuestionSetCenter? = nil, run: CheckinRun? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
+    init(set: QuestionSet, center: QuestionSetCenter? = nil, run: CheckinRun? = nil, onClose: (() -> Void)? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
         let center = center ?? .current
+        self.onClose = onClose ?? onHome
         title = set.name; keep = { center.finish($0) }; day = { center.day(set) }
         self.onHome = onHome; self.onJournal = onJournal
-        _run = State(initialValue: run ?? center.run(set))
+        let start = run ?? center.run(set)
+        _run = State(initialValue: start); _wasAnswered = State(initialValue: Self.isAnswered(start))
     }
+    private static func isAnswered(_ run: CheckinRun) -> Bool { !run.isOver && run.canGoOn }
 
     var body: some View {
         GeometryReader { area in
@@ -42,7 +51,7 @@ struct CheckinPage: View {
             }
         }
         .background(HomeTheme.canvas)
-        .background { Button("Retour à l’accueil", action: onHome).keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
+        .background { Button("Fermer", action: onClose).keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
         .accessibilityElement(children: .contain).accessibilityIdentifier("checkin")
     }
 
@@ -51,7 +60,7 @@ struct CheckinPage: View {
             Text(title).homeText(13, .semibold, HomeTheme.ink).lineLimit(1).accessibilityAddTraits(.isHeader)
             if !run.isOver, run.questions.count > 1 { Text("\(run.index + 1) sur \(run.questions.count)").homeText(13, HomeTheme.soft).monospacedDigit() }
             Spacer(minLength: 0)
-            if !run.isOver { Button("Retour à l’accueil", action: onHome).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-home") }
+            if !run.isOver { Button("Fermer", action: onClose).buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-home") }
         }
         .padding(.horizontal, 2)
     }
@@ -97,17 +106,20 @@ struct CheckinPage: View {
         }
         HomeLine().padding(.top, 30)
         HStack(spacing: 14) {
-            if run.index > 0 { Button("Retour") { whyIsOpen = false; run.back() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-back") }
+            if run.index > 0 { Button("Retour") { whyIsOpen = false; run.back(); wasAnswered = Self.isAnswered(run) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-back") }
             Spacer(minLength: 0)
             Button("Passer") { step { $0.skip() } }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-skip")
-            Button(run.isLast ? "Terminer" : "Suivant", action: next).buttonStyle(HomeMainButtonStyle())
-                .disabled(!run.canGoOn).keyboardShortcut(.defaultAction).accessibilityIdentifier("checkin-next")
+            // A click answers and goes on; the button is for what is written, and for an answer seen again.
+            if run.isWritten || wasAnswered || refused {
+                Button(run.isLast ? "Terminer" : "Suivant", action: next).buttonStyle(HomeMainButtonStyle())
+                    .disabled(!run.canGoOn).keyboardShortcut(.defaultAction).accessibilityIdentifier("checkin-next")
+            }
         }
-        .padding(.top, 20)
+        .frame(minHeight: 34).padding(.top, 20)
     }
     @ViewBuilder private func asked(_ question: CheckinQuestion) -> some View {
         heading(question).accessibilityAddTraits(.isHeader)
-        CheckinAnswerView(run: $run, onSubmit: next)
+        CheckinAnswerView(run: $run, onChoose: choose, onSubmit: next)
         if let why = question.why {
             Button { whyIsOpen.toggle() } label: {
                 HStack(spacing: 6) {
@@ -121,6 +133,13 @@ struct CheckinPage: View {
         if refused { BlocageHelp("Goalong n’a pas pu enregistrer tes réponses. Réessaie.", error: true).padding(.top, 14) }
     }
 
+    /// The time to see one's answer, then the next question; the last one ends.
+    private func choose() {
+        let index = run.index
+        DispatchQueue.main.asyncAfter(deadline: .now() + CheckinAnswerView.pause) {
+            if run.index == index, !run.isOver { next() }
+        }
+    }
     private func next() { if run.canGoOn { step { $0.next() } } }
     /// Written once, at the end; refused, the last question stays with its answer.
     private func step(_ edit: (inout CheckinRun) -> Void) {
@@ -133,7 +152,7 @@ struct CheckinPage: View {
             saved = !value.answers.isEmpty
             if value.kind == .evening, let first = value.text(CheckinQuestion.first) { notes.choose(first, for: day() + 1) }
         }
-        run = value
+        run = value; wasAnswered = Self.isAnswered(value)
     }
 
     static func ending(_ run: CheckinRun) -> String {
@@ -157,17 +176,43 @@ struct CheckinPage: View {
             if !run.answers.isEmpty {
                 Button("Journal du jour →") { onJournal((run.day ?? day()).start()) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("checkin-journal")
             }
-            Button("Retour à l’accueil", action: onHome).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("checkin-end")
+            Button("Fermer", action: onClose).buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction).accessibilityIdentifier("checkin-end")
         }
         .padding(.top, 20)
     }
 }
 
-/// The five bars, or the line to write.
+/// A text that grows with its lines: all of what is written can be read. Return goes on, ⌥Return makes a new line.
+struct CheckinField: View {
+    let label: String
+    var placeholder = "Écris ta réponse…"
+    @Binding var text: String
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        TextField("", text: $text, axis: .vertical).textFieldStyle(.plain).homeText(17, .medium, HomeTheme.ink).lineLimit(1...8)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty { Text(placeholder).homeText(17, .medium, HomeTheme.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10).frame(minHeight: CheckinRoom.field)
+            .background(shape.fill(HomeTheme.card)).overlay(shape.strokeBorder(HomeTheme.border, lineWidth: 1))
+            .accessibilityLabel(label)
+    }
+}
+
+/// Under a field: what is left near the limit, what is too much past it.
+struct CheckinLengthLine: View {
+    let text: String
+    let limit: Int
+    var body: some View { if let words = CheckinLength.words(text, limit) { BlocageHelp(words, error: CheckinLength.isOver(text, limit)).monospacedDigit().padding(.top, 6) } }
+}
+
+/// The bars, the choices, or the lines to write: the same in a routine and over the window.
 struct CheckinAnswerView: View {
+    /// Between a click and the next question.
+    static let pause = 0.22
     @Binding var run: CheckinRun
-    var placeholder = "Écris une réponse courte…"
-    /// After a choice on the scale; nil, the button goes on.
+    /// After a click that is the whole answer.
     var onChoose: (() -> Void)?
     let onSubmit: () -> Void
     @FocusState private var focused: Bool
@@ -175,19 +220,20 @@ struct CheckinAnswerView: View {
     var body: some View {
         switch run.question.form {
         case .scale(let low, let high): CheckinScale(run: $run, low: low, high: high, onChoose: onChoose)
-        case .own(let question): OwnAnswerView(run: $run, question: question, onSubmit: onSubmit)
+        case .own(let question): OwnAnswerView(run: $run, question: question, onChoose: onChoose, onSubmit: onSubmit)
         case .text:
             VStack(alignment: .leading, spacing: 0) {
-                BlocageField(label: run.question.title, placeholder: placeholder, text: text, size: 17, weight: .medium, height: 44, radius: 8)
+                CheckinField(label: run.question.title, text: text)
                     .focused($focused).onSubmit(onSubmit).takesKeyboardWhenShown($focused, atEnd: true).id(run.question.id)
                     .accessibilityIdentifier("checkin-text")
+                CheckinLengthLine(text: text.wrappedValue, limit: run.question.longest)
                 if CheckinTonight.isShown(run.question, in: run) { CheckinTonight(run: $run) }
             }
         }
     }
 
     private var text: Binding<String> {
-        Binding { if case .text(let value)? = run.answer { return value }; return "" } set: { run.give(.text(String($0.prefix(CheckinAnswer.limit)))) }
+        Binding { if case .text(let value)? = run.answer { return value }; return "" } set: { run.give(.text($0)) }
     }
 }
 
@@ -333,12 +379,16 @@ struct CheckinDayCard: View {
     }
     /// « Repos 3/5 · Énergie 4/5 · Ce qui a avancé : la page ».
     static func words(_ record: CheckinRecord) -> String {
-        let known = record.kind.questions.compactMap { question in
-            record.answers[question.id].map { answer -> (Bool, String) in
+        var known = record.kind.questions.compactMap { question in
+            record.full(question.id).map { answer -> (Bool, String) in
                 if case .scale = answer { return (true, "\(question.name) \(answer.words)") }
                 return (false, "\(question.name) : \(answer.words)")
             }
         }
+        // The questions of the person, with the words they had that day; without them (a former version wrote the file), the answer alone.
+        let usual = Set(record.kind.questions.map(\.id)), added = (record.entries ?? []).filter { record.entry($0.id.uuidString) != nil }
+        known += added.map { (false, $0.line) }
+        known += record.answers.filter { id, _ in !usual.contains(id) && record.entry(id) == nil }.sorted { $0.key < $1.key }.map { (false, "Une de tes questions : \($0.value.words)") }
         return ([known.filter(\.0).map(\.1).joined(separator: " · ")] + known.filter { !$0.0 }.map(\.1)).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 

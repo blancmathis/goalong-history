@@ -271,7 +271,7 @@ struct WeekEvening: Equatable, Identifiable {
     static func all(_ records: [CheckinRecord], days: ClosedRange<HabitDay>) -> [WeekEvening] {
         records.filter { $0.kind == .evening && days.contains($0.day) }.sorted { $0.day < $1.day }.compactMap { record in
             var text: String?, score: Int?
-            if case .text(let value)? = record.answers["moved"] { text = value }
+            if case .text(let value)? = record.full("moved") { text = value }
             if case .scale(let value)? = record.answers["day"] { score = value }
             return text == nil && score == nil ? nil : WeekEvening(day: record.day, text: text, score: score)
         }

@@ -33,6 +33,10 @@ extension PhoneLinkCheckinsPage {
         guard isOld ? current.isEmpty : base == Self.rev(kind, day, center.book) || wanted.allSatisfy({ current[$0.key] == nil || current[$0.key] == $0.value }) else {
             throw PhoneLinkRefusal(.conflict, "Ces questions ont déjà une réponse sur le Mac.", extra: ["current": Self.set(kind, day, center.book)])
         }
+        // The phone has only the beginning of a long text: it would erase the rest without having shown it.
+        if let record = center.book.record(kind, day), wanted.contains(where: { record.isLong($0.key) && $0.value != record.answers[$0.key] }) {
+            throw PhoneLinkRefusal(.needsMac, "Cette réponse est plus longue sur ton Mac : change-la là-bas.")
+        }
         var run = CheckinRun(kind, without: Set(kind.questions.map(\.id)).subtracting(wanted.keys))
         for question in run.questions {
             if let value = wanted[question.id] ?? nil { run.give(value); run.next() } else { run.skip() }

@@ -223,14 +223,20 @@ import SwiftUI
     private func isAnswered(_ step: Routine.Step) -> Bool {
         let checkin = centers().checkin
         if step.kind == .tomorrow { return checkin.book.first(for: day + 1) != nil }
+        // All taken out of the list but the first thing of tomorrow, which this routine asks itself.
+        if let kind = step.questions, asked(kind).isEmpty { return true }
         guard let kind = step.questions, let record = checkin.book.record(kind, kind == .evening ? day : checkin.day(kind)) else { return false }
         // « Préparer demain » alone is not an answer to the questions of the evening.
         return record.answers.keys.contains { $0 != CheckinQuestion.first }
     }
-    /// `again`: back on a step, which is shown even when it is already answered, with its answers.
+    private func asked(_ kind: CheckinKind) -> [CheckinQuestion] {
+        let apart = routine?.steps.contains { $0.kind == .tomorrow } == true
+        return centers().checkin.book.questions(kind).filter { !apart || $0.id != CheckinQuestion.first }
+    }
+    /// `again`: back on a step, which is shown even when it is already answered, with its answers. Never one left without any question.
     private func enter(again: Bool = false) {
         already = []
-        while !again, let step, isAnswered(step) {
+        while let step, isAnswered(step), !again || step.questions.map({ asked($0).isEmpty }) == true {
             results.append(.init(id: step.id, name: step.name, by: .goalong))
             already.append(step.name); alone.insert(step.id)
         }
@@ -241,8 +247,9 @@ import SwiftUI
         if step.kind == .training { TrainingStore.shared.reload() }
         lines = step.kind == .notes ? centers().checkin.lines(on: day) : []
         questions = step.questions.map { kind in
-            let checkin = centers().checkin, noted = again ? checkin.book.record(kind, kind == .evening ? day : checkin.day(kind))?.answers ?? [:] : [:]
-            let fresh = CheckinRun(kind, without: routine?.steps.contains { $0.kind == .tomorrow } == true ? [CheckinQuestion.first] : [], noted: noted)
+            let checkin = centers().checkin, questions = asked(kind)
+            let noted = again ? checkin.book.record(kind, kind == .evening ? day : checkin.day(kind))?.noted(questions) ?? [:] : [:]
+            let fresh = CheckinRun(kind, questions: questions, noted: noted)
             if let begun = kept?.questions, begun.questions == fresh.questions { return begun }
             return fresh
         }

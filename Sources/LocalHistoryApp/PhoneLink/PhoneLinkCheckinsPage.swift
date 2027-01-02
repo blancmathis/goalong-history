@@ -28,12 +28,14 @@ import Foundation
 
     static func set(_ kind: CheckinKind, _ day: HabitDay, _ book: CheckinBook) -> [String: Any] {
         let record = book.record(kind, day)
-        let answers = kind.questions.map { question -> [String: Any] in
+        // The phone knows the questions of Goalong; the ones the person added are answered on the Mac.
+        let known = book.questions(kind).filter { question in kind.questions.contains { $0.id == question.id } }
+        let answers = known.map { question -> [String: Any] in
             let isScale: Bool
             if case .scale = question.form { isScale = true } else { isScale = false }
             return ["id": question.id, "form": isScale ? "scale" : "text", "side": question.side.rawValue, "answer": answer(record?.answers[question.id])]
         }
-        return ["kind": kind.rawValue, "day": day.key, "minute": PhoneLinkJSON.orNull(record?.minute), "paused": book.paused.contains(kind),
+        return ["kind": kind.rawValue, "day": day.key, "minute": PhoneLinkJSON.orNull(record?.minute), "paused": book.paused.contains(kind) || known.isEmpty,
                 "questions": answers, "rev": rev(kind, day, book)]
     }
     /// What was answered that day; the same for « nothing yet » whatever the hour.

@@ -110,7 +110,7 @@ enum MomentNoticeRules {
               !rules.book.routines.contains(where: { $0.asks(kind) && rules.isAsked($0, day) }) else { return nil }
         let minute = kind == .morning ? CheckinRules.morning.lowerBound : evening(lastSlot)
         return MomentNotice(what: .questions(kind), day: day, due: date(day, minute, calendar), title: kind.title,
-                            detail: FrenchCount.count(kind.questions.count, "question", "questions"))
+                            detail: FrenchCount.count(book.questions(kind).count, "question", "questions"))
     }
 
     /// The end of the plan, never before 14:00 nor after 18:30.

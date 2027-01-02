@@ -27,11 +27,13 @@ enum PastAnswers {
 
     static func all(_ checkin: [CheckinRecord], _ own: [QuestionRecord]) -> [Entry] {
         var values = checkin.map { record -> Entry in
-            let known = record.kind.questions.map { (id: $0.id, name: $0.name) }
+            // The questions of Goalong, then the person's own with the words they had that day.
+            let own = (record.entries ?? []).filter { record.entry($0.id.uuidString) != nil }.map { (id: $0.id.uuidString, name: $0.question) }
+            let known = record.kind.questions.map { (id: $0.id, name: $0.name) } + own
             // A question taken away since keeps its answers.
             let gone = record.answers.keys.filter { key in !known.contains { $0.id == key } }.sorted().map { (id: $0, name: "Question retirée") }
             let lines = (known + gone).compactMap { question in
-                record.answers[question.id].map { Line(id: "\(record.kind.rawValue)/\(question.id)", name: question.name, text: $0.words) }
+                (record.entry(question.id)?.text ?? record.full(question.id)?.words).map { Line(id: "\(record.kind.rawValue)/\(question.id)", name: question.name, text: $0) }
             }
             return Entry(id: "\(record.day.key)/\(record.kind.rawValue)", day: record.day, minute: record.minute, title: record.kind.title, lines: lines)
         }

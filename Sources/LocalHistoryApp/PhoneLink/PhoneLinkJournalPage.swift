@@ -119,7 +119,7 @@ import LocalHistoryCore
         }
     }
     nonisolated private static func checkin(_ record: CheckinRecord) -> [String: Any] {
-        ["kind": record.kind.rawValue, "minute": record.minute, "answers": record.answers.sorted { $0.key < $1.key }.map { id, answer -> [String: Any] in
+        ["kind": record.kind.rawValue, "minute": record.minute, "answers": record.answers.filter { id, _ in record.kind.questions.contains { $0.id == id } }.sorted { $0.key < $1.key }.map { id, answer -> [String: Any] in
             switch answer {
             case .scale(let value): return ["id": id, "scale": value]
             case .text(let text): return ["id": id, "text": text]

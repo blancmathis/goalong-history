@@ -114,7 +114,7 @@ struct JournalEvening: Equatable {
         var days: [Date: JournalEvening] = [:]
         for record in book.records where record.kind == .evening {
             guard let date = GoalongDayParser.date(record.day.key, timeZone: calendar.timeZone) else { continue }
-            let value = JournalEvening(date: date, energy: scale(record.answers["energy"]), day: scale(record.answers["day"]), moved: text(record.answers["moved"]))
+            let value = JournalEvening(date: date, energy: scale(record.answers["energy"]), day: scale(record.answers["day"]), moved: text(record.full("moved")))
             if value.energy != nil || value.day != nil || value.moved != nil { days[date] = value }
         }
         return days.values.sorted { $0.date < $1.date }

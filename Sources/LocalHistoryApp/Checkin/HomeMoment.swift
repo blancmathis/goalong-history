@@ -32,9 +32,9 @@ enum HomeMoment: Equatable {
         case .routine(let routine, _): return RoutineText.title(routine)
         }
     }
-    var detail: String {
+    @MainActor var detail: String {
         switch self {
-        case .questions(let kind): return FrenchCount.count(kind.questions.count, "question", "questions")
+        case .questions(let kind): return FrenchCount.count(CheckinCenter.current.book.questions(kind).count, "question", "questions")
         case .set(let set): return set.size
         case .routine(let routine, let isLive): return isLive ? "continuer" : RoutineText.length(routine)
         }
