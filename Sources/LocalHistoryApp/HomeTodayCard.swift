@@ -44,6 +44,8 @@ struct HomeTodayCard: View {
     var moment: HomeMomentLine?
     /// What the person answered this morning: « la seule chose à finir ».
     var only: String?
+    /// Nothing measured and nothing planned: « Se concentrer » is the one main button.
+    var isFirstDay = false
 
     /// The answer of the morning. Nil: not answered, or skipped.
     static func only(_ book: CheckinBook, _ day: HabitDay) -> String? { book.record(.morning, day)?.answers["one"]?.words }
@@ -101,6 +103,19 @@ struct HomeTodayCard: View {
         .buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("home-add-slot")
     }
 
+    private var emptyAdd: some View {
+        Button(action: onPlan) {
+            HStack(spacing: 7) { HomeIcon(path: HomeIcons.plus, size: 12, stroke: 2.2); Text("Ajouter un créneau") }
+        }
+        .accessibilityIdentifier("home-add-slot")
+    }
+    private var emptyFocus: some View {
+        Button { onFocus(.start) } label: {
+            HStack(spacing: 7) { HomeIcon(path: HomeIcons.play, size: 12, stroke: 2); Text("Se concentrer") }
+        }
+        .accessibilityIdentifier("home-focus")
+    }
+
     /// No slot now: an empty day says so and offers its button; else only the blocks and a refusal, if any.
     @ViewBuilder private var quiet: some View {
         let empty = today?.isEmpty == true
@@ -108,17 +123,14 @@ struct HomeTodayCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 if empty {
                     Text("Rien de prévu aujourd’hui").homeText(13, HomeTheme.soft)
-                    HStack(spacing: 8) {
-                        Button(action: onPlan) {
-                            HStack(spacing: 7) { HomeIcon(path: HomeIcons.plus, size: 12, stroke: 2.2); Text("Ajouter un créneau") }
+                    if isFirstDay {
+                        HStack(spacing: 8) {
+                            emptyFocus.buttonStyle(HomeMainButtonStyle())
+                            emptyAdd.buttonStyle(HomeSecondaryButtonStyle(tall: true))
                         }
-                        .accessibilityIdentifier("home-add-slot")
-                        Button { onFocus(.start) } label: {
-                            HStack(spacing: 7) { HomeIcon(path: HomeIcons.play, size: 12, stroke: 2); Text("Se concentrer") }
-                        }
-                        .accessibilityIdentifier("home-focus")
+                    } else {
+                        HStack(spacing: 8) { emptyAdd; emptyFocus }.buttonStyle(HomeSecondaryButtonStyle(tall: true))
                     }
-                    .buttonStyle(HomeSecondaryButtonStyle(tall: true))
                 }
                 if !blocks.isEmpty || refusal != nil { notices }
             }

@@ -133,7 +133,7 @@ struct HomePage: View {
                               controls: home.controls, sessionAnswer: home.sessionAnswer?.text,
                               onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
                               onReturn: { session = .live }, onFocus: { focusing = $0 }, notes: notes,
-                              pills: habitPills(layout), moment: moment, only: only)
+                              pills: habitPills(layout), moment: moment, only: only, isFirstDay: isBare)
             } else {
                 if let only { HomeOnlyLine(text: only).padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
@@ -179,6 +179,8 @@ struct HomePage: View {
 
     /// One thing at a time: his question first, the time to classify when he has none.
     private var asks: Bool { HomeOttoQuestion.hasSomething(questions) && home.today?.sessionRuns != true && !home.paused && !isPausedByHand }
+    /// A first day: no measure at all, and nothing that keeps it from being read.
+    private var isBare: Bool { home.isNew && !home.paused && home.readError == nil }
     private var isRecordingChosen: Bool { consents.isEnabled(.localComputerHistory) }
     private var isPausedByHand: Bool {
         isRecordingChosen && [.paused, .suppressed(.manualPause)].contains(runtimeStore.runtime.state)
@@ -209,19 +211,21 @@ struct HomePage: View {
         let tall: CGFloat = rows > 7 ? 238 : rows == 7 ? 205 : rows == 6 ? 162 : 150
         let time = HomeTimeCard(summary: home.summary, period: period, series: series,
                                 score: hasHabits ? HomeScoreRow(value: score, period: period) { scoreIsOpen = true } : nil, paused: home.paused, error: home.readError,
-                                chartHeight: layout.isWide ? tall : 136) { date in
+                                chartHeight: layout.isWide ? tall : 136, isBare: isBare) { date in
             model.selectDay(date)
             model.selectSection(.history)
         }
         let commitments = HomeCommitmentsCard(values: home.commitments) { model.openWorkFold(.commitments) }
+        // One line has nothing to put beside it: the habits go in the card of the day.
+        let isWide = layout.isWide && !isBare
         if hasCard {
-            if layout.isWide {
+            if isWide {
                 HStack(alignment: .top, spacing: 20) {
                     time.focusSection() // Tab reads this card to its end before the next one
                     HomeHabitsCard(center: habits, routines: routines, rounds: rounds) { model.selectSection(.habits) }.frame(width: 264)
                 }.fixedSize(horizontal: false, vertical: true)
             } else { time.fixedSize(horizontal: false, vertical: true) }
-        } else if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if layout.isWide {
+        } else if home.commitments.isEmpty { time.fixedSize(horizontal: false, vertical: true) } else if isWide {
             HStack(alignment: .top, spacing: 20) { time.focusSection(); commitments.frame(width: 264) }.fixedSize(horizontal: false, vertical: true)
         } else {
             time.fixedSize(horizontal: false, vertical: true)
@@ -248,7 +252,7 @@ struct HomePage: View {
 
     /// Under 1 240 pt the habits have no card: the ones of today are a line of the card « Aujourd’hui ».
     private func habitPills(_ layout: HomeLayout) -> HomeHabitPills? {
-        layout.isWide || (HomeHabitPills.shown(habits.rules).isEmpty && rounds.rules.due.isEmpty) ? nil : HomeHabitPills(center: habits, rounds: rounds) { model.selectSection(.habits) }
+        (layout.isWide && !isBare) || (HomeHabitPills.shown(habits.rules).isEmpty && rounds.rules.due.isEmpty) ? nil : HomeHabitPills(center: habits, rounds: rounds) { model.selectSection(.habits) }
     }
 
     /// The days of « Il reste … à classer ».
