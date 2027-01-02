@@ -197,9 +197,9 @@ struct RoutinePlayerView: View {
         return VStack(spacing: 0) {
             clock
             title(run.wrappedValue.question.title).padding(.bottom, 24)
-            CheckinAnswerView(run: run, placeholder: "Quelques mots", onChoose: {
+            CheckinAnswerView(run: run, onChoose: {
                 let index = run.wrappedValue.index
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { if player.questions?.index == index { player.answer { $0.next() } } }
+                DispatchQueue.main.asyncAfter(deadline: .now() + CheckinAnswerView.pause) { if player.questions?.index == index { player.answer { $0.next() } } }
             }, onSubmit: { if run.wrappedValue.canGoOn { player.answer { $0.next() } } })
         }
         .frame(maxWidth: 480)
@@ -232,6 +232,7 @@ struct RoutinePlayerView: View {
 
     private var foot: some View {
         HStack(spacing: 22) {
+            if let run = player.questions, run.index > 0 { quiet("Retour") { player.questions?.back() } }
             main
             if player.step?.kind == .own, player.left == 0 { quiet("+ 1 min", player.addMinute) }
             if let run = player.questions { quiet(run.questions.count > 1 ? "Passer celle-ci" : "Passer") { player.answer { $0.skip() } } } else { quiet("Passer", player.skip) }
@@ -250,7 +251,7 @@ struct RoutinePlayerView: View {
         case .notes: black(player.lines.isEmpty && player.draft.isEmpty ? "Rien en tête" : "C’est tout", isDefault: false) { player.done(.goalong) }
         case .tomorrow: black("Mettre en premier", enabled: firstChoice != nil, isDefault: false, keepFirst)
         case .morning, .evening:
-            if let run = player.questions, run.question.form == .text { black("Suivant", enabled: run.canGoOn, isDefault: false) { player.answer { $0.next() } } }
+            if let run = player.questions, run.isWritten { black("Suivant", enabled: run.canGoOn, isDefault: false) { player.answer { $0.next() } } }
         case .training:
             if let workout, !trainingIsDone {
                 black("Démarrer") { player.pause(); training.start(workout) }

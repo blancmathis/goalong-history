@@ -272,7 +272,7 @@ struct CheckinQuestionsCard: View {
     }
 
     private func detail(_ kind: CheckinKind) -> String {
-        let count = FrenchCount.count(kind.questions.count, "question", "questions")
+        let count = FrenchCount.count(center.book.questions(kind).count, "question", "questions")
         if center.book.paused.contains(kind) { return "En pause" }
         if let routine = routines.rules.ordered.first(where: { $0.asks(kind) }) { return "Dans \(RoutineText.title(routine)) · \(count)" }
         return "\(kind.moment) · \(count)"
@@ -288,6 +288,7 @@ struct CheckinQuestionsCard: View {
                 }.frame(height: 45)
             }
             .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6)).accessibilityHint("Ouvre les questions").accessibilityIdentifier("checkin-open-\(kind.rawValue)")
+            Button("Modifier") { onSheet(.checkin(kind)) }.buttonStyle(HomeLinkButtonStyle()).accessibilityLabel("Modifier : \(kind.title)").accessibilityIdentifier("checkin-edit-\(kind.rawValue)")
             // In a routine, its own setting says it.
             if !paused, !notices.isReadOnly, !routines.routines.contains(where: { $0.asks(kind) }) { MomentNoticeBell(id: kind.rawValue, title: kind.title, center: notices) }
             Button(paused ? "Reprendre" : "Pause") { center.pause(kind, !paused) }.buttonStyle(HomeLinkButtonStyle())

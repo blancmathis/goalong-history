@@ -52,10 +52,10 @@ struct MomentView: View {
         ZStack {
             switch stage.moment {
             case .questions(let kind)?:
-                CheckinPage(kind: kind, onHome: { leave(.home, nil) }, onJournal: { leave(.history, $0) }).id(kind)
+                CheckinPage(kind: kind, onClose: stage.close, onHome: { leave(.home, nil) }, onJournal: { leave(.history, $0) }).id(kind)
             case .set(let id)?:
                 if let set = QuestionSetCenter.current.set(id) {
-                    CheckinPage(set: set, onHome: { leave(.home, nil) }, onJournal: { leave(.history, $0) }).id(id)
+                    CheckinPage(set: set, onClose: stage.close, onHome: { leave(.home, nil) }, onJournal: { leave(.history, $0) }).id(id)
                 }
             case .routine?:
                 RoutinePlayerView(player: .current, onClose: stage.close).background(HomeTheme.canvas)

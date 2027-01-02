@@ -47,6 +47,7 @@ struct QuestionSet: Codable, Equatable, Identifiable {
     func problem(among others: [QuestionSet] = []) -> String? {
         let value = clean
         if value.name.isEmpty { return "Donne un nom à tes questions." }
+        if value.name.count > Self.nameLimit { return "Le nom est trop long : \(Self.nameLimit) signes au plus." }
         let taken = CheckinKind.allCases.map(\.title) + others.filter { $0.id != id }.map(\.name)
         if taken.contains(where: { $0.compare(value.name, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }) { return "D’autres questions ont déjà ce nom." }
         if value.questions.isEmpty { return "Écris au moins une question." }
@@ -85,7 +86,7 @@ struct OwnQuestion: Codable, Equatable, Identifiable {
             }
         }
     }
-    static let textLimit = 120, whyLimit = 180, optionLimit = 55, optionCount = 2...6, wordLimit = 30, unitLimit = 20, shortLimit = 160, longLimit = 1_600
+    static let textLimit = 120, whyLimit = 180, optionLimit = 55, optionCount = 2...6, wordLimit = 30, unitLimit = 20, longLimit = 1_600
     static let yes = "Oui", no = "Non", unsure = "Je ne sais pas"
 
     var id = UUID()
@@ -128,6 +129,7 @@ struct OwnQuestion: Codable, Equatable, Identifiable {
     var problem: String? {
         let value = clean
         if value.text.isEmpty { return "Écris le texte de chaque question." }
+        if value.text.count > Self.textLimit { return "Une question est trop longue : \(Self.textLimit) signes au plus." }
         switch kind {
         case .choice, .multi:
             let options = value.options ?? []
@@ -140,9 +142,11 @@ struct OwnQuestion: Codable, Equatable, Identifiable {
             }
         default: break
         }
-        return nil
+        return value.fits ? nil : "« \(value.text) » : " + (kind == .number ? "un texte est trop long, ou un nombre trop grand." : "un des textes est trop long.")
     }
-    /// The limits the fields already hold.
+    /// Nothing is missing, and nothing is too long.
+    var isReady: Bool { clean == self && problem == nil }
+    /// Each text within its limit: the fields say it, they cut nothing.
     fileprivate var fits: Bool {
         text.count <= Self.textLimit && (why?.count ?? 0) <= Self.whyLimit && (options ?? []).count <= Self.optionCount.upperBound
             && (options ?? []).allSatisfy { $0.count <= Self.optionLimit } && [5, 10].contains(steps ?? 5)
@@ -178,10 +182,10 @@ struct OwnQuestion: Codable, Equatable, Identifiable {
         case (.yesno, .text(let value)): return choices.contains(value) ? answer : nil
         case (.choice, .text(let value)):
             let text = Self.trim(value)
-            return choices.contains(text) || (other == true && !text.isEmpty && text != "Autre…") ? .text(String(text.prefix(Self.shortLimit))) : nil
+            return choices.contains(text) || (other == true && !text.isEmpty && text != "Autre…" && text.count <= Self.longLimit) ? .text(text) : nil
         case (.text, .text(let value)), (.long, .text(let value)):
             let text = Self.trim(value)
-            return text.isEmpty ? nil : .text(String(text.prefix(kind == .long ? Self.longLimit : Self.shortLimit)))
+            return text.isEmpty || text.count > Self.longLimit ? nil : .text(text)
         case (.number, .text(let value)):
             guard let number = Self.number(value), let min, let max, let step, number >= min, number <= max else { return nil }
             let steps = (number - min) / step
@@ -227,6 +231,7 @@ struct QuestionRecord: Codable, Equatable {
         var value: Double?
         var max: Int?
         var unit: String?
+        var line: String { question + (question.hasSuffix("?") ? " " : " : ") + text }
     }
     var set: UUID
     var name: String
@@ -240,8 +245,7 @@ struct QuestionRecord: Codable, Equatable {
     /// « Ton énergie ? 4/5 · Tu as bu combien ? 2 litres », then what was written, one line each.
     var words: String {
         let short = entries.filter { $0.value != nil }, long = entries.filter { $0.value == nil }
-        func line(_ entry: Entry) -> String { entry.question + (entry.question.hasSuffix("?") ? " " : " : ") + entry.text }
-        return ([short.map(line).joined(separator: " · ")] + long.map(line)).filter { !$0.isEmpty }.joined(separator: "\n")
+        return ([short.map(\.line).joined(separator: " · ")] + long.map(\.line)).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
 

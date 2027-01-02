@@ -72,7 +72,10 @@ import XCTest
         XCTAssertEqual(words(number, .text("7.5")), "7,5 heures"); XCTAssertNil(words(number, .text("7,2"))); XCTAssertNil(words(number, .text("25"))); XCTAssertNil(words(number, .text("sept")))
         XCTAssertEqual(words(.init(text: "Réveil", kind: .time), .text("7h30")), "07:30"); XCTAssertNil(words(.init(text: "Réveil", kind: .time), .text("30:00")))
         XCTAssertEqual(words(.init(text: "Lu", kind: .duration), .text("45")), "45 min"); XCTAssertNil(words(.init(text: "Lu", kind: .duration), .text("-3")))
-        XCTAssertEqual(words(.init(text: "Long", kind: .long), .text(String(repeating: "a", count: 2_000)))?.count, 1_600)
+        for kind in [OwnQuestion.Kind.text, .long] {
+            XCTAssertEqual(words(.init(text: "Long", kind: kind), .text(String(repeating: "a", count: 1_600)))?.count, 1_600)
+            XCTAssertNil(words(.init(text: "Long", kind: kind), .text(String(repeating: "a", count: 1_601))), "too long is refused, never cut")
+        }
     }
     func testWhatChangesLaterDoesNotChangeTheAnswers() throws {
         let center = center(); var set = asks("Eau", [.init(text: "Combien ?", kind: .number, unit: "litres", min: 0, max: 5, step: 0.5), .init(text: "Une remarque")])
