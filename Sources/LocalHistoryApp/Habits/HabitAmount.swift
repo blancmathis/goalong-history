@@ -7,6 +7,7 @@ struct HabitAmountButtons: View {
     @ObservedObject var center: HabitsCenter
     @Binding var isOpen: Bool
 
+    private static let minus = HomePathData.path("M5 12h14")
     static func width(_ habit: Habit) -> CGFloat { habit.isByPerson ? (habit.kind == .count ? 60 : 28) : 0 }
 
     var body: some View {
@@ -16,9 +17,7 @@ struct HabitAmountButtons: View {
                 button(isOpen ? HomeIcons.close : HomeIcons.plus, isOpen ? "Fermer" : "Ajouter du temps", "open") { isOpen.toggle() }
             } else {
                 if got > 0 {
-                    Button { center.setAmount(habit.id, to: got - 1) } label: { Text("−").homeText(15, .medium, HomeTheme.soft) }
-                        .buttonStyle(HomeIconButtonStyle()).help("En retirer une").accessibilityLabel("En retirer une, \(habit.name)")
-                        .accessibilityIdentifier("habit-less-\(habit.id.uuidString)")
+                    button(Self.minus, "En retirer une", "less") { center.setAmount(habit.id, to: got - 1) }
                 }
                 button(HomeIcons.plus, "Une de plus", "more") { center.setAmount(habit.id, to: got + 1) }
             }

@@ -34,7 +34,7 @@ extension GalleryCatalog {
             panel(id, width: 480, clock: .injected, note: note) { ctx in
                 try use(state, ctx)
                 let center = HabitsCenter.current
-                return AnyView(HabitEditor(draft: draft(center), center: center) {})
+                return AnyView(HabitEditor(draft: draft(center), center: center, onRound: { _ in true }) {})
             }
         }
         func proposed(_ sessions: [String], shown: Bool = false) -> HabitDraft {
@@ -87,7 +87,7 @@ extension GalleryCatalog {
             sheet("habitudes/fiche-programme-nouveau") { _ in var draft = HabitDraft(new: ""); draft.kind = .plan; return draft },
             sheet("habitudes/semaine-proposee-vide") { _ in proposed([]) },
             sheet("habitudes/semaine-proposee-saisie") { _ in proposed(ProgramProposal.examples[2].sessions) },
-            sheet("habitudes/semaine-proposee-apercu", note: "Rien n’est écrit avant « Accepter », puis « Ajouter une habitude ».") { _ in proposed(ProgramProposal.examples[0].sessions, shown: true) },
+            sheet("habitudes/semaine-proposee-apercu", note: "Rien n’est écrit avant « Accepter cette semaine », puis « Ajouter une habitude ».") { _ in proposed(ProgramProposal.examples[0].sessions, shown: true) },
             sheet("habitudes/semaine-proposee-long", note: "Trop de séances pour les jours : les autres sont dites.") { _ in
                 proposed((1...7).map { "Séance \($0) longue, avec un échauffement et des étirements" }, shown: true)
             },
