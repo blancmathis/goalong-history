@@ -456,7 +456,7 @@ import SwiftUI
                     .foregroundStyle(LHTheme.secondaryText)
                 Spacer(minLength: 8)
                 if let task = group.task {
-                    Button("Renommer…") { name = task; renaming = task }.buttonStyle(LHQuietButtonStyle()).font(.system(size: 12))
+                    Button("Renommer…") { name = task; renaming = task; FieldCursor.toTheEnd(tries: 50) }.buttonStyle(LHQuietButtonStyle()).font(.system(size: 12))
                 }
             }
             VStack(spacing: 0) {

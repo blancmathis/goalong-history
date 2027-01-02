@@ -8,7 +8,7 @@ import SwiftUI
     @ObservedObject private var training = TrainingStore.shared
 
     var body: some View {
-        FoodPageContent(journal: journal, planned: { training.workout(weekday: $0) }).onAppearWhenShown { training.reload() }
+        FoodPageContent(journal: journal, drafts: .shared, planned: { training.workout(weekday: $0) }).onAppearWhenShown { training.reload() }
     }
 }
 
@@ -31,8 +31,12 @@ import SwiftUI
     /// How long « Annuler » stays.
     static let undoSeconds = 6.0
 
-    init(journal: FoodJournal, now: Date? = nil, text: String = "", open: Set<UUID> = [], planned: @escaping (_ weekday: Int) -> Workout? = { _ in nil }) {
+    /// The page is freed once left: the sentence begun waits here.
+    private let drafts: TypedDrafts
+
+    init(journal: FoodJournal, drafts: TypedDrafts? = nil, now: Date? = nil, text: String = "", open: Set<UUID> = [], planned: @escaping (_ weekday: Int) -> Workout? = { _ in nil }) {
         (self.journal, self.now, self.planned) = (journal, now, planned)
+        self.drafts = drafts ?? TypedDrafts()
         _text = State(initialValue: text); _open = State(initialValue: open)
     }
 
@@ -40,6 +44,8 @@ import SwiftUI
         GeometryReader { area in
             ScrollView { content(width: area.size.width) }
         }
+        .keepsTyping($text, as: "food-text", in: drafts, from: "")
+        .keepsTyping($rewriting, as: "food-rewriting", in: drafts, from: nil)
         .background(HomeTheme.canvas)
         .accessibilityIdentifier("food-page")
         .sheet(isPresented: $targetsOpen) { FoodTargetsSheet(journal: journal) { targetsOpen = false }.goalongControls() }
@@ -94,7 +100,7 @@ import SwiftUI
         .overlay {
             if typing { RoundedRectangle(cornerRadius: HomeTheme.cardRadius, style: .continuous).strokeBorder(HomeTheme.ink, lineWidth: 1).allowsHitTesting(false) }
         }
-        .contentShape(Rectangle()).onTapGesture { typing = true }
+        .contentShape(Rectangle()).onTapGesture { typing = true; FieldCursor.toTheEnd() }
         .accessibilityElement(children: .contain)
     }
 
@@ -190,7 +196,7 @@ import SwiftUI
     private func toggle(_ id: UUID) {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { if open.contains(id) { open.remove(id) } else { open.insert(id) } }
     }
-    private func rewrite(_ meal: FoodMeal) { rewriting = meal.id; text = meal.text; typing = true }
+    private func rewrite(_ meal: FoodMeal) { rewriting = meal.id; text = meal.text; typing = true; FieldCursor.toTheEnd() }
     private func remove(_ meal: FoodMeal) {
         guard journal.remove(meal.id) else { return }
         if rewriting == meal.id { text = ""; rewriting = nil }

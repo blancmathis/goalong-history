@@ -148,6 +148,7 @@ import SwiftUI
                         TextField("Un obstacle à signaler ? Facultatif.", text: $note)
                             .textFieldStyle(.roundedBorder).disabled(runtime.isBusy)
                             .accessibilityIdentifier("focus-coach-note")
+                            .keepsTyping($note, as: "coach-note-\(controller.plan.day)", in: .of(runtime), from: "")
                         if let value = runtime.result, value.day == controller.plan.day { answer(value) }
                         HStack(spacing: 12) {
                             Button(runtime.isBusy && !runtime.isLoadingModels ? "Conseil en cours…" : "Vérifier les données et demander") {

@@ -50,13 +50,13 @@ import SwiftUI
             }
         }
         .environment(\.calendarSides, CalendarSides(goals: goals.rules, workouts: training.book.workouts.map(\.name)))
-        .goalongDismissOnOutsideClick(isDirty: { !loose.isEmpty || calendar.draft != nil }, onCancel: leave)
+        .goalongDismissOnOutsideClick(isDirty: { !loose.isEmpty || calendar.hasUnsavedDraft }, onCancel: leave)
         .taskWhenShown(id: calendar.revision) { calendar.showTypical(true); await calendar.load() }
         .onReceive(refreshTimer) { _ in calendar.tick() }
         .accessibilityElement(children: .contain).accessibilityIdentifier("calendar-today-sheet")
     }
     /// Échap and the cross: the small window first.
-    private func leave() { if calendar.panel != nil { calendar.close() } else { onClose() } }
+    private func leave() { if calendar.panel != nil { calendar.abandon() } else { onClose() } }
 
     // MARK: Parts
 
@@ -160,7 +160,7 @@ import SwiftUI
     /// The field empties and keeps the keyboard: the next one is written at once.
     private func addLoose() {
         if calendar.addLoose(loose) { loose = "" }
-        DispatchQueue.main.async { writing = true }
+        DispatchQueue.main.async { writing = true; FieldCursor.toTheEnd() }
     }
 }
 
@@ -254,7 +254,7 @@ private struct CalendarAgentRow: View {
                         .overlay(alignment: .leading) { if text.isEmpty { Text("Ta réponse").homeText(13, HomeTheme.faint).allowsHitTesting(false).accessibilityHidden(true) } }
                         .onSubmit(send).padding(.horizontal, 10).padding(.vertical, 8)
                         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.well))
-                        .accessibilityLabel("Ta réponse à \(agent.title)").accessibilityIdentifier("calendar-agent-answer")
+                        .accessibilityLabel("Ta réponse à \(agent.title)").accessibilityIdentifier("calendar-agent-answer").goalongUnsaved(!text.isEmpty)
                     Button("Répondre", action: send).buttonStyle(HomeSecondaryButtonStyle())
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

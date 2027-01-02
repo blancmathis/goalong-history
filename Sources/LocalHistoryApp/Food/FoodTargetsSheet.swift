@@ -6,6 +6,8 @@ import SwiftUI
     @ObservedObject var journal: FoodJournal
     let onClose: () -> Void
     @State private var texts: [String]
+    /// As they were at the opening.
+    private let first: [String]
     @State private var refused = false
 
     private static let fields: [(name: String, unit: String, path: WritableKeyPath<FoodTargets, Int?>)] = [
@@ -13,7 +15,8 @@ import SwiftUI
 
     init(journal: FoodJournal, onClose: @escaping () -> Void) {
         (self.journal, self.onClose) = (journal, onClose)
-        _texts = State(initialValue: Self.fields.map { field in journal.document.targets[keyPath: field.path].map(String.init) ?? "" })
+        first = Self.fields.map { field in journal.document.targets[keyPath: field.path].map(String.init) ?? "" }
+        _texts = State(initialValue: first)
     }
 
     /// An empty line is no figure. Nil = this is not a whole number from 1 to 20 000.
@@ -67,6 +70,7 @@ import SwiftUI
         }
         .frame(width: BlockRuleEditor.sheetWidth).background(HomeTheme.card).foregroundStyle(HomeTheme.body)
         .accessibilityElement(children: .contain).accessibilityIdentifier("food-targets-sheet")
+        .goalongDismissOnOutsideClick(isDirty: { texts != first }, onCancel: onClose)
     }
 }
 #endif

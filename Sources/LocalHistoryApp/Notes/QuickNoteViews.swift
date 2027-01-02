@@ -36,6 +36,7 @@ struct QuickNoteField: View {
                 Text(problem).homeText(12, HomeTheme.error).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .keepsTyping($text, as: id, in: .of(notes), from: "")
         .takesKeyboardWhenShown($focused, if: takesFocus)
         .onChange(of: focused) { value in
             // Left empty: the field goes. The click that took the keyboard has its effect first.

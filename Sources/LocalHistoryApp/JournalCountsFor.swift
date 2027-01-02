@@ -301,7 +301,7 @@ struct JournalCountMenu: View {
         GoalongUIFormat.count(place.visits, "visite") + (isToday ? " aujourd’hui" : " ce jour-là")
     }
 
-    private func startNaming() { naming = true; DispatchQueue.main.async { nameFocused = true } }
+    private func startNaming() { naming = true; DispatchQueue.main.async { nameFocused = true; FieldCursor.toTheEnd() } }
 
     private func row(_ index: Int, _ title: String, _ color: Color?, on: Bool, action: @escaping () -> Void) -> some View {
         JournalMenuRow(title: title, color: color, isOn: on, isPointed: pointed == index, onPoint: { pointed = index }, action: action)
@@ -310,14 +310,18 @@ struct JournalCountMenu: View {
     private var field: some View {
         HStack(spacing: 8) {
             TextField("Nom de la tâche", text: $name).textFieldStyle(.plain).homeText(13, HomeTheme.ink).focused($nameFocused)
-                .onSubmit(choosesName).onExitCommand { naming = false; name = "" }.accessibilityIdentifier("journal-count-name")
+                .onSubmit(choosesName).onExitCommand { naming = false }.accessibilityIdentifier("journal-count-name")
+                .keepsTyping($name, as: nameKey, in: .shared, from: "")
             Button("OK", action: choosesName).buttonStyle(HomeSecondaryButtonStyle()).disabled(GoalongWorkClassification.cleanTask(name) == nil)
         }
         .padding(.leading, 10).padding(.trailing, 4).frame(height: 34)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.well))
     }
+    /// Closed before « OK », the name begun is there at the next opening.
+    private var nameKey: String { "journal-task-\(count.id)" }
     private func choosesName() {
         guard let task = GoalongWorkClassification.cleanTask(name) else { return }
+        TypedDrafts.shared.forget(nameKey)
         // The same name in another case is the task that exists.
         onChoose(.work(task: tasks.first { $0.localizedCaseInsensitiveCompare(task) == .orderedSame } ?? task), always)
     }

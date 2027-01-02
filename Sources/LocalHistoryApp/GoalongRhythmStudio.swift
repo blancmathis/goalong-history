@@ -204,6 +204,7 @@ struct GoalongRhythmStudio: View {
         .onChange(of: start) { _ in model.invalidate() }.onChange(of: end) { _ in model.invalidate() }
         .onChange(of: project) { _ in model.invalidate() }.onChange(of: intent) { _ in model.invalidate() }.onChange(of: rich) { _ in model.invalidate() }
         .onDisappear { model.cancel() }
+        .goalongDismissOnOutsideClick(isDirty: { !project.isEmpty || !intent.isEmpty }, onCancel: { model.cancel(); dismiss() })
     }
     private func duration(_ ms: Int) -> String { let seconds = Double(ms)/1000; return seconds < 60 ? String(format: "%g s", seconds) : String(format: "%g min", seconds/60) }
     private func metric(_ label: String, _ ms: Int) -> some View { VStack(alignment: .leading) { Text(label).font(.caption); Text(duration(ms)).font(.headline) } }

@@ -186,7 +186,7 @@ enum GoalongKnownApplications {
             }
             if sites {
                 HStack {
-                    TextField("Ajouter un site, exemple.fr", text: $newDomain).textFieldStyle(GoalongFieldStyle()).onSubmit(addDomain)
+                    TextField("Ajouter un site, exemple.fr", text: $newDomain).textFieldStyle(GoalongFieldStyle()).onSubmit(addDomain).goalongUnsaved(!newDomain.isEmpty)
                     Button("Exclure", action: addDomain).disabled(newDomain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 if let domainError { Text(domainError).font(.system(size: 12)).foregroundStyle(LHTheme.warning) }
@@ -376,7 +376,7 @@ enum GoalongOnboardingExclusionEdit {
                 }
             HStack {
                 TextField("Site à exclure, exemple.fr", text: $website).textFieldStyle(GoalongFieldStyle())
-                    .onSubmit { add() }
+                    .onSubmit { add() }.goalongUnsaved(!website.isEmpty)
                 Button("Ajouter") { add() }.disabled(website.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             ForEach(applications + domains, id: \.self) { item in

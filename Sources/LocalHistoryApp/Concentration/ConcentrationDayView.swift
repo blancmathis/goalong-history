@@ -570,10 +570,13 @@ private struct FocusDayAgendaRow: View {
     let blocked: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var item: FocusPlanItem
+    /// As it was at the opening.
+    @State private var first: FocusPlanItem
     @State private var detailsOpen = false
     @State private var error: String?
 
     init(controller: ConcentrationController, plan: FocusPlan, item: FocusPlanItem, isNew: Bool, blocked: Bool) {
+        _first = State(initialValue: item)
         self.controller = controller; self.isNew = isNew; self.blocked = blocked
         _plan = State(initialValue: plan)
         _item = State(initialValue: item)
@@ -581,7 +584,7 @@ private struct FocusDayAgendaRow: View {
 
     var body: some View {
         FocusDaySheet(title: blocked ? "Le prochain geste" : isNew ? "Ajouter une action" : "Modifier l’action",
-                      error: error, onCancel: { dismiss() }, onSave: save) {
+                      error: error, isDirty: { item != first }, onCancel: { dismiss() }, onSave: save) {
             if blocked {
                 Text(tu("La tâche peut rester difficile. Précisez un geste utile que vous pouvez commencer maintenant, puis ajustez la suite si nécessaire."))
                     .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
@@ -646,6 +649,8 @@ private struct FocusDayAgendaRow: View {
     @State private var plan: FocusPlan
     @Environment(\.dismiss) private var dismiss
     @State private var agenda: FocusAgenda
+    /// As it was at the opening.
+    @State private var first: FocusAgenda
     private let newAgenda: Bool
     @State private var repeatAnchors = false
     @State private var usePlanContext = false
@@ -658,13 +663,16 @@ private struct FocusDayAgendaRow: View {
         newAgenda = plan.agenda == nil
         var localAgenda = plan.agenda ?? FocusAgenda(timeZoneID: TimeZone.current.identifier)
         localAgenda.timeZoneID = TimeZone.current.identifier
-        _agenda = State(initialValue: localAgenda)
+        _agenda = State(initialValue: localAgenda); _first = State(initialValue: localAgenda)
         _repeatAnchors = State(initialValue: controller.settings.agendaTemplate != nil)
         _usePlanContext = State(initialValue: controller.settings.usePlanContext == true)
     }
+    private var isDirty: Bool {
+        agenda != first || repeatAnchors != (controller.settings.agendaTemplate != nil) || usePlanContext != (controller.settings.usePlanContext == true)
+    }
 
     var body: some View {
-        FocusDaySheet(title: "Préparer la journée", error: error, width: 720, onCancel: { dismiss() }, onSave: save) {
+        FocusDaySheet(title: "Préparer la journée", error: error, width: 720, isDirty: { isDirty }, onCancel: { dismiss() }, onSave: save) {
             Text(tu("Des actions pour votre attention, des repères fixes pour les repas et la fin de journée. Les processus parallèles ne prennent pas un créneau chacun."))
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             Toggle("Activer les rappels pour cet agenda", isOn: $agenda.guided)
@@ -878,14 +886,16 @@ private struct FocusDayTimeField: View {
     let isNew: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var process: FocusAgentProcess
+    /// As it was at the opening.
+    @State private var first: FocusAgentProcess
     @State private var error: String?
     init(controller: ConcentrationController, plan: FocusPlan, process: FocusAgentProcess, isNew: Bool) {
         self.controller = controller; self.isNew = isNew
         _plan = State(initialValue: plan)
-        _process = State(initialValue: process)
+        _process = State(initialValue: process); _first = State(initialValue: process)
     }
     var body: some View {
-        FocusDaySheet(title: isNew ? "Suivre un processus" : "Modifier le suivi", error: error, onCancel: { dismiss() }, onSave: save) {
+        FocusDaySheet(title: isNew ? "Suivre un processus" : "Modifier le suivi", error: error, isDirty: { process != first }, onCancel: { dismiss() }, onSave: save) {
             Text(tu("Le suivi décrit un travail lancé dans son outil. Il ne lance pas un agent à votre place."))
                 .font(.system(size: 13)).foregroundStyle(LHTheme.secondaryText)
             GoalongFormField(title: "Travail attendu") {
@@ -942,7 +952,7 @@ private struct FocusDayTimeField: View {
         _answer = State(initialValue: process.answer ?? "")
     }
     var body: some View {
-        FocusDaySheet(title: process.title, error: error, saveTitle: "Enregistrer la réponse", onCancel: { dismiss() }, onSave: save) {
+        FocusDaySheet(title: process.title, error: error, saveTitle: "Enregistrer la réponse", isDirty: { answer != process.answer ?? "" }, onCancel: { dismiss() }, onSave: save) {
             Text(process.question ?? "Quelle décision faut-il transmettre ?").font(.system(size: 15))
             GoalongTextArea(text: $answer, placeholder: tu("Votre réponse ou la décision à suivre"), minHeight: 100)
             Text("La réponse sera disponible dans Goalong. Le processus restera en attente jusqu’à ce que l’agent confirme sa reprise.")
@@ -971,6 +981,7 @@ private struct FocusDaySheet<Content: View>: View {
     let error: String?
     var width: CGFloat = 600
     var saveTitle = "Enregistrer"
+    let isDirty: () -> Bool
     let onCancel: () -> Void
     let onSave: () -> Void
     @ViewBuilder var content: () -> Content
@@ -986,6 +997,7 @@ private struct FocusDaySheet<Content: View>: View {
                 Button(saveTitle, action: onSave).buttonStyle(LHPrimaryButtonStyle()).keyboardShortcut(.defaultAction)
             }.padding(.top, 4)
         }.padding(28).frame(width: width).background(LHTheme.pageBackground)
+            .goalongDismissOnOutsideClick(isDirty: isDirty, onCancel: onCancel)
     }
 }
 

@@ -394,7 +394,7 @@ struct TrainingFieldBox: ViewModifier {
         content.font(.system(size: 13)).foregroundStyle(HomeTheme.ink).focused($focused)
             .padding(.horizontal, 11).padding(.vertical, tall ? 8 : 0).frame(height: tall ? nil : 34).frame(minHeight: tall ? 64 : nil, alignment: .topLeading)
             .background(shape.fill(HomeTheme.well)).overlay(shape.strokeBorder(error ? HomeTheme.error : focused ? HomeTheme.ink : HomeTheme.border, lineWidth: 1))
-            .contentShape(shape).onTapGesture { focused = true }
+            .contentShape(shape).onTapGesture { focused = true; FieldCursor.toTheEnd() }
     }
 }
 
