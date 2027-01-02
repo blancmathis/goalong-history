@@ -98,8 +98,9 @@ import XCTest
         XCTAssertEqual(value.bars.map(\.parts.health), [2_400, 0])
         XCTAssertEqual(value.parts.work, without.parts.work); XCTAssertEqual(value.parts.total, without.parts.total)
         XCTAssertEqual(without.parts.health, 0)
-        XCTAssertTrue(HomeChart.spoken(value.bars[0]).contains("Santé"))
-        XCTAssertFalse(HomeChart.spoken(value.bars[1]).contains("Santé"))
+        XCTAssertEqual(HomeChart.both(value.bars[0].parts), HomeChart.both(without.bars[0].parts) + " · " + GoalongAnalyticsFormatting.duration(2_400) + " de santé")
+        XCTAssertTrue(HomeChart.spoken(value.bars[0]).contains(" sur le Mac · ")); XCTAssertTrue(HomeChart.spoken(value.bars[0]).contains("de santé"))
+        XCTAssertFalse(HomeChart.spoken(value.bars[1]).contains("santé"))
     }
 
     func testAWorkoutFillsTheHoursItWentThrough() {
@@ -168,6 +169,9 @@ import XCTest
     /// D6: the sheet is never empty, and what it offers really starts in one click.
     func testWithoutAnySessionTwoAreOffered() {
         let values = HomeReadySession.offered([])
+        XCTAssertEqual(values.map(\.title), ["25 minutes", "50 minutes"], "never two lines of the same name")
+        XCTAssertEqual(values.map(\.detail), ["Rien à bloquer · Libre", "Rien à bloquer · Libre"], "the length is said once")
+        XCTAssertEqual(values.map(\.session.intent), ["Concentration", "Concentration"])
         XCTAssertEqual(values.map { $0.session.minutes(now: at(5, 9)) }, [25, 50]); XCTAssertEqual(Set(values.map(\.id)).count, 2)
         XCTAssertEqual(HomeReadySession.make(prepared: values.map(\.session), recent: [], lists: [:], now: at(5, 9)), values, "free, without a list, complete")
         for value in values {

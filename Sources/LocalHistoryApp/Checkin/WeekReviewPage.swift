@@ -14,7 +14,7 @@ struct WeekReviewPage: View {
     enum Fold: String, CaseIterable, Identifiable {
         case goals, habits, evenings
         var id: Self { self }
-        var title: String { switch self { case .goals: return "Objectifs avancés"; case .habits: return "Habitudes"; case .evenings: return "Soirs" } }
+        var title: String { switch self { case .goals: return "Objectifs avancés"; case .habits: return "Habitudes"; case .evenings: return "Notes du soir" } }
     }
 
     let plan: ConcentrationController?
@@ -304,29 +304,31 @@ struct WeekReviewPage: View {
         WeekGoal.all(goals.book, rounds: rounds.rounds, time: WeekGoalDay.total(reading.days, in: week...(week + 6)), week: week)
     }
 
-    private var detailCard: some View {
+    /// Only the lines with something in them: an empty one opened on nothing.
+    @ViewBuilder private var detailCard: some View {
         let moved = moved, kept = WeekHabit.all(habits.rules, routines.rules, week: week), evenings = WeekEvening.all(checkin.book.records, week: week)
-        return WeekReviewCard(id: "week-review-detail") {
-            fold(.goals, moved.count) {
-                lines(moved) { index, value in
-                    WeekReviewRow(title: value.title, detail: value.facts.prefix(2).joined(separator: " · "), spoken: value.facts.joined(separator: ", "),
-                                  id: "week-review-goal-\(index)") { openGoal(value.id) }
+        if !moved.isEmpty || !kept.isEmpty || !evenings.isEmpty {
+            WeekReviewCard(id: "week-review-detail") {
+                if !moved.isEmpty {
+                    fold(.goals, moved.count) {
+                        lines(moved) { index, value in
+                            WeekReviewRow(title: value.title, detail: value.facts.prefix(2).joined(separator: " · "), spoken: value.facts.joined(separator: ", "),
+                                          id: "week-review-goal-\(index)") { openGoal(value.id) }
+                        }
+                    }
                 }
-                if moved.isEmpty { WeekReviewRow(title: "Rien de noté cette semaine", id: "week-review-moved-none") { openGoal(nil) } }
-            }
-            HomeLine()
-            fold(.habits, kept.count) {
-                lines(kept) { index, value in
-                    WeekReviewRow(title: value.name, detail: WeekReviewText.habit(value), id: "week-review-habit-\(index)") { open(.habits) }
+                if !kept.isEmpty {
+                    if !moved.isEmpty { HomeLine() }
+                    fold(.habits, kept.count) {
+                        lines(kept) { index, value in
+                            WeekReviewRow(title: value.name, detail: WeekReviewText.habit(value), id: "week-review-habit-\(index)") { open(.habits) }
+                        }
+                    }
                 }
-                if kept.isEmpty {
-                    WeekReviewRow(title: habits.habits.isEmpty && routines.routines.isEmpty ? "Aucune habitude pour l’instant" : "Rien de demandé cette semaine", id: "week-review-habits-none") { open(.habits) }
+                if !evenings.isEmpty {
+                    if !moved.isEmpty || !kept.isEmpty { HomeLine() }
+                    fold(.evenings, evenings.count) { lines(evenings) { _, value in evening(value) } }
                 }
-            }
-            HomeLine()
-            fold(.evenings, evenings.count) {
-                lines(evenings) { _, value in evening(value) }
-                if evenings.isEmpty { Text("Rien de noté le soir cette semaine.").homeText(13, HomeTheme.muted).frame(minHeight: 40) }
             }
         }
     }
@@ -342,13 +344,13 @@ struct WeekReviewPage: View {
             HStack(spacing: 12) {
                 Text(fold.title).homeText(13, .medium, HomeTheme.active)
                 Spacer(minLength: 8)
-                Text(count == 0 ? "rien" : GoalongUIFormat.number(count)).homeText(12, HomeTheme.muted).monospacedDigit()
+                Text(GoalongUIFormat.number(count)).homeText(12, HomeTheme.muted).monospacedDigit()
                 HomeIcon(path: HomeIcons.chevron, size: 12, stroke: 2).foregroundStyle(HomeTheme.soft).rotationEffect(.degrees(isOpen ? 90 : 0))
             }
             .frame(minHeight: 44)
         }
         .buttonStyle(HomeRowButtonStyle(spread: 10))
-        .accessibilityLabel("\(fold.title), \(count == 0 ? "rien" : GoalongUIFormat.number(count))").accessibilityValue(isOpen ? "Déplié" : "Replié")
+        .accessibilityLabel("\(fold.title), \(GoalongUIFormat.number(count))").accessibilityValue(isOpen ? "Déplié" : "Replié")
         .accessibilityIdentifier("week-review-fold-\(fold.rawValue)")
         if isOpen { VStack(alignment: .leading, spacing: 0) { content() }.padding(.leading, 16).padding(.bottom, 8) }
     }

@@ -187,7 +187,7 @@ private struct CalendarMark: View {
     }
 }
 
-/// A moment: its hour, done or not, its name; « Commencer » only when it is time.
+/// A moment: its hour, done or not, its name; its button only when it is time.
 struct CalendarMomentRow: View {
     static let time: CGFloat = 104, mark: CGFloat = 30
     @ObservedObject var calendar: CalendarModel
@@ -225,10 +225,15 @@ struct CalendarMomentRow: View {
             .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6))
             .accessibilityLabel(CalendarText.spoken(block, now: calendar.now) + sides.spoken(block)).accessibilityIdentifier("calendar-row")
             if calendar.canBegin(block) {
-                Button("Commencer") { calendar.begin(block) }.buttonStyle(HomeMainButtonStyle(small: true)).padding(.leading, 12).accessibilityIdentifier("calendar-row-begin")
+                Button(block.beginTitle) { calendar.begin(block) }.buttonStyle(HomeMainButtonStyle(small: true)).padding(.leading, 12).accessibilityIdentifier("calendar-row-begin")
             }
         }
     }
+}
+
+extension CalendarBlock {
+    /// The word of Accueil. A moment without an action (a break, a meeting) starts no session.
+    var beginTitle: String { slot?.itemID == nil ? "Démarrer" : "Se concentrer" }
 }
 
 /// An agent at work for today: where it is, and its question with the place to answer.

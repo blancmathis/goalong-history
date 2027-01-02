@@ -203,14 +203,14 @@ private struct MenuBarCover: View {
     }
 }
 
-// MARK: - Lumière
+// MARK: - Écran
 
 struct MenuBarLightRoom: View {
     @ObservedObject var model: MenuBarPanelModel
 
     var body: some View {
         VStack(spacing: 0) {
-            MenuBarRoomHead(title: "Lumière") { model.show(.main) }
+            MenuBarRoomHead(title: "Écran") { model.show(.main) }
             HStack(alignment: .top, spacing: 14) {
                 if let lamps = model.lamps {
                     lamp(.screen, "Écran", MenuBarIcons.light, lamps.screen, spoken: "Limite de luminosité de l’écran")

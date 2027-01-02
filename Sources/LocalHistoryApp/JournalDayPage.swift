@@ -36,7 +36,7 @@ struct JournalDayPage: View {
     /// The times away being named, by their start.
     @State private var naming: [Date: JournalAwayDraft] = [:]
     @State private var undo: PageUndo?
-    /// The row « N blocs à vérifier » or « N trous hors écran » went to.
+    /// The row « N blocs à vérifier » or « N moments à nommer » went to.
     @State private var checking: Date?
     @FocusState private var countFocus: String?
     @FocusState private var searchFocused: Bool
@@ -319,7 +319,7 @@ struct JournalDayPage: View {
                     HStack(spacing: 5) { Text(JournalAway.title(gaps)); HomeIcon(path: HomeIcons.arrow, size: 11, stroke: 2).rotationEffect(.degrees(90)) }
                 }
                 .buttonStyle(HomeLinkButtonStyle()).padding(.trailing, 8)
-                .help("Va au prochain trou et ouvre son champ. Rien n’oblige à les nommer.").accessibilityIdentifier("journal-to-name")
+                .help("Va au prochain moment hors écran et ouvre son champ. Rien n’oblige à les nommer.").accessibilityIdentifier("journal-to-name")
             }
         }
     }

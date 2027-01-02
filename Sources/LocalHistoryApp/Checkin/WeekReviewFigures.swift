@@ -49,6 +49,11 @@ struct WeekGoalBars: Equatable, Identifiable {
     var target: Double? { if case .values(_, let target) = kind { return target }; return nil }
     /// The full height of the bars.
     var top: Double { max(target ?? 0, bars.compactMap(\.value).max() ?? 0) }
+    /// The bars whose figure is written: the first known, the greatest, the last. All six would be too small to read.
+    var labelled: Set<Int> {
+        let known = bars.indices.filter { bars[$0].value != nil }
+        return Set([known.first, known.max { (bars[$0].value ?? 0) < (bars[$1].value ?? 0) }, bars.indices.last].compactMap { $0 })
+    }
     var missing: Int { bars.reduce(0) { $0 + $1.missing } }
 
     /// Two at most: the goal chosen the week before first, then the greatest time; the second is on the other side when there is one.

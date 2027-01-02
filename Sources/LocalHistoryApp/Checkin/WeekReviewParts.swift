@@ -66,7 +66,10 @@ struct WeekGoalTile: View {
                 Text(WeekReviewText.value(goal.value, goal.kind, withUnit: true)).homeText(27, .semibold, tracking: -0.3, HomeTheme.strong).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 6).padding(.bottom, 12)
                 HStack(spacing: 0) {
-                    ForEach(Array(goal.bars.enumerated()), id: \.offset) { index, bar in column(bar, isLast: index == goal.bars.count - 1) }
+                    let labelled = goal.labelled
+                    ForEach(Array(goal.bars.enumerated()), id: \.offset) { index, bar in
+                        column(bar, isLast: index == goal.bars.count - 1, isLabelled: bar.value == nil ? !isFilling : labelled.contains(index))
+                    }
                 }
                 if goal.missing > 0 { Text("\(WeekReviewText.missing(goal.missing)) en six semaines").homeText(12, HomeTheme.muted).padding(.top, 12) }
             }
@@ -77,19 +80,20 @@ struct WeekGoalTile: View {
         .accessibilityLabel(WeekReviewText.spoken(goal)).accessibilityHint("Ouvrir cet objectif").accessibilityIdentifier("week-review-tile-\(goal.side.rawValue)")
     }
 
-    private func column(_ bar: WeekGoalBars.Bar, isLast: Bool) -> some View {
+    /// The words keep their size, whatever the column: they may go over it, never shrink.
+    private func column(_ bar: WeekGoalBars.Bar, isLast: Bool, isLabelled: Bool) -> some View {
         let weight: Font.Weight = isLast ? .semibold : .regular, color = isLast ? HomeTheme.ink : HomeTheme.muted
         let share = goal.top > 0 ? min(1, max(0, (bar.value ?? 0) / goal.top)) : 0
         return VStack(spacing: 8) {
-            Text(bar.value == nil && isFilling ? " " : WeekReviewText.value(bar.value, goal.kind)).homeText(12, weight, color)
+            Text(isLabelled ? WeekReviewText.value(bar.value, goal.kind) : " ").homeText(12, weight, color).fixedSize().frame(width: 1)
             ZStack(alignment: .bottom) {
                 Rectangle().fill(HomeTheme.card)
                 if share > 0 { Rectangle().fill(goal.side.tone).frame(height: max(2, Self.height * CGFloat(share))) }
             }
             .frame(width: Self.width, height: Self.height).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-            Text(bar.week.text("d MMM")).homeText(12, weight, color)
+            Text(bar.week.text("d MMM")).homeText(12, weight, color).fixedSize().frame(width: 1)
         }
-        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+        .monospacedDigit().lineLimit(1).frame(maxWidth: .infinity)
         .help(WeekReviewText.bar(bar, goal.kind))
     }
 }

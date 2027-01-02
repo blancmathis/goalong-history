@@ -217,6 +217,11 @@ import XCTest
         XCTAssertEqual(bars[0].bars.map(\.value), [nil, nil, nil, 3_600, 0, 6_000], "measured without this goal is zero, not measured is not")
         XCTAssertEqual(bars[0].missing, 1); XCTAssertNil(bars[0].target); XCTAssertEqual(bars[0].top, 6_000)
         XCTAssertEqual(WeekReviewText.value(nil, .time), "–")
+        XCTAssertEqual(bars[0].labelled, [3, 5], "the first known, the greatest, the last")
+        let hours: [Double] = [2, 3, 9, 4, 5, 6]
+        let weeks = hours.enumerated().map { WeekGoalBars.Bar(week: monday - 35 + 7 * $0.offset, value: $0.element * 3_600) }
+        let six = WeekGoalBars(id: site.id, title: "Site", side: bars[0].side, kind: .time, bars: weeks)
+        XCTAssertEqual(six.labelled, [0, 2, 5])
         XCTAssertTrue(WeekReviewText.bar(bars[0].bars[0], .time).hasSuffix("pas mesuré"))
         XCTAssertTrue(WeekGoalBars.pick(rules, days: goalDays(monday, 5, [:]), week: monday, first: nil).isEmpty)
     }

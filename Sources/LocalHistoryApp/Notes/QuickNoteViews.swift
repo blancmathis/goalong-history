@@ -62,6 +62,8 @@ struct HomeNoteBar: View {
     private static let startsOpen = false
     #endif
     @ObservedObject var notes: QuickNotes
+    /// In its own card: it says where the note goes.
+    var alone = false
     @State private var isOpen = HomeNoteBar.startsOpen
 
     var body: some View {
@@ -78,6 +80,8 @@ struct HomeNoteBar: View {
                 if count > 0 {
                     Button(QuickNotes.count(count)) { notes.sheetIsOpen = true }
                         .buttonStyle(HomeLinkButtonStyle()).help("Pour ce soir").accessibilityIdentifier("home-note-list")
+                } else if alone {
+                    Text("Tu la retrouves ici ce soir.").homeText(12, HomeTheme.muted).lineLimit(1)
                 }
             }
         }

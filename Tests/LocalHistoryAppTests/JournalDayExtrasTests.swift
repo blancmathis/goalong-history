@@ -3,7 +3,7 @@ import XCTest
 @testable import LocalHistoryApp
 @testable import LocalHistoryCore
 
-/// T-portage L1: « Micro ou caméra » and « Temps sans geste » under the day.
+/// T-portage L1: « Micro ou caméra » and « Mac allumé, sans clavier ni souris » under the day.
 @MainActor final class JournalDayExtrasTests: XCTestCase {
     private let midnight = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_790_000_000))
 
@@ -76,7 +76,7 @@ import XCTest
         }
         XCTAssertEqual(JournalQuiet(nil), .unreadable)
         XCTAssertEqual(quiet(0, 0, 600), .notMeasured); XCTAssertEqual(quiet(0, 0, 0), .nothing)
-        XCTAssertEqual(JournalExtrasText.value(nil, isReading: false), "Voir")
+        XCTAssertEqual(JournalExtrasText.value(nil, isReading: false), "", "Everything is suspended: nothing is said"); XCTAssertEqual(JournalExtrasText.value(nil, isReading: true), "Lecture…")
         XCTAssertEqual(JournalExtrasText.value(quiet(0, 600, 0), isReading: false), "Aucun", "Measured, and there was none")
         XCTAssertEqual(JournalExtrasText.value(quiet(600, 900, 0), isReading: false), DashboardFormatters.duration(seconds: 600))
         XCTAssertFalse(JournalExtrasText.sentence(quiet(600, 900, 0)).lowercased().contains("absen"), "Reading is not an absence")

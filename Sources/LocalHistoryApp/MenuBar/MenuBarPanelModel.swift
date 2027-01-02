@@ -440,6 +440,8 @@ import LocalHistoryCore
         return min(1, max(0, seconds / 86400))
     }
 
+    /// Accueil says it too, under its grey « Se concentrer ».
+    static let resumeToFocus = "Reprenez le suivi pour lancer une séance."
     private func refreshFocus() {
         let enabled = modules.isEnabled(.concentration)
         concentrationEnabled = enabled
@@ -448,7 +450,7 @@ import LocalHistoryCore
         focusAvailable = enabled && observing && controller != nil
         focusUnavailableReason = !enabled ? "Activez Concentration dans Réglages."
             : !localHistoryEnabled() ? "Activez l’enregistrement dans Réglages."
-            : !observing ? "Reprenez le suivi pour lancer une séance."
+            : !observing ? Self.resumeToFocus
             : controller == nil ? "Concentration indisponible. Ouvrez l’app." : nil
         focusUnavailableFix = !enabled ? .modules : !localHistoryEnabled() ? .recording
             : (observing && controller == nil) ? .app : nil

@@ -53,7 +53,7 @@ final class NewInterfaceKeyboardTripTests: XCTestCase {
     static let fields: Set = ["home-note", "goal-add-action", "goal-foot-child", "journal-search-open", "journal-away-row"]
     /// The page itself changes (a line opens, another page, another room): Escape has nothing to close.
     static let unfolds: Set = ["routine-row-Matin", "goals-why", "goal-row", "journal-row", "training-day-6", "calendar-plan",
-                               "blocking-list-more", "menubar-more", "menubar-note", "Lumière", "Sons"]
+                               "blocking-list-more", "menubar-more", "menubar-note", "Écran", "Sons"]
     // Not here: « checkin-open-… » opens over the window of the app (MomentStage), which the gallery does not have. By hand.
     /// What to press on each screen: an identifier or the start of a label; a longer path goes on in what opened.
     static let trips: [(String, [[String]])] = [
@@ -85,7 +85,7 @@ final class NewInterfaceKeyboardTripTests: XCTestCase {
         ("accueil/reglages-volet-records", [["settings-exclusions"], ["settings-details"], ["settings-privacy"]]),
         ("accueil/reglages-volet-mac", [["settings-account"], ["settings-tools"], ["settings-erase"], ["settings-permissions-open"]]),
         ("accueil/reglages-volet-leaves", [["settings-together-open"], ["settings-chatgpt-open"], ["settings-chatgpt-preview"]]),
-        ("menubar-nouveau/repos", [["menubar-more"], ["menubar-note"], ["Lumière"], ["Sons"]]),
+        ("menubar-nouveau/repos", [["menubar-more"], ["menubar-note"], ["Écran"], ["Sons"]]),
     ]
 
     /// Space opens, Escape closes what is on top and nothing else, and the focus comes back to what opened it.

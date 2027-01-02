@@ -96,7 +96,7 @@ struct JournalCalls: Equatable, Sendable {
     }
 }
 
-/// « Temps sans geste » of one day, or why it is not known.
+/// « Mac allumé, sans clavier ni souris » of one day, or why it is not known.
 enum JournalQuiet: Equatable, Sendable {
     case time(GoalongQuietTime)
     case notKept, notMeasured, nothing, unreadable
@@ -111,7 +111,7 @@ enum JournalQuiet: Equatable, Sendable {
 /// The words of the two lines. Pure, tested.
 enum JournalExtrasText {
     static let calls = "Micro ou caméra"
-    static let quiet = "Temps sans geste"
+    static let quiet = "Mac allumé, sans clavier ni souris"
 
     static func value(_ calls: JournalCalls?) -> String {
         guard let calls else { return "" }
@@ -145,10 +145,10 @@ enum JournalExtrasText {
     }
     static func more(_ count: Int) -> String { count == 1 ? "Voir l’autre moment" : "Voir les \(count) autres moments" }
 
-    /// Closed and never asked: « Voir ».
+    /// Not read (everything is suspended): nothing is said.
     static func value(_ quiet: JournalQuiet?, isReading: Bool) -> String {
         switch quiet {
-        case nil: return isReading ? "Lecture…" : "Voir"
+        case nil: return isReading ? "Lecture…" : ""
         case let .time(time)?: return time.seconds > 0 ? DashboardFormatters.duration(seconds: time.seconds) : "Aucun"
         case .notKept?: return "Plus gardé"
         case .notMeasured?: return "Pas mesuré"
@@ -186,8 +186,8 @@ enum JournalExtrasText {
     }
 }
 
-/// Reads the two lines under the day. The microphone line follows the day; the time without a gesture is read only once
-/// the person opens it. It writes nothing.
+/// Reads the two lines under the day. The microphone line follows the day; the time without a gesture follows it too,
+/// read behind the page and less often while its line is closed. It writes nothing.
 @MainActor final class JournalDayExtrasModel: ObservableObject {
     @Published private(set) var calls: JournalCalls?
     @Published private(set) var quiet: JournalQuiet?
@@ -212,13 +212,15 @@ enum JournalExtrasText {
         if id == callsRequest, calls != found { calls = found }
     }
 
-    /// Once at the opening, then every two minutes at most while today goes on.
-    func readQuiet(_ day: JournalDay, now: Date, force: Bool = false, root: URL = AppPaths.applicationSupportDirectory) {
+    /// Open, closed: how long a read of today is kept.
+    static let openPause: TimeInterval = 120, closedPause: TimeInterval = 600
+    /// Once per day shown, then while today goes on, `pause` apart at least.
+    func readQuiet(_ day: JournalDay, now: Date, every pause: TimeInterval = openPause, force: Bool = false, root: URL = AppPaths.applicationSupportDirectory) {
         // Another day: what was read is not about it.
         if let quietDay, quietDay != day.date { leaveQuiet(); quiet = nil; lastQuietRead = .distantPast }
         quietDay = day.date
         guard day.hasDetail else { quiet = .notKept; return }
-        guard force || Date().throttleElapsed(since: lastQuietRead) >= 120 else { return }
+        guard force || Date().throttleElapsed(since: lastQuietRead) >= pause else { return }
         lastQuietRead = Date()
         quietToken?.cancel()
         let token = GoalongWorkStateModel.LoadToken(), date = day.date

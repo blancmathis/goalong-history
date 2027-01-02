@@ -44,7 +44,7 @@ struct CalendarPopover: View {
             if acts(block) {
                 HStack(spacing: 14) {
                     if calendar.canBegin(block) {
-                        Button("Commencer") { calendar.begin(block) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("calendar-begin")
+                        Button(block.beginTitle) { calendar.begin(block) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("calendar-begin")
                     }
                     if calendar.canFinish(block) {
                         Button("C’est fait") { calendar.finish(block) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("calendar-finish")
