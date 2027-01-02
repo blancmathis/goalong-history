@@ -143,8 +143,12 @@ import XCTest
     func testAStoppedHabitKeepsItsDays() throws {
         let start = HabitDay(number: 20_000)
         var today = start + 14
+        // The store follows no symbolic link, and `resolvingSymlinksInPath` leaves « /var » as it is.
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let real = try XCTUnwrap(realpath(folder.path, nil)); defer { free(real) }
+        let directory = URL(fileURLWithPath: String(cString: real)).appendingPathComponent("Habits")
         func center() -> HabitsCenter {
-            HabitsCenter(store: .init(directory: folder.appendingPathComponent("Habits"), name: "habits"), clock: { today.start().addingTimeInterval(43_200) })
+            HabitsCenter(store: .init(directory: directory, name: "habits"), clock: { today.start().addingTimeInterval(43_200) })
         }
         let habits = center(), habit = Habit.simple("Écrire la liste", from: start)
         XCTAssertTrue(habits.save(habit))
