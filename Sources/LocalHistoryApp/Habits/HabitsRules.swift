@@ -24,13 +24,27 @@ struct HabitRules {
     let measures: HabitMeasures
     let today: HabitDay
     private let ticks: [UUID: Set<HabitDay>]
+    /// What the person counted.
+    private let said: [UUID: [HabitDay: Int]]
 
     init(book: HabitBook, measures: HabitMeasures = HabitMeasures(), today: HabitDay) {
         self.book = book; self.measures = measures; self.today = today
         ticks = Dictionary(book.habits.map { ($0.id, book.ticks($0.id)) }) { first, _ in first }
+        said = Dictionary(book.habits.filter { !$0.kind.isTicked }.compactMap { habit in
+            book.amounts?[habit.id.uuidString].map { days in
+                (habit.id, Dictionary(days.compactMap { key, value in HabitDay(key: key).map { ($0, value) } }) { first, _ in first })
+            }
+        }) { first, _ in first }
     }
 
     // MARK: One day
+
+    /// Minutes or times of this day: counted by the person, where nothing said is zero, or by Goalong, where it is unknown.
+    func amount(_ habit: Habit, _ day: HabitDay) -> HabitMeasures.Amount? {
+        guard !habit.kind.isTicked else { return nil }
+        guard habit.target(on: day).by == .person else { return measures.amount(habit.kind, day) }
+        return .init(value: Double(said[habit.id]?[day] ?? 0))
+    }
 
     /// Asked on this very day: a count per week never is.
     func isDue(_ habit: Habit, _ day: HabitDay) -> Bool {
@@ -64,10 +78,12 @@ struct HabitRules {
             return day > today ? .ahead : day == today ? .open : .missed
         }
         let weekly = habit.kind == .count && habit.target(on: day).per == .week
-        guard day >= habit.created, due || weekly else { return .rest }
+        // Counted by the person on a day off: it counts all the same.
+        let extra = habit.target(on: day).by == .person && (said[habit.id]?[day] ?? 0) > 0
+        guard day >= habit.created, due || weekly || extra else { return .rest }
         if day > today { return due ? .ahead : .rest }
         let aim = aim(habit, day)
-        guard let amount = measures.amount(habit.kind, day) else { return .unmeasured }
+        guard let amount = amount(habit, day) else { return .unmeasured }
         if amount.value >= aim { return .done }
         if day < today, due, amount.value + amount.unseen >= aim { return .unmeasured }
         if amount.value > 0 { return .part(amount.value / aim) }
@@ -108,16 +124,19 @@ struct HabitRules {
             let due = days.filter { isDue(habit, $0) && !isMovedAway(habit, $0) }.count, done = days.filter { ticks[habit.id]?.contains($0) == true }.count
             return Total(got: Double(due == 0 ? done : min(done, due)), aim: Double(due))
         case .time:
-            let due = days.filter { isDue(habit, $0) }, read = due.compactMap { measures.amount(.time, $0)?.value }
+            let due = days.filter { isDue(habit, $0) }, read = (habit.isByPerson ? days : due).compactMap { amount(habit, $0)?.value }
             guard !read.isEmpty else { return nil }
             return Total(got: read.reduce(0, +), aim: due.reduce(0) { $0 + aim(habit, $1) })
         case .count:
-            let read = days.compactMap { measures.amount(.count, $0)?.value }
+            let read = days.compactMap { amount(habit, $0)?.value }
             guard !read.isEmpty else { return nil }
             let target = habit.target(on: min(max(today, habit.created), day.monday + 6)), times = Double(target.times ?? 1)
             return Total(got: read.reduce(0, +), aim: target.per == .day ? times * 7 : times)
         }
     }
+
+    /// Before it, nothing is known of this habit.
+    private func firstRead(_ habit: Habit) -> HabitDay { habit.isMeasured ? max(habit.created, measures.first ?? today) : habit.created }
 
     struct Streak: Equatable {
         var days: Int
@@ -129,7 +148,7 @@ struct HabitRules {
     /// zero. A day off, a day not measured and today not done yet count for nothing. Nil for a count per week.
     func streak(_ habit: Habit) -> Streak? {
         if habit.kind == .count, habit.target.per == .week { return nil }
-        let first = habit.kind.isTicked ? habit.created : max(habit.created, measures.first ?? today)
+        let first = firstRead(habit)
         var run = 0, misses = 0, reset = false
         for number in first.number...max(first.number, today.number) {
             let day = HabitDay(number: number)
@@ -150,10 +169,10 @@ struct HabitRules {
     /// « Tu atteins 3 h la plupart des jours. On part de là ? »: two misses in a row and a usual time under the target.
     func easier(_ habit: Habit) -> Int? {
         guard habit.kind == .time, let aim = habit.target.minutes, missedTwice(habit) else { return nil }
-        let first = max(habit.created, measures.first ?? today)
+        let first = firstRead(habit)
         guard first < today else { return nil }
         let days = (first.number..<today.number).map(HabitDay.init(number:)).filter { isDue(habit, $0) && mark(habit, $0) != .unmeasured }
-        let minutes = days.compactMap { measures.amount(.time, $0)?.value }.sorted(by: >)
+        let minutes = days.compactMap { amount(habit, $0)?.value }.sorted(by: >)
         guard !minutes.isEmpty else { return nil }
         let usual = minutes[min(minutes.count - 1, max(0, Int((0.62 * Double(minutes.count)).rounded(.up)) - 1))]
         let rounded = Int(usual / 30) * 30
@@ -162,7 +181,7 @@ struct HabitRules {
 
     func missedTwice(_ habit: Habit) -> Bool {
         var misses = 0, day = today - 1
-        let first = habit.kind.isTicked ? habit.created : max(habit.created, measures.first ?? today)
+        let first = firstRead(habit)
         while day >= first, misses < 2 {
             if isDue(habit, day) {
                 if mark(habit, day) == .done { return false }
@@ -227,9 +246,10 @@ extension HabitRules {
         // « Only health » is about the person's habits, not about this one day.
         let onlyHealth = book.habits.allSatisfy(isHealth), habits = onlyHealth ? asked : asked.filter { !isHealth($0) }
         guard !habits.isEmpty else { return nil }
-        let points = HabitScore.points(habits.map(\.kind))
+        // Twenty minutes of reading do not weigh as a day of work: what the person counts weighs as a tick.
+        let points = HabitScore.points(habits.map { $0.isByPerson ? .simple : $0.kind })
         return HabitScore(day: day, lines: zip(habits, points).map { habit, points in
-            let value = measures.amount(habit.kind, day)?.value ?? 0, aim = aim(habit, day)
+            let value = amount(habit, day)?.value ?? 0, aim = aim(habit, day)
             let fraction = mark(habit, day) == .done ? 1 : habit.kind.isTicked ? 0 : value / aim
             return .init(id: habit.id, name: habit.name, measure: HabitText.measure(habit, value: value, aim: aim),
                          got: HabitScore.got(points, fraction: fraction), of: points)
@@ -263,12 +283,16 @@ extension HabitRules {
 enum HabitText {
     static func minutes(_ value: Double) -> String { DashboardFormatters.duration(minutes: Int(value.rounded(.down))) }
     static func number(_ value: Double) -> String { GoalongUIFormat.number(Int(value)) }
+    /// The times of the person stay in minutes under two hours: « 90 min ».
+    static func amount(_ habit: Habit, _ value: Double) -> String {
+        guard habit.kind == .time else { return number(value) }
+        return habit.isByPerson && (60..<120).contains(value) ? "\(Int(value)) min" : minutes(value)
+    }
 
     static func measure(_ habit: Habit, value: Double, aim: Double) -> String? {
         switch habit.kind {
         case .simple, .plan: return nil
-        case .time: return "\(minutes(value)) sur \(minutes(aim))"
-        case .count: return "\(number(value)) sur \(number(aim))"
+        case .time, .count: return "\(amount(habit, value)) sur \(amount(habit, aim))"
         }
     }
     static func days(_ weekdays: [Int]) -> String {
@@ -285,7 +309,10 @@ enum HabitText {
         case .simple:
             let parts = [habit.anchor.isEmpty ? days(target.weekdays) : habit.anchor, habit.mini.isEmpty ? "" : "ou \(habit.mini)"]
             return parts.filter { !$0.isEmpty }.joined(separator: " · ")
-        case .time: return "\(minutes(Double(target.minutes ?? 0))) par jour · \(days(target.weekdays))"
+        case .time:
+            let time = "\(amount(habit, Double(target.minutes ?? 0))) par jour"
+            guard habit.isByPerson, !habit.anchor.isEmpty else { return "\(time) · \(days(target.weekdays))" }
+            return [time, Set(target.weekdays) == Set(Habit.everyDay) ? "" : days(target.weekdays), habit.anchor].filter { !$0.isEmpty }.joined(separator: " · ")
         case .count: return "\(target.times ?? 0) \(target.per == .day ? "par jour" : "par semaine")"
         case .plan: return days(target.weekdays)
         }

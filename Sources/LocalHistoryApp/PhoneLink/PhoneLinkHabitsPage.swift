@@ -77,10 +77,12 @@ import Foundation
     // MARK: Habits
 
     nonisolated static func row(_ habit: Habit, _ rules: HabitRules, waits: [UUID: [String]]) -> [String: Any] {
-        let session = rules.session(habit, rules.today), streak = rules.streak(habit), total = rules.week(habit, of: rules.today), amount = rules.measures.amount(habit.kind, rules.today)
+        let session = rules.session(habit, rules.today), streak = rules.streak(habit), total = rules.week(habit, of: rules.today), amount = rules.amount(habit, rules.today)
         return [
             "id": habit.id.uuidString, "rev": rev(habit, rules.book), "name": habit.name, "kind": habit.kind.rawValue, "anchor": habit.anchor, "mini": habit.mini,
             "goalIds": habit.goalIDs.map(\.uuidString), "target": target(habit), "today": PhoneLinkMeasures.mark(rules.mark(habit, rules.today)),
+            // Who counts a time or a number: « person » (on the Mac for now) or « goalong »; null for a habit that is ticked.
+            "by": PhoneLinkJSON.orNull(habit.kind.isTicked ? nil : habit.isByPerson ? "person" : "goalong"),
             // What was measured today, beside what is asked; null for a habit that is ticked.
             "amount": PhoneLinkJSON.orNull(amount.map { pair($0.value, rules.aim(habit, rules.today), habit.kind) }),
             "week": rules.today.week.map { PhoneLinkMeasures.mark(rules.mark(habit, $0)) }, "month": rules.month(habit).map(PhoneLinkMeasures.mark),
@@ -109,10 +111,10 @@ import Foundation
     }
     /// What was written of this habit: itself and its ticks. Not its measures, which move with the day.
     nonisolated static func rev(_ habit: Habit, _ book: HabitBook) -> String {
-        struct Written: Encodable { let habit: Habit, ticks: [HabitDay] }
+        struct Written: Encodable { let habit: Habit, ticks: [HabitDay], amounts: [String: Int]? }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        return PhoneLinkJSON.print((try? encoder.encode(Written(habit: habit, ticks: book.ticks(habit.id).sorted()))) ?? Data(habit.id.uuidString.utf8))
+        return PhoneLinkJSON.print((try? encoder.encode(Written(habit: habit, ticks: book.ticks(habit.id).sorted(), amounts: book.amounts?[habit.id.uuidString]))) ?? Data(habit.id.uuidString.utf8))
     }
 
     // MARK: Rounds

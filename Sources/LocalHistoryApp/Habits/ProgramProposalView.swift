@@ -4,9 +4,7 @@ import SwiftUI
 
 /// « Proposer une semaine », in the sheet of the programme: what to spread, then the week it gives, to accept or refuse.
 struct ProgramProposalPanel: View {
-    @Binding var week: [String]
     @Binding var proposal: ProgramProposal?
-    @State private var tried = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -45,13 +43,6 @@ struct ProgramProposalPanel: View {
                 }
             }
         }
-        if tried, let problem = value.problem { BlocageHelp(problem, error: true).accessibilityIdentifier("program-proposal-problem") }
-        HStack(spacing: 8) {
-            Spacer(minLength: 0)
-            Button("Revenir à la semaine") { proposal = nil }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("program-proposal-back")
-            Button("Voir la semaine") { tried = true; proposal?.plan = value.spread() }.buttonStyle(HomeSecondaryButtonStyle())
-                .accessibilityIdentifier("program-proposal-see")
-        }
     }
     private var examples: some View {
         BlockingFlow(spacing: 6) {
@@ -72,7 +63,7 @@ struct ProgramProposalPanel: View {
     }
     private func text(_ session: ProgramProposal.Session) -> Binding<String> {
         Binding(get: { proposal?.sessions.first { $0.id == session.id }?.text ?? session.text },
-                set: { new in change(session) { $0.text = String(new.prefix(HabitProgram.limit)) } })
+                set: { new in change(session) { $0.text = new } })
     }
     private func change(_ session: ProgramProposal.Session, _ edit: (inout ProgramProposal.Session) -> Void) {
         guard var value = proposal, let index = value.sessions.firstIndex(where: { $0.id == session.id }) else { return }
@@ -100,12 +91,32 @@ struct ProgramProposalPanel: View {
             ForEach(ProgramProposal.reasons(plan), id: \.self) { BlocageHelp($0) }
         }
         .accessibilityElement(children: .contain).accessibilityLabel("Pourquoi cette semaine")
+    }
+}
+
+/// At the foot of the sheet while a week is proposed, never under the fold: see it, then accept or refuse.
+struct ProgramProposalFooter: View {
+    @Binding var week: [String]
+    @Binding var proposal: ProgramProposal?
+    /// « Voir la semaine » was clicked with something missing: the sheet says what.
+    @Binding var tried: Bool
+
+    var body: some View {
         HStack(spacing: 8) {
-            Button("Modifier") { proposal?.plan = nil }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("program-proposal-change")
-            Spacer(minLength: 0)
-            Button("Refuser") { proposal = nil }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("program-proposal-refuse")
-            Button("Accepter") { week = plan.week; proposal = nil }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("program-proposal-accept")
+            if let plan = proposal?.plan {
+                Button("Modifier") { proposal?.plan = nil }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("program-proposal-change")
+                Spacer(minLength: 0)
+                Button("Refuser") { close() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("program-proposal-refuse")
+                Button("Accepter cette semaine") { week = plan.week; close() }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("program-proposal-accept")
+            } else {
+                Spacer(minLength: 0)
+                Button("Revenir à la semaine") { close() }.buttonStyle(HomeSecondaryButtonStyle(tall: true)).accessibilityIdentifier("program-proposal-back")
+                Button("Voir la semaine") { tried = true; proposal?.plan = proposal?.spread() }.buttonStyle(HomeMainButtonStyle()).keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("program-proposal-see")
+            }
         }
     }
+    private func close() { proposal = nil; tried = false }
 }
 #endif

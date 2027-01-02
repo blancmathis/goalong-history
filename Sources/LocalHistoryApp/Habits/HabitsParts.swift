@@ -109,7 +109,7 @@ struct HabitFigure: View {
 
 extension HabitText {
     static func figures(_ habit: Habit, _ total: HabitRules.Total) -> (got: String, of: String) {
-        habit.kind == .time ? (minutes(total.got), minutes(total.aim)) : (number(total.got), number(total.aim))
+        (amount(habit, total.got), amount(habit, total.aim))
     }
 }
 
@@ -129,7 +129,7 @@ extension HabitRules {
     }
 }
 
-/// The circle that ticks a habit done by hand; the same drawing, inert, for a measured one.
+/// The circle that ticks a habit done by hand, or adds what is missing of one the person counts; the same drawing, inert, for a measured one.
 struct HabitCheckButton: View {
     let habit: Habit
     let rules: HabitRules
@@ -140,15 +140,21 @@ struct HabitCheckButton: View {
     var body: some View {
         let state = rules.circle(habit)
         let circle = HabitCircle(fraction: state.fraction, done: state.done, tone: tone, size: size, quiet: state.quiet)
-        if habit.kind.isTicked {
+        if habit.isByHand {
             Button(action: onToggle) { circle.padding(4).contentShape(Circle()) }
                 .buttonStyle(.plain).padding(-4)
-                .help(state.done ? "Enlever la coche d’aujourd’hui" : "Marquer comme fait aujourd’hui")
+                .help(help(state.done))
                 .accessibilityLabel(habit.name).accessibilityValue(state.done ? "Fait aujourd’hui" : "Pas encore fait aujourd’hui")
                 .accessibilityIdentifier("habit-check-\(habit.id.uuidString)")
         } else {
             circle.help(habit.kind == .time ? "Mesuré par Goalong" : "Compté par Concentration").accessibilityHidden(true)
         }
+    }
+    private func help(_ done: Bool) -> String {
+        guard habit.isByPerson else { return done ? "Enlever la coche d’aujourd’hui" : "Marquer comme fait aujourd’hui" }
+        if habit.kind == .count { return done ? "En retirer une" : "Une de plus" }
+        let missing = rules.aim(habit, rules.today) - (rules.amount(habit, rules.today)?.value ?? 0)
+        return done ? "Remettre aujourd’hui à zéro" : "\(HabitText.amount(habit, max(1, missing))) faites"
     }
 }
 
@@ -171,6 +177,7 @@ struct PageSentenceField: View {
     let placeholder: String
     let button: String
     @Binding var text: String
+    /// Over it, the button waits and the page says why. Nothing is ever cut.
     let limit: Int
     let id: String
     /// Asked once, when the person opened the field by a click.
@@ -178,22 +185,26 @@ struct PageSentenceField: View {
     let onSubmit: () -> Void
     @FocusState private var focused: Bool
 
-    private var isEmpty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var isReady: Bool { let count = text.trimmingCharacters(in: .whitespacesAndNewlines).count; return count > 0 && count <= limit }
 
     var body: some View {
         HStack(spacing: 10) {
             Text(lead).homeText(17, .medium, tracking: -0.2, HomeTheme.ink).fixedSize().accessibilityHidden(true)
-            TextField("", text: $text)
+            TextField("", text: $text, axis: .vertical).lineLimit(1...4)
                 .textFieldStyle(.plain).homeText(17, tracking: -0.2, HomeTheme.ink).focused($focused)
                 .overlay(alignment: .leading) {
                     if text.isEmpty { Text(placeholder).homeText(17, tracking: -0.2, HomeTheme.faint).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
                 }
-                .onChange(of: text) { if $0.count > limit { text = String($0.prefix(limit)) } }
-                .onSubmit { if !isEmpty { onSubmit() } }
+                .onSubmit(submit)
                 .accessibilityLabel("\(lead)…").accessibilityIdentifier("\(id)-field")
-            Button(button, action: onSubmit).buttonStyle(HomeMainButtonStyle()).disabled(isEmpty).accessibilityIdentifier("\(id)-submit")
+            Button(button, action: submit).buttonStyle(HomeMainButtonStyle()).disabled(!isReady).accessibilityIdentifier("\(id)-submit")
         }
         .takesKeyboardWhenShown($focused, if: takesFocus)
+    }
+    /// Return adds, and the cursor stays for the next one.
+    private func submit() {
+        if isReady { onSubmit() }
+        DispatchQueue.main.async { focused = true }
     }
 }
 #endif

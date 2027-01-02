@@ -84,6 +84,8 @@ enum GoalongSheetDismissal {
             DispatchQueue.main.async { [weak window] in
                 guard let window else { return }
                 GoalongSheetDismissal.focusFirstField(in: window)
+                // AppKit selects the whole text of the field it gives the keyboard to: the first letter would erase a name already written.
+                FieldCursor.toTheEnd(in: window)
             }
         }
 

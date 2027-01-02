@@ -242,7 +242,7 @@ final class HabitsRulesTests: XCTestCase {
         draft.kind = .count; draft.times = "0"
         XCTAssertNotNil(draft.problem)
         draft.times = "3"
-        XCTAssertEqual(draft.habit(today: friday)?.target, .init(from: friday, weekdays: Habit.everyDay, times: 3, per: .week))
+        XCTAssertEqual(draft.habit(today: friday)?.target, .init(from: friday, weekdays: Habit.everyDay, times: 3, per: .week, by: .person))
     }
 }
 #endif

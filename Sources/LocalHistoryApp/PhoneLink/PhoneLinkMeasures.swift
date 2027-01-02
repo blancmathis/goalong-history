@@ -145,7 +145,7 @@ struct PhoneLinkMeasureSources {
     /// Measured habits not read yet, or not since the day turned: their marks would say « not measured ».
     static func isWaiting(_ habits: HabitsCenter) -> Bool {
         let measures = habits.rules.measures, isRead = measures.isLoaded && measures.first == habits.rules.today - (HabitsCenter.window - 1)
-        return !habits.isReadOnly && !isRead && habits.habits.contains { !$0.kind.isTicked }
+        return !habits.isReadOnly && !isRead && habits.habits.contains(where: \.readsMeasures)
     }
 }
 

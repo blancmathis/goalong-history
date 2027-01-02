@@ -138,8 +138,8 @@
 
         /// Gives a field the keyboard when its view is shown. Asked in the same turn as `onAppear`, SwiftUI drops it: the
         /// field is not in the window yet, and the keys go to the first field of the page (measured, 2026-12-30).
-        /// `atEnd`: the cursor goes after the text already there. AppKit selects it all, and the first key would erase it.
-        func takesKeyboardWhenShown(_ focused: FocusState<Bool>.Binding, if allowed: Bool = true, atEnd: Bool = false) -> some View {
+        /// The cursor goes after the text already there: AppKit selects it all, and the first key would erase it.
+        func takesKeyboardWhenShown(_ focused: FocusState<Bool>.Binding, if allowed: Bool = true, atEnd: Bool = true) -> some View {
             onAppearWhenShown {
                 guard allowed else { return }
                 DispatchQueue.main.async {
@@ -164,10 +164,11 @@
 
     /// The field gets its editor a moment after SwiftUI gives it the keyboard.
     @MainActor enum FieldCursor {
-        static func toTheEnd(tries: Int = 8) {
+        /// `window`: the sheet that opens; nil, the window in front.
+        static func toTheEnd(in sheet: NSWindow? = nil, tries: Int = 8) {
             guard tries > 0 else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) {
-                guard let window = NSApp.keyWindow ?? NSApp.mainWindow, moveToTheEnd(in: window) else { return toTheEnd(tries: tries - 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak sheet] in
+                guard let window = sheet ?? NSApp.keyWindow ?? NSApp.mainWindow, moveToTheEnd(in: window) else { return toTheEnd(in: sheet, tries: tries - 1) }
             }
         }
         /// False: no field selected whole in this window (yet). Any other selection is left as it is.

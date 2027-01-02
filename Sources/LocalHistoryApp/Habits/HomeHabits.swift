@@ -69,7 +69,12 @@ struct HomeHabitsCard: View {
     private func row(_ round: Round) -> some View {
         let rules = rounds.rules, tone = center.tone(round), state = rules.look(round)
         return HStack(alignment: .top, spacing: 10) {
-            RoundCheck(round: round, rules: rules, tone: tone, size: 16) { rounds.toggle(round.id) }.padding(.top, 1)
+            Group {
+                // Its step of today is done: the same tick as the other lines, and not the share of the whole round.
+                if state.isMet, !state.isSimple { HabitCircle(fraction: 1, done: true, tone: tone, size: 16).accessibilityLabel("Fait aujourd’hui") } else {
+                    RoundCheck(round: round, rules: rules, tone: tone, size: 16) { rounds.toggle(round.id) }
+                }
+            }.padding(.top, 1)
             Button { rounds.unfolded = round.id; onOpen() } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(RoundText.today(round, state, rules.today)).homeText(13, .medium, HomeTheme.active).lineLimit(2).multilineTextAlignment(.leading)
@@ -89,7 +94,7 @@ struct HomeHabitsCard: View {
             VStack(alignment: .leading, spacing: 7) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(Self.title(habit, rules)).homeText(13, .medium, HomeTheme.active).lineLimit(2).multilineTextAlignment(.leading)
-                        .accessibilityHidden(habit.kind.isTicked) // its circle says the name
+                        .accessibilityHidden(habit.isByHand) // its circle says the name
                     Spacer(minLength: 0)
                     if let note = Self.note(habit, rules) {
                         Text(note.replacingOccurrences(of: " par semaine", with: " par\nsemaine")).homeText(12, HomeTheme.muted).monospacedDigit()
@@ -114,15 +119,15 @@ struct HomeHabitsCard: View {
         case .simple: return habit.mini.isEmpty ? nil : "ou \(habit.mini)"
         case .plan: return !rules.isDue(habit, rules.today) ? "Repos" : habit.mini.isEmpty ? nil : "ou \(habit.mini)"
         case .time:
-            guard rules.measures.isLoaded else { return nil }
-            if rules.measures.needsDefinition { return "À classer" }
+            guard habit.isByPerson || rules.measures.isLoaded else { return nil }
+            if habit.isMeasured, rules.measures.needsDefinition { return "À classer" }
             guard rules.isDue(habit, rules.today) else { return "Repos" }
-            let aim = HabitText.minutes(rules.aim(habit, rules.today))
-            return "\(rules.measures.amount(.time, rules.today).map { HabitText.minutes($0.value) } ?? "–") / \(aim)"
+            let aim = HabitText.amount(habit, rules.aim(habit, rules.today))
+            return "\(rules.amount(habit, rules.today).map { HabitText.amount(habit, $0.value) } ?? "–") / \(aim)"
         case .count:
-            guard rules.measures.isLoaded else { return nil }
+            guard habit.isByPerson || rules.measures.isLoaded else { return nil }
             if habit.target.per == .day {
-                return "\(rules.measures.amount(.count, rules.today).map { HabitText.number($0.value) } ?? "–") / \(habit.target.times ?? 0)"
+                return "\(rules.amount(habit, rules.today).map { HabitText.number($0.value) } ?? "–") / \(habit.target.times ?? 0)"
             }
             guard let total = rules.week(habit, of: rules.today) else { return "– / \(habit.target.times ?? 0) par semaine" }
             return "\(HabitText.number(total.got)) / \(HabitText.number(total.aim)) par semaine"
@@ -189,7 +194,7 @@ struct HomeHabitPills: View {
     }
     private func pill(_ habit: Habit, _ rules: HabitRules) -> some View {
         let state = rules.circle(habit), tone = center.tone(habit)
-        return Button { if habit.kind.isTicked { center.toggle(habit.id) } else { onOpen() } } label: {
+        return Button { if habit.isByHand { center.toggle(habit.id) } else { onOpen() } } label: {
             HStack(spacing: 6) {
                 HabitCircle(fraction: state.fraction, done: state.done, tone: tone, size: 14, quiet: state.quiet)
                 Text(HomeHabitsCard.title(habit, rules)).homeText(12, HomeTheme.active).lineLimit(1)
@@ -198,7 +203,7 @@ struct HomeHabitPills: View {
             .overlay(Capsule().strokeBorder(HomeTheme.border, lineWidth: 1)).contentShape(Capsule())
         }
         .buttonStyle(.plain).accessibilityLabel(HomeHabitsCard.title(habit, rules)).accessibilityValue(state.done ? "Fait aujourd’hui" : "Pas encore fait aujourd’hui")
-        .accessibilityHint(habit.kind.isTicked ? "Coche ou décoche" : "Ouvre Habitudes")
+        .accessibilityHint(habit.isByHand ? "Coche ou décoche" : "Ouvre Habitudes")
     }
 }
 

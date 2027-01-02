@@ -34,7 +34,7 @@ extension GalleryCatalog {
             panel(id, width: 480, clock: .injected, note: note) { ctx in
                 try use(state, ctx)
                 let center = HabitsCenter.current
-                return AnyView(HabitEditor(draft: draft(center), center: center) {})
+                return AnyView(HabitEditor(draft: draft(center), center: center, onRound: { _ in true }) {})
             }
         }
         func proposed(_ sessions: [String], shown: Bool = false) -> HabitDraft {
@@ -44,7 +44,25 @@ extension GalleryCatalog {
             draft.kind = .plan; draft.proposal = value
             return draft
         }
+        /// Two habits the person counts: 10 minutes of 20 today, and one run of three this week.
+        func counted(_ id: String, sizes: [GallerySize]) -> GalleryEntry {
+            dashboard(id, section: .habits, sizes: sizes, prepare: { ctx in
+                try use(.full, ctx)
+                HabitsPage.galleryAdding = false; HabitsPage.gallerySentence = ""
+                let center = HabitsCenter.current, today = center.rules.today
+                var read = Habit.time("Lire", minutes: 20, days: Habit.everyDay, by: .person, from: today - 3); read.anchor = "Le soir"
+                let run = Habit.count("Courir", times: 3, per: .week, by: .person, from: today - 3)
+                center.save(read); center.save(run)
+                center.change { $0.setAmount(read.id, on: today - 1, 20); $0.setAmount(read.id, on: today, 10); $0.setAmount(run.id, on: today, 1) }
+            })
+        }
         return [
+            counted("habitudes/compte-par-toi", sizes: [.full(1_240)]),
+            counted("habitudes/compte-par-toi-900", sizes: [.full(900)]),
+            page("habitudes/phrase-comprise", .full, adding: true, sentence: "lire 20 minutes chaque soir", note: "Ce que la phrase dit, avant d’ajouter."),
+            page("habitudes/phrase-datee", .full, adding: true, sentence: "courir 5 km dans 4 semaines", note: "Un but avec une date : un objectif ou un programme."),
+            sheet("habitudes/fiche-duree-toi") { _ in HabitDraft(HabitPhrase.read("lire 20 minutes chaque soir", today: HabitDay(GalleryClock.now))) },
+            sheet("habitudes/fiche-tous-les") { _ in var draft = HabitDraft(new: "Sortir une app"); draft.isRound = true; return draft },
             page("habitudes/semaine-900", .full, sizes: [.full(900)]),
             page("habitudes/semaine", .full),
             page("habitudes/semaine-1720", .full, sizes: [.full(1_720)]),
@@ -69,7 +87,7 @@ extension GalleryCatalog {
             sheet("habitudes/fiche-programme-nouveau") { _ in var draft = HabitDraft(new: ""); draft.kind = .plan; return draft },
             sheet("habitudes/semaine-proposee-vide") { _ in proposed([]) },
             sheet("habitudes/semaine-proposee-saisie") { _ in proposed(ProgramProposal.examples[2].sessions) },
-            sheet("habitudes/semaine-proposee-apercu", note: "Rien n’est écrit avant « Accepter », puis « Ajouter une habitude ».") { _ in proposed(ProgramProposal.examples[0].sessions, shown: true) },
+            sheet("habitudes/semaine-proposee-apercu", note: "Rien n’est écrit avant « Accepter cette semaine », puis « Ajouter une habitude ».") { _ in proposed(ProgramProposal.examples[0].sessions, shown: true) },
             sheet("habitudes/semaine-proposee-long", note: "Trop de séances pour les jours : les autres sont dites.") { _ in
                 proposed((1...7).map { "Séance \($0) longue, avec un échauffement et des étirements" }, shown: true)
             },
