@@ -135,7 +135,7 @@ struct HomePage: View {
                               onPause: home.pauseSession, onResume: home.resumeSession, onExtend: home.extendSession,
                               onReturn: { session = .live }, onFocus: { focusing = $0 }, notes: notes,
                               pills: habitPills(layout), moment: moment, only: only, isFirstDay: isBare,
-                              suspended: home.paused || isPausedByHand ? MenuBarPanelModel.resumeToFocus : !isRecordingChosen ? MenuBarPanelModel.recordToFocus : nil, onResumeRecording: resumeByHand)
+                              hold: .now(model, recordingChosen: isRecordingChosen, everythingPaused: home.paused, runtime: runtimeStore.runtime))
             } else {
                 if let only { HomeOnlyLine(text: only).padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
                 if let moment { moment.padding(.horizontal, 24).padding(.vertical, 4).homeCard() }
@@ -191,8 +191,6 @@ struct HomePage: View {
     private var isPausedByHand: Bool {
         isRecordingChosen && [.paused, .suppressed(.manualPause)].contains(runtimeStore.runtime.state)
     }
-    /// « Tout suspendre » is resumed from its banner, always in view above the page.
-    private var resumeByHand: (() -> Void)? { isPausedByHand && !home.paused ? { model.resumeRecording() } : nil }
     private var activityMessage: String {
         if home.summary == nil, home.readError == nil, !home.paused { return " " }
         return isRecordingChosen && runtimeStore.runtime.state == .recording && !home.paused

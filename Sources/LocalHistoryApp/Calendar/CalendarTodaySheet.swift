@@ -15,6 +15,7 @@ import SwiftUI
     @ObservedObject private var training = TrainingStore.shared
     @State private var loose = ""
     @FocusState private var writing: Bool
+    @Environment(\.focusHold) private var hold
     private let refreshTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     /// `calendar`: tests give theirs. Else its own model: the page under it keeps its days and opens nothing. Nothing of it is kept in the preferences.
@@ -50,6 +51,7 @@ import SwiftUI
             }
         }
         .environment(\.calendarSides, CalendarSides(goals: goals.rules, workouts: training.book.workouts.map(\.name)))
+        .environment(\.focusHold, hold?.leaving(onClose))
         .goalongDismissOnOutsideClick(isDirty: { !loose.isEmpty || calendar.hasUnsavedDraft }, onCancel: leave)
         .taskWhenShown(id: calendar.revision) { calendar.showTypical(true); await calendar.load() }
         .onReceive(refreshTimer) { _ in calendar.tick() }
@@ -193,6 +195,7 @@ struct CalendarMomentRow: View {
     @ObservedObject var calendar: CalendarModel
     let block: CalendarBlock
     @Environment(\.calendarSides) private var sides
+    @Environment(\.focusHold) private var hold
 
     private var isOpen: Bool { calendar.panel == .detail(block.id) || (calendar.panel == .editor && calendar.draft?.editing?.id == block.id) }
     private var note: String? {
@@ -205,35 +208,41 @@ struct CalendarMomentRow: View {
     }
     var body: some View {
         let quiet = block.isDone || block.isTypical || block.isOver(calendar.now)
-        HStack(spacing: 0) {
-            Text(CalendarText.hours(block.start, block.end)).homeText(12, HomeTheme.soft).monospacedDigit().lineLimit(1)
-                .frame(width: Self.time, alignment: .leading).accessibilityHidden(true)
-            Group {
-                if block.slot != nil || block.isDone {
-                    CalendarMark(isDone: block.isDone, canPress: calendar.canFinish(block), title: block.title) { calendar.finish(block) }
-                } else { CalendarDot(block: block) }
-            }
-            .frame(width: Self.mark, alignment: .leading)
-            Button { calendar.open(block) } label: {
-                HStack(spacing: 12) {
-                    Text(block.title).homeText(14, block.isRunning ? .semibold : .regular, quiet ? HomeTheme.soft : HomeTheme.ink).lineLimit(2).multilineTextAlignment(.leading)
-                    Spacer(minLength: 8)
-                    if let note { Text(note).homeText(12, HomeTheme.soft).lineLimit(1) }
+        let held = block.startsSession && calendar.canBegin(block) ? hold : nil
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Text(CalendarText.hours(block.start, block.end)).homeText(12, HomeTheme.soft).monospacedDigit().lineLimit(1)
+                    .frame(width: Self.time, alignment: .leading).accessibilityHidden(true)
+                Group {
+                    if block.slot != nil || block.isDone {
+                        CalendarMark(isDone: block.isDone, canPress: calendar.canFinish(block), title: block.title) { calendar.finish(block) }
+                    } else { CalendarDot(block: block) }
                 }
-                .frame(minHeight: 44).contentShape(Rectangle()).calendarAnchor(isOpen)
+                .frame(width: Self.mark, alignment: .leading)
+                Button { calendar.open(block) } label: {
+                    HStack(spacing: 12) {
+                        Text(block.title).homeText(14, block.isRunning ? .semibold : .regular, quiet ? HomeTheme.soft : HomeTheme.ink).lineLimit(2).multilineTextAlignment(.leading)
+                        Spacer(minLength: 8)
+                        if let note { Text(note).homeText(12, HomeTheme.soft).lineLimit(1) }
+                    }
+                    .frame(minHeight: 44).contentShape(Rectangle()).calendarAnchor(isOpen)
+                }
+                .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6))
+                .accessibilityLabel(CalendarText.spoken(block, now: calendar.now) + sides.spoken(block)).accessibilityIdentifier("calendar-row")
+                if calendar.canBegin(block) {
+                    Button(block.beginTitle) { calendar.begin(block) }.buttonStyle(HomeMainButtonStyle(small: true)).padding(.leading, 12)
+                        .disabled(held != nil).accessibilityIdentifier("calendar-row-begin")
+                }
             }
-            .buttonStyle(HomeRowButtonStyle(radius: 6, spread: 6))
-            .accessibilityLabel(CalendarText.spoken(block, now: calendar.now) + sides.spoken(block)).accessibilityIdentifier("calendar-row")
-            if calendar.canBegin(block) {
-                Button(block.beginTitle) { calendar.begin(block) }.buttonStyle(HomeMainButtonStyle(small: true)).padding(.leading, 12).accessibilityIdentifier("calendar-row-begin")
-            }
+            if let held { FocusHoldLine(hold: held).padding(.leading, Self.time + Self.mark).padding(.bottom, 12) }
         }
     }
 }
 
 extension CalendarBlock {
     /// The word of Accueil. A moment without an action (a break, a meeting) starts no session.
-    var beginTitle: String { slot?.itemID == nil ? "Démarrer" : "Se concentrer" }
+    var beginTitle: String { startsSession ? "Se concentrer" : "Démarrer" }
+    var startsSession: Bool { slot?.itemID != nil }
 }
 
 /// An agent at work for today: where it is, and its question with the place to answer.

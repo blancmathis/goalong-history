@@ -70,6 +70,7 @@ struct CalendarPage: View {
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in calendar.tick() }
         .onReceiveWhileShown(refreshTimer) { _ in if runtimeStore.dashboardIsVisible, calendar.drag == nil, calendar.sketch == nil { calendar.tick() } }
         .onDisappear { calendar.close(); calendar.cancelDrag(); calendar.drop(); showsPlan = false }
+        .focusHold(from: model)
     }
 
     // MARK: Page

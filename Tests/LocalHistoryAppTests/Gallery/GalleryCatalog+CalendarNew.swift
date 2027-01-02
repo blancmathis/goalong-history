@@ -10,7 +10,7 @@ import SwiftUI
 extension GalleryCatalog {
     static var calendarEntries: [GalleryEntry] {
         /// « Ta journée » as its sheet, alone. `agents`: one that asks, one at work.
-        func today(_ id: String, _ state: GalleryCalendarFixtures.State = .full, agents: Bool = false, note: String? = nil,
+        func today(_ id: String, _ state: GalleryCalendarFixtures.State = .full, agents: Bool = false, hold: FocusHold? = nil, note: String? = nil,
                    opens: ((CalendarModel) -> Void)? = nil) -> GalleryEntry {
             var model: CalendarModel?
             return GalleryEntry(id, sizes: [.fixed(CalendarTodaySheet.size.width, CalendarTodaySheet.size.height)], clock: .injected, note: note,
@@ -35,14 +35,14 @@ extension GalleryCatalog {
                 ctx.cleanups.append {
                     CalendarModel.gallery = nil; GoalsCenter.gallery = nil; GoalongCalendarBackends.install(nil); GoalongNewInterface.currentOverride = nil
                 }
-                return AnyView(CalendarTodaySheet(onJournal: { _ in }, onSettings: {}, onClose: {}))
+                return AnyView(CalendarTodaySheet(onJournal: { _ in }, onSettings: {}, onClose: {}).environment(\.focusHold, hold))
             }
         }
         func page(_ id: String, _ state: GalleryCalendarFixtures.State = .full, span: CalendarSpan = .week, sizes: [GallerySize] = [.full(1_240)],
-                  themes: [GalleryTheme] = GalleryTheme.standard, agenda: GoalongSystemSourceStatus = .ready, typical: Bool = false, goals: Bool = false, note: String? = nil,
+                  themes: [GalleryTheme] = GalleryTheme.standard, agenda: GoalongSystemSourceStatus = .ready, typical: Bool = false, goals: Bool = false, paused: Bool = false, note: String? = nil,
                   opens: ((CalendarModel) -> Void)? = nil, shows: ((CalendarModel) -> Bool)? = nil) -> GalleryEntry {
             var model: CalendarModel?
-            return dashboard(id, section: .calendar, sizes: sizes, themes: themes, fixture: .classified, note: note,
+            return dashboard(id, section: .calendar, sizes: sizes, themes: themes, manuallyPaused: paused, fixture: .classified, note: note,
                              reached: { CalendarModel.inFlight == 0 && (model.map { shows?($0) ?? true } ?? false) }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
@@ -61,8 +61,8 @@ extension GalleryCatalog {
             })
         }
         func block(_ model: CalendarModel, _ title: String) -> CalendarBlock? { model.days?.lazy.flatMap(\.blocks).first { $0.title == title } }
-        func detail(_ id: String, _ title: String, themes: [GalleryTheme] = GalleryTheme.standard, typical: Bool = false) -> GalleryEntry {
-            page(id, themes: themes, typical: typical, opens: { model in block(model, title).map(model.open) }, shows: { $0.panel != nil })
+        func detail(_ id: String, _ title: String, themes: [GalleryTheme] = GalleryTheme.standard, typical: Bool = false, paused: Bool = false, note: String? = nil) -> GalleryEntry {
+            page(id, themes: themes, typical: typical, paused: paused, note: note, opens: { model in block(model, title).map(model.open) }, shows: { $0.panel != nil })
         }
         func editor(_ id: String, note: String? = nil, _ change: @escaping (CalendarModel) -> Void, shows: @escaping (CalendarModel) -> Bool = { _ in true }) -> GalleryEntry {
             page(id, note: note, opens: { model in Task { await model.addAtFirstFree(); change(model) } }, shows: { $0.draft != nil && shows($0) })
@@ -80,6 +80,9 @@ extension GalleryCatalog {
             page("calendrier/mois", span: .month), page("calendrier/mois-900", span: .month, sizes: [.full(900)]),
             page("calendrier/mois-1720", span: .month, sizes: [.full(1_720)]),
             detail("calendrier/detail-bloc", "Finir l’écran du planning"), detail("calendrier/detail-agenda", "Atelier de lancement"),
+            detail("calendrier/detail-suspendu", "Finir l’écran du planning", paused: true, note: "Enregistrement suspendu : « Se concentrer » est gris, la ligne dit pourquoi et le reprend."),
+            today("calendrier/ta-journee-suspendue", hold: FocusHold(way: .paused) {}),
+            today("calendrier/ta-journee-acces", hold: FocusHold(way: .access) {}, note: "Un accès de macOS manque."),
             detail("calendrier/detail-routine", "Marche du matin", typical: true),
             page("calendrier/journee-type", themes: GalleryTheme.withContrast, typical: true, note: "« Journée type » allumé : ce qui revient chaque jour, en gris léger."),
             page("calendrier/journee-type-900", sizes: [.full(900)], typical: true),

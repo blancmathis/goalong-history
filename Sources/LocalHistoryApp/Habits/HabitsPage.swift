@@ -118,6 +118,7 @@ struct HabitsPage: View {
         }
         .onDisappear { editing = nil; routineSheet = nil; roundSheet = nil; questionSheet = nil; showsAnswers = false }
         .accessibilityIdentifier("habits-page")
+        .focusHold(from: model)
     }
 
     private var header: some View {

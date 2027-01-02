@@ -16,8 +16,8 @@ extension GalleryCatalog {
             ctx.cleanups.append { HabitsCenter.gallery = nil; RoundsCenter.gallery = nil; GoalongNewInterface.currentOverride = nil }
         }
         func page(_ id: String, _ state: GalleryRounds.State, habits: GalleryHabits.State = .full, sizes: [GallerySize] = [.full(1_240)],
-                  themes: [GalleryTheme] = GalleryTheme.standard, open: Bool = true, note: String? = nil) -> GalleryEntry {
-            dashboard("tours/" + id, section: .habits, sizes: sizes, themes: themes, note: note, prepare: { ctx in
+                  themes: [GalleryTheme] = GalleryTheme.standard, open: Bool = true, paused: Bool = false, note: String? = nil) -> GalleryEntry {
+            dashboard("tours/" + id, section: .habits, sizes: sizes, themes: themes, manuallyPaused: paused, fixture: .recordingOn, note: note, prepare: { ctx in
                 try use(state, habits, ctx)
                 if open { RoundsCenter.current.unfolded = RoundsCenter.current.rounds.first?.id }
             })
@@ -42,6 +42,8 @@ extension GalleryCatalog {
             page("ligne", .current, open: false),
             page("ouvert", .current, themes: GalleryTheme.withContrast),
             page("ouvert-900", .current, sizes: [.full(900)]),
+            page("ouvert-suspendu", .current, paused: true, note: "Enregistrement suspendu : « Se concentrer » est gris, la ligne dit pourquoi et le reprend."),
+            page("ouvert-suspendu-900", .current, sizes: [.full(900)], paused: true),
             page("retard", .late, note: "Trois jours après la fin : rien ne recommence seul."),
             page("fini", .finished, note: "Fini avant sa fin : le prochain garde sa date."),
             page("sans-etape", .simple, habits: .empty, note: "Un tour seul sur la page, sans étape : une seule chose à faire."),

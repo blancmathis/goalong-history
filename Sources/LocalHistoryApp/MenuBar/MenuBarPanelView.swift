@@ -1063,7 +1063,7 @@ extension MenuBarPanelModel {
 
     var focusBlockedReason: String? {
         if !focusAvailable { return focusUnavailableReason }
-        return attentionFix == .permissions ? "Accès à rétablir avant de commencer." : nil
+        return attentionFix == .permissions ? Self.accessToFocus : nil
     }
 
     /// The header already offers the repair (permission) or the recording settings (gear): no second button below.

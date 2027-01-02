@@ -22,6 +22,34 @@ extension GalleryCatalog {
                 HabitsPage.galleryAdding = adding; HabitsPage.gallerySentence = sentence
             })
         }
+        /// « Écrire la liste de demain », tried `ago` days ago. Nil: no trial, and two habits stopped, unfolded.
+        func trial(_ id: String, _ ago: Int?, sizes: [GallerySize] = [.full(1_240)], note: String) -> GalleryEntry {
+            dashboard(id, section: .habits, sizes: sizes, fixture: .recordingOn, note: note, prepare: { ctx in
+                try use(.full, ctx)
+                let center = HabitsCenter.current, today = center.rules.today
+                let file = AppPaths.applicationSupportDirectory.appendingPathComponent("Practices/state.json")
+                ctx.cleanups.append { HabitsPage.galleryStopped = false; try? FileManager.default.removeItem(at: file); PracticeStore.shared.reload() }
+                if let ago {
+                    guard case .habit(let name, let moment)? = Practice.find("todo")?.action else { throw GalleryError.fixture("practice « todo » without a habit") }
+                    let habit = Habit.simple(name, anchor: moment, from: today - ago)
+                    center.save(habit)
+                    center.change { book in for day in 1...ago where day % 4 != 0 { book.set(habit.id, on: today - day, done: true) } }
+                    var state = PracticeState()
+                    state.tried = ["todo": (today - ago).key]
+                    try KeptJSONFile<PracticeState>(url: file).save(state)
+                } else {
+                    for (name, days, stopped) in [("Méditer 10 minutes", 12, 5), ("Apprendre dix mots d’espagnol avant de dormir", 0, 0)] {
+                        var habit = Habit.simple(name, from: today - 30)
+                        center.save(habit)
+                        center.change { book in for day in 0..<days { book.set(habit.id, on: today - 8 - day, done: true) } }
+                        habit.stop(from: today - stopped)
+                        center.save(habit)
+                    }
+                    HabitsPage.galleryStopped = true
+                }
+                PracticeStore.shared.reload()
+            })
+        }
         func home(_ id: String, _ state: GalleryHabits.State, sizes: [GallerySize], period: HomePeriod = .week, note: String? = nil) -> GalleryEntry {
             dashboard(id, section: .home, sizes: sizes, fixture: .classified, note: note, reached: { HomeModel.inFlight == 0 }, prepare: { ctx in
                 try use(state, ctx)
@@ -57,6 +85,12 @@ extension GalleryCatalog {
             })
         }
         return [
+            trial("habitudes/essai-en-cours", 5, note: "Une habitude essayée depuis cinq jours."),
+            trial("habitudes/essai-en-cours-900", 5, sizes: [.full(900)], note: "La même, page étroite."),
+            trial("habitudes/essai-fini", 14, note: "Les deux semaines sont finies : « Garder » ou « Arrêter », sur la ligne."),
+            trial("habitudes/essai-fini-900", 14, sizes: [.full(900)], note: "La même, page étroite."),
+            trial("habitudes/arretees", nil, note: "Deux habitudes arrêtées, avec leurs jours cochés."),
+            trial("habitudes/arretees-900", nil, sizes: [.full(900)], note: "Les mêmes, page étroite."),
             counted("habitudes/compte-par-toi", sizes: [.full(1_240)]),
             counted("habitudes/compte-par-toi-900", sizes: [.full(900)]),
             page("habitudes/phrase-comprise", .full, adding: true, sentence: "lire 20 minutes chaque soir", note: "Ce que la phrase dit, avant d’ajouter."),

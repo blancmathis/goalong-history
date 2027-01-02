@@ -10,8 +10,8 @@ extension GalleryCatalog {
     static var homeEntries: [GalleryEntry] {
         func home(_ id: String, _ state: GalleryHomeFixtures.State, sizes: [GallerySize] = [.window], themes: [GalleryTheme] = GalleryTheme.standard,
                   fixture: GalleryFixtureHome.Kind = .classified, period: HomePeriod = .week, paused: Bool = false, manuallyPaused: Bool = false, note: String? = nil,
-                  damage: Bool = false, workouts: [HomeSummary.Workout]? = nil, lateOtto: Bool = false) -> GalleryEntry {
-            dashboard(id, section: .home, sizes: sizes, themes: themes, paused: paused, manuallyPaused: manuallyPaused, fixture: fixture, note: note,
+                  damage: Bool = false, workouts: [HomeSummary.Workout]? = nil, lateOtto: Bool = false, lacksAccess: Bool = false) -> GalleryEntry {
+            dashboard(id, section: .home, sizes: sizes, themes: themes, environment: lacksAccess ? { (mac: inout GalleryEnvironment) in mac.permissions = .galleryMissing } : nil, paused: paused, manuallyPaused: manuallyPaused, fixture: fixture, note: note,
                       reached: { HomeModel.inFlight == 0 }, prepare: { ctx in
                 ctx.defaults.set(true, forKey: GoalongNewInterface.key)
                 GoalongNewInterface.currentOverride = true
@@ -88,6 +88,9 @@ extension GalleryCatalog {
             home("accueil/en-pause", .long, sizes: [.full(1_240)], fixture: .recordingOn, manuallyPaused: true,
                  note: "Enregistrement en pause depuis dix jours, rien de mesuré, onze créneaux aujourd’hui."),
             home("accueil/en-pause-1720", .long, sizes: [.full(1_720)], fixture: .recordingOn, manuallyPaused: true),
+            home("accueil/acces-manquant", .full, sizes: [.full(1_240)], note: "Un accès de macOS manque : « Se concentrer » est gris, un bouton mène au réglage.", lacksAccess: true),
+            home("accueil/acces-manquant-900", .full, sizes: [.full(900)], lacksAccess: true),
+            home("accueil/jamais-active", .empty, sizes: [.full(1_240)], fixture: .empty, note: "L’enregistrement n’a jamais été choisi."),
             home("accueil/modules-coupes", .off, sizes: [.full(1_240)], note: "Concentration et Blocages coupés."),
             home("accueil/suspendu", .plain, paused: true),
             dashboard("accueil/reglages", section: .settings, pane: .home, sizes: [.full(1_240)],

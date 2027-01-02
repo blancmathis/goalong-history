@@ -178,6 +178,7 @@ enum SupportSourceAllowlist {
         "FocusDayGuideSettings.swift",
         "FocusDayPlanning.swift",
         "FocusDistractions.swift",
+        "FocusHold.swift",
         "FocusSessionControls.swift",
         "FocusTimerPause.swift",
         "FoodAdvice.swift",

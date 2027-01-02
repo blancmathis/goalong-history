@@ -108,6 +108,35 @@ import XCTest
         }
         XCTAssertEqual(model.waiting.map(\.title), ["a", "b"])
     }
+    /// One moment from 09:15 to 10:30, with an action or not; then a real click on its button, at 09:41.
+    private func begin(action: Bool, hold: FocusHold?) async throws -> FocusAgendaSlot.State? {
+        let item = FocusPlanItem(title: "Écrire le guide", estimateMinutes: 45), old = try focus.plan(on: "2026-10-23")
+        var plan = old
+        plan.items = action ? [item] : []
+        plan.agenda = FocusAgenda(timeZoneID: "Europe/Paris")
+        plan.agenda?.slots = [FocusAgendaSlot(itemID: action ? item.id : nil, title: item.title, startMinute: 555, endMinute: 630, fixed: true)]
+        try focus.applyDayPlan(plan, expectedRevision: old.effectiveRevision)
+        let model = await page(.day)
+        XCTAssertEqual(model.today?.blocks.map(model.canBegin), [true])
+        show(CalendarTodaySheet(calendar: model, onJournal: { _ in }, onSettings: {}, onClose: {}).environment(\.focusHold, hold), CalendarTodaySheet.size)
+        // Under the title (79), a row of 44; its button ends 24 from the right.
+        mouse(.leftMouseDown, 520, 101); mouse(.leftMouseUp, 520, 101); wait(0.1)
+        XCTAssertNil(model.panel, "the button, not the row")
+        return try focus.plan(on: "2026-10-23").agenda?.slots.first?.state
+    }
+    /// R13: while the recording is suspended no session starts; a break still does.
+    func testASuspendedRecordingHoldsTheSession() async throws {
+        let state = try await begin(action: true, hold: FocusHold(way: .paused))
+        XCTAssertEqual(state, .planned); XCTAssertNil(focus.currentSession)
+    }
+    func testASuspendedRecordingHoldsNoBreak() async throws {
+        let state = try await begin(action: false, hold: FocusHold(way: .paused))
+        XCTAssertEqual(state, .active); XCTAssertNil(focus.currentSession)
+    }
+    func testWithoutAHoldTheSessionStarts() async throws {
+        _ = try await begin(action: true, hold: nil)
+        XCTAssertEqual(focus.currentSession?.intent, "Écrire le guide")
+    }
     /// D2: the red line goes with the first letter.
     func testTypingANameTakesTheRefusalAway() async throws {
         let model = await page(.week)

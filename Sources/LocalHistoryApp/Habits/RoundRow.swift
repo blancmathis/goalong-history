@@ -156,6 +156,7 @@ private struct RoundBody: View {
     @State private var step = ""
     /// Why the session of this step did not start.
     @State private var focus: (step: UUID, answer: RoundFocus.Answer)?
+    @Environment(\.focusHold) private var hold
 
     var body: some View {
         let rules = center.rules, state = rules.look(round)
@@ -166,7 +167,9 @@ private struct RoundBody: View {
                 ForEach(state.items) { item in
                     let isNow = round.closed == nil && state.todo.first?.id == item.id
                     row(item, rules, isNow: isNow)
-                    if isNow, let focus, focus.step == item.id {
+                    if isNow, let hold {
+                        RoundFocusHold(step: item.step.name, hold: hold)
+                    } else if isNow, let focus, focus.step == item.id {
                         RoundFocusStrip(answer: focus.answer, step: item.step.name) { answered($0, item.id) }.padding(.bottom, 12)
                     }
                     HomeLine()

@@ -385,7 +385,7 @@ import LocalHistoryCore
                    .accessibilityContextUnavailable, .inputTapUnavailable, .awaitingInputEvidence].contains(health()) {
             let health = health()
             tracking = .attention(health.frenchTitle); trackingDetail = health.frenchDetail
-            if health != .storageUnavailable && health != .awaitingInputEvidence { attentionFix = .permissions }
+            if Self.lacksAccess(health) { attentionFix = .permissions }
         } else if !state.isCapturing || suppression() == .sessionUnavailable {
             tracking = .attention("Session Mac inactive"); trackingDetail = "Le Mac est verrouillé, en veille ou indisponible"
         } else if secureInputStuck() {
@@ -444,6 +444,14 @@ import LocalHistoryCore
     static let resumeToFocus = "Reprenez le suivi pour lancer une séance."
     /// The recording was never turned on, or was turned off. Accueil says it too.
     static let recordToFocus = "Activez l’enregistrement dans Réglages."
+    static let accessToFocus = "Accès à rétablir avant de commencer."
+    /// An access of macOS is missing: the recording cannot observe a session.
+    static func lacksAccess(_ health: CaptureHealthState?) -> Bool {
+        switch health {
+        case .permissionRequired, .permissionAppearsEnabledButStaleForBuild, .accessibilityContextUnavailable, .inputTapUnavailable: return true
+        default: return false
+        }
+    }
     private func refreshFocus() {
         let enabled = modules.isEnabled(.concentration)
         concentrationEnabled = enabled

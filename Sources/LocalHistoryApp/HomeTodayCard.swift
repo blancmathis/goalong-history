@@ -46,10 +46,8 @@ struct HomeTodayCard: View {
     var only: String?
     /// Nothing measured and nothing planned: « Se concentrer » is the one main button.
     var isFirstDay = false
-    /// The recording is suspended: no session starts, as in the menu bar, and why.
-    var suspended: String?
-    /// Nil: the banner above the page resumes.
-    var onResumeRecording: (() -> Void)?
+    /// No session starts now, as in the menu bar, and why.
+    var hold: FocusHold?
 
     /// The answer of the morning. Nil: not answered, or skipped.
     static func only(_ book: CheckinBook, _ day: HabitDay) -> String? { book.record(.morning, day)?.answers["one"]?.words }
@@ -84,13 +82,13 @@ struct HomeTodayCard: View {
                             Button { onFocus(.start) } label: {
                                 HStack(spacing: 6) { HomeIcon(path: HomeIcons.play, size: 11, stroke: 2.2); Text("Se concentrer") }
                             }
-                            .buttonStyle(HomeLinkButtonStyle()).disabled(suspended != nil).accessibilityIdentifier("home-focus")
+                            .buttonStyle(HomeLinkButtonStyle()).disabled(hold != nil).accessibilityIdentifier("home-focus")
                         }
                     }
                     if let notes { HomeNoteBar(notes: notes) }
                 }
                 .padding(.vertical, 4).frame(minHeight: 43)
-                if adds, today?.now == nil { suspendedLine.padding(.bottom, 10) }
+                if adds, today?.now == nil { holdLine.padding(.bottom, 10) }
             }
             if let moment, moment.closes { HomeLine(); moment }
             if let pills { HomeLine(); pills }
@@ -118,20 +116,10 @@ struct HomeTodayCard: View {
         Button { onFocus(.start) } label: {
             HStack(spacing: 7) { HomeIcon(path: HomeIcons.play, size: 12, stroke: 2); Text("Se concentrer") }
         }
-        .disabled(suspended != nil).accessibilityIdentifier("home-focus")
+        .disabled(hold != nil).accessibilityIdentifier("home-focus")
     }
     /// The words of the menu bar, under the grey button.
-    @ViewBuilder private var suspendedLine: some View {
-        if let suspended {
-            HStack(spacing: 10) {
-                Text(tu(suspended)).homeText(12, HomeTheme.soft).fixedSize(horizontal: false, vertical: true)
-                if let onResumeRecording {
-                    Button("Reprendre", action: onResumeRecording).buttonStyle(HomeLinkButtonStyle())
-                        .accessibilityLabel("Reprendre l’enregistrement").accessibilityIdentifier("home-focus-resume")
-                }
-            }
-        }
-    }
+    @ViewBuilder private var holdLine: some View { if let hold { FocusHoldLine(hold: hold) } }
 
     /// No slot now: an empty day says so and offers its button; else only the blocks and a refusal, if any.
     @ViewBuilder private var quiet: some View {
@@ -148,7 +136,7 @@ struct HomeTodayCard: View {
                     } else {
                         HStack(spacing: 8) { emptyAdd; emptyFocus }.buttonStyle(HomeSecondaryButtonStyle(tall: true))
                     }
-                    suspendedLine
+                    holdLine
                 }
                 if !blocks.isEmpty || refusal != nil { notices }
             }
@@ -185,10 +173,10 @@ struct HomeTodayCard: View {
                     HStack(spacing: 8) {
                         mainButton(now.action)
                         Button("Faire autre chose") { onFocus(.instead) }.buttonStyle(HomeSecondaryButtonStyle(tall: true))
-                            .disabled(suspended != nil).accessibilityIdentifier("home-now-else")
+                            .disabled(hold != nil).accessibilityIdentifier("home-now-else")
                     }
                     .padding(.top, 16)
-                    suspendedLine.padding(.top, 10)
+                    holdLine.padding(.top, 10)
                 }
                 notices.padding(.top, 6)
             }
@@ -246,7 +234,7 @@ struct HomeTodayCard: View {
         return Button { onAction(action) } label: {
             HStack(spacing: 7) { HomeIcon(path: icon, size: 13, stroke: 2); Text(label) }
         }
-        .buttonStyle(HomeMainButtonStyle()).disabled(startsSession && suspended != nil).accessibilityIdentifier("home-now-action")
+        .buttonStyle(HomeMainButtonStyle()).disabled(startsSession && hold != nil).accessibilityIdentifier("home-now-action")
     }
 
     /// What the engine refused, then the lists that block now, with their real end.

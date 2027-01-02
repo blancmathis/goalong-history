@@ -4,6 +4,7 @@ import SwiftUI
 /// The small window beside a block: its detail, or the editor.
 struct CalendarPopover: View {
     @Environment(\.calendarSides) private var sides
+    @Environment(\.focusHold) private var hold
     static let width: CGFloat = 320
     @ObservedObject var calendar: CalendarModel
     let links: CalendarLinks
@@ -28,7 +29,7 @@ struct CalendarPopover: View {
     // MARK: Detail
 
     private func detail(_ block: CalendarBlock) -> some View {
-        let past = block.day < calendar.now.key
+        let past = block.day < calendar.now.key, held = block.startsSession && calendar.canBegin(block) ? hold : nil
         return VStack(alignment: .leading, spacing: 0) {
             head((block.isDone ? "✓ " : "") + block.title,
                  "\(CalendarText.when(block.date, block.start, block.end)) (\(BlockingFormat.duration(minutes: block.end - block.start)))")
@@ -44,7 +45,8 @@ struct CalendarPopover: View {
             if acts(block) {
                 HStack(spacing: 14) {
                     if calendar.canBegin(block) {
-                        Button(block.beginTitle) { calendar.begin(block) }.buttonStyle(HomeMainButtonStyle(small: true)).accessibilityIdentifier("calendar-begin")
+                        Button(block.beginTitle) { calendar.begin(block) }.buttonStyle(HomeMainButtonStyle(small: true))
+                            .disabled(held != nil).accessibilityIdentifier("calendar-begin")
                     }
                     if calendar.canFinish(block) {
                         Button("C’est fait") { calendar.finish(block) }.buttonStyle(HomeSecondaryButtonStyle()).accessibilityIdentifier("calendar-finish")
@@ -54,6 +56,7 @@ struct CalendarPopover: View {
                     }
                 }
                 .padding(.top, 16)
+                if let held { FocusHoldLine(hold: held).padding(.top, 10) }
             }
             if changes(block, past: past) {
                 HStack(spacing: 14) {

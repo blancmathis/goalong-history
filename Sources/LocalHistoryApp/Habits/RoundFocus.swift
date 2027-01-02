@@ -93,6 +93,7 @@ struct RoundFocusButton: View {
     let step: String
     let onAnswer: (RoundFocus.Answer?) -> Void
     @ObservedObject var runtime = ConcentrationRuntime.shared
+    @Environment(\.focusHold) private var hold
 
     var body: some View {
         if let controller = runtime.controller {
@@ -102,20 +103,37 @@ struct RoundFocusButton: View {
     private var button: some View {
         let length = BlockingFormat.duration(minutes: RoundFocus.minutes(in: step))
         return Button("Se concentrer") { onAnswer(RoundFocus.start(step, in: runtime.controller)) }.buttonStyle(HomeSecondaryButtonStyle())
-            .help("Commencer une séance de \(length)").accessibilityLabel("Se concentrer, \(step)").accessibilityHint("Commence une séance de \(length)")
+            .disabled(hold != nil).help("Commencer une séance de \(length)").accessibilityLabel("Se concentrer, \(step)").accessibilityHint("Commence une séance de \(length)")
             .accessibilityIdentifier("round-focus")
     }
+}
+
+/// Under the step whose button is grey: why. Nothing while its own session runs.
+struct RoundFocusHold: View {
+    let step: String
+    let hold: FocusHold
+    @ObservedObject var runtime = ConcentrationRuntime.shared
+
+    var body: some View {
+        if let controller = runtime.controller {
+            RoundFocusState(step: step, controller: controller, saysRunning: false) { line }
+        } else { line }
+    }
+    private var line: some View { FocusHoldLine(hold: hold).padding(.bottom, 12) }
 }
 
 private struct RoundFocusState<Start: View>: View {
     let step: String
     @ObservedObject var controller: ConcentrationController
+    var saysRunning = true
     @ViewBuilder let start: () -> Start
 
     var body: some View {
         if let session = controller.currentSession, session.intent == step {
-            Text(session.plannedEndAt.map { "En cours, jusqu’à \(BlockingFormat.time($0))" } ?? "En cours").homeText(12, .medium, HomeTheme.ink)
-                .monospacedDigit().lineLimit(1).fixedSize().accessibilityIdentifier("round-focus-running")
+            if saysRunning {
+                Text(session.plannedEndAt.map { "En cours, jusqu’à \(BlockingFormat.time($0))" } ?? "En cours").homeText(12, .medium, HomeTheme.ink)
+                    .monospacedDigit().lineLimit(1).fixedSize().accessibilityIdentifier("round-focus-running")
+            }
         } else { start() }
     }
 }
