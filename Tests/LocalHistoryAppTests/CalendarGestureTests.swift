@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import LocalHistoryApp
 
-/// T-portage R8b: the calendar with real mouse and keyboard events, in a window nobody sees.
+/// T-portage R8b: the calendar with real clicks and keys where a test can send them, in a window nobody sees.
 @MainActor final class CalendarGestureTests: XCTestCase {
     private var root: URL!
     private let now = Date(timeIntervalSince1970: 1_792_741_260) // Friday 2026-10-23, 09:41 in Paris
@@ -40,12 +40,8 @@ import XCTest
         @ObservedObject var calendar: CalendarModel
         @FocusState private var focus: String?
         var body: some View {
-            VStack(spacing: 0) {
-                if calendar.span == .month { CalendarMonth(calendar: calendar, days: calendar.days ?? [], month: calendar.start, focus: $focus) }
-                else { CalendarWeek(calendar: calendar, days: calendar.days ?? [], focus: $focus, onDay: { _ in }) }
-                Spacer(minLength: 0)
-            }
-            .frame(width: 1_000, height: 800, alignment: .top)
+            CalendarMonth(calendar: calendar, days: calendar.days ?? [], month: calendar.start, focus: $focus)
+                .frame(width: 1_000, height: 640, alignment: .top)
         }
     }
     private func show<Content: View>(_ view: Content, _ size: CGSize) {
@@ -63,35 +59,30 @@ import XCTest
                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return XCTFail("no event") }
         window.sendEvent(event); wait(0.03)
     }
-    private func drag(_ x: CGFloat, _ from: CGFloat, _ to: CGFloat) {
-        mouse(.leftMouseDown, x, from)
-        for step in 1...6 { mouse(.leftMouseDragged, x, from + (to - from) * CGFloat(step) / 6) }
-    }
-    /// One day, no name above it: the hours start 27 pt under the top, 40 pt each, from 7 h.
-    private func y(_ hour: CGFloat) -> CGFloat { 27 + (hour - 7) * 40 }
 
-    /// D5: two hours drawn are two hours in the editor, with the outline during the gesture.
+    /// D5: two hours drawn are two hours in the editor, with the outline during the gesture. Events made by a test reach buttons and
+    /// fields, never SwiftUI's own gestures (see `GoalongControlsInteractionTests`): this starts from where the pointer is in the day.
     func testADragOverTheFreePartOpensTheEditorWithItsLength() async throws {
         let model = await page(.day)
         model.step(1); await model.load()
-        show(Host(calendar: model), CGSize(width: 1_000, height: 800))
-        drag(400, y(10), y(12))
-        XCTAssertEqual(model.sketch, .init(date: day(1), start: 600, end: 720))
-        mouse(.leftMouseUp, 400, y(12)); wait(0.1)
+        let next = try XCTUnwrap(model.days?.first), minute = { CalendarLayout.minute(at: $0, from: 7) }
+        XCTAssertEqual(next.date, day(1))
+        for y in [122, 160, 201] as [CGFloat] { model.sketch(on: next, from: minute(119), to: minute(y)) }
+        XCTAssertEqual(model.sketch, .init(date: day(1), start: 600, end: 720)); XCTAssertNil(model.panel)
+        model.endSketch()
         XCTAssertNil(model.sketch)
         XCTAssertEqual(model.draft.map { [$0.start, $0.end] }, [600, 720]); XCTAssertEqual(model.draft?.date, day(1)); XCTAssertEqual(model.panel, .editor)
     }
     func testAClickStillOffersAnHour() async throws {
         let model = await page(.day)
         model.step(1); await model.load()
-        show(Host(calendar: model), CGSize(width: 1_000, height: 800))
-        mouse(.leftMouseDown, 400, y(14) + 5); mouse(.leftMouseUp, 400, y(14) + 5); wait(0.1)
+        model.add(on: try XCTUnwrap(model.days?.first), at: CalendarLayout.half(at: 285, from: 7))
         XCTAssertEqual(model.draft.map { [$0.start, $0.end] }, [840, 900])
     }
     /// D13: the middle of a cell answers, not only its number.
     func testTheWholeCellOfTheMonthAnswers() async throws {
         let model = await page(.month)
-        show(Host(calendar: model), CGSize(width: 1_000, height: 800))
+        show(Host(calendar: model), CGSize(width: 1_000, height: 640))
         // Fifth week (26 October to 1 November), third column.
         mouse(.leftMouseDown, 362, 565); mouse(.leftMouseUp, 362, 565); wait(0.1)
         XCTAssertEqual(model.panel, .editor); XCTAssertEqual(model.draft?.date, day(5)); XCTAssertEqual(model.draft?.start, 540)

@@ -248,18 +248,17 @@ struct CalendarWeek: View {
         }
         .onContinuousHover { phase in
             switch phase {
-            case .active(let point): set(Hover(day: index, half: half(point, firstHour)))
+            case .active(let point): set(Hover(day: index, half: CalendarLayout.half(at: point.y, from: firstHour)))
             case .ended: if hover?.day == index { set(nil) }
             }
         }
         .gesture(DragGesture(minimumDistance: 4)
-            .onChanged { calendar.sketch(on: day, from: minute($0.startLocation, firstHour), to: minute($0.location, firstHour)) }
+            .onChanged { calendar.sketch(on: day, from: CalendarLayout.minute(at: $0.startLocation.y, from: firstHour),
+                                           to: CalendarLayout.minute(at: $0.location.y, from: firstHour)) }
             .onEnded { _ in calendar.endSketch() }
-            .exclusively(before: SpatialTapGesture().onEnded { value in calendar.add(on: day, at: half(value.location, firstHour)) }))
+            .exclusively(before: SpatialTapGesture().onEnded { value in calendar.add(on: day, at: CalendarLayout.half(at: value.location.y, from: firstHour)) }))
         .accessibilityHidden(true)
     }
-    private func half(_ point: CGPoint, _ firstHour: Int) -> Int { firstHour * 60 + max(0, Int(point.y / (CalendarLayout.hourHeight / 2))) * 30 }
-    private func minute(_ point: CGPoint, _ firstHour: Int) -> Int { firstHour * 60 + Int((point.y * 60 / CalendarLayout.hourHeight).rounded()) }
     private func set(_ value: Hover?) { if hover != value { hover = value } }
 
     @ViewBuilder private func nowLine(_ hours: ClosedRange<Int>, column: CGFloat) -> some View {
@@ -474,10 +473,12 @@ private struct CalendarMonthGround: View {
     let action: () -> Void
     @State private var hovered = false
     var body: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovered || isOpen ? HomeTheme.well : .clear)
-            .overlay(alignment: .topTrailing) { if hovered, offers { Text("+").homeText(14, HomeTheme.soft).padding(.top, 7).padding(.trailing, 9) } }
-            .padding(.horizontal, 1).padding(.vertical, 3).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
-            .onHover { hovered = $0 }.onTapGesture(perform: action).help(help).accessibilityHidden(true)
+        Button(action: action) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovered || isOpen ? HomeTheme.well : .clear)
+                .overlay(alignment: .topTrailing) { if hovered, offers { Text("+").homeText(14, HomeTheme.soft).padding(.top, 7).padding(.trailing, 9) } }
+                .padding(.horizontal, 1).padding(.vertical, 3).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focusable(false).onHover { hovered = $0 }.help(help).accessibilityHidden(true)
     }
 }
 

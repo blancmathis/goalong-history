@@ -51,6 +51,7 @@ struct CalendarPlanSettings: View {
                     time("à", agenda.endMinute % 1_440) { value in change { $0.endMinute = value == 0 ? 1_440 : value } }
                     Stepper("\(agenda.bufferMinutes) min entre deux", value: Binding(get: { agenda.bufferMinutes }, set: { value in change { $0.bufferMinutes = value } }),
                             in: 0...60, step: 5).monospacedDigit().fixedSize()
+                    if agenda.startMinute == 0, agenda.endMinute == 1_440 { Text("Toute la journée").homeText(12, HomeTheme.soft) }
                     Spacer(minLength: 0)
                 }
                 .padding(.bottom, 10)
@@ -89,7 +90,7 @@ struct CalendarPlanSettings: View {
     }
     private func toggle(_ title: String, _ detail: String, _ isOn: Bool, _ id: String, _ set: @escaping (Bool) -> Void) -> some View {
         row(title, detail) {
-            Toggle(title, isOn: Binding(get: { isOn }, set: set)).labelsHidden().toggleStyle(.goalongSwitchInline).controlSize(.small).accessibilityIdentifier(id)
+            Toggle(title, isOn: Binding(get: { isOn }, set: set)).toggleStyle(.goalongSwitchOnly).controlSize(.small).accessibilityIdentifier(id)
         }
     }
     private static let plainDay = Calendar.current.date(from: DateComponents(year: 2_024, month: 1, day: 10)) ?? Date(timeIntervalSinceReferenceDate: 0)

@@ -214,6 +214,9 @@ enum CalendarLayout {
         return low...min(24, high)
     }
     static func y(_ minute: Int, from firstHour: Int) -> CGFloat { CGFloat(minute - firstHour * 60) * hourHeight / 60 }
+    /// The minute and the half-hour under the pointer.
+    static func minute(at y: CGFloat, from firstHour: Int) -> Int { firstHour * 60 + Int((y * 60 / hourHeight).rounded()) }
+    static func half(at y: CGFloat, from firstHour: Int) -> Int { firstHour * 60 + max(0, Int(y / (hourHeight / 2))) * 30 }
     static func height(_ start: Int, _ end: Int) -> CGFloat { max(18, CGFloat(end - start) * hourHeight / 60 - 2) }
     /// The lines the name may take in a block of this height, the hour under it.
     static func nameLines(_ height: CGFloat) -> Int { max(1, Int((height - 15 - 7) / 15)) }

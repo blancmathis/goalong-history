@@ -60,7 +60,10 @@ import XCTest
             XCTAssertTrue(model.hasTypical)
             XCTAssertEqual(Set(titles(model).flatMap { $0 }), span == .day ? [] : ["Dentiste"], span.title)
             model.showTypical(true)
-            XCTAssertTrue(titles(model).allSatisfy { Set($0).isSuperset(of: ["Travail", "Déjeuner", "Lecture"]) }, span.title)
+            // The month also shows its past days: nothing is repeated there.
+            let ahead = model.days?.filter { $0.key >= today }.map { $0.blocks.map(\.title) } ?? []
+            XCTAssertFalse(ahead.isEmpty, span.title)
+            XCTAssertTrue(ahead.allSatisfy { Set($0).isSuperset(of: ["Travail", "Déjeuner", "Lecture"]) }, span.title)
             model.showTypical(false)
             XCTAssertEqual(Set(titles(model).flatMap { $0 }), span == .day ? [] : ["Dentiste"], span.title)
         }

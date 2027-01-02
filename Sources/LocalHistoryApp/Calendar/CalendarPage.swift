@@ -145,7 +145,7 @@ struct CalendarPage: View {
                              action: "Ouvrir Réglages Système…") { GoalongCalendarSettings.open() }
         } else if calendar.span != .day, calendar.opensEmpty, calendar.isAtStart {
             CalendarOttoLine(title: !calendar.isEmpty ? "C’est posé." : calendar.hasTypical ? "Rien de prévu en plus de ta journée type." : "Tes journées sont libres pour l’instant.",
-                             text: !calendar.isEmpty ? "Un clic pour le changer. En Semaine, glisse-le pour le déplacer."
+                             text: !calendar.isEmpty ? "Un clic pour le changer. Glisse-le pour le déplacer."
                                 : "Un rendez-vous, une chose à faire : ajoute-les ici, à l’heure que tu veux.",
                              action: "Ajouter un créneau") { calendar.add() }
         }
