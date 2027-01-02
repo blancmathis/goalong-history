@@ -1666,7 +1666,7 @@ extension ConcentrationController {
     }
     private func updateCommitmentPanel(_ ids: [UUID]) {
         let cards = commitmentCards.filter { ids.contains($0.id) }
-        let text = cards.map { "\($0.commitment.period.key) : \(Int($0.progress.measured)) / \($0.commitment.target) — \($0.commitment.result?.declared == true ? "tenu, déclaré" : $0.commitment.result?.jokerAt != nil ? "joker" : $0.commitment.result?.outcome == .held ? "tenu" : "non tenu")" }.joined(separator: "\n")
+        let text = cards.map { "\($0.commitment.period.key) : \(Int($0.progress.measured)) / \($0.commitment.target) — \($0.commitment.result?.declared == true ? "tenu, déclaré" : $0.commitment.result?.jokerAt != nil ? (GoalongNewInterface.current ? "raté permis" : "joker") : $0.commitment.result?.outcome == .held ? "tenu" : "non tenu")" }.joined(separator: "\n")
         showPanel(.init(kind: .commitment, text: text, commitmentIDs: ids))
     }
 }

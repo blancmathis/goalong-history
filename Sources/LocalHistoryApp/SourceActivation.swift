@@ -691,6 +691,8 @@ import LocalHistoryCore
                         .accessibilityIdentifier("source-access-page-loading")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(LHTheme.pageInset)
+                case .issue(let status) where GoalongNewInterface.current:
+                    SourceAccessMissing(capability: capability, status: status, onCheck: validate)
                 case .issue(let status):
                     LHCard {
                         VStack(alignment: .leading, spacing: 14) {

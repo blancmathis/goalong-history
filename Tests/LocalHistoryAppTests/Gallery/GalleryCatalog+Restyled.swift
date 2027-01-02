@@ -1,0 +1,39 @@
+#if os(macOS)
+import Foundation
+import SwiftUI
+@testable import LocalHistoryApp
+import LocalHistoryCore
+
+/// T-portage R10b: pages that had kept the old drawing, in the new interface.
+extension GalleryCatalog {
+    @MainActor private static func showNew(_ ctx: GalleryContext) {
+        ctx.defaults.set(true, forKey: GoalongNewInterface.key)
+        GoalongNewInterface.currentOverride = true
+        ctx.cleanups.append { GoalongNewInterface.currentOverride = nil }
+    }
+
+    static var restyledPageEntries: [GalleryEntry] {
+        func access(_ id: String, _ status: SourceAccessStatus, _ capability: GoalongCapability, width: CGFloat = 900, note: String) -> GalleryEntry {
+            panel("sources/acces-" + id, width: width, clock: .injected, note: note) { ctx in
+                showNew(ctx)
+                return AnyView(SourceAccessMissing(capability: capability, status: status, onCheck: {}).frame(height: 420))
+            }
+        }
+        return [
+            dashboard("reglages/fichier-signe", section: .share, sizes: [.full(1_240), .full(900)], themes: GalleryTheme.standard,
+                      fixture: .recordingOn, note: "Réglages › Export › Fichier signé, nouvelle interface", prepare: { ctx in showNew(ctx) }),
+            access("temps-ecran", .fullDiskAccess, .appleScreenTime, note: "Temps d’écran sans accès : une phrase, un bouton"),
+            access("temps-ecran-900", .screenTimeSetup, .appleScreenTime, width: 680, note: "Temps d’écran éteint sur le Mac, fenêtre de 900"),
+            panel("sante/nouveau-vide", width: 800, scrolling: true, clock: .injected, note: "feuille Santé d’Apple, nouvelle interface, aucun fichier") { ctx in
+                showNew(ctx)
+                return AnyView(GoalongHealthImportSheet())
+            },
+            panel("sante/nouveau-reussi", width: 800, scrolling: true, clock: .injected, note: "feuille Santé d’Apple, nouvelle interface, journée gardée") { ctx in
+                showNew(ctx)
+                let result = try galleryHealthImport()
+                return AnyView(GoalongHealthImportSheet(gallery: .imported(result, message: "1 journée Santé conservée sur ce Mac. Aucun envoi effectué.")))
+            },
+        ]
+    }
+}
+#endif

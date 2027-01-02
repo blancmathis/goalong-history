@@ -65,15 +65,15 @@
 
     struct AgentActivityPage: View {
         @ObservedObject var agents: AgentActivityRuntime
-        @ObservedObject private var consents = GoalongCapabilityConsentStore.shared
-        @State private var search = ""
-        @State private var providerFilter: AgentProvider?
+        @ObservedObject var consents = GoalongCapabilityConsentStore.shared
+        @State var search = ""
+        @State var providerFilter: AgentProvider?
 
         /// The kit menu, same height and surface as the search field beside it.
-        private var providerOptions: [(AgentProvider?, String)] {
+        var providerOptions: [(AgentProvider?, String)] {
             [(nil, "Tous les outils")] + availableProviders.map { (Optional($0), $0.frenchName) }
         }
-        @State private var editingFolder: AgentWatchedFolder?
+        @State var editingFolder: AgentWatchedFolder?
         private let presentation: AgentActivityPresentation
         private let onManageSources: (() -> Void)?
         /// The dashboard's day when this page is a dashboard route: the page follows it and writes back to it.
@@ -94,7 +94,7 @@
             self.onSelectDashboardDay = onSelectDashboardDay
         }
 
-        private func selectDay(_ day: Date) {
+        func selectDay(_ day: Date) {
             onSelectDashboardDay?(day)
             agents.selectDay(day)
         }
@@ -108,41 +108,15 @@
         }
 
         private var pageBody: some View {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if presentation == .management {
-                        managementHeader
+            Group {
+                if presentation == .management, GoalongNewInterface.current {
+                    GeometryReader { area in
+                        let layout = HomeLayout(width: area.size.width)
+                        ScrollView { sourcesContent(layout) }
                     }
-                    if presentation == .management || !consents.isEnabled(.aiConversations) {
-                        sourceConsentCard
-                    }
-                    if !consents.isEnabled(.aiConversations) {
-                        disabledSourceExplanation
-                        // R-72 (R9A-39): reading off, one message; the folders card would say the same thing again.
-                    } else if presentation == .history {
-                        conversationHistoryList
-                        // The token figures come after the list they describe, and not at all when no source is readable.
-                        if Self.showsTokenCard(sourcesUnreadable: sourcesUnreadable, scanning: agents.isScanning,
-                                               capturesEmpty: filteredCaptures.isEmpty) {
-                            AgentTokenUsageCard(usage: agents.tokenUsageSnapshot, scanning: agents.isScanning, analyzedAt: agents.tokenUsageAnalyzedAt)
-                        }
-                        GoalongDisclosureGroup("Source et confidentialité") {
-                            sourceConsentCard.padding(.top, 12)
-                        }
-                        .font(.system(size: 12))
-                    } else {
-                        metrics
-                        integrationCard
-                        watchedFoldersCard
-                        captureHistoryCard
-                        storageAndPrivacyCard
-                    }
+                } else {
+                    classicContent
                 }
-                // Sources is a settings page: reading width (DESIGN §7). The history list keeps the full width.
-                .frame(maxWidth: presentation == .management ? LHTheme.readableWidth : .infinity, alignment: .leading)
-                .padding(.horizontal, LHTheme.pageInset)
-                .padding(.top, presentation == .management ? 28 : 18)
-                .padding(.bottom, 50)
             }
             .background(LHTheme.pageBackground)
             .onAppearWhenShown {
@@ -185,6 +159,45 @@
                     editingFolder = nil
                 }
                 .goalongControls()
+            }
+        }
+
+        private var classicContent: some View {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    if presentation == .management {
+                        managementHeader
+                    }
+                    if presentation == .management || !consents.isEnabled(.aiConversations) {
+                        sourceConsentCard
+                    }
+                    if !consents.isEnabled(.aiConversations) {
+                        disabledSourceExplanation
+                        // R-72 (R9A-39): reading off, one message; the folders card would say the same thing again.
+                    } else if presentation == .history {
+                        conversationHistoryList
+                        // The token figures come after the list they describe, and not at all when no source is readable.
+                        if Self.showsTokenCard(sourcesUnreadable: sourcesUnreadable, scanning: agents.isScanning,
+                                               capturesEmpty: filteredCaptures.isEmpty) {
+                            AgentTokenUsageCard(usage: agents.tokenUsageSnapshot, scanning: agents.isScanning, analyzedAt: agents.tokenUsageAnalyzedAt)
+                        }
+                        GoalongDisclosureGroup("Source et confidentialité") {
+                            sourceConsentCard.padding(.top, 12)
+                        }
+                        .font(.system(size: 12))
+                    } else {
+                        metrics
+                        integrationCard
+                        watchedFoldersCard
+                        captureHistoryCard
+                        storageAndPrivacyCard
+                    }
+                }
+                // Sources is a settings page: reading width (DESIGN §7). The history list keeps the full width.
+                .frame(maxWidth: presentation == .management ? LHTheme.readableWidth : .infinity, alignment: .leading)
+                .padding(.horizontal, LHTheme.pageInset)
+                .padding(.top, presentation == .management ? 28 : 18)
+                .padding(.bottom, 50)
             }
         }
 
@@ -583,7 +596,7 @@
         }
 
         /// « Le 23 octobre 2026 : 12 sessions, 340 messages et 85 actions des agents. »
-        private var metricsDetail: String {
+        var metricsDetail: String {
             let day = DashboardFormatters.dayTitle.string(from: agents.selectedDay)
             let sessions = GoalongUIFormat.count(Int(agents.overview.sessionCount), "conversation")
             let messages = GoalongUIFormat.count(Int(agents.overview.messageCount), "demande ou réponse", plural: "demandes et réponses")
@@ -632,7 +645,7 @@
             }
         }
 
-        private func configurationPathLabel(_ path: String) -> String {
+        func configurationPathLabel(_ path: String) -> String {
             AgentActivityPathLabel.abbreviated(path)
         }
 
@@ -950,7 +963,7 @@
             }
         }
 
-        private var filteredCaptures: [AgentCaptureRecord] {
+        var filteredCaptures: [AgentCaptureRecord] {
             let query = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             let effectiveProviderFilter = AgentConversationListPresentation.effectiveProviderFilter(
                 providerFilter,
@@ -964,7 +977,7 @@
                 })
         }
 
-        private var availableProviders: [AgentProvider] {
+        var availableProviders: [AgentProvider] {
             var seen = Set<String>()
             return agents.overview.captures.compactMap { record in
                 seen.insert(record.provider.rawValue).inserted ? record.provider : nil
@@ -972,7 +985,7 @@
             .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
         }
 
-        private func providerIcon(_ provider: AgentProvider) -> some View {
+        func providerIcon(_ provider: AgentProvider) -> some View {
             Image(systemName: providerSymbol(provider))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(LHTheme.secondaryText)
@@ -1049,7 +1062,7 @@
             }
         }
 
-        private func formatBytes(_ bytes: Int64) -> String {
+        func formatBytes(_ bytes: Int64) -> String {
             DashboardFormatters.byteCount.string(fromByteCount: bytes)
         }
     }

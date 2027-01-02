@@ -12,7 +12,7 @@
         @ObservedObject var snapshotStore: DashboardSnapshotStore
 
         init(model: DashboardViewModel, showsDefaultRule: Bool = false, websiteSummaries: [ActivitySiteSummary] = [],
-             richContextEnabled: Bool = false, recordingEnabled: Bool = true) {
+             richContextEnabled: Bool = false, recordingEnabled: Bool = true, isNarrow: Bool = false) {
             self.model = model
             _settingsStore = ObservedObject(wrappedValue: model.settingsStore)
             _snapshotStore = ObservedObject(wrappedValue: model.snapshotStore)
@@ -20,12 +20,15 @@
             self.websiteSummaries = websiteSummaries
             self.richContextEnabled = richContextEnabled
             self.recordingEnabled = recordingEnabled
+            self.isNarrow = isNarrow
         }
         var showsDefaultRule = false
         var websiteSummaries: [ActivitySiteSummary] = []
         var richContextEnabled = false
         /// When recording is off, an empty list says so instead of « laissez Goalong actif ».
         var recordingEnabled = true
+        /// New interface only: the count of gestures goes under the pointer when the page is narrow.
+        var isNarrow = false
 
         @State private var expandedWebsiteIDs = Set<String>()
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -136,7 +139,9 @@
 
         @ViewBuilder
         private func subjectSection(title: String, symbol: String, items: [TrackedUsageItem]) -> some View {
-            if !items.isEmpty {
+            if !items.isEmpty, GoalongNewInterface.current {
+                plainSection(title: title, items: items)
+            } else if !items.isEmpty {
                 LHCard(padding: 0) {
                     VStack(spacing: 0) {
                         HStack(spacing: 8) {
@@ -181,6 +186,13 @@
                             Divider()
                         }
 
+                        rows(items, sharedApp: sharedApp)
+                    }
+                }
+            }
+        }
+
+        @ViewBuilder private func rows(_ items: [TrackedUsageItem], sharedApp: String?) -> some View {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             let isExpanded = expandedWebsiteIDs.contains(item.id)
                             UsageSubjectRow(
@@ -198,12 +210,42 @@
                                         }
                                     }
                                 },
-                                sharedAppName: sharedApp
+                                sharedAppName: sharedApp,
+                                showsGestures: !isNarrow
                             )
                             if index < items.count - 1 { Divider().padding(.leading, 58) }
                         }
-                    }
+        }
+
+        /// The new interface: the title above the frame, then the names of the columns and the rows.
+        private func plainSection(title: String, items: [TrackedUsageItem]) -> some View {
+            let sites = title == "Sites web"
+            let sharedApp = sites ? Self.sharedAppName(items, summaries: websiteSummariesBySubjectID) : nil
+            return VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(title).homeText(14, .semibold, tracking: -0.1, HomeTheme.ink).accessibilityAddTraits(.isHeader)
+                    Text("\(items.count)").homeText(12, HomeTheme.muted).monospacedDigit()
                 }
+                if sites, let note = Self.websiteNote(items, sharedApp: sharedApp) {
+                    Text(note).homeText(12, HomeTheme.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                SourceLines {
+                    HStack(spacing: 12) {
+                        Spacer(minLength: 0)
+                        Text("Temps").frame(width: 96, alignment: .trailing)
+                            .help("Temps au premier plan, estimé. Goalong ne remplit pas les moments qu’il n’a pas vus.")
+                        if !isNarrow {
+                            Text("Minutes avec un geste").frame(width: 152, alignment: .trailing)
+                                .help("Minutes où tu as cliqué, tapé ou fait défiler. Une minute compte dès le premier geste : ce nombre peut dépasser le temps.")
+                        }
+                        Text("Dans le fichier").frame(width: UsageRulesList.ruleColumnWidth, alignment: .leading)
+                        Color.clear.frame(width: 46, height: 1)
+                    }
+                    .homeText(12, HomeTheme.muted).padding(.horizontal, 14).frame(height: 36)
+                    HomeLine()
+                    rows(items, sharedApp: sharedApp)
+                }
+                .background(HomeTheme.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
 
@@ -235,7 +277,7 @@
         @ObservedObject var settingsStore: DashboardSettingsState
 
         init(model: DashboardViewModel, item: TrackedUsageItem, websiteSummary: ActivitySiteSummary?, expanded: Bool,
-            richContextEnabled: Bool, onToggleExpanded: @escaping () -> Void, sharedAppName: String? = nil) {
+            richContextEnabled: Bool, onToggleExpanded: @escaping () -> Void, sharedAppName: String? = nil, showsGestures: Bool = true) {
             self.model = model
             _settingsStore = ObservedObject(wrappedValue: model.settingsStore)
             self.item = item
@@ -244,6 +286,7 @@
             self.richContextEnabled = richContextEnabled
             self.onToggleExpanded = onToggleExpanded
             self.sharedAppName = sharedAppName
+            self.showsGestures = showsGestures
         }
         let item: TrackedUsageItem
         let websiteSummary: ActivitySiteSummary?
@@ -252,6 +295,7 @@
         let onToggleExpanded: () -> Void
         /// Set when the section already says which app showed every site.
         var sharedAppName: String? = nil
+        var showsGestures = true
 
         var body: some View {
             VStack(spacing: 0) {
@@ -303,11 +347,13 @@
                     .font(.system(size: 12, weight: .semibold))
                     .frame(width: 96, alignment: .trailing)
 
-                Text(item.activeMinutes == 0 ? "—" : GoalongUIFormat.number(item.activeMinutes))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(LHTheme.secondaryText)
-                    .frame(width: 152, alignment: .trailing)
-                    .accessibilityLabel(item.activeMinutes == 0 ? "Aucun geste" : "\(FrenchCount.count(item.activeMinutes, "minute", "minutes")) avec un geste")
+                if showsGestures {
+                    Text(item.activeMinutes == 0 ? "—" : GoalongUIFormat.number(item.activeMinutes))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(LHTheme.secondaryText)
+                        .frame(width: 152, alignment: .trailing)
+                        .accessibilityLabel(item.activeMinutes == 0 ? "Aucun geste" : "\(FrenchCount.count(item.activeMinutes, "minute", "minutes")) avec un geste")
+                }
 
                 // Same Goalong menu as « Par défaut », in both themes (UI-13B).
                 GoalongMenuPicker(

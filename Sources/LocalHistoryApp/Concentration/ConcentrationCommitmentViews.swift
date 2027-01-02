@@ -1,4 +1,5 @@
 #if os(macOS)
+import LocalHistoryCore
 import SwiftUI
 
 // MARK: - Words
@@ -116,7 +117,7 @@ enum FocusCommitmentFormat {
         var parts: [String] = []
         if result.declared { parts.append("Tenu, déclaré hors mesure.") }
         else if result.outcome == .held { parts.append(card.series > 1 ? "Tenu. \(card.series) de suite." : "Tenu.") }
-        else if result.jokerAt != nil { parts.append("Joker utilisé : la série continue.") }
+        else if result.jokerAt != nil { parts.append(FocusJokerWords.used) }
         else { parts.append("Non tenu.") }
         let names = card.commitment.stake.map { lists($0.listIds, in: all) } ?? ""
         let until = card.commitment.stake.map { clock($0.until) } ?? ""
@@ -331,7 +332,7 @@ struct FocusCommitmentEditRequest: Identifiable {
     }
 
     private var facts: String {
-        let jokers = jokersLeft == 0 ? "plus de joker ce mois-ci" : jokersLeft == 1 ? "1 joker ce mois-ci" : "\(jokersLeft) jokers ce mois-ci"
+        let jokers = FocusJokerWords.left(jokersLeft)
         return series > 0 ? "Série \(series), \(jokers)" : jokers.prefix(1).uppercased() + jokers.dropFirst()
     }
 
@@ -464,11 +465,11 @@ struct FocusCommitmentEditRequest: Identifiable {
         HStack(spacing: 8) {
             if card.canDeclare {
                 Button("J’ai tenu, hors mesure", action: onDeclare)
-                    .help(tu("Lève l’enjeu sans joker. Seulement si vous avez vraiment tenu."))
+                    .help(FocusJokerWords.declareHelp)
                     .accessibilityIdentifier("concentration-commitment-declare")
             }
             if card.canUseJoker {
-                Button("Utiliser un joker", action: onJoker)
+                Button(FocusJokerWords.use, action: onJoker)
                     .accessibilityIdentifier("concentration-commitment-joker")
             }
         }
@@ -502,7 +503,7 @@ struct FocusCommitmentEditRequest: Identifiable {
         if card.canDeclare, value.kind == .work || value.kind == .task, card.progress.unmeasuredMinutes >= 1 {
             parts.append("\(BlockingFormat.duration(minutes: Int(card.progress.unmeasuredMinutes.rounded(.down)))) non observées par Goalong")
         }
-        parts.append(card.jokersLeft == 0 ? "plus de joker ce mois-ci" : card.jokersLeft == 1 ? "1 joker ce mois-ci" : "\(card.jokersLeft) jokers ce mois-ci")
+        parts.append(FocusJokerWords.left(card.jokersLeft))
         if let end = card.exitUntil { parts.append("possible jusqu’à \(FocusCommitmentFormat.time(end))") }
         let line = parts.joined(separator: ", ")
         return compact ? line : line.prefix(1).uppercased() + line.dropFirst()
@@ -875,6 +876,24 @@ struct FocusCommitmentDraft: Equatable {
                 }
             }
         }
+    }
+}
+/// The word for a missed day or week that keeps the series: « raté permis » in the new interface, « joker » in the old one.
+enum FocusJokerWords {
+    private static var isNew: Bool { GoalongNewInterface.current }
+    static var used: String { isNew ? "Raté permis : la série continue." : "Joker utilisé : la série continue." }
+    static var use: String { isNew ? "Utiliser un raté permis" : "Utiliser un joker" }
+    static var perMonth: String { isNew ? "Ratés permis par mois" : "Jokers par mois" }
+    static var explanation: String {
+        isNew ? "Un jour ou une semaine ratés, mais la série continue et le blocage prévu s’arrête."
+            : "Un joker garde la série et lève l’enjeu d’une période non tenue."
+    }
+    static var declareHelp: String {
+        isNew ? "Lève l’enjeu sans compter un raté. Seulement si tu as vraiment tenu." : "Lève l’enjeu sans joker. Seulement si vous avez vraiment tenu."
+    }
+    static func left(_ count: Int) -> String {
+        guard isNew else { return count == 0 ? "plus de joker ce mois-ci" : count == 1 ? "1 joker ce mois-ci" : "\(count) jokers ce mois-ci" }
+        return count == 0 ? "plus de raté permis ce mois-ci" : "\(FrenchCount.count(count, "raté permis", "ratés permis")) ce mois-ci"
     }
 }
 #endif
