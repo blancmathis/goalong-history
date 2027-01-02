@@ -2,12 +2,13 @@
 import LocalHistoryCore
 import SwiftUI
 
-/// « Respirer » of the new interface (T-portage C6): a guided breath, by hand or by a rule. Leaving the page stops it.
+/// « Respirer » of the new interface (T-portage C6): a guided breath, by hand or by a rule. Leaving the page
+/// does not stop it: the run is the app's, and the page finds it again.
 @MainActor struct BreathePage: View {
     @ObservedObject private var runtime = BreatheRuntime.shared
 
     var body: some View {
-        BreathePageContent(store: runtime.store, focus: runtime.session, ruleRuns: runtime.running != nil)
+        BreathePageContent(store: runtime.store, focus: runtime.session, ruleRuns: runtime.running != nil, session: runtime.pageRun)
     }
 }
 
@@ -37,7 +38,6 @@ import SwiftUI
         }
         .background(HomeTheme.canvas)
         .accessibilityIdentifier("breathe-page")
-        .onDisappear { session.stop() }
         .onChange(of: ruleRuns) { if $0 { session.stop() } }
         .sheet(item: $sheet) { value in
             BreatheRuleSheet(rule: { if case .rule(let rule) = value { return rule } else { return nil } }(), store: store) { sheet = nil }.goalongControls()
@@ -107,7 +107,7 @@ import SwiftUI
             }
             .frame(height: 27)
             if store.rules.isEmpty {
-                Text("Aucune règle pour l’instant. Tu le lances à la main.").homeText(13, HomeTheme.muted).accessibilityIdentifier("breathe-no-rule")
+                Text("Aucune règle pour l’instant. Tu démarres une séance avec le bouton.").homeText(13, HomeTheme.muted).accessibilityIdentifier("breathe-no-rule")
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(store.rules.enumerated()), id: \.element.id) { index, rule in
@@ -120,7 +120,7 @@ import SwiftUI
                             }
                             .padding(.vertical, 14).padding(.horizontal, 24)
                         }
-                        .buttonStyle(HomeRowButtonStyle(radius: 0)).accessibilityElement(children: .combine).accessibilityHint("Ouvre la règle")
+                        .buttonStyle(HomeRowButtonStyle(radius: 0)).accessibilityHint("Ouvre la règle")
                         .accessibilityIdentifier("breathe-rule-\(index)")
                         .contextMenu {
                             Button("Modifier…") { sheet = .rule(rule) }

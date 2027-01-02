@@ -107,14 +107,16 @@ import LocalHistoryCore
 
     /// Asks the stop of `lock` in its window and passes it. True = the grant covers `lock`. A refusal shows in the window,
     /// where the member tries again. T-060 L2: one field per password the change needs, the blocking password first.
-    static func confirm(_ lock: BlockLock, keys: Set<UUID?> = [nil], action: String = "Affaiblir la règle", grant: RuleStopGrant = .shared) -> Bool {
+    static func confirm(_ lock: BlockLock, keys: Set<UUID?> = [nil], action: String = "Affaiblir la règle", rules: [String] = [],
+                        grant: RuleStopGrant = .shared) -> Bool {
         if grant.covers(lock, keys: keys) { return true }
+        let named = namesText(rules)
         switch lock {
         case .free: return true
-        case .locked: return ProofWindow.ask(title: action, words: tu(lockedText), proof: .none)
+        case .locked: return ProofWindow.ask(title: action, words: tu(lockedText) + named, proof: .none)
         case .typing:
             let text = grant.newChallenge()
-            return ProofWindow.ask(title: action, words: "Une règle est protégée (« \(lock.title) »).", proof: .text(text)) {
+            return ProofWindow.ask(title: action, words: "Une règle est protégée (« \(lock.title) »)." + named, proof: .text(text)) {
                 grant.pass(.typing, proof: .typed($0.typed, challenge: text))
             }
         case .password:
@@ -122,13 +124,20 @@ import LocalHistoryCore
                 .sorted { ($0?.uuidString ?? "") < ($1?.uuidString ?? "") }
             let words = missing.count > 1 ? tu("Des règles sont protégées (« \(lock.title) »). Entrez leurs mots de passe pour continuer.")
                 : tu("Une règle est protégée (« \(lock.title) »). Entrez son mot de passe pour continuer.")
-            return ProofWindow.ask(title: action, words: words, proof: .passwords(missing)) { answer in
+            return ProofWindow.ask(title: action, words: words + named, proof: .passwords(missing)) { answer in
                 for key in missing where !grant.covers(.password, keys: [key]) {
                     if let refusal = grant.pass(.password, proof: .password(answer.passwords[key] ?? ""), key: key) { return refusal }
                 }
                 return nil
             } && grant.covers(lock, keys: keys)
         }
+    }
+
+    /// Which rules ask, two at most. Empty when none has a name.
+    static func namesText(_ rules: [String]) -> String {
+        guard !rules.isEmpty else { return "" }
+        let more = rules.count - 2
+        return "\n" + (rules.count == 1 ? "Règle : " : "Règles : ") + rules.prefix(2).joined(separator: " ; ") + (more > 0 ? " ; et \(more) de plus." : ".")
     }
 
     /// « le mot de passe de blocage » or « le mot de passe « Travail » ».

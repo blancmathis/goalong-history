@@ -23,9 +23,9 @@ enum BreathePattern: String, Codable, CaseIterable, Identifiable {
     }
     var line: String {
         switch self {
-        case .calm: return "Inspire 4, expire 6. Inspire par le nez, expire par la bouche."
-        case .box: return "Inspire 4, retiens 4, expire 4, retiens 4. Inspire par le nez, expire par la bouche."
-        case .sleep: return "Inspire 4, retiens 7, expire 8. Inspire par le nez, expire par la bouche."
+        case .calm: return "Inspire 4 secondes, expire 6 secondes. Inspire par le nez, expire par la bouche."
+        case .box: return "Inspire, retiens, expire, retiens : 4 secondes chacun. Inspire par le nez, expire par la bouche."
+        case .sleep: return "Inspire 4 secondes, retiens 7 secondes, expire 8 secondes. Inspire par le nez, expire par la bouche."
         }
     }
 }

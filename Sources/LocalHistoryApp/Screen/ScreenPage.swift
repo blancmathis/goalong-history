@@ -4,7 +4,7 @@ import LocalHistoryCore
 import SwiftUI
 
 /// « Écran » of the new interface (T-portage C2a): red light, brightness limit, keyboard limit, and their rules.
-/// Opening it starts no engine and turns nothing on.
+/// Opening it turns nothing on. The engine starts only to read rules already saved.
 @MainActor struct ScreenPage: View {
     @ObservedObject private var runtime = BraiseRuntime.shared
     @ObservedObject private var blocks = BlockingRuntime.shared
@@ -15,6 +15,7 @@ import SwiftUI
                           failure: runtime.error, storedIntensity: runtime.neverSetIntensity ? nil : runtime.redScreen.intensity,
                           keyboardAvailable: KeyboardBacklightLimiter.running?.isAvailable,
                           prepare: { runtime.prepareScreen() }, retry: { runtime.retry() })
+            .onAppearWhenShown { runtime.showSavedRules() }
     }
 }
 
@@ -372,7 +373,7 @@ extension BraiseRuntime {
             }
             .frame(height: 27)
             if rules.isEmpty, keyboard == nil {
-                Text("Aucune règle pour l’instant. Tu le lances à la main.").homeText(13, HomeTheme.muted).accessibilityIdentifier("screen-no-rule")
+                Text("Aucune règle pour l’instant. Tu changes l’écran avec les réglages du dessus.").homeText(13, HomeTheme.muted).accessibilityIdentifier("screen-no-rule")
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
@@ -384,7 +385,7 @@ extension BraiseRuntime {
                         Button { open(.keyboard) } label: {
                             ScreenRuleLine(phrase: ScreenWords.keyboardPhrase(keyboard), state: ScreenWords.keyboardState(keyboard, now: now))
                         }
-                        .buttonStyle(HomeRowButtonStyle(radius: 0)).accessibilityElement(children: .combine).accessibilityHint("Ouvre la règle")
+                        .buttonStyle(HomeRowButtonStyle(radius: 0)).accessibilityHint("Ouvre la règle")
                         .accessibilityIdentifier("screen-rule-keyboard")
                         .contextMenu {
                             Button("Modifier…") { open(.keyboard) }
@@ -402,12 +403,13 @@ extension BraiseRuntime {
     private func row(_ rule: BlockRule, index: Int, lists: [BlockList], braise: BraiseController?, blocking: BlockingController?,
                      now: Date) -> some View {
         let state = BlockRuleSwitch.of(rule, canVerifyPassword: blocking != nil)
-        let level = rule.lock == .free ? "" : " Arrêt : \(BlocageWords.level(rule.lock))."
+        // The stop as it was chosen: without any password, `rule.lock` says « Verrouillé ».
+        let chosen = rule.key.lock, level = chosen == .free ? "" : " Arrêt : \(BlocageWords.level(chosen))."
         let phrase = ScreenWords.phrase(rule, lists: lists), words = ScreenWords.state(rule, paused: braise?.isPaused == true, now: now)
         return Button { open(.rule(rule)) } label: {
             ScreenRuleLine(phrase: phrase, state: words)
         }
-        .buttonStyle(HomeRowButtonStyle(radius: 0)).accessibilityElement(children: .combine)
+        .buttonStyle(HomeRowButtonStyle(radius: 0))
         .accessibilityLabel("\(phrase). \(words).\(level)").accessibilityHint("Ouvre la règle").accessibilityIdentifier("screen-rule-\(index)")
         .contextMenu {
             Button("Modifier…") { open(.rule(rule)) }

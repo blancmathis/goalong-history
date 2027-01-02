@@ -20,7 +20,13 @@ extension BlockRuleEditor {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(HomeTheme.well))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(HomeTheme.border, lineWidth: 1))
         .accessibilityElement(children: .contain).accessibilityIdentifier("block-rule-sentence")
-        if let ramp = shownRamp { rampCard(ramp) }
+        if let ramp = shownRamp {
+            if rule == nil, draft.red, draft.brightness != nil {
+                BlocageHelp("« Petit à petit » change le rouge et la lumière. Tu peux arrêter l’un des deux juste dessous.")
+                    .accessibilityIdentifier("block-rule-gradual-note")
+            }
+            rampCard(ramp)
+        }
         BlocageFoldFrame {
             if shownRamp == nil, screen.action == .red, holdsBoth {
                 BlocageFoldRow(title: "Luminosité", value: draft.brightness.map { GoalongUIFormat.percent($0 * 100) } ?? "Non",

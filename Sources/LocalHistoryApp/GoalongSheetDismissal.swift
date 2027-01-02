@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-/// T-052 lot 1: a click in the Goalong window outside an open sheet, and ⌘W, do what the sheet's « Annuler » does.
+/// T-052 lot 1: a click in the Goalong window outside an open sheet, ⌘W and Escape do what the sheet's « Annuler » does.
 /// One shared mechanism: sheets never copy this code. A sheet that must never close this way (password, stop
 /// phrase, busy sheet) simply does not use the modifier.
 enum GoalongSheetDismissal {
@@ -75,7 +75,12 @@ enum GoalongSheetDismissal {
             stop()
             self.window = window
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
-                MainActor.assumeIsolated { self?.handle(event) ?? event }
+                // Not `self?.handle(event) ?? event`: a consumed event (nil) would come back, and Escape would also press
+                // « Annuler » behind the question (R9a: the sheet closed, its window stayed for ever).
+                MainActor.assumeIsolated {
+                    guard let self else { return event }
+                    return self.handle(event)
+                }
             }
             activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.lastActivation = ProcessInfo.processInfo.systemUptime }
@@ -108,7 +113,7 @@ enum GoalongSheetDismissal {
                 isTitleBarClick = GoalongSheetDismissal.isTitleBarClick(location: event.locationInWindow, contentLayoutRect: parent.contentLayoutRect)
             case .keyDown:
                 // ⌘W or Escape while the sheet is the key window: both do what « Annuler » does.
-                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
                 let isCommandW = flags == .command && event.charactersIgnoringModifiers == "w"
                 let isEscape = flags.isEmpty && event.keyCode == Self.escapeKeyCode
                 guard event.window === sheet, isCommandW || isEscape else { return event }
@@ -169,7 +174,7 @@ private struct GoalongDismissOnOutsideClick: ViewModifier {
 }
 
 extension View {
-    /// A click in the Goalong window outside this sheet, and ⌘W, act like the sheet's « Annuler »: the sheet closes at
+    /// A click in the Goalong window outside this sheet, ⌘W and Escape act like the sheet's « Annuler »: the sheet closes at
     /// once when `isDirty` is false, otherwise it stays and asks « Abandonner les modifications ? ». Never closes while an
     /// alert, a file panel or a popover is above the sheet. Use `onCancel` when « Annuler » does more than dismiss.
     /// Place it next to `goalongControls()`, on the sheet's root. Never on a password, stop-phrase or busy sheet.

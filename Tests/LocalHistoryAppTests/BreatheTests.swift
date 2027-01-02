@@ -112,7 +112,7 @@ import XCTest
 
     func testTheSentenceAndTheStateOfARule() {
         var rule = BreatheRule()
-        XCTAssertEqual(rule.phrase, "Lancer Respirer, Calme pendant 1 min, avant les séances")
+        XCTAssertEqual(rule.phrase, "Lancer Respirer, Calme pendant 1 min, au début des séances")
         XCTAssertEqual(rule.state(session: nil, now: at(12), calendar: calendar), "Prochaine séance")
         rule.moment = .schedule
         XCTAssertEqual(rule.phrase, "Lancer Respirer, Calme pendant 1 min, tous les jours à 21:30")

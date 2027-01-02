@@ -367,7 +367,7 @@ struct SoundsActions {
     /// The session plays the last « Concentration » sound that is on this Mac, not the one shown above.
     private var sessions: some View {
         let source = AmbianceFocusSessionAudio.focusSource(in: ordered, last: lastSource)
-        let detail = source.map { "\(SoundsCatalog.name(of: $0)) démarre avec la séance et s’arrête aux pauses." }
+        let detail = source.map { "\(SoundsCatalog.name(of: $0)), ton dernier son de Concentration, démarre avec la séance et s’arrête aux pauses. Pour en changer, lance un autre son de Concentration." }
             ?? "Un son de Concentration démarre avec la séance, une fois sur ce Mac, et s’arrête aux pauses."
         return HStack(spacing: 20) {
             VStack(alignment: .leading, spacing: 2) {

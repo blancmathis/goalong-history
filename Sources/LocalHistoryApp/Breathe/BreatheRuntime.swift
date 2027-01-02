@@ -12,6 +12,8 @@ import SwiftUI
     /// The rule whose run is on screen.
     @Published private(set) var running: BreatheRule?
     @Published private(set) var session: FocusSession?
+    /// The run started on the page: it goes on when the person looks at another page.
+    let pageRun = BreatheSession()
     private let clock: () -> Date
     private let calendar: Calendar
     /// The new interface, an unlocked Mac, and no workout being followed.
@@ -86,6 +88,7 @@ import SwiftUI
 
     private func show(_ rule: BreatheRule) {
         guard running == nil, canShow() else { return }
+        pageRun.stop()
         let session = BreatheSession(plan: rule.plan)
         session.onEnd = { [weak self] in self?.close() }
         running = rule

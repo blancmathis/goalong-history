@@ -3172,13 +3172,37 @@ import LocalHistoryQueryCLI
     /// T-059 lot 2: the strongest stop of every protected rule, running or not, that quitting would stop until the
     /// next launch: lists and sessions (module on) and red-screen ranges. Nil = none. SIGTERM and « Quitter » read it.
     func protectedRuleStop() -> BlockLock? {
-        let red = BraiseRuntime.shared.controller?.ranges.program.ranges.map(\.effectiveLock) ?? []
+        let red = Self.stoppedByQuit(BraiseRuntime.shared.controller?.ranges).map(\.effectiveLock)
         return Self.strongestRuleStop([controller?.moduleOffRuleStop].compactMap { $0 } + red)
     }
     /// T-060 L2: the passwords that stop names: the lists' and sessions' (module on), the global one for a red-screen range.
     func protectedRuleKeys() -> Set<UUID?> {
-        let red = (BraiseRuntime.shared.controller?.ranges.program.ranges ?? []).filter { $0.effectiveLock == .password }.map(\.passwordProfileID)
+        let red = Self.stoppedByQuit(BraiseRuntime.shared.controller?.ranges).filter { $0.effectiveLock == .password }.map(\.passwordProfileID)
         return (controller?.moduleOffRuleKeys ?? []).union(red)
+    }
+    /// The red-screen ranges quitting would stop. « Désactiver la règle » took its stop already and nothing brings the range
+    /// back by itself: nothing to stop (R9a). « Cette fois » is a skip, not a switch: that range stays here. A hold or a
+    /// locked program keeps everything as before.
+    nonisolated static func stoppedByQuit(_ value: RedScreenProgram?) -> [BlockProgramRange] {
+        guard let value else { return [] }
+        guard value.program.lockedUntil == nil else { return value.program.ranges }
+        return value.program.ranges.filter { range in
+            if !value.disabled.contains(range.id) { return true }
+            return (value.holds[range.id]?.lock ?? .free) != .free
+        }
+    }
+    /// The rules that stop names, for the quit window. Empty: a session or a rule without a name here.
+    func protectedRuleNames(now: Date = Date()) -> [String] { // wall: words only, nothing is decided here
+        let rules = BlockRules.current(blocking: controller, braise: BraiseRuntime.shared.controller, now: now)
+        return Self.ruleNames(rules, lists: controller?.lists ?? [], stop: protectedRuleStop())
+    }
+    nonisolated static func ruleNames(_ rules: [BlockRule], lists: [BlockList], stop: BlockLock?) -> [String] {
+        guard let stop else { return [] }
+        return rules.filter { rule in
+            (rule.lock == stop || rule.key.lock == stop) && (!rule.lists.isEmpty || rule.red?.enabled == true)
+        }.map { rule in
+            rule.lists.isEmpty ? ScreenWords.phrase(rule, lists: lists) : "\(rule.lists.map(\.name).joined(separator: ", ")) (\(rule.title))"
+        }
     }
     nonisolated static func strongestRuleStop(_ locks: [BlockLock]) -> BlockLock? {
         locks.filter { $0 != .free }.max { $0.strength < $1.strength }

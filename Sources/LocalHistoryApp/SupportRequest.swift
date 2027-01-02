@@ -196,6 +196,9 @@ enum SupportReportStore {
 
     func close() { window?.close() }
 
+    /// Escape and ⌘W, as the red button.
+    func closeWindow() { window?.performClose(nil) }
+
     private func windowDidClose() {
         if let closeObserver { NotificationCenter.default.removeObserver(closeObserver) }
         closeObserver = nil
@@ -254,13 +257,14 @@ struct SupportRequestView: View {
         .background(LHTheme.pageBackground)
         .foregroundStyle(LHTheme.text)
         .tint(LHTheme.accent)
+        .goalongDismissOnOutsideClick(onCancel: { controller.closeWindow() })
     }
 
     private var header: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: "stethoscope")
                 .font(.system(size: 22, weight: .medium)).foregroundStyle(LHTheme.secondaryText)
-                .frame(width: 28, height: 32)
+                .frame(width: 28, height: 32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Signaler un problème").font(LHTheme.sheetTitleFont)
                 Text(tu("Goalong prépare un rapport technique pour comprendre ce qui s’est passé. Vous le relisez et choisissez à qui l’envoyer : rien ne part automatiquement."))

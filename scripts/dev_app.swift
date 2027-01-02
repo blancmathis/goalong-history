@@ -106,6 +106,30 @@ func dropNested(in dev: URL) {
     }
 }
 
+/// The red-screen rules of the copy become « Libre »: Goalong Dev has no password, so it could never quit (R9a).
+/// A file that cannot be read safely leaves the copy: its locks must not come along.
+func freeRedScreen(in dev: URL) {
+    let url = dev.appendingPathComponent("Braise/ranges.json")
+    var info = stat()
+    guard lstat(url.path, &info) == 0 else { return }
+    guard info.st_mode & S_IFMT == S_IFREG, let data = FileManager.default.contents(atPath: url.path),
+          var document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          var program = document["program"] as? [String: Any] else { removeIfPresent(url, "Braise/ranges.json"); return }
+    program.removeValue(forKey: "lockedUntil")
+    if let ranges = program["ranges"] as? [[String: Any]] {
+        program["ranges"] = ranges.map { range in
+            var free = range
+            free.removeValue(forKey: "lock"); free.removeValue(forKey: "passwordProfileID")
+            return free
+        }
+    }
+    document["program"] = program
+    document["holds"] = [Any]() // protected windows in progress
+    document.removeValue(forKey: "brightnessLock")
+    do { try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys]).write(to: url, options: .atomic) }
+    catch { fail("Cannot free the red-screen rules of the dev data.") }
+}
+
 func writeMarker(in dev: URL) {
     guard FileManager.default.createFile(atPath: dev.appendingPathComponent(seedMarker).path,
                                          contents: Data("seeded by make dev\n".utf8),
@@ -175,8 +199,9 @@ func seedData(_ mode: String, _ realPath: String, _ devPath: String) -> Never {
         }
     }
     dropNested(in: dev)
+    freeRedScreen(in: dev)
     writeMarker(in: dev)
-    print("Dev data cloned by APFS (no device key, anchor chain, account, Blocking, Focus or Braise screen state): \(dev.path)")
+    print("Dev data cloned by APFS (no device key, anchor chain, account, Blocking, Focus, Braise screen state or red-screen lock): \(dev.path)")
     exit(0)
 }
 

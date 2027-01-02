@@ -696,6 +696,7 @@ import AppleScreenTime
                     let alert = NSAlert()
                     alert.messageText = "Une règle est verrouillée"
                     alert.informativeText = RuleStopGrant.lockedText + " Goalong reste ouvert. Vous pouvez fermer la fenêtre."
+                        + RuleStopGrant.namesText(BlockingRuntime.shared.protectedRuleNames())
                     alert.addButton(withTitle: "Fermer la fenêtre")
                     alert.addButton(withTitle: "Annuler")
                     if show(alert) == .alertFirstButtonReturn { dashboardWindowController?.window?.close() }
@@ -704,7 +705,8 @@ import AppleScreenTime
                 guard !quitAlertIsVisible else { return false }
                 quitAlertIsVisible = true
                 defer { quitAlertIsVisible = false }
-                guard RuleStopGrant.confirm(lock, keys: missing.isEmpty ? [nil] : missing, action: quitAction) else { return false }
+                guard RuleStopGrant.confirm(lock, keys: missing.isEmpty ? [nil] : missing, action: quitAction,
+                                            rules: BlockingRuntime.shared.protectedRuleNames()) else { return false }
                 RuleStopGrant.shared.revoke()
                 ruleQuitAuthorized = !consumeAuthorization
                 return true
@@ -774,7 +776,8 @@ import AppleScreenTime
             // One window for every password this quit needs, those of the rules that do not run now included.
             let rules = BlockingRuntime.shared
             let ruleKeys = rules.protectedRuleStop() == .password ? rules.protectedRuleKeys() : []
-            switch QuitProof.ask(blocking: controller, braise: BraiseRuntime.shared.controller, ruleKeys: ruleKeys, forInstall: quitForInstall) {
+            switch QuitProof.ask(blocking: controller, braise: BraiseRuntime.shared.controller, ruleKeys: ruleKeys,
+                                        rules: rules.protectedRuleNames(), forInstall: quitForInstall) {
             case .kept: return false
             case .ended:
                 let done = NSAlert()
