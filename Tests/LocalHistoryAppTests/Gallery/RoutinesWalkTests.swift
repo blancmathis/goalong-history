@@ -5,7 +5,7 @@ import XCTest
 
 /// The routines used with real clicks and real keys, in a window nobody sees (T-portage R8a-2).
 @MainActor final class RoutinesWalkTests: XCTestCase {
-    private struct Walk {
+    @MainActor private struct Walk {
         let screen: KeyAudit
         var window: NSWindow { screen.window.attachedSheet ?? screen.window }
 
@@ -70,7 +70,7 @@ import XCTest
     func testStepsAreWrittenOneAfterTheOtherWithTheirLength() throws {
         try walk("routines/ouverte") { walk in
             let center = RoutinesCenter.current, id = try XCTUnwrap(center.unfolded)
-            func names() -> [String] { center.rules.routine(id)?.steps.map(\.name) ?? [] }
+            @MainActor func names() -> [String] { center.rules.routine(id)?.steps.map(\.name) ?? [] }
             let before = names().count
             walk.click("routine-add-step")
             walk.click("routine-own-step"); walk.type("Ranger"); walk.enter()
