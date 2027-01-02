@@ -194,6 +194,8 @@ import AppleScreenTime
         }
 
         @MainActor private func startApplication() {
+            // Before every other observer of the lock: they must never read an answer older than the notification (R6).
+            _ = ForegroundSessionAvailability.cache
             guard !anotherInstanceIsRunning() else {
                 // Single-instance rule: this copy never opens the stores. Bring the running one forward.
                 NSRunningApplication.runningApplications(withBundleIdentifier: ProductIdentity.bundleIdentifier)

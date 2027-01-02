@@ -182,10 +182,19 @@ import LocalHistoryQueryCLI
         if wasEnabled { apply(enabled: true) }
         refreshHasData()
     }
+    private struct EstimatedDay { let plan: FocusPlan; let sessions: [FocusSession] }
+    /// A day's plan and sessions, off the main thread; nil when nothing in the plan has an estimate.
+    private nonisolated static func estimated(_ day: String, in directory: URL) async throws -> EstimatedDay? {
+        try await Task.detached(priority: .utility) { () throws -> EstimatedDay? in
+            let store = FocusStore(directory: directory)
+            guard let plan = try store.plan(day), plan.items.contains(where: { $0.estimateMinutes != nil }) else { return nil }
+            return EstimatedDay(plan: plan, sessions: try store.sessions(day))
+        }.value
+    }
     private func refreshMeasurements() {
         guard measurementTask == nil, let controller else { return }
         let canRead = GoalongCapabilityConsentStore.shared.isEnabled(.localComputerHistory) && !GoalongGlobalPause.isPaused()
-        let store = storeFactory(), calendar = self.calendar, now = clock()
+        let directory = storeFactory().directory, calendar = self.calendar, now = clock()
         let verdicts = GoalongWorkStore.shared.verdicts, hasDefinition = !GoalongWorkStore.shared.definition.isEmpty
         let generation = measurementGeneration
         measurementTask = Task { [weak self, weak controller] in
@@ -214,15 +223,16 @@ import LocalHistoryQueryCLI
                     measured[FocusCalendar.dayKey(date, calendar: calendar)] = try await GoalongAnalyticsReader.shared.focusDay(date, verdicts: verdicts)
                 }
                 var valued = 0
-                for day in try store.planDays().reversed() {
+                // Plans and sessions are files: read off the main thread (127 and 144 ms, R6).
+                let days = try await Task.detached(priority: .utility) { try FocusStore(directory: directory).planDays() }.value
+                for day in days.reversed() {
                     try Task.checkCancellation()
                     if !canRead { break }
-                    guard let plan = try store.plan(day), plan.items.contains(where: { $0.estimateMinutes != nil }), let date = GoalongDayParser.date(day, timeZone: calendar.timeZone) else { continue }
+                    guard let date = GoalongDayParser.date(day, timeZone: calendar.timeZone), let planned = try await Self.estimated(day, in: directory) else { continue }
                     let value: GoalongLocalAnalytics.Day
                     if let cached = measured[day] { value = cached }
                     else { value = try await GoalongAnalyticsReader.shared.focusDay(date, verdicts: verdicts); measured[day] = value }
-                    let sessions = try store.sessions(day)
-                    valued += plan.items.filter { $0.estimateMinutes != nil && FocusMeasurement.item($0, sessions: sessions, day: value, now: now).measuredMinutes != nil }.count
+                    valued += planned.plan.items.filter { $0.estimateMinutes != nil && FocusMeasurement.item($0, sessions: planned.sessions, day: value, now: now).measuredMinutes != nil }.count
                     if valued >= 20 { break }
                 }
                 guard let self, !Task.isCancelled, generation == self.measurementGeneration,

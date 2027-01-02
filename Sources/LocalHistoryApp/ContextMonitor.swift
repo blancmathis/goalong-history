@@ -76,6 +76,7 @@
         private var lastForegroundKey: ForegroundKey?
 
         private let hostGate: HostCaptureGate
+        private var sessionObserver: NSObjectProtocol?
         private let snapshotLock = NSLock()
         private var _latestSnapshot: ContextSnapshot?
 
@@ -123,7 +124,14 @@
                     regular: app.activationPolicy == .regular, sessionAvailable: ForegroundSessionAvailability.isAvailable(), idleSeconds: 121,
                     isForeground: app.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier, isActivation: true))
             }
+            // A lock that no notification told: the gap is marked now, not at the next poll.
+            sessionObserver = NotificationCenter.default.addObserver(forName: .goalongSessionFoundClosed, object: nil, queue: .main) { [weak self] _ in
+                guard let self, self.pollingIsActive else { return }
+                self.resetAndSample()
+            }
         }
+
+        deinit { if let sessionObserver { NotificationCenter.default.removeObserver(sessionObserver) } }
 
         func start() {
             stop()

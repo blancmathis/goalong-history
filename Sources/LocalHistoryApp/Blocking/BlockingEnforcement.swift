@@ -674,7 +674,7 @@ enum BlockingAppQuit {
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.freeze?.end ?? .distantPast > Date() else { return } // wall: the controller sends the freeze in the wall frame
-                    if ForegroundSessionAvailability.isAvailable() { self.lockSession() }
+                    if ForegroundSessionAvailability.readNow() { self.lockSession() }
                 }
             }
             timer.tolerance = 0.1 // ≈10 % of the 1 s fallback poll.

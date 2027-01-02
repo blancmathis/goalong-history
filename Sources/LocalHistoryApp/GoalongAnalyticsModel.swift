@@ -400,6 +400,11 @@ actor GoalongAnalyticsReader {
     @Published private(set) var payload: GoalongAnalyticsPayload?
     @Published private(set) var busy = false
     @Published private(set) var error: String?
+    /// R6: today alone, read before a longer period when nothing is on screen (Accueil after a launch). Nil once the
+    /// period is there.
+    @Published private(set) var firstDay: GoalongAnalyticsPayload?
+    /// Accueil only: the other pages have no place for one day of a longer period.
+    var readsTodayFirst = false
     /// The global pause suspends reads of the observations: no error, nothing to retry.
     @Published private(set) var paused = false
     private let reader: GoalongAnalyticsReader
@@ -626,10 +631,17 @@ actor GoalongAnalyticsReader {
         if !busy { busy = true }
         if payload != nil, !sameSelection() { payload = nil }
         do {
+            if readsTodayFirst, payload == nil, count > 1, !force, !preview {
+                let first = try await reader.read(ending: day, count: 1, force: false, preview: false, verdicts: verdicts)
+                try Task.checkCancellation()
+                guard operation == id else { return }
+                firstDay = first
+            }
             let value = try await reader.read(ending: day, count: count, force: force, preview: preview, verdicts: verdicts)
             try Task.checkCancellation()
             guard operation == id else { return }
             payload = value
+            if firstDay != nil { firstDay = nil }
             if value.comparisonPending {
                 let compared = try await reader.comparison(for: value, verdicts: verdicts)
                 try Task.checkCancellation()

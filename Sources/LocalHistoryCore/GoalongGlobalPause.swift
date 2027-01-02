@@ -23,6 +23,8 @@ public struct GoalongGlobalPause: Codable, Equatable {
     private static let lock = NSLock()
     private struct Entry { let stamp: String; let value: GoalongGlobalPause }
     private static var cache: [String: Entry] = [:]
+    /// Writes made here. A read that started before one never stores its answer over it.
+    private static var writes = 0
     private static var unavailable: Self {
         var value = Self(); value.paused = true; value.invalid = true; value.revision = "invalid"; return value
     }
@@ -30,19 +32,41 @@ public struct GoalongGlobalPause: Codable, Equatable {
         let url = file(in: root)
         // Read on every recorded event: a bare lstat costs ~1 µs, attributesOfItem ~36 µs.
         var status = stat()
-        guard lstat(url.path, &status) == 0 else { return errno == ENOENT ? Self() : unavailable }
-        guard status.st_mode & S_IFMT == S_IFREG, status.st_size > 0, status.st_size <= 8192 else { return unavailable }
+        lock.lock(); let before = writes; lock.unlock()
+        guard lstat(url.path, &status) == 0 else {
+            let missing = errno == ENOENT
+            lock.lock(); defer { lock.unlock() }
+            guard missing else { cache.removeValue(forKey: url.path); return unavailable }
+            if writes == before { cache[url.path] = Entry(stamp: "none", value: Self()) }
+            return Self()
+        }
+        guard status.st_mode & S_IFMT == S_IFREG, status.st_size > 0, status.st_size <= 8192 else {
+            lock.lock(); cache.removeValue(forKey: url.path); lock.unlock()
+            return unavailable
+        }
         let stamp = "\(status.st_ino)-\(status.st_mtimespec.tv_sec).\(status.st_mtimespec.tv_nsec)-\(status.st_size)"
         lock.lock(); defer { lock.unlock() }
         if let entry = cache[url.path], entry.stamp == stamp { return entry.value }
+        // Not the remembered file: whatever follows, the old answer no longer holds.
+        cache.removeValue(forKey: url.path)
         guard let handle = try? FileHandle(forReadingFrom: url) else { return unavailable }
         defer { try? handle.close() }
         guard let bytes = try? handle.read(upToCount: 8193), bytes.count <= 8192,
               let value = try? JSONDecoder().decode(Self.self, from: bytes), value.version == 1,
               !value.revision.isEmpty else { return unavailable }
         if cache.count > 32 { cache.removeAll() }
-        cache[url.path] = Entry(stamp: stamp, value: value)
+        if writes == before { cache[url.path] = Entry(stamp: stamp, value: value) }
         return value
+    }
+    /// For the main thread: the last answer, without touching the disk, while it is « not paused ». A pause made in
+    /// Goalong is seen at once; one written by another process is found by the next `load` (each capture worker calls
+    /// it before and after it reads). Paused, damaged or never read: `load`.
+    public static func known(in root: URL = defaultRoot) -> Self {
+        lock.lock()
+        let held = cache[file(in: root).path]?.value
+        lock.unlock()
+        if let held, !held.blocksActivity { return held }
+        return load(in: root)
     }
     public static func isPaused(in root: URL = defaultRoot) -> Bool { load(in: root).blocksActivity }
     public static func admit(in root: URL = defaultRoot) throws -> String {
@@ -76,7 +100,7 @@ public struct GoalongGlobalPause: Codable, Equatable {
         guard fm.createFile(atPath: temporary.path, contents: try JSONEncoder().encode(next), attributes: [.posixPermissions: 0o600]) else { throw PauseError.writeFailed }
         if fm.fileExists(atPath: target.path) { _ = try fm.replaceItemAt(target, withItemAt: temporary) }
         else { try fm.moveItem(at: temporary, to: target) }
-        lock.lock(); cache.removeValue(forKey: target.path); lock.unlock()
+        lock.lock(); writes += 1; cache.removeValue(forKey: target.path); lock.unlock()
         guard load(in: root) == next else { throw PauseError.writeFailed }
     }
     /// Sets an unreadable pause file aside (as `SharingRulesStore` does) and resumes with a fresh revision.
@@ -93,7 +117,7 @@ public struct GoalongGlobalPause: Codable, Equatable {
             let aside = root.appendingPathComponent(name)
             try fm.moveItem(at: target, to: aside)
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: aside.path)
-            lock.lock(); cache.removeValue(forKey: target.path); lock.unlock()
+            lock.lock(); writes += 1; cache.removeValue(forKey: target.path); lock.unlock()
         }
         var next = Self()
         next.revision = UUID().uuidString; next.changedAt = Date()

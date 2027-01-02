@@ -18,17 +18,25 @@ protocol RunningApplicationSource: AnyObject {
 /// main thread: 4 property reads per app, each able to wait on LaunchServices (8–25 s stalls at
 /// night). The catalogue reads an application's properties once, when it appears, and again
 /// when it is activated or seen frontmost; it drops it when it quits. Same values as a live read.
+/// R6: these reads (355 and 511 ms) run on `worker`. Until one ends, `snapshot` gives the last catalogue: an application
+/// missing from it is resolved by the caller, as before.
 final class RunningApplicationCatalog {
-    static let shared = RunningApplicationCatalog(source: WorkspaceRunningApplicationSource())
+    static let shared: RunningApplicationCatalog = {
+        let queue = DispatchQueue(label: "Goalong.RunningApplications", qos: .userInitiated)
+        return RunningApplicationCatalog(source: WorkspaceRunningApplicationSource(), worker: { queue.async(execute: $0) })
+    }()
 
     private let source: RunningApplicationSource
     private let lock = NSLock()
     private var entries: [pid_t: ForegroundAXApplication] = [:]
     private var started = false
     private var membershipStale = true
+    private var reconciling = false
+    private let worker: (@escaping () -> Void) -> Void
 
-    init(source: RunningApplicationSource) {
+    init(source: RunningApplicationSource, worker: @escaping (@escaping () -> Void) -> Void = { $0() }) {
         self.source = source
+        self.worker = worker
     }
 
     /// The running applications by process identifier. `frontmost`, read live by the caller,
@@ -36,9 +44,10 @@ final class RunningApplicationCatalog {
     func snapshot(frontmost: ForegroundAXApplication? = nil) -> [pid_t: ForegroundAXApplication] {
         startIfNeeded()
         lock.lock()
-        let stale = membershipStale
+        let stale = membershipStale && !reconciling
+        if stale { reconciling = true }
         lock.unlock()
-        if stale { reconcileMembership() }
+        if stale { worker { [weak self] in self?.reconcileMembership() } }
         lock.lock()
         defer { lock.unlock() }
         if let frontmost, !frontmost.isTerminated {
@@ -55,7 +64,7 @@ final class RunningApplicationCatalog {
         guard shouldStart else { return }
         source.startObserving(
             onChange: { [weak self] in self?.markMembershipStale() },
-            onActivate: { [weak self] in self?.refresh(processIdentifier: $0) }
+            onActivate: { [weak self] pid in self?.worker { self?.refresh(processIdentifier: pid) } }
         )
     }
 
@@ -83,7 +92,10 @@ final class RunningApplicationCatalog {
             }
         }
         lock.lock()
+        // An entry read by a caller meanwhile (the frontmost application) is newer than this pass.
+        for (pid, entry) in entries where known[pid] != entry && !entry.isTerminated { next[pid] = entry }
         entries = next
+        reconciling = false
         lock.unlock()
     }
 
