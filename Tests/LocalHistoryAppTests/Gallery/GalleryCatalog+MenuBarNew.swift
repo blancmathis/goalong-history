@@ -47,6 +47,12 @@ extension GalleryCatalog {
                 model.slotHours = DateInterval(start: GalleryClock.at(11, 0), end: GalleryClock.at(11, 30))
             },
             state("seance", themes: GalleryTheme.withContrast) { _, model in run(model); model.ambiancePlaying = true },
+            state("blocages") { _, model in
+                task(model)
+                model.live = [.init(id: "social", title: "Bloque Réseaux sociaux", detail: "En cours jusqu’à 16:34", lock: .locked, stop: .none, end: GalleryClock.at(16, 34)),
+                              .init(id: "news", title: "Bloque Actualités", detail: "En cours jusqu’à 12:00", lock: .typing, stop: .page, end: GalleryClock.at(12, 0))]
+            },
+            state("seance-blocage") { _, model in run(model); model.sessionBlocks = "Bloque Réseaux sociaux et Actualités" },
             state("seance-pomodoro") { _, model in
                 run(model)
                 model.focusRun?.remaining = 1_122; model.focusRun?.cycle = 2; model.focusRun?.cycles = 4; model.focusRun?.nextBreak = GalleryClock.at(10, 0)

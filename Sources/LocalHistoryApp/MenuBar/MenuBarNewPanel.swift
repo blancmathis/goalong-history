@@ -235,7 +235,7 @@ private struct MenuBarMainRoom: View {
             if let calm = model.calm { MenuBarCalmRow(calm: calm, now: model.now, perform: model.perform, pause: model.pause) }
             if let question = model.question { MenuBarAskedRow(question: question) { model.show(.ask) } }
             if let line = model.inboxLine { MenuBarDoor(title: "En parallèle", detail: line, id: "menubar-process-inbox", action: model.openDayPlan) }
-            if let item = model.runningPrepared { MenuBarDoor(title: item.title, detail: item.detail, id: "menubar-running-session") { model.show(.today) } }
+            if let blocks = model.blocksNow { MenuBarDoor(title: blocks.title, detail: blocks.detail, id: "menubar-blocks-now") { model.show(.today) } }
             if model.ambianceEnabled { MenuBarSong(model: model) }
             if model.focusRun == nil { MenuBarDials(model: model) }
         }
@@ -429,6 +429,10 @@ private struct MenuBarRunning: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true).padding(.top, 8).accessibilityIdentifier("menubar-running-action")
+            if let blocks = model.sessionBlocks {
+                Text(blocks).homeText(13, HomeTheme.soft).lineLimit(2).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4).accessibilityIdentifier("menubar-session-blocks")
+            }
             if let progress = run.progress {
                 GeometryReader { area in
                     ZStack(alignment: .leading) {

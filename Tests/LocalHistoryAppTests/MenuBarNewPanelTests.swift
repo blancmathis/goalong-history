@@ -68,6 +68,24 @@ final class MenuBarNewPanelTests: XCTestCase {
         XCTAssertEqual(model.face.act, .modules)
     }
 
+    /// What is blocked is said as soon as the panel opens; its buttons stay in « Aujourd’hui ».
+    @MainActor func testTheMainRoomSaysWhatIsBlocked() {
+        let model = model()
+        func item(_ name: String, until end: Date?, blocks: Bool = true) -> MenuBarPanelModel.LiveItem {
+            .init(id: name, title: "Bloque \(name)", detail: "En cours", lock: .locked, stop: .none, blocks: blocks, end: end)
+        }
+        XCTAssertNil(model.blocksNow)
+        model.live = [item("Écran rouge", until: Self.at(22), blocks: false)]
+        XCTAssertNil(model.blocksNow, "A red screen or a watch blocks nothing")
+        model.live.append(item("Actualités", until: Self.at(15)))
+        XCTAssertEqual(model.blocksNow?.title, "Bloque Actualités"); XCTAssertEqual(model.blocksNow?.detail, "En cours")
+        model.live.append(item("Jeux", until: Self.at(18)))
+        XCTAssertEqual(model.blocksNow?.title, "2 blocages en cours")
+        XCTAssertEqual(model.blocksNow?.detail, "Jusqu’à \(BlockingFormat.endTime(Self.at(18))) au plus tard")
+        model.live.append(item("Vidéo", until: nil))
+        XCTAssertEqual(model.blocksNow?.detail, "Voir jusqu’à quand", "One has no sure hour: none is said")
+    }
+
     @MainActor func testTheSessionSaysUntilWhen() {
         let model = model()
         var run = MenuBarPanelModel.FocusRun(phaseTitle: "Concentration", remaining: 48 * 60, elapsed: 0, isPaused: false)
