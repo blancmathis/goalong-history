@@ -620,7 +620,10 @@ enum SettingsIdle {
 
     var body: some View {
         ObservedOptional(object: modules.isEnabled(.ambiance) ? context.model.ambianceModule.controller : nil) { controller in
-            SettingsSoundFiles(packs: controller?.packs, first: context.filter.first(.soundFiles)) { controller?.remove($0) }
+            // Nothing came down: the line has nothing to do here. The search still finds it, with its promises.
+            if context.filter.searching || !AmbiancePageContent.keptPacks(controller?.packs ?? []).isEmpty {
+                SettingsSoundFiles(packs: controller?.packs, first: context.filter.first(.soundFiles)) { controller?.remove($0) }
+            }
         }
     }
 }

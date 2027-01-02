@@ -128,12 +128,14 @@ struct SettingsFoldRow<Control: View>: View {
 
 struct SettingsGroupTitle: View {
     let text: String
-    init(_ text: String) { self.text = text }
+    /// At the top of an open part: no line above, and less air.
+    let first: Bool
+    init(_ text: String, first: Bool = false) { self.text = text; self.first = first }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HomeLine()
-            Text(text).homeText(12, HomeTheme.muted).frame(height: 42, alignment: .bottomLeading).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
+            if !first { HomeLine() }
+            Text(text).homeText(12, HomeTheme.muted).frame(height: first ? 20 : 42, alignment: .bottomLeading).padding(.bottom, 2).accessibilityAddTraits(.isHeader)
         }
     }
 }

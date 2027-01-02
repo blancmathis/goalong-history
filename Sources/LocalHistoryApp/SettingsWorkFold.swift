@@ -144,20 +144,26 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(HomeTheme.chip)).padding(.bottom, 14)
             .accessibilityElement(children: .combine).accessibilityIdentifier("settings-work-locked")
         }
-        group("Surveillance")
+        group("Surveillance", first: true)
         row(.surveillance, surveillanceDetail, "Régler…", first: true)
         row(.words, "Tes exemples de ce qui te distrait.", "Modifier…")
         group("Protection")
         protection
         row(.redSafety, "Le raccourci ⌃ ⌥ ⌘ R, l’ouverture de session et la confidentialité de l’écran rouge.", "Voir…")
         if filter.shows(.modules) {
-            SettingsFoldRow(title: SettingsRow.modules.title, detail: "Les séances avec. Tes règles et tes données restent gardées.", first: filter.first(.modules)) {
+            // Off, « Blocage · Allumer » is just above: this line keeps only what that one does not do. A search finds the full line.
+            let onlyData = blocking == nil && !filter.searching
+            SettingsFoldRow(title: onlyData ? "Données des séances" : SettingsRow.modules.title,
+                            detail: onlyData ? "Plans, bilans et engagements, gardés sur ce Mac."
+                                : "Les séances aussi s’allument et s’éteignent ici. Tes règles et tes données sont gardées.", first: filter.first(.modules)) {
                 button("Ouvrir…", id: "modules", action: onModules)
             }
         }
     }
 
-    @ViewBuilder private func group(_ title: String) -> some View { if !filter.searching { SettingsGroupTitle(title) } }
+    @ViewBuilder private func group(_ title: String, first: Bool = false) -> some View {
+        if !filter.searching { SettingsGroupTitle(title, first: first) }
+    }
 
     @ViewBuilder private var sessions: some View {
         if let focus {
@@ -168,7 +174,7 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
                     }
                 }
             } else {
-                row(.start, "Travail ou Pomodoro, avec ou sans blocage.", "Lancer une séance…", first: true)
+                row(.start, "Travail ou Pomodoro, avec ou sans blocage.", "Lancer…", first: true)
             }
             row(.plan, "Plan du jour, journée guidée, rappels du matin et du soir. \(BlocagesPageContent.planSummary(focus.plan)).", "Ouvrir…")
             row(.commitments, "Heures par jour et par semaine, fin de journée, et ce que tu promets de tenir.", "Ouvrir…")
@@ -183,7 +189,7 @@ struct SettingsWorkRequest: Equatable { var part: SettingsWorkPart? }
                     }
                 }
             }
-            row(.start, "Un blocage ponctuel, avec tes listes.", "Lancer une séance…")
+            row(.start, "Un blocage ponctuel, avec tes listes.", "Lancer…")
             row(.past, "Relancer une séance préparée.", "Ouvrir…")
         }
     }
