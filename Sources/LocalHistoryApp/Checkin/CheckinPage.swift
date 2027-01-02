@@ -13,6 +13,10 @@ struct CheckinPage: View {
     let onHome: () -> Void
     let onJournal: (Date) -> Void
     @State private var run: CheckinRun
+    /// The page is freed once left: the answers begun wait with the model, for the same day and the same questions.
+    private let drafts: TypedDrafts
+    private let draftKey: String
+    private let start: CheckinRun
     /// The question came with its answer: « Suivant » is there from the start, and stays while a click changes it.
     @State private var wasAnswered: Bool
     @State private var whyIsOpen = false
@@ -26,16 +30,20 @@ struct CheckinPage: View {
         self.onClose = onClose ?? onHome
         title = kind.title; keep = { center.finish($0) }; day = { center.day(kind) }
         self.onHome = onHome; self.onJournal = onJournal
-        let start = run ?? center.run(kind)
-        _run = State(initialValue: start); _wasAnswered = State(initialValue: Self.isAnswered(start))
+        start = run ?? center.run(kind)
+        drafts = .of(center); draftKey = "\(kind)-\(center.day(kind))"
+        let shown = run ?? drafts.value(draftKey, from: start) ?? start
+        _run = State(initialValue: shown); _wasAnswered = State(initialValue: Self.isAnswered(shown))
     }
     init(set: QuestionSet, center: QuestionSetCenter? = nil, run: CheckinRun? = nil, onClose: (() -> Void)? = nil, onHome: @escaping () -> Void, onJournal: @escaping (Date) -> Void) {
         let center = center ?? .current
         self.onClose = onClose ?? onHome
         title = set.name; keep = { center.finish($0) }; day = { center.day(set) }
         self.onHome = onHome; self.onJournal = onJournal
-        let start = run ?? center.run(set)
-        _run = State(initialValue: start); _wasAnswered = State(initialValue: Self.isAnswered(start))
+        start = run ?? center.run(set)
+        drafts = .of(center); draftKey = "\(set.id)-\(center.day(set))"
+        let shown = run ?? drafts.value(draftKey, from: start) ?? start
+        _run = State(initialValue: shown); _wasAnswered = State(initialValue: Self.isAnswered(shown))
     }
     private static func isAnswered(_ run: CheckinRun) -> Bool { !run.isOver && run.canGoOn }
 
@@ -53,6 +61,7 @@ struct CheckinPage: View {
         .background(HomeTheme.canvas)
         .background { Button("Fermer", action: onClose).keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false).accessibilityHidden(true) }
         .accessibilityElement(children: .contain).accessibilityIdentifier("checkin")
+        .onChange(of: run) { next in if next.isOver { drafts.forget(draftKey) } else { drafts.keep(next, from: start, as: draftKey) } }
     }
 
     private var header: some View {

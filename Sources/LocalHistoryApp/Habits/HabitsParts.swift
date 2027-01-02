@@ -206,7 +206,7 @@ struct PageSentenceField: View {
     /// Return adds, and the cursor stays for the next one.
     private func submit() {
         if isReady { onSubmit() }
-        DispatchQueue.main.async { focused = true }
+        DispatchQueue.main.async { focused = true; FieldCursor.toTheEnd() }
     }
 }
 #endif

@@ -197,6 +197,9 @@ struct GoalongWebsiteConnectionSheet: View {
     @State private var showsTokenPath = false
     @State private var confirmsForgetFile = false
     @State private var tokenPathInput = ""
+    /// What was typed when the site took the last send: nothing to lose there.
+    @State private var sent = ["", "", "", ""]
+    private var typed: [String] { [maskedApps, rhythmProject, rhythmApps, recapExcerpt] }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -405,6 +408,7 @@ struct GoalongWebsiteConnectionSheet: View {
         .onChange(of: rhythmTimes) { _ in invalidatePreview() }
         .onChange(of: origin) { _ in if preparedAnalysis == nil { invalidatePreview() }; autoSender.stop() }
         .onChange(of: tokenFilePath) { _ in if preparedAnalysis == nil { invalidatePreview() }; autoSender.stop() }
+        .goalongDismissOnOutsideClick(isDirty: { typed != sent || !tokenPathInput.isEmpty }, isEnabled: { !busy })
     }
 
     private func invalidatePreview() { payload = nil; previewPrivacyRevision = nil; status = nil; error = nil }
@@ -599,7 +603,7 @@ struct GoalongWebsiteConnectionSheet: View {
                 let result = try JSONSerialization.jsonObject(with: receipt) as? [String: Any] ?? [:]
                 func count(_ key: String) -> Int { (result[key] as? NSNumber)?.intValue ?? 0 }
                 status = tu("Reçu par le site : \(FrenchCount.count(count("imported"), "nouveau", "nouveaux")), \(count("updated")) mis à jour, \(FrenchCount.count(count("skipped"), "inchangé", "inchangés")). Données non vérifiées ; vos règles de partage du site s’appliquent.")
-                payload = nil; previewPrivacyRevision = nil
+                payload = nil; previewPrivacyRevision = nil; sent = typed
             } catch {
                 if case GoalongSiteSubmissionError.accessRefused = error,
                    let token = try? GoalongSiteSubmission.readToken(file: tokenFile) {

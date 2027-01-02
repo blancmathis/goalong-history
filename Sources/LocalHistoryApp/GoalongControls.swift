@@ -233,7 +233,7 @@
         var body: some View {
             content
                 .focused($focused)
-                .modifier(GoalongFieldSurface(focused: focused, focus: { focused = true }, textFont: textFont))
+                .modifier(GoalongFieldSurface(focused: focused, focus: { focused = true; FieldCursor.toTheEnd() }, textFont: textFont))
         }
     }
 
@@ -408,7 +408,7 @@
                     Text(trailing).font(.system(size: 12)).foregroundStyle(LHTheme.secondaryText).fixedSize()
                 }
             }
-            .modifier(GoalongFieldSurface(focused: focused, focus: { focused = true }))
+            .modifier(GoalongFieldSurface(focused: focused, focus: { focused = true; FieldCursor.toTheEnd() }))
             .onChange(of: focusRequest) { _ in focused = true }
         }
     }

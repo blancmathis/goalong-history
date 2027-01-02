@@ -69,6 +69,17 @@ import XCTest
         XCTAssertNil(model.panel, "asked once, opened once")
     }
 
+    /// R10a: closed by Escape or a click elsewhere, a block begun is found again; « Annuler » forgets it.
+    func testABlockBegunIsFoundAgainUnlessCancelled() async throws {
+        let model = await page(), last = try XCTUnwrap(model.days?.last)
+        model.add(on: last, at: 840); XCTAssertEqual(model.draft?.title, "")
+        model.draft?.title = "Appeler Paul"; model.close(); XCTAssertNil(model.draft)
+        model.add(on: last, at: 600)
+        XCTAssertEqual(model.draft?.title, "Appeler Paul"); XCTAssertEqual(model.draft?.start, 600, "the hours are those just chosen")
+        model.abandon(); model.add(on: last, at: 840)
+        XCTAssertEqual(model.draft?.title, "")
+    }
+
     func testATakenHourIsRefusedAndTheNextFreeOneIsOffered() async throws {
         backend.events = [.init(id: "e", start: at(10, day: 1), end: at(11, 20, day: 1), allDay: false, availability: EKEventAvailability.busy.rawValue,
                                 title: "Atelier", calendarName: "Travail", attendeeCount: 0)]

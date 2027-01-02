@@ -39,6 +39,8 @@ import AgentActivity
     @State private var previewGeneration = UUID()
     @State private var sampleText = "Bonjour Charlie — travail sur le projet"
     @State private var loaded = false
+    /// As it was at the opening, once its empty parts are filled.
+    @State private var first: GoalongAnalysisSelection?
     @State private var catalogLoading = true
     @State private var catalogError: String?
     @State private var previewTask: Task<Void, Never>?
@@ -116,6 +118,14 @@ import AgentActivity
             previewTask?.cancel(); previewGeneration = UUID(); previewText = nil; previewBusy = false
         }
         .onDisappear { previewTask?.cancel(); previewGeneration = UUID() }
+        .goalongDismissOnOutsideClick(isDirty: { isDirty })
+    }
+    /// The names of the apps are filled in by the sheet itself: they are no choice.
+    private var isDirty: Bool {
+        guard var before = first else { return false }
+        var now = selection
+        before.scope?.applicationNames = [:]; now.scope?.applicationNames = [:]
+        return before != now
     }
     private var footerNote: String {
         if catalogLoading || installedApps.loading { return "Lecture des applications et des appareils…" }
@@ -388,6 +398,7 @@ import AgentActivity
             if selection.details { initial.windowTitles = true; initial.websiteDomains = true; initial.visibleText = true; initial.interfaceLabels = true }
             selection.scope = initial
         }
+        first = selection
         installedApps.load()
         let day = ActivityAnalysisPaths.dayString(navigationStore.selectedDay)
         do {

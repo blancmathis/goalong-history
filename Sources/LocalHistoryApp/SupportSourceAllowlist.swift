@@ -565,6 +565,7 @@ enum SupportSourceAllowlist {
         "TrainingModel.swift",
         "TrainingPage.swift",
         "TrainingStore.swift",
+        "TypedDrafts.swift",
         "UnifiedHistoryPage.swift",
         "UntilLinks.swift",
         "UntilMeasures.swift",

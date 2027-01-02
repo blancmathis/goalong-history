@@ -193,7 +193,7 @@ struct CalendarEditor: View {
                     Button("Supprimer") { calendar.remove(block) }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-delete")
                     Spacer(minLength: 0)
                 }
-                Button("Annuler") { calendar.close() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-cancel")
+                Button("Annuler") { calendar.abandon() }.buttonStyle(HomeLinkButtonStyle()).accessibilityIdentifier("calendar-cancel")
                 if value.isNew { Spacer(minLength: 0) }
                 Button(value.isNew ? "Ajouter" : "Enregistrer", action: save).buttonStyle(HomeMainButtonStyle(small: true))
                     .keyboardShortcut(.defaultAction).disabled(value.nameOver > 0 || value.noteOver > 0).accessibilityIdentifier("calendar-save")

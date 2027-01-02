@@ -1016,14 +1016,20 @@ struct BlockingWindowTitleEditor: View {
     let app: BlockAppRule
     let save: (BlockList) -> String?
     var onDone: () -> Void
+    /// Closed by Escape or a click elsewhere, the condition begun is there at the next opening.
+    private let key: String
+    private let start: BlockWindowTitleFilter
     @State private var match: BlockWindowTitleFilter.Match
     @State private var pattern: String
     @State private var error: String?
 
     init(list: BlockList, app: BlockAppRule, save: @escaping (BlockList) -> String?, onDone: @escaping () -> Void) {
         self.list = list; self.app = app; self.save = save; self.onDone = onDone
-        _match = State(initialValue: app.windowTitle?.match ?? .contains)
-        _pattern = State(initialValue: app.windowTitle?.pattern ?? "")
+        key = "window-title-\(list.id)-\(app.bundleIdentifier)"
+        start = BlockWindowTitleFilter(match: app.windowTitle?.match ?? .contains, pattern: app.windowTitle?.pattern ?? "")
+        let shown = TypedDrafts.shared.value(key, from: start) ?? start
+        _match = State(initialValue: shown.match)
+        _pattern = State(initialValue: shown.pattern)
     }
 
     static func matchTitle(_ match: BlockWindowTitleFilter.Match) -> String {
@@ -1067,6 +1073,7 @@ struct BlockingWindowTitleEditor: View {
             }
         }
         .padding(16).frame(width: 380)
+        .onChange(of: filter) { TypedDrafts.shared.keep($0, from: start, as: key) }
     }
 
     private func apply(adding: Bool) {
@@ -1091,7 +1098,7 @@ struct BlockingWindowTitleEditor: View {
     }
 
     private func finish(_ next: BlockList) {
-        if let refusal = save(next) { error = refusal } else { onDone() }
+        if let refusal = save(next) { error = refusal } else { TypedDrafts.shared.forget(key); onDone() }
     }
 }
 

@@ -63,6 +63,8 @@ enum GoalongSheetDismissal {
         weak var window: NSWindow?
         var isEnabled: () -> Bool = { true }
         var isDirty: () -> Bool = { false }
+        /// A field inside the sheet holds something not saved (`goalongUnsaved`).
+        var hasUnsavedField = false
         var cancel: () -> Void = {}
         var askToDiscard: () -> Void = {}
         private var monitor: Any?
@@ -122,7 +124,7 @@ enum GoalongSheetDismissal {
             default:
                 return event
             }
-            switch GoalongSheetDismissal.decision(isEnabled: isEnabled(), isDirty: isDirty(),
+            switch GoalongSheetDismissal.decision(isEnabled: isEnabled(), isDirty: isDirty() || hasUnsavedField,
                                                   otherLayerAbove: GoalongSheetDismissal.otherLayerAbove(sheet: sheet),
                                                   isActivationClick: isActivationClick, isTitleBarClick: isTitleBarClick) {
             case .ignore: return event
@@ -159,6 +161,7 @@ private struct GoalongDismissOnOutsideClick: ViewModifier {
         configure() // the watcher is a plain object: refreshing its closures on every body keeps them current
         return content
             .background(GoalongSheetDismissal.Probe(watcher: watcher).frame(width: 0, height: 0).allowsHitTesting(false))
+            .onPreferenceChange(GoalongUnsavedField.self) { [watcher] unsaved in MainActor.assumeIsolated { watcher.hasUnsavedField = unsaved } }
             .alert("Abandonner les modifications ?", isPresented: $confirming) {
                 Button("Continuer", role: .cancel) {}
                 Button("Abandonner", role: .destructive) { cancel() }

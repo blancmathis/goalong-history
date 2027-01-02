@@ -53,7 +53,7 @@ private struct GoalSentenceField: View {
     }
     private func submit() {
         if isReady { onSubmit() }
-        DispatchQueue.main.async { focused = true }
+        DispatchQueue.main.async { focused = true; FieldCursor.toTheEnd() }
     }
 }
 

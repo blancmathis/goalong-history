@@ -96,6 +96,21 @@ import XCTest
         RealClick.press("checkin-end", in: window)
         XCTAssertEqual(closed, 1, "back to the page behind"); XCTAssertEqual(home, 0)
     }
+    /// R10a: the page is freed once left. The answer begun is there when the person comes back the same day.
+    func testAnAnswerBegunSurvivesAnotherPage() {
+        let center = sets()
+        XCTAssertTrue(center.save(QuestionSet(name: "Aide", questions: [.init(text: "Quoi ?"), .init(text: "Et après ?")], created: friday)))
+        func page() -> NSWindow { RealClick.window(CheckinPage(set: center.sets[0], center: center, onHome: {}, onJournal: { _ in }), width: 700) }
+        let first = page()
+        XCTAssertTrue(RealClick.wait { RealClick.hasField(first) })
+        RealClick.type("La page", in: first); RealClick.pump(0.2); first.orderOut(nil); first.contentView = nil
+        let second = page()
+        XCTAssertTrue(RealClick.wait { RealClick.hasField(second) })
+        XCTAssertEqual((second.firstResponder as? NSTextView)?.string, "La page")
+        RealClick.enter(in: second); RealClick.pump(0.3); RealClick.press("checkin-skip", in: second)
+        XCTAssertTrue(RealClick.wait { !center.records(on: self.friday).isEmpty })
+        XCTAssertEqual(center.records(on: friday).first?.entries.map(\.text), ["La page"]); second.orderOut(nil)
+    }
     func testADigitAnswersAChoice() {
         let center = sets()
         let set = QuestionSet(name: "Aide", questions: [.init(text: "Quoi ?", kind: .choice, options: ["Un plan", "Le calme", "Une pause"], other: true), .init(text: "Fait ?", kind: .yesno)], created: friday)

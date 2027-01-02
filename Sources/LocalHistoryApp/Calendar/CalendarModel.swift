@@ -393,10 +393,34 @@ enum CalendarRefusal: Equatable {
 
     // MARK: Panels
 
-    func open(_ block: CalendarBlock) { refusal = nil; draft = nil; panel = panel == .detail(block.id) ? nil : .detail(block.id) }
-    func open(_ value: CalendarWaiting) { refusal = nil; draft = nil; panel = panel == .waiting(value.id) ? nil : .waiting(value.id) }
+    func open(_ block: CalendarBlock) { refusal = nil; setAside(); draft = nil; panel = panel == .detail(block.id) ? nil : .detail(block.id) }
+    func open(_ value: CalendarWaiting) { refusal = nil; setAside(); draft = nil; panel = panel == .waiting(value.id) ? nil : .waiting(value.id) }
     func clearRefusal() { if refusal != nil { refusal = nil } }
-    func close() { if panel != nil { panel = nil }; if draft != nil { draft = nil }; if refusal != nil { refusal = nil } }
+    func close() { setAside(); if panel != nil { panel = nil }; if draft != nil { draft = nil }; if refusal != nil { refusal = nil } }
+
+    /// R10a: the editor closed by Escape, by a click elsewhere or by another page: what was written is given back when the same
+    /// block, or a new one, is opened. « Annuler » forgets it.
+    private var opened: CalendarDraft?
+    private var begun: (from: CalendarDraft, draft: CalendarDraft)?
+    private func setAside() {
+        guard let draft, let from = opened else { return }
+        opened = nil
+        if draft.title != from.title || draft.instructions != from.instructions { begun = (from, draft) }
+        else if begun?.from.editing == from.editing { begun = nil }
+    }
+    /// Something was written in the editor since it opened.
+    var hasUnsavedDraft: Bool { draft != nil && draft != opened }
+    func abandon() { if draft != nil { opened = nil; begun = nil }; close() }
+    private func resumed(_ draft: CalendarDraft) -> CalendarDraft {
+        guard let begun else { return draft }
+        if draft.editing != nil { return begun.from == draft ? begun.draft : draft }
+        guard begun.from.editing == nil, draft.title.isEmpty else { return draft }
+        // A new block keeps the hours just chosen.
+        var next = draft
+        next.title = begun.draft.title; next.instructions = begun.draft.instructions
+        next.reminder = begun.draft.reminder; next.reminderLead = begun.draft.reminderLead; next.showsOptions = begun.draft.showsOptions
+        return next
+    }
 
     /// Runs `work` with Concentration on, or asks to turn it on first.
     private func planning(_ work: @escaping () -> Void) {
@@ -411,7 +435,7 @@ enum CalendarRefusal: Equatable {
         tell(FocusUIError.message(raw: error))
     }
 
-    private func edit(_ draft: CalendarDraft) { refusal = nil; self.draft = draft; panel = .editor }
+    private func edit(_ draft: CalendarDraft) { setAside(); refusal = nil; opened = draft; self.draft = resumed(draft); panel = .editor }
     func add(on day: CalendarDay, at minute: Int) {
         planning { [weak self] in
             guard let self, let offer = CalendarLayout.offer(day, at: minute, now: self.now) else { return }
@@ -650,7 +674,7 @@ enum CalendarRefusal: Equatable {
         }
     }
     private func wrote(_ change: CalendarPlanWriter.Change, _ text: String) {
-        close(); reread(change.before.map(\.day))
+        abandon(); reread(change.before.map(\.day))
         tell(change.madeRoom ? "\(text) Ta journée type s’adapte ce jour-là." : text, undoing: change)
     }
     /// The days just written, from the controller: on the page at once. The read that follows confirms them.
