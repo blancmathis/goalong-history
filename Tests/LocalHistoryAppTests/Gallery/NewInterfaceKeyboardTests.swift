@@ -549,7 +549,7 @@ final class KeyAuditWindow: NSWindow {
         GalleryRenderer.pump(0.008)
     }
 
-    private static func node(_ object: NSObject, _ depth: Int, leaf: Bool) -> Node {
+    static func node(_ object: NSObject, _ depth: Int, leaf: Bool) -> Node {
         func text(_ name: String) -> String {
             guard let value = get(object, name) else { return "" }
             return (value as? String) ?? (value as? NSAttributedString)?.string ?? (value as? NSNumber)?.stringValue ?? ""

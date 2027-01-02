@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Combine
 import SwiftUI
 import LocalHistoryCore
 
@@ -20,14 +21,29 @@ struct ObservedOptional<Object: ObservableObject, Content: View>: View {
     }
 
     var body: some View {
-        if let object { Present(object: object, content: content, drawn: drawn) } else { content(nil) }
+        Present(object: object, content: content, drawn: drawn)
     }
 
+    /// One view with or without the object: two branches gave the page a new identity the moment the engine arrived, and a
+    /// button held at that moment lost its click.
     private struct Present: View {
-        @ObservedObject var object: Object
+        let object: Object?
         let content: (Object?) -> Content
         let drawn: UUID
-        var body: some View { content(object) }
+        @StateObject private var relay = Relay()
+        var body: some View {
+            let _ = relay.follow(object)
+            content(object)
+        }
+    }
+    private final class Relay: ObservableObject {
+        private weak var object: Object?
+        private var link: AnyCancellable?
+        func follow(_ next: Object?) {
+            guard next !== object || (next != nil && link == nil) else { return }
+            object = next
+            link = next?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        }
     }
 }
 

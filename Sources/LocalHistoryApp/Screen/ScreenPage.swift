@@ -47,6 +47,8 @@ extension BraiseRuntime {
     /// The brightness chosen while the limit is off.
     static let brightnessLevelKey = "goalong.screen.brightnessLevel"
     static let redHintKey = "goalong.screen.redHintShown"
+    /// One start for all: a new one at each redraw started the clock of the page again.
+    private static let ticks = Date() // wall: display tick
     static let redHint = "Trop rouge ? Appuie sur ⌃⌥⌘R sur le Mac."
 
     /// Nil = never used: the page keeps its shape, everything off.
@@ -84,7 +86,7 @@ extension BraiseRuntime {
     }
 
     var body: some View {
-        TimelineView(.periodic(from: Date(), by: 30)) { context in // wall: display tick
+        TimelineView(.periodic(from: Self.ticks, by: 30)) { context in
             let now = self.now ?? GoalongToday.timeline(context.date)
             GeometryReader { area in
                 ScrollView {

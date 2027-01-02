@@ -178,7 +178,7 @@ import XCTest
 
     /// Nearer to a hand than `RealClick.press`: the pointer arrives, the button stays down 150 ms. `key`: false = Goalong is
     /// not in front, as when the click is the one that brings it back. Gives what is under the pointer.
-    private func heldClick(_ id: String, in window: NSWindow) throws -> String {
+    private func heldClick(_ id: String, in window: NSWindow, during: () -> Void = {}) throws -> String {
         window.contentView?.layoutSubtreeIfNeeded()
         let frame = window.convertFromScreen(try XCTUnwrap(RealClick.frame(id, in: window), id)), point = CGPoint(x: frame.midX, y: frame.midY)
         func event(_ type: NSEvent.EventType) throws -> NSEvent {
@@ -190,8 +190,11 @@ import XCTest
         let hit = root?.hitTest(root?.superview?.convert(point, from: nil) ?? point)
         let moved = try event(.mouseMoved)
         hit?.mouseMoved(with: moved); RealClick.pump(0.1)
-        window.sendEvent(down); RealClick.pump(0.15); window.sendEvent(try event(.leftMouseUp)); RealClick.pump(0.2)
-        return "\(hit.map { String(describing: type(of: $0)).prefix(60) } ?? "nothing"), first mouse \(hit?.acceptsFirstMouse(for: down) ?? false)"
+        window.sendEvent(down); RealClick.pump(0.05); during(); RealClick.pump(0.1)
+        // Where the line is when the button goes up: a line that left the pointer loses the click.
+        let after = RealClick.frame(id, in: window).map { window.convertFromScreen($0) }
+        window.sendEvent(try event(.leftMouseUp)); RealClick.pump(0.2)
+        return "\(after == frame ? "still" : "moved from \(frame) to \(String(describing: after))"), \(hit.map { String(describing: type(of: $0)).prefix(60) } ?? "nothing"), first mouse \(hit?.acceptsFirstMouse(for: down) ?? false)"
     }
     private func background(_ root: some View) -> NSWindow {
         let window = NSWindow(contentRect: CGRect(x: 60, y: 60, width: 1_000, height: 1_000), styleMask: [.titled], backing: .buffered, defer: false)
@@ -222,6 +225,38 @@ import XCTest
                 close(back)
             }
         }
+    }
+
+    /// The page draws itself again while the button is down: the engine speaks, the window changes by a point.
+    func testARedrawDuringTheHoldKeepsTheClick() throws {
+        let engine = try braise([range(.free)])
+        let window = RealClick.window(ScreenPageContent(braise: engine, now: now), width: 1_000, height: 1_000)
+        defer { close(window) }
+        let seen = try heldClick("screen-rule-0", in: window) {
+            engine.objectWillChange.send()
+            window.setContentSize(NSSize(width: 1_001, height: 1_000))
+        }
+        XCTAssertTrue(RealClick.wait { window.attachedSheet != nil }, seen)
+    }
+
+    private final class Holder: ObservableObject { @Published var engine: BraiseController? }
+    private struct HolderView: View {
+        @ObservedObject var holder: Holder
+        let action: () -> Void
+        var body: some View {
+            ObservedOptional(object: holder.engine) { _ in
+                Button(action: action) { Text("Ligne").frame(width: 300, height: 60) }.buttonStyle(HomeRowButtonStyle()).accessibilityIdentifier("probe")
+            }
+        }
+    }
+    /// The engine arrives while the button is down: the line under the pointer is still the same one.
+    func testTheEngineArrivingDuringTheHoldKeepsTheClick() throws {
+        let engine = try braise([]), holder = Holder()
+        var clicks = 0
+        let window = RealClick.window(HolderView(holder: holder) { clicks += 1 }, width: 400, height: 200)
+        defer { close(window) }
+        let seen = try heldClick("probe", in: window) { holder.engine = engine }
+        XCTAssertTrue(RealClick.wait { clicks == 1 }, "\(clicks) click(s), \(seen)")
     }
 
     // MARK: The run of « Respirer » and the saved rules of « Écran »

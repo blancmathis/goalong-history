@@ -54,14 +54,23 @@ struct HomeIconButtonStyle: ButtonStyle {
     }
 }
 /// A whole row or tile that opens something: only its ground answers.
-struct HomeRowButtonStyle: ButtonStyle {
+struct HomeRowButtonStyle: PrimitiveButtonStyle {
     var radius: CGFloat = 8
     /// How far the ground goes past the row's text.
     var spread: CGFloat = 0
+
+    /// macOS drops a click outside the button's own bounds, whatever its content shape: the button is as wide as its ground, and
+    /// takes the room of its text. Under its neighbours, so a box to tick beside the row keeps its edge.
     func makeBody(configuration: Configuration) -> some View {
-        HomeHover { hovered in
-            configuration.label.contentShape(Rectangle())
-                .background(homeShape(radius).fill(hovered || configuration.isPressed ? HomeTheme.well : .clear).padding(.horizontal, -spread))
+        Button(configuration).buttonStyle(Ground(radius: radius, spread: spread)).padding(.horizontal, -spread).zIndex(spread > 0 ? -1 : 0)
+    }
+    private struct Ground: ButtonStyle {
+        let radius, spread: CGFloat
+        func makeBody(configuration: Configuration) -> some View {
+            HomeHover { hovered in
+                configuration.label.padding(.horizontal, spread).contentShape(Rectangle())
+                    .background(homeShape(radius).fill(hovered || configuration.isPressed ? HomeTheme.well : .clear))
+            }
         }
     }
 }
