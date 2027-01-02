@@ -88,8 +88,20 @@ enum BlocageWords {
             return rule.key.isAlways || BlockingFormat.isOpenEnded(end) ? "En cours" : "jusqu’à \(Self.end(end))"
         case .stopped(let end): return "Arrêtée jusqu’à \(Self.end(end))"
         case .next(let start): return "Commence \(BlockingFormat.moment(start, now: now))"
-        case .paused: return "Désactivée"
-        case .idle: return "Inactive"
+        case .paused, .idle: return off
+        }
+    }
+    static let off = "Éteinte"
+
+    /// At rest, when it comes back: « samedi à 10:00 », « ce soir à 21:30 »; « Éteinte » with nothing planned. Nil when it runs
+    /// or was stopped this time: its own words say it.
+    static func comesBack(_ state: BlockRule.State, now: Date, calendar: Calendar = .current) -> String? {
+        switch state {
+        case .running, .stopped: return nil
+        case .next(let start):
+            guard calendar.isDate(start, inSameDayAs: now), calendar.component(.hour, from: start) >= 18 else { return BlockingFormat.moment(start, now: now, calendar: calendar) }
+            return "ce soir à \(GoalongUIFormat.time(start))"
+        case .paused, .idle: return off
         }
     }
 }

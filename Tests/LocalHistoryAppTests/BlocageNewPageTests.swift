@@ -68,6 +68,17 @@ import XCTest
         XCTAssertEqual(try state("Vidéo"), "Commence aujourd’hui à 21:00")
     }
 
+    func testARuleAtRestSaysWhenItComesBack() throws {
+        func at(_ days: Int, _ hour: Int) throws -> Date {
+            try XCTUnwrap(Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: XCTUnwrap(Calendar.current.date(byAdding: .day, value: days, to: now))))
+        }
+        let soon = try at(0, 21), later = try at(1, 10)
+        XCTAssertEqual(BlocageWords.comesBack(.next(soon), now: now), "ce soir à \(GoalongUIFormat.time(soon))")
+        XCTAssertEqual(BlocageWords.comesBack(.next(later), now: now), "demain à \(GoalongUIFormat.time(later))")
+        XCTAssertEqual(BlocageWords.comesBack(.idle, now: now), "Éteinte"); XCTAssertEqual(BlocageWords.comesBack(.paused, now: now), "Éteinte")
+        XCTAssertNil(BlocageWords.comesBack(.running(until: soon), now: now)); XCTAssertNil(BlocageWords.comesBack(.stopped(until: soon), now: now))
+    }
+
     // MARK: The stop of each level
 
     func testEachLevelKeepsItsProof() throws {
