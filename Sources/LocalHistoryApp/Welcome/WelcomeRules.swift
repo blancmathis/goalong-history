@@ -131,6 +131,15 @@ struct WelcomeRuleResult { var profile: MemberProfile; var refusal: String? }
         return .init(profile: next, refusal: nil)
     }
 
+    /// « Strict », a password or « Verrouillé » was put since on what the first launch created: a file never touches it.
+    static func isProtected(_ rule: WelcomeRule, _ profile: MemberProfile) -> Bool {
+        if rule == .red {
+            let ids = Set(profile.ranges[rule.rawValue] ?? [])
+            return (BraiseRuntime.shared.controller?.ranges.program.ranges ?? []).contains { ids.contains($0.id) && $0.effectiveLock != .free }
+        }
+        return (profile.listID.flatMap { BlockingRuntime.shared.controller?.list($0) }?.program.ranges ?? []).contains { $0.effectiveLock != .free }
+    }
+
     static let unavailable = "Le blocage n’a pas pu démarrer. Rien n’a été ajouté. Réessaie."
 }
 #endif

@@ -144,7 +144,7 @@ enum SettingsRow: String, CaseIterable {
         case .retention: return "conservation modifier garder durée mois ancien effacer automatiquement supprimer preuves type de donnée"
         case .storage: return "espace disque libre partie effacer supprimer vider historique mémoire place taille"
         case .soundFiles: return "musique son ambiance paquet télécharger supprimer effacer espace disque place taille orchestre textures micro"
-        case .welcome: return "revoir le démarrage prise en main présentation premiers pas tutoriel recommencer accueil"
+        case .welcome: return "revoir le démarrage prise en main présentation premiers pas tutoriel recommencer accueil fichier json importer mettre en place"
         case .login: return "démarrage démarrer ouvrir goalong ouverture de session login automatique"
         case .background: return "arrière-plan quitter fermer fenêtre actif interruption"
         case .account: return "mon compte relier déconnecter signaler un problème bug aide support rapport cli terminal agents commandes diagnostics preuves journaux heure du problème fichier de configuration json mode développeur outils avancé"

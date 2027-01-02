@@ -11,7 +11,6 @@ struct WelcomeView: View {
     @Environment(\.goalongReduceMotion) private var reduceMotion
     @FocusState var focus: WelcomeFocus?
     @State var openGoal: UUID?
-    @State var otherSite = ""
     @State var showsChoices = false
 
     init(model dashboard: DashboardViewModel, system: WelcomeSystem? = nil, seat: WelcomePeople.Seat? = nil) {
@@ -53,7 +52,10 @@ struct WelcomeView: View {
         .sheet(isPresented: $showsChoices) {
             GoalongRecordingSetupSheet(model: dashboard) { model.refresh() }
         }
-        .onAppearWhenShown { WelcomePeople.current.beforeLeaving = leave }
+        .onAppearWhenShown {
+            WelcomePeople.current.beforeLeaving = leave
+            WelcomePeople.current.keepTyped = { model.saveTyped() }
+        }
         .onChange(of: model.step) { _ in if model.isGuest { WelcomePeople.current.record() } }
         .accessibilityIdentifier("welcome")
     }
@@ -63,23 +65,35 @@ struct WelcomeView: View {
             VStack(spacing: 0) {
                 GeometryReader { area in
                     let small = area.size.height < 640
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            WelcomeOtto(step: model.step, moves: model.system.isLive && !reduceMotion, width: small ? 60 : 88).padding(.bottom, small ? 16 : 26)
-                            heading.padding(.bottom, small ? 20 : 26)
-                            content
+                    ScrollViewReader { scroll in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 0) {
+                                WelcomeOtto(step: model.step, moves: model.system.isLive && !reduceMotion, width: small ? 60 : 88).padding(.bottom, small ? 16 : 26)
+                                heading.padding(.bottom, small ? 20 : 26)
+                                content
+                            }
+                            .id(model.step)
+                            .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 10)), removal: .opacity))
+                            .frame(maxWidth: 620, alignment: .leading)
+                            .padding(.horizontal, 56).padding(.top, small ? 32 : 60).padding(.bottom, small ? 20 : 28)
+                            .frame(maxWidth: .infinity, minHeight: area.size.height, alignment: .center)
                         }
-                        .id(model.step)
-                        .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 10)), removal: .opacity))
-                        .frame(maxWidth: 620, alignment: .leading)
-                        .padding(.horizontal, 56).padding(.top, small ? 32 : 60).padding(.bottom, small ? 20 : 28)
-                        .frame(maxWidth: .infinity, minHeight: area.size.height, alignment: .center)
+                        .onChange(of: openGoal) { _ in showGoal(scroll) }
+                        // The date and the reason come under the first letter.
+                        .onChange(of: model.answers.goals.last?.title.isEmpty) { _ in showGoal(scroll) }
                     }
                 }
                 footer
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: model.step)
         } else { Color.clear.accessibilityLabel("Goalong s’ouvre") }
+    }
+
+    /// The tenth goal is written in sight, like the first.
+    private func showGoal(_ scroll: ScrollViewProxy) {
+        guard model.step == .goals, let last = model.answers.goals.last?.id else { return }
+        let open = openGoal ?? last
+        DispatchQueue.main.async { if open == last { scroll.scrollTo(Self.goalsEnd, anchor: .bottom) } else { scroll.scrollTo(open) } }
     }
 
     private var heading: some View {
@@ -197,7 +211,7 @@ struct WelcomeView: View {
         switch model.step {
         case .hello: return !model.name.isEmpty
         case .goals: return model.answers.goals.contains { !$0.title.isEmpty }
-        case .blocks: return !model.answers.sites.isEmpty
+        case .blocks: return !model.answers.sites.isEmpty || !model.typedSite.isEmpty
         case .calendar: return model.facts.hasCalendar
         case .window: return model.facts.on.contains(.localComputerHistory)
         default: return true
@@ -215,13 +229,13 @@ struct WelcomeView: View {
 
     private func open() {
         model.finish()
-        WelcomePeople.current.beforeLeaving = nil
+        WelcomePeople.current.release()
         if !model.isReview { dashboard.selectSection(GoalongNewInterface.startSection(on: dashboard.newInterface)) }
         dashboard.dismissWelcome()
     }
     private func close() {
         leave()
-        WelcomePeople.current.beforeLeaving = nil
+        WelcomePeople.current.release()
         // Someone else answered before the person of this Mac was done: back to their own questions.
         if !model.isGuest || dashboard.hasFinishedWelcome { dashboard.dismissWelcome() }
     }
@@ -244,7 +258,7 @@ struct WelcomeView: View {
     }
 }
 
-enum WelcomeFocus: Hashable { case name, goal(UUID), site }
+enum WelcomeFocus: Hashable { case name, goal(UUID), why(UUID), site }
 
 /// Otto wakes up at each question, then keeps still.
 struct WelcomeOtto: View {

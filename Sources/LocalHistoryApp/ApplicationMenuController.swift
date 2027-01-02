@@ -13,6 +13,7 @@
         /// Someone else answers the first questions on this Mac: a file JSON comes out.
         private let onNewWelcome: () -> Void
         private let onWelcomeFiles: () -> Void
+        private let onWelcomeSetup: () -> Void
         /// Lot 2a (4): ⌘F gives the search field of the page the focus; the item is off while the page has none.
         private let onFindInPage: () -> Void
         private let canFindInPage: () -> Bool
@@ -43,6 +44,7 @@
             onQuit: @escaping () -> Void,
             onNewWelcome: @escaping () -> Void = {},
             onWelcomeFiles: @escaping () -> Void = {},
+            onWelcomeSetup: @escaping () -> Void = {},
             onFindInPage: @escaping () -> Void = {},
             canFindInPage: @escaping () -> Bool = { false },
             isSectionAvailable: @escaping (DashboardSection) -> Bool = { $0 != .ambiance || GoalongModuleStore.shared.isEnabled(.ambiance) },
@@ -55,6 +57,7 @@
             self.onQuit = onQuit
             self.onNewWelcome = onNewWelcome
             self.onWelcomeFiles = onWelcomeFiles
+            self.onWelcomeSetup = onWelcomeSetup
             self.onFindInPage = onFindInPage
             self.canFindInPage = canFindInPage
             self.isSectionAvailable = isSectionAvailable
@@ -164,6 +167,7 @@
             let menu = NSMenu(title: "Fichier")
             menu.addItem(item("Nouvel onboarding pour quelqu’un…", action: #selector(newWelcome)))
             menu.addItem(item("Réponses de chacun et fichiers JSON…", action: #selector(welcomeFiles)))
+            menu.addItem(item("Mettre en place depuis un fichier JSON…", action: #selector(welcomeSetup)))
             menu.addItem(.separator())
             menu.addItem(
                 responderItem(
@@ -268,6 +272,7 @@
 
         @objc private func newWelcome() { onNewWelcome() }
         @objc private func welcomeFiles() { onWelcomeFiles() }
+        @objc private func welcomeSetup() { onWelcomeSetup() }
 
         @objc private func openSettings() {
             onOpenSettings()

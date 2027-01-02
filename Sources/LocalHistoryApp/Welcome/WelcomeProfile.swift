@@ -41,6 +41,8 @@ struct MemberProfile: PageBook {
 
 struct WelcomeGoal: Codable, Equatable, Identifiable {
     enum When: String, Codable, CaseIterable { case weeks, months, years, date, open }
+    /// What was written in « Objectifs » from this row: a change made there since is never undone from here.
+    struct Saved: Codable, Equatable { var title: String; var why: String?; var due: String? }
     var id = UUID()
     /// The goal it became, once written.
     var goalID: UUID?
@@ -51,8 +53,28 @@ struct WelcomeGoal: Codable, Equatable, Identifiable {
     /// `HabitDay.key`, for a precise date.
     var date: String?
     var why: String?
+    var saved: Saved?
 
     var title: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The reason, or nil when only spaces were typed.
+    var reason: String? { why.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 } }
+    /// Letters too many. Nothing is cut: it is said under the field.
+    var excess: Int { max(0, title.count - Goal.nameLimit) }
+    var reasonExcess: Int { max(0, (reason?.count ?? 0) - Goal.sentenceLimit) }
+    var isHealth: Bool { Self.holds(why, WelcomeModel.health) }
+
+    static func holds(_ why: String?, _ reason: String) -> Bool { why?.range(of: reason, options: .caseInsensitive) != nil }
+    /// A click on a proposed reason adds it to the words already there, or takes it back. Those words always stay.
+    static func toggled(_ why: String?, _ reason: String) -> String? {
+        var text = (why ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = text.range(of: reason, options: .caseInsensitive) {
+            text.removeSubrange(range)
+            let parts = text.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            text = parts.joined(separator: ", ")
+            return text.isEmpty ? nil : WelcomeModel.sentence(text)
+        }
+        return text.isEmpty ? reason : text + ", " + reason.prefix(1).lowercased() + String(reason.dropFirst())
+    }
 
     func due(today: HabitDay) -> HabitDay? {
         switch when {
@@ -74,6 +96,8 @@ struct WelcomeAnswers: Codable, Equatable {
     var workNight = WelcomeSpan(start: 23 * 60, end: 7 * 60)
     var freeNight = WelcomeSpan(start: 0, end: 8 * 60 + 30)
     var sites: [String] = []
+    /// Typed in « Un autre site », not added yet.
+    var otherSite: String?
 
     init() {}
     init(_ profile: MemberProfile) {
@@ -166,6 +190,22 @@ struct WelcomeDraft: PageBook {
         return true
     }
 
+    /// Loaded, and this version may write it.
+    var canWrite: Bool { isLoaded && !isReadOnly }
+    /// On the disk before the answer. False: nothing changed.
+    func write(_ next: MemberProfile) -> Bool {
+        guard canWrite, next.isValid else { return false }
+        guard next != profile || mustWrite else { return true }
+        guard queue.sync(execute: { (try? profiles.save(next)) != nil }) else { notice = Self.unsaved; return false }
+        profile = next; notice = nil; mustWrite = false
+        return true
+    }
+    /// The questions open again at `step`, with the answers as they are written.
+    func start(at step: WelcomeStep) {
+        keep(.init(step: step.rawValue, done: WelcomeStep.allCases.prefix { $0 != step }.map(\.rawValue), answers: WelcomeAnswers(profile)))
+        keepNow()
+    }
+
     /// Half a second after the last key: typing never waits for the disk.
     func keep(_ draft: WelcomeDraft) {
         guard draft != self.draft else { return }
@@ -208,6 +248,11 @@ struct WelcomeSite: Identifiable, Equatable {
         .init("whatsapp.com", "WhatsApp", site: "web.whatsapp.com", app: "net.whatsapp.WhatsApp"), .init("discord.com", "Discord", app: "com.hnc.Discord"),
         .init("chess.com", "Chess.com"), .init("news.ycombinator.com", "Hacker News"), .init("lemonde.fr", "Le Monde"), .init("amazon.fr", "Amazon"),
     ]
+    /// « https://www.lequipe.fr/ »: its identifier. Nil: it is not a site.
+    static func id(_ text: String) -> String? {
+        guard let host = BlockingRules.normalizeSite(text), host.contains(".") else { return nil }
+        return catalog.first { $0.id == host || $0.site == host }?.id ?? host
+    }
     static func of(_ id: String) -> WelcomeSite { catalog.first { $0.id == id } ?? .init(id, id) }
 
     /// « YouTube, TikTok et 3 autres ».

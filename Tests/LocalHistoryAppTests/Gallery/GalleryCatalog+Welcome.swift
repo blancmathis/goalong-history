@@ -30,6 +30,23 @@ extension GalleryCatalog {
                 return AnyView(WelcomeView(model: model, system: GalleryWelcome.system(facts)))
             }
         }
+        /// `people` 0: a file that is refused.
+        func setup(_ id: String, people: Int = 1, empty: Bool = false, placed: Bool = false) -> GalleryEntry {
+            var model: WelcomeSetupModel?
+            return GalleryEntry(id, sizes: [.fitWidth(560)], clock: .injected, ready: { _ in model?.phase != .reading }) { ctx in
+                let profile = empty ? MemberProfile() : GalleryWelcome.profile, center = try GalleryWelcome.center(.hello, answers: WelcomeAnswers(profile), profile: profile)
+                let goals = GoalsCenter(store: .init(directory: try GalleryWelcome.folder("gallery-setup-goals"), name: "goals"), clock: { GalleryClock.now })
+                if !empty {
+                    _ = goals.add("Courir un semi-marathon"); _ = goals.add("Lire")
+                    if var run = goals.book.goals.first { run.why = "Pour voir"; goals.save(run) }
+                }
+                let made = WelcomeSetupModel(center: center, goals: { goals }, rules: .init(now: { _ in [:] }, isProtected: { _, _ in false }, add: { .init(profile: $1, refusal: nil) }, remove: { .init(profile: $1, refusal: nil) }))
+                made.take(people == 0 ? .failure(WelcomeFile.Failure.newer) : .success(WelcomeExport(Array(GalleryWelcome.file.prefix(people)), now: GalleryClock.now)))
+                if placed { center.load { made.confirm() } }
+                model = made
+                return AnyView(WelcomeSetupSheet(model: made, onPick: {}, onAccess: {}, onClose: {}))
+            }
+        }
         let blank = WelcomeAnswers(), nobody = MemberProfile()
         var full = GalleryWelcome.Mac(); full.isAllowed = true; full.isOn = true; full.calendar = .ready; full.rules = Set(WelcomeRule.allCases)
         var waiting = full; waiting.proof = WelcomeProof()
@@ -43,6 +60,8 @@ extension GalleryCatalog {
             scene("onboarding/objectifs-vide", .goals, answers: blank),
             scene("onboarding/objectifs", .goals),
             scene("onboarding/objectifs-900", .goals, sizes: small),
+            scene("onboarding/objectifs-dix", .goals, answers: GalleryWelcome.ten, note: "Dix objectifs : le dernier est ouvert."),
+            scene("onboarding/objectifs-mots", .goals, answers: GalleryWelcome.words, note: "Un objectif trop long, et une raison écrite avec ses mots."),
             scene("onboarding/journee", .day),
             scene("onboarding/journee-900", .day, sizes: small),
             scene("onboarding/sommeil", .sleep),
@@ -73,6 +92,8 @@ extension GalleryCatalog {
                 try GalleryWelcome.people(ctx)
                 return AnyView(WelcomePeopleSheet(onAnswer: { _ in }, onClose: {}, file: WelcomeExport(WelcomePeople.current.people.map(\.reply), now: GalleryClock.now)))
             },
+            setup("onboarding/fichier-neuf", empty: true), setup("onboarding/fichier-rempli"), setup("onboarding/fichier-personnes", people: 2),
+            setup("onboarding/fichier-refus", people: 0), setup("onboarding/fichier-place", empty: true, placed: true),
         ]
     }
 }
@@ -93,6 +114,30 @@ extension GalleryCatalog {
                        WelcomeGoal(text: "courir un semi-marathon d’ici juin", why: "Pour ma santé")]
         value.sites = ["youtube.com", "instagram.com", "tiktok.com", "x.com", "lequipe.fr"]
         return value
+    }()
+    static let ten: WelcomeAnswers = {
+        var value = answers
+        value.goals = ["sortir mon projet d’ici juin", "courir un semi-marathon", "lire 12 livres", "dormir avant minuit", "appeler mes parents chaque semaine", "apprendre l’espagnol",
+                       "mettre 3000 € de côté", "cuisiner le soir", "voir mes amis", "ranger mes photos"].map { WelcomeGoal(text: $0) }
+        return value
+    }()
+    static let words: WelcomeAnswers = {
+        var value = answers
+        value.goals = [WelcomeGoal(text: "apprendre à jouer du piano assez bien pour accompagner ma sœur à la fête de la musique du village en juin prochain"),
+                       WelcomeGoal(text: "courir un semi-marathon", why: "J’en rêve depuis dix ans et je veux le faire avec mon frère avant ses quarante ans, pour ma santé")]
+        return value
+    }()
+    /// A file of two people.
+    static let file: [WelcomeReply] = {
+        var zoe = WelcomeReply(), sam = WelcomeReply()
+        zoe.firstName = "Zoé"; zoe.workDays = ["lundi", "mardi", "jeudi"]; zoe.workHours = .init(start: "09:30", end: "17:30"); zoe.sleepBeforeWork = .init(bed: "23:00", wake: "07:00")
+        zoe.distractions = [.init(name: "YouTube", site: "youtube.com"), .init(name: "Chess.com", site: "chess.com")]
+        zoe.goals = [.init(title: "Courir un semi-marathon", why: "Pour ma santé", due: "2027-06-30", doneWhen: "La ligne passée", side: .health, kind: .finish,
+                           measure: .init(unit: "km", target: 21), subgoals: [.init(title: "Courir trois fois par semaine", side: .health, kind: .ongoing)], actions: [.init(title: "S’inscrire")]),
+                     .init(title: "Lire", kind: .finish)]
+        zoe.rules = [.init(rule: "work", title: WelcomeRule.work.title, times: [.init(days: ["lundi", "mardi", "jeudi"], start: "09:30", end: "17:30")])]
+        sam.firstName = "Sam"
+        return [zoe, sam]
     }()
     static let profile: MemberProfile = {
         var value = MemberProfile()

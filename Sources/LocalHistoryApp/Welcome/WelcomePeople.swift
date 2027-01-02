@@ -4,19 +4,44 @@ import SwiftUI
 
 // MARK: - The file
 
+typealias WelcomeGoalKind = Goal.Kind
+typealias WelcomeGoalMeasure = Goal.Measure
+
 /// Every answer of one person, as it goes out in the JSON. Nil is written `null`: never answered.
 struct WelcomeReply: Codable, Equatable {
+    /// Version 1 of the file had only the title, the reason and the date.
     struct Goal: Codable, Equatable {
+        struct Action: Codable, Equatable {
+            var title: String
+            /// The day it was done.
+            var done: String?
+            func encode(to encoder: Encoder) throws {
+                var all = encoder.container(keyedBy: CodingKeys.self)
+                try all.encode(title, forKey: .title); try all.encode(done, forKey: .done)
+            }
+        }
+        enum CodingKeys: String, CodingKey { case title, why, due, doneWhen, side, kind, measure, subgoals, actions }
         var title: String
         var why: String?
         /// « 2027-06-30 ».
         var due: String?
+        /// « Fini quand », or « Ça va bien quand » for one without an end.
+        var doneWhen: String?
+        /// `time`, or `health`. A goal under another has the side of the first one.
+        var side: GoalSide?
+        /// `finish`, or `ongoing`. Nil: the file did not say.
+        var kind: WelcomeGoalKind?
+        var measure: WelcomeGoalMeasure?
+        var subgoals: [Goal] = []
+        var actions: [Action] = []
         func encode(to encoder: Encoder) throws {
             var all = encoder.container(keyedBy: CodingKeys.self)
             try all.encode(title, forKey: .title); try all.encode(why, forKey: .why); try all.encode(due, forKey: .due)
+            try all.encode(doneWhen, forKey: .doneWhen); try all.encode(side, forKey: .side); try all.encode(kind, forKey: .kind)
+            try all.encode(measure, forKey: .measure); try all.encode(subgoals, forKey: .subgoals); try all.encode(actions, forKey: .actions)
         }
     }
-    private static let dayNames = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+    static let dayNames = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
     struct Hours: Codable, Equatable { var start: String; var end: String }
     struct Night: Codable, Equatable { var bed: String; var wake: String }
     struct Site: Codable, Equatable { var name: String; var site: String }
@@ -38,7 +63,7 @@ struct WelcomeReply: Codable, Equatable {
     init(_ profile: MemberProfile, goals: GoalBook, rules: [WelcomeRule: [WelcomeHours]]) {
         let days = { (days: [Int]) in days.sorted().map { Self.dayNames[$0 - 1] } }
         firstName = profile.firstName.isEmpty ? nil : profile.firstName
-        self.goals = goals.goals.filter { $0.status == .active && $0.parentID == nil }.map { .init(title: $0.title, why: $0.why, due: $0.due?.key) }
+        self.goals = Self.goals(goals)
         workDays = profile.workDays.map(days)
         workHours = profile.day.map { .init(start: Self.hour($0.start), end: Self.hour($0.end)) }
         sleepBeforeWork = profile.workNight.map { .init(bed: Self.hour($0.start), wake: Self.hour($0.end)) }
@@ -47,6 +72,19 @@ struct WelcomeReply: Codable, Equatable {
         self.rules = WelcomeRule.allCases.compactMap { rule in
             rules[rule].map { .init(rule: rule.rawValue, title: rule.title, times: $0.map { .init(days: days(Array($0.days)), start: Self.hour($0.start), end: Self.hour($0.end)) }) }
         }
+    }
+    /// The active goals with all that was written in them, each under its own.
+    private static func goals(_ book: GoalBook) -> [Goal] {
+        let active = book.goals.filter { $0.status == .active }, ids = Set(active.map(\.id))
+        func under(_ parent: UUID?, _ side: GoalSide?) -> [Goal] {
+            active.filter { goal in parent == nil ? goal.parentID.map(ids.contains) != true : goal.parentID == parent }.map { goal in
+                let side = side ?? goal.side
+                return Goal(title: goal.title, why: goal.why, due: goal.due?.key, doneWhen: goal.doneWhen.isEmpty ? nil : goal.doneWhen, side: side, kind: goal.kind,
+                            measure: goal.measure, subgoals: under(goal.id, side),
+                            actions: book.actions.filter { $0.goalID == goal.id }.map { .init(title: $0.title, done: $0.done?.key) })
+            }
+        }
+        return under(nil, nil)
     }
     /// Always « 09:00 », whatever the Mac shows.
     static func hour(_ minute: Int) -> String { String(format: "%02d:%02d", minute / 60, minute % 60) }
@@ -60,10 +98,29 @@ struct WelcomeReply: Codable, Equatable {
     }
 }
 
+extension WelcomeReply.Goal {
+    /// What version 1 did not have is simply missing.
+    init(from decoder: Decoder) throws {
+        let all = try decoder.container(keyedBy: CodingKeys.self)
+        title = try all.decode(String.self, forKey: .title)
+        why = try all.decodeIfPresent(String.self, forKey: .why)
+        due = try all.decodeIfPresent(String.self, forKey: .due)
+        doneWhen = try all.decodeIfPresent(String.self, forKey: .doneWhen)
+        side = try all.decodeIfPresent(GoalSide.self, forKey: .side)
+        kind = try all.decodeIfPresent(WelcomeGoalKind.self, forKey: .kind)
+        measure = try all.decodeIfPresent(WelcomeGoalMeasure.self, forKey: .measure)
+        subgoals = try all.decodeIfPresent([WelcomeReply.Goal].self, forKey: .subgoals) ?? []
+        actions = try all.decodeIfPresent([Action].self, forKey: .actions) ?? []
+    }
+}
+
 /// The file of one person or of several: always a list, so four files are read like one.
 struct WelcomeExport: Codable, Equatable {
-    var format = "goalong-onboarding"
-    var version = 1
+    static let name = "goalong-onboarding"
+    /// 2: everything written in a goal. Version 1 is still read (`WelcomeFile`).
+    static let current = 2
+    var format = Self.name
+    var version = Self.current
     var exportedAt: String
     var people: [WelcomeReply]
 
@@ -122,9 +179,18 @@ struct WelcomePeopleBook: PageBook {
     @Published private(set) var notice: String?
     /// « Les réponses de chacun », over whatever page is shown.
     @Published var sheet: Sheet?
-    struct Sheet: Identifiable { let id = UUID(); var file: WelcomeExport? }
+    struct Sheet: Identifiable {
+        let id = UUID()
+        var file: WelcomeExport?
+        /// « Mettre en place depuis un fichier », instead of the list.
+        var setup: WelcomeSetupModel?
+    }
     /// Set by the questions on screen: what is typed there is kept before someone else takes the seat.
     var beforeLeaving: (() -> Void)?
+    /// The same, and the questions stay on screen.
+    var keepTyped: (() -> Void)?
+    /// The questions on screen start again from what is written: a file was put in place under them.
+    @Published private(set) var round = 0
     private let root: URL
     private let store: PageFileStore<WelcomePeopleBook>
     private var isReadOnly = false
@@ -139,9 +205,36 @@ struct WelcomePeopleBook: PageBook {
 
     /// Nil: someone new. The questions are on screen after it when `seat` is set.
     func answer(_ id: UUID?) {
-        beforeLeaving?(); beforeLeaving = nil; sheet = nil
+        beforeLeaving?(); release(); sheet = nil
         if let id { resume(id) } else { start() }
     }
+    /// The questions are no longer on screen.
+    func release() { beforeLeaving = nil; keepTyped = nil }
+
+    // MARK: From a file
+
+    /// The menu « Fichier », Réglages, the first screen: a file is chosen, then what it changes is shown. Always for the person of this Mac.
+    func pickSetup() { WelcomeSetupPanel.pick { [weak self] in self?.setUp($0) } }
+    func setUp(_ url: URL) {
+        keepTyped?()
+        let setup = WelcomeSetupModel(center: .current, goals: { .current }, rules: .live)
+        setup.onPlaced = { [weak self, weak setup] in if let setup { self?.placed(setup.center) } }
+        sheet = .init(setup: setup)
+        setup.read(url)
+    }
+    /// The questions of the person of this Mac still held the former answers: they go on at the accesses.
+    private func placed(_ center: ProfileCenter) {
+        guard seat == nil, beforeLeaving != nil else { return center.clearDraft() }
+        release()
+        center.start(at: .calendar); round += 1
+    }
+    /// macOS asks the person itself: the questions open there.
+    func goToAccesses() {
+        if seat != nil { beforeLeaving?(); leave() }
+        release(); sheet = nil
+        ProfileCenter.current.start(at: .calendar); round += 1
+    }
+
     /// The answers of the one at the keyboard, ready to share.
     func share() {
         guard let seat else { return sheet = .init() }
@@ -243,7 +336,7 @@ extension WelcomeAnswers {
 struct WelcomeHost: View {
     let model: DashboardViewModel
     @ObservedObject private var people = WelcomePeople.current
-    var body: some View { WelcomeView(model: model, seat: people.seat).id(people.seat?.id) }
+    var body: some View { WelcomeView(model: model, seat: people.seat).id("\(people.seat?.id.uuidString ?? "") \(people.round)") }
 }
 
 /// « Les réponses de chacun »: who answered, and the file to share. Exactly what goes in it is shown first.
@@ -369,10 +462,14 @@ struct WelcomePeoplePresenter: ViewModifier {
     @ObservedObject private var people = WelcomePeople.current
     func body(content: Content) -> some View {
         content.sheet(item: $people.sheet) { sheet in
-            WelcomePeopleSheet(onAnswer: { id in
-                people.answer(id)
-                if people.seat != nil { show() }
-            }, onClose: { people.sheet = nil }, file: sheet.file).goalongControls()
+            if let setup = sheet.setup {
+                WelcomeSetupSheet(model: setup, onPick: people.pickSetup, onAccess: { people.goToAccesses(); show() }, onClose: { people.sheet = nil }).goalongControls()
+            } else {
+                WelcomePeopleSheet(onAnswer: { id in
+                    people.answer(id)
+                    if people.seat != nil { show() }
+                }, onClose: { people.sheet = nil }, file: sheet.file).goalongControls()
+            }
         }
     }
 }
