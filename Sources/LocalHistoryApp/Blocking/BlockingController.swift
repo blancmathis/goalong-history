@@ -2153,7 +2153,7 @@ import LocalHistoryQueryCLI
 
     func refresh(enforceLast: Bool = true) {
         if let store, !storeFailed {
-            do { _ = try store.load() } catch { restoreStore(store) }
+            do { try store.verify() } catch { restoreStore(store) }
         }
         let locksBefore = (document.sessions, document.heldPrograms, document.freeze, document.lists)
         let carryBefore = document.usageDayCarry, untilBefore = document.untilHeld, marksBefore = document.untilMarks

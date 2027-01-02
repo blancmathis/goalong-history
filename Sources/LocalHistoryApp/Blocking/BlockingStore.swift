@@ -11,7 +11,25 @@ struct BlockingStore {
     /// The last file bytes decoded and valid. Every refresh reads and checks the file again (path, owner, mode); only
     /// the JSON decoding of identical bytes is skipped: it stalled the main thread up to 137 ms.
     private let lastRead = LastRead()
-    private final class LastRead { let lock = NSLock(); var bytes: Data?; var document: BlockingDocument? }
+    private final class LastRead {
+        let lock = NSLock(); var bytes: Data?; var document: BlockingDocument?
+        /// The file these bytes came from, as it was: nil = unknown, read it.
+        var signature: Signature?
+        var fileReads = 0
+    }
+    /// Any write, replacement, link or change of rights moves the change time, which no program can set back.
+    private struct Signature: Equatable {
+        let device: dev_t, inode: ino_t, size: off_t, mode: mode_t, owner: uid_t, links: nlink_t
+        let modified: [Int], changed: [Int]
+        init(_ info: stat) {
+            device = info.st_dev; inode = info.st_ino; size = info.st_size
+            mode = info.st_mode; owner = info.st_uid; links = info.st_nlink
+            modified = [info.st_mtimespec.tv_sec, info.st_mtimespec.tv_nsec]
+            changed = [info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
+        }
+    }
+    /// Full reads of the file since launch (tests).
+    var fileReads: Int { lastRead.lock.lock(); defer { lastRead.lock.unlock() }; return lastRead.fileReads }
     static var standard: BlockingStore { standard(channel: .current, base: GoalongBuildChannel.applicationSupportBase) }
     /// The channel's own Blocking folder: `LocalHistory-Dev/Blocking` in Goalong Dev, never the real stakes.
     static func standard(channel: GoalongBuildChannel, base: URL) -> BlockingStore {
@@ -51,6 +69,19 @@ struct BlockingStore {
         guard let directoryFD = try openDirectory(create: false) else { return BlockingDocument() }
         defer { close(directoryFD) }
         return try readDocument(Self.current, in: directoryFD) ?? BlockingDocument()
+    }
+
+    /// The check of every refresh (R6): the folder and the file's rights as in `load`, but the bytes are read again only
+    /// if the file is not exactly the one last read or written here (115 to 291 ms on the main thread). Same failures.
+    func verify() throws {
+        guard let directoryFD = try openDirectory(create: false) else { return }
+        defer { close(directoryFD) }
+        var info = stat()
+        if fstatat(directoryFD, Self.current, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+            lastRead.lock.lock(); let same = lastRead.signature == Signature(info); lastRead.lock.unlock()
+            if same { return }
+        }
+        _ = try readDocument(Self.current, in: directoryFD)
     }
 
     /// A damaged or missing file gives way to the previous generation; a damaged file is set aside, never
@@ -134,13 +165,17 @@ struct BlockingStore {
             data.append(contentsOf: buffer.prefix(count))
             guard data.count <= 8 * 1024 * 1024 else { throw Failure.unreadable }
         }
+        var after = stat()
+        let signature = fstat(fd, &after) == 0 && Signature(after) == Signature(info) ? Signature(info) : nil
         lastRead.lock.lock(); defer { lastRead.lock.unlock() }
-        if let document = lastRead.document, lastRead.bytes == data { return document }
+        lastRead.fileReads += 1
+        lastRead.signature = nil
+        if let document = lastRead.document, lastRead.bytes == data { lastRead.signature = signature; return document }
         let document: BlockingDocument
         do { document = try JSONDecoder().decode(BlockingDocument.self, from: data) }
         catch { throw Failure.invalidDocument }
         guard BlockingRules.validate(document) else { throw Failure.invalidDocument }
-        lastRead.bytes = data; lastRead.document = document
+        lastRead.bytes = data; lastRead.document = document; lastRead.signature = signature
         return document
     }
 
@@ -187,6 +222,9 @@ struct BlockingStore {
             }
         }
         guard fsync(fd) == 0 else { throw Failure.unreadable }
+        var written = stat()
+        let isWritten = fstat(fd, &written) == 0
+        lastRead.lock.lock(); lastRead.signature = nil; lastRead.lock.unlock()
         // The swap keeps blocking.json present at every instant; the replaced generation becomes the backup.
         if status == 0, renameatx_np(directoryFD, temporary, directoryFD, Self.current, UInt32(RENAME_SWAP)) == 0 {
             _ = renameat(directoryFD, temporary, directoryFD, Self.previous)
@@ -194,6 +232,14 @@ struct BlockingStore {
             guard renameat(directoryFD, temporary, directoryFD, Self.current) == 0 else { throw Failure.unreadable }
         }
         guard fsync(directoryFD) == 0 else { throw Failure.unreadable }
+        // The file in place is the one just written (the rename moves only its change time): no need to read it back.
+        var placed = stat()
+        guard isWritten, fstatat(directoryFD, Self.current, &placed, AT_SYMLINK_NOFOLLOW) == 0,
+              placed.st_dev == written.st_dev, placed.st_ino == written.st_ino, placed.st_size == off_t(data.count),
+              placed.st_mtimespec.tv_sec == written.st_mtimespec.tv_sec,
+              placed.st_mtimespec.tv_nsec == written.st_mtimespec.tv_nsec,
+              placed.st_mode == written.st_mode, placed.st_nlink == 1 else { return }
+        lastRead.lock.lock(); lastRead.bytes = data; lastRead.document = nil; lastRead.signature = Signature(placed); lastRead.lock.unlock()
     }
 
     /// Read by uninstall.sh: end of the latest lock in Unix seconds, absent when nothing is locked.

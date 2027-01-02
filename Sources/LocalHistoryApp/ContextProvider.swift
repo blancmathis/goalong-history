@@ -104,9 +104,16 @@
         }
 
         var historyPrivacyStopped: Bool {
-            GoalongPrivacyPolicyCache.read(in: AppPaths.applicationSupportDirectory).blocked
+            GoalongPrivacyPolicyCache.known(in: AppPaths.applicationSupportDirectory).blocked
         }
 
+        private static func knownPauseRevision() -> String? {
+            let pause = GoalongGlobalPause.known()
+            return pause.blocksActivity ? nil : pause.revision
+        }
+
+        /// Main thread. The slow facts are the last ones read (R6); `workerPermits` reads them live before and after
+        /// each capture, off the main thread.
         private static func liveParameters(config: RecorderConfig, accessibility: Bool, history: Bool, permissionRevision: UInt64 = 0) -> ContextReadParameters {
             let front = NSWorkspace.shared.frontmostApplication.map(ForegroundAXApplication.init)
             // Cached catalogue (T-057 §1): reading every running app here stalled the main thread
@@ -118,8 +125,8 @@
                 config: config, accessibilityAvailable: accessibility,
                 blockingAXTrusted: history ? false : GoalongAccessibilityTrust.isTrusted, sessionAvailable: ForegroundSessionAvailability.isAvailable(),
                 idleSeconds: UserInputActivityClock.secondsSinceLastInput(),
-                privacy: history ? GoalongPrivacyPolicyCache.read(in: AppPaths.applicationSupportDirectory) : emptyPolicy,
-                pauseRevision: history ? try? GoalongGlobalPause.admit() : nil,
+                privacy: history ? GoalongPrivacyPolicyCache.known(in: AppPaths.applicationSupportDirectory) : emptyPolicy,
+                pauseRevision: history ? knownPauseRevision() : nil,
                 secureInputEnabled: IsSecureEventInputEnabled(), permissionRevision: permissionRevision)
         }
 
@@ -231,6 +238,10 @@
                                             at: observedAt)
                                     }
                                     return captured.withForegroundUsage(presence)
+                                }
+                                // Locked, paused or excluded while it read: nothing of this capture is published.
+                                guard self.workerPermits(input, permit: permit) else {
+                                    DispatchQueue.main.async { finish(.revoked) }; return
                                 }
                                 DispatchQueue.main.async {
                                     guard self.valid(input, generation: generation), permit.isValid else { finish(.obsolete); return }
@@ -356,8 +367,9 @@
                     completion(revoked); done(); return
                 }
                 self.historyQueue.async {
-                    let result = self.workerPermits(input, permit: permit)
+                    let value = self.workerPermits(input, permit: permit)
                         ? AXAccess.withBackgroundClient(self.client, permit: permit) { read(input) } : revoked
+                    let result = self.workerPermits(input, permit: permit) ? value : revoked
                     DispatchQueue.main.async {
                         self.permits[jobID] = nil
                         completion(self.valid(input, generation: generation) && permit.isValid ? result : revoked)

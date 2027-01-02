@@ -59,6 +59,7 @@ import SwiftUI
 
     init(reader: GoalongAnalyticsReader) {
         analytics = GoalongAnalyticsModel(reader: reader)
+        analytics.readsTodayFirst = true
         #if DEBUG
         if let prepared = Self.gallery?.prepared { self.prepared = prepared }
         #endif
@@ -66,6 +67,8 @@ import SwiftUI
         TrainingStore.shared.$runs.map { $0.filter { $0.activeSeconds >= 60 }.map { HomeSummary.Workout(start: $0.startedAt, seconds: TimeInterval($0.activeSeconds)) } }
             .removeDuplicates().sink { [weak self] in self?.follow(workouts: $0) }.store(in: &subscriptions)
         analytics.$payload.sink { [weak self] in self?.rebuild($0) }.store(in: &subscriptions)
+        // After a launch the week takes long to read: today's hours are shown until it is there (R6).
+        analytics.$firstDay.sink { [weak self] in if let first = $0, self?.summary == nil { self?.rebuild(first) } }.store(in: &subscriptions)
         analytics.$paused.removeDuplicates().sink { [weak self] in self?.paused = $0 }.store(in: &subscriptions)
         analytics.$error.removeDuplicates().sink { [weak self] in self?.readError = $0 }.store(in: &subscriptions)
         #if DEBUG

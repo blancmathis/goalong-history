@@ -66,6 +66,7 @@ public struct GoalongPrivacyPolicy: Codable, Equatable {
         }
         if fm.fileExists(atPath: target.path) { _ = try fm.replaceItemAt(target, withItemAt: temp) }
         else { try fm.moveItem(at: temp, to: target) }
+        GoalongPrivacyPolicyCache.invalidate(in: root)
     }
 }
 
@@ -88,6 +89,15 @@ public enum GoalongPrivacyPolicyCache {
         if values.count > 16 { values.removeAll() }
         values[path] = Entry(signature: signature, policy: policy)
         return policy
+    }
+    /// For the main thread: the last policy read, without touching the disk, unless it denies everything. A change made
+    /// in Goalong empties it; one made by another process is found by the capture worker's `read`.
+    public static func known(in root: URL) -> GoalongPrivacyPolicy {
+        lock.lock()
+        let held = values[GoalongPrivacyPolicy.file(in: root).path]?.policy
+        lock.unlock()
+        if let held, !held.blocked { return held }
+        return read(in: root)
     }
     public static func invalidate(in root: URL) {
         lock.lock(); defer { lock.unlock() }
