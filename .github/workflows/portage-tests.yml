@@ -46,17 +46,30 @@ jobs:
           STATUS=${PIPESTATUS[0]}
           python3 scripts/skip_report.py "$LOG" --report-only || true
           exit "$STATUS"
-      # Every element of every screen clicked for real (ClickMapTests), after the tests and whatever they say.
+
+  # Every element of every screen clicked for real (ClickMapTests): a branch named « …clics… », or by hand.
+  clics:
+    if: ${{ contains(github.ref_name, 'clics') || github.event_name == 'workflow_dispatch' }}
+    runs-on: xcode-27
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build
+        timeout-minutes: 30
+        run: xcrun swift build --build-tests
       - name: Click map
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        continue-on-error: true
-        run: bash scripts/click_map.sh "$RUNNER_TEMP/clics" 11 3
+        run: sysctl -n hw.ncpu && bash scripts/click_map.sh "$RUNNER_TEMP/clics" 40 4 "" ${{ matrix.part }} 2
       - name: Keep the click map
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: clics
+          name: clics-${{ matrix.part }}
           path: ${{ runner.temp }}/clics
           if-no-files-found: warn
           retention-days: 7

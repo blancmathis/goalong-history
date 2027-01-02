@@ -23,8 +23,8 @@ known = set()
 if os.path.exists(known_path):
     known = {text.split(" # ")[0].strip() for text in open(known_path, encoding="utf-8") if text.strip() and not text.startswith("#")}
 
-for one in kinds["calibration"][:2]:
-    print("calibration:", {k: one[k] for k in ("apart", "button", "tap", "drag")})
+for one in kinds["calibration"][:4]:
+    print("calibration:", {k: one[k] for k in ("way", "button", "tap", "drag")})
 screens = {one["screen"]: one for one in kinds["screen"]}
 print(f"screens: {len(screens)}, elements seen: {sum(one['elements'] for one in screens.values())}, off: {sum(one['off'] for one in screens.values())}")
 missed = sorted({name for one in kinds["end"] for name in one["missed"]})
@@ -32,13 +32,13 @@ print(f"screens not visited: {len(missed)}", " ".join(missed[:80]))
 
 # One element may be tried on three screens: its best verdict counts, the others are listed.
 best = {}
-order = ["bon", "muet", "à voir", "sans preuve", "couvert", "en partie mort", "mort", "arrêt"]
+order = ["bon", "muet", "geste", "à voir", "sans preuve", "couvert", "en partie mort", "mort", "arrêt"]
 for one in kinds["element"]:
     if one["key"] not in best or order.index(one["verdict"]) < order.index(best[one["key"]]["verdict"]):
         best[one["key"]] = one
 print(f"different elements tried: {len(best)}", dict(collections.Counter(one["verdict"] for one in best.values())))
 failed = 0
-for verdict in ["mort", "en partie mort", "couvert", "à voir", "arrêt", "sans preuve"]:
+for verdict in ["mort", "en partie mort", "couvert", "geste", "à voir", "arrêt", "sans preuve"]:
     rows = [one for one in best.values() if one["verdict"] == verdict]
     print(f"\n== {verdict}: {len(rows)}")
     for one in sorted(rows, key=lambda row: (row["screen"], row["key"]))[:150]:
@@ -70,6 +70,8 @@ for name in ("space", "return"):
     print(f"\n== {name}:", dict(collections.Counter(one["verdict"].split(" :")[0] for one in rows)))
     for one in [row for row in rows if row["verdict"] != "bon"][:60]:
         print(f"- {one['screen']}: {one['label'][:90]} {one['verdict'][:160]}")
+spent = sorted(kinds["time"], key=lambda one: -one["s"][-1])
+print("\n== seconds (open, tab, hold, all), slowest:", [(one["screen"], one["s"]) for one in spent[:8]], "mean", round(sum(one["s"][-1] for one in spent) / max(1, len(spent)), 1))
 print("\n== stops and errors")
 for one in kinds["stop"] + kinds["error"]:
     print("-", one.get("screen", ""), one["what"][:200].replace("\t", " | "))

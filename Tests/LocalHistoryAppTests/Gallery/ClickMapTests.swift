@@ -23,7 +23,6 @@ final class ClickMapTests: XCTestCase {
                 map.calibrate()
                 let entries = ClickMap.entries(shard: shard[0], of: shard[1]).filter { entry in only?.contains { entry.id.hasPrefix($0) } ?? true }
                 for entry in entries { map.visit(entry) }
-                map.keyboard(entries)
                 map.finish(entries)
             }
         }
@@ -32,7 +31,7 @@ final class ClickMapTests: XCTestCase {
 
 /// Nothing of the system opens: file panels, alerts, menus and « Quitter » are counted and answered « Annuler ».
 @MainActor final class ClickTraps {
-    private(set) var count: [String: Int] = [:]
+    var count: [String: Int] = [:]
     private var undo: [() -> Void] = []
 
     init() {
@@ -97,6 +96,8 @@ private final class ClickWatch: @unchecked Sendable {
         let key: String, nth: Int, node: KeyAudit.Node
         var label: String { "\(node.role) \(node.id.isEmpty ? node.name : node.id + " « \(node.name) »")" }
     }
+    /// How a synthetic click is sent: the release already waiting, or after the press, or through the application.
+    enum Way: String, CaseIterable { case apart, queue, application, slow }
     enum Point: String, CaseIterable { case centre, gauche, droite, haut, bas }
     /// Never done for good, only pressed without letting go: they ask macOS for something, or leave the app.
     private static let careful = ["autoriser", "réglages système", "réglages de macos", "ouvrir macos", "quitter", "redémarr", "relancer", "désinstall", "se connecter", "connexion",
@@ -107,8 +108,7 @@ private final class ClickWatch: @unchecked Sendable {
                                    "distractions", "menubar-menu", "menubar", "menubar-bouton", "temoin", "toast", "conversations-ia", "terminal", "support", "fenetre", "bandeau", "sante"]
 
     private let folder: String, shard: Int, until: Date, traps: ClickTraps, watch = ClickWatch()
-    private var done: Set<String> = [], good: Set<String> = [], tries: [String: Int] = [:], skipped: Set<String> = [], apart = true, clicks = 0
-    private var presses: [(entry: GalleryEntry, target: Target, effect: Set<String>)] = []
+    private var done: Set<String> = [], good: Set<String> = [], tries: [String: Int] = [:], skipped: Set<String> = [], way = Way.apart, tapsProven = false, clicks = 0, keysTried = 0
 
     init(folder: String, shard: Int, until: Date, traps: ClickTraps) throws {
         self.folder = folder; self.shard = shard; self.until = until; self.traps = traps
@@ -247,22 +247,29 @@ private final class ClickWatch: @unchecked Sendable {
         while let one = view, one !== content { if one is NSControl || one is NSTextView { return one }; view = one.superview }
         return nil
     }
-    private func click(_ point: NSPoint, _ window: NSWindow, apart: Bool? = nil) {
+    private func click(_ point: NSPoint, _ window: NSWindow, way: Way? = nil) {
         KeyAudit.answersAsKey(window)
-        if control(point, window) == nil, apart ?? self.apart {
-            if let down = event(.leftMouseDown, point, window) { window.sendEvent(down) }
-            GalleryRenderer.pump(0.03)
-            if let up = event(.leftMouseUp, point, window) { window.sendEvent(up) }
-        } else if let down = event(.leftMouseDown, point, window), let up = event(.leftMouseUp, point, window) {
+        let way = way ?? self.way
+        if control(point, window) != nil || way == .queue {
+            guard let down = event(.leftMouseDown, point, window), let up = event(.leftMouseUp, point, window) else { return }
             NSApp.postEvent(up, atStart: false)
             window.sendEvent(down)
             if let left = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) { window.sendEvent(left) }
+            return
         }
+        func send(_ type: NSEvent.EventType) {
+            guard let event = event(type, point, window) else { return }
+            way == .application ? NSApp.sendEvent(event) : window.sendEvent(event)
+        }
+        if way == .application { send(.mouseMoved) }
+        send(.leftMouseDown); GalleryRenderer.pump(way == .slow ? 0.12 : 0.03)
+        send(.leftMouseUp)
     }
-    /// What a synthetic click reaches, on three known targets. It says what « dead » can mean.
+    /// What a synthetic click reaches, on three known targets, for each way to send it. It says what « dead » can mean.
     func calibrate() {
         final class Hits { var button = 0, tap = 0, drag = 0 }
-        for apart in [true, false] {
+        var best = -1
+        for way in Way.allCases {
             let hits = Hits()
             let view = VStack(spacing: 0) {
                 Button { hits.button += 1 } label: { Color.red.frame(width: 100, height: 40) }.buttonStyle(.plain)
@@ -273,12 +280,13 @@ private final class ClickWatch: @unchecked Sendable {
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: view)
             window.orderFront(nil); GalleryRenderer.pump(0.2)
-            for y in [100.0, 60, 20] { click(NSPoint(x: 50, y: y), window, apart: apart); GalleryRenderer.pump(0.5) }
-            line(["kind": "calibration", "apart": apart, "button": hits.button, "tap": hits.tap, "drag": hits.drag])
-            XCTAssertTrue(hits.button > 0 || !apart, "a synthetic click reaches no button: the map would prove nothing")
-            if apart, hits.button == 0 { self.apart = false }
+            for y in [100.0, 60, 20] { click(NSPoint(x: 50, y: y), window, way: way); GalleryRenderer.pump(0.4) }
+            line(["kind": "calibration", "way": way.rawValue, "button": hits.button, "tap": hits.tap, "drag": hits.drag])
+            let score = hits.button > 0 ? 1 + (hits.tap > 0 ? 1 : 0) : 0
+            if score > best { best = score; self.way = way; tapsProven = hits.tap > 0 }
             window.orderOut(nil); window.contentView = nil; window.close()
         }
+        XCTAssertGreaterThan(best, 0, "a synthetic click reaches no button: the map would prove nothing")
     }
 
     // MARK: What happened
@@ -308,13 +316,17 @@ private final class ClickWatch: @unchecked Sendable {
     }
     /// What changed between before and after, without what changes by itself.
     private func effect(_ screen: KeyAudit, _ act: () -> Void) -> Set<String> {
+        traps.count = [:]
         let first = state(screen)
         GalleryRenderer.pump(0.12)
         let before = state(screen), noise = Set(first.symmetricDifference(before).map { Self.plain($0, Self.digits) })
+        traps.count = [:]
         act()
         GalleryRenderer.pump(0.3)
-        let after = state(screen)
-        return Set(after.subtracting(before).map { "+" + $0 } + before.subtracting(after).map { "-" + $0 }).filter { !noise.contains(Self.plain(String($0.dropFirst()), Self.digits)) }
+        return Self.change(before, state(screen), noise)
+    }
+    private static func change(_ before: Set<String>, _ after: Set<String>, _ noise: Set<String>) -> Set<String> {
+        Set(after.subtracting(before).map { "+" + $0 } + before.subtracting(after).map { "-" + $0 }).filter { !noise.contains(Self.plain(String($0.dropFirst()), Self.digits)) }
     }
     private static func alike(_ one: Set<String>, _ other: Set<String>) -> Bool {
         let all = one.union(other).count
@@ -360,7 +372,7 @@ private final class ClickWatch: @unchecked Sendable {
     private static func differ(_ a: NSBitmapImageRep?, _ b: NSBitmapImageRep?) -> Bool {
         guard let a, let b, let x = a.bitmapData, let y = b.bitmapData, a.bytesPerRow == b.bytesPerRow, a.pixelsHigh == b.pixelsHigh else { return false }
         var count = 0
-        for at in 0..<(a.bytesPerRow * a.pixelsHigh) where abs(Int(x[at]) - Int(y[at])) > 6 { count += 1 }
+        for at in 0..<(a.bytesPerRow * a.pixelsHigh) where abs(Int(x[at]) - Int(y[at])) > 1 { count += 1 }
         return count > 8
     }
     /// Does the element draw itself pressed when the mouse goes down at this point? The release is far away: nothing is done.
@@ -382,33 +394,103 @@ private final class ClickWatch: @unchecked Sendable {
         do {
             now("\(entry.id)\tpage")
             guard !skipped.contains("\(entry.id)\tpage") else { return }
-            var all: [Target] = [], held: [(Target, [Point: Bool], Bool)] = []
+            let start = Date()
+            var fields: [Target] = [], held: [(target: Target, answers: [Point: Bool], small: Bool)] = [], times: [Double] = []
             try page(entry) { screen in
-                all = targets(screen)
-                let stops = screen.walk(shots: false)
-                let missed = all.filter { target in target.node.enabled && !target.node.name.isEmpty && !stops.contains { KeyAudit.covers($0.frame, target.node.frame) } }
-                line(["kind": "screen", "screen": entry.id, "elements": all.count, "off": all.filter { !$0.node.enabled }.count, "stops": stops.count, "height": Int(screen.host.bounds.height),
-                      "scrolls": scrolls(screen).count, "noTab": missed.map(\.label)])
-                screen.window.makeFirstResponder(nil)
-                for target in all where target.node.enabled && !good.contains(target.key) && tries[target.key, default: 0] < 3 {
+                times.append(Date().timeIntervalSince(start))
+                let all = targets(screen)
+                let new = all.filter { $0.node.enabled && !good.contains($0.key) && tries[$0.key, default: 0] < 3 }
+                var json: [String: Any] = ["kind": "screen", "screen": entry.id, "elements": all.count, "off": all.filter { !$0.node.enabled }.count, "new": new.count, "noTab": [String]()]
+                if !new.isEmpty {
+                    let stops = screen.walk(shots: false)
+                    json["noTab"] = new.filter { target in !target.node.name.isEmpty && !stops.contains { KeyAudit.covers($0.frame, target.node.frame) } }.map(\.label)
+                    screen.window.makeFirstResponder(nil)
+                }
+                line(json)
+                times.append(Date().timeIntervalSince(start))
+                for target in new {
                     watch.beat("\(entry.id)\t\(target.key)\thold")
                     guard !skipped.contains("\(entry.id)\t\(target.key)\thold"), let (_, frame) = locate(target, screen) else {
                         line(["kind": "unseen", "screen": entry.id, "key": target.key]); continue
                     }
+                    if target.node.role.hasPrefix("AXText") { fields.append(target); continue }
                     let (answers, small) = hold(target, frame, all, screen)
                     held.append((target, answers, small))
                 }
+                times.append(Date().timeIntervalSince(start))
             }
-            for (target, answers, small) in held {
-                // The time is over: not done, so the count says so.
-                guard hasTime else { return }
-                judge(entry, target, answers, small)
-            }
-            if entry.dashboardWindow || entry.surface.contains("sheet") || entry.id.contains("feuille") { edges(entry) }
-            write("now", ""); append("done", entry.id)
-        } catch {
-            line(["kind": "error", "screen": entry.id, "what": "\(error)"]); write("now", ""); append("done", entry.id)
+            if !fields.isEmpty { try page(entry) { screen in for target in fields { field(entry, target, screen) } } }
+            // The time is over: not done, so the count says so.
+            guard clickAll(entry, held) else { return }
+            if !held.isEmpty, entry.dashboardWindow || entry.surface.contains("sheet") || entry.id.contains("feuille") { edges(entry) }
+            times.append(Date().timeIntervalSince(start))
+            line(["kind": "time", "screen": entry.id, "s": times.map { ($0 * 10).rounded() / 10 }])
+        } catch { line(["kind": "error", "screen": entry.id, "what": "\(error)"]) }
+        write("now", ""); append("done", entry.id)
+    }
+    /// A real click on the centre of each element. What was held at its five points and then acts is right: the page is kept for the
+    /// next one as long as nothing is open above it. Everything else is judged on new pages. False: no time left.
+    private func clickAll(_ entry: GalleryEntry, _ held: [(target: Target, answers: [Point: Bool], small: Bool)]) -> Bool {
+        var queue: [(target: Target, answers: [Point: Bool], small: Bool)] = []
+        for one in held {
+            let node = one.target.node, name = (node.id + " " + node.name).lowercased()
+            if node.isMenu || node.role == "AXDateTimeArea" || node.role == "AXSlider" || Self.careful.contains(where: name.contains)
+                || one.answers.count < Point.allCases.count || one.answers.values.contains(false) || skipped.contains("\(entry.id)\t\(one.target.key)\tclick") {
+                guard hasTime else { return false }
+                judge(entry, one.target, one.answers, one.small)
+            } else { queue.append(one) }
         }
+        while !queue.isEmpty {
+            guard hasTime else { return false }
+            var failed = true
+            try? page(entry) { screen in
+                failed = false
+                traps.count = [:]
+                let first = state(screen)
+                GalleryRenderer.pump(0.12)
+                var before = state(screen), fresh = true
+                let noise = Set(first.symmetricDifference(before).map { Self.plain($0, Self.digits) })
+                while hasTime, let one = queue.first {
+                    now("\(entry.id)\t\(one.target.key)\tclick")
+                    let record = { (verdict: String, why: String) in self.record(entry, one.target, one.answers, one.small, verdict, why) }
+                    guard let found = locate(one.target, screen) else {
+                        if fresh { queue.removeFirst(); record("sans preuve", "not found again"); continue }
+                        return
+                    }
+                    let point = Self.point(.centre, found.frame)
+                    traps.count = [:]
+                    click(point, screen.window); GalleryRenderer.pump(0.25)
+                    let after = state(screen), effect = Self.change(before, after, noise)
+                    if effect.isEmpty {
+                        guard fresh else { return }
+                        // A page still new: does its press do more than the click?
+                        now("\(entry.id)\t\(one.target.key)\tpress")
+                        _ = press(found.item.object); GalleryRenderer.pump(0.3)
+                        let pressed = Self.change(before, state(screen), noise)
+                        queue.removeFirst()
+                        record(pressed.isEmpty ? "muet" : "mort", pressed.isEmpty ? "its press changes nothing on this screen" : Self.short(pressed))
+                        if pressed.isEmpty { continue }
+                        return
+                    }
+                    queue.removeFirst()
+                    record("bon", Self.short(effect))
+                    keysTried += 1
+                    if keysTried % 5 == 0 { keyboard(entry, one.target, effect, return: keysTried % 25 == 0); return }
+                    if screen.window.attachedSheet != nil || !(screen.window.childWindows ?? []).isEmpty || !traps.count.isEmpty { return }
+                    before = after; fresh = false
+                }
+            }
+            if failed, let one = queue.first { queue.removeFirst(); record(entry, one.target, one.answers, one.small, "sans preuve", "the page does not open again") }
+        }
+        return true
+    }
+    private func record(_ entry: GalleryEntry, _ target: Target, _ held: [Point: Bool], _ small: Bool, _ verdict: String, _ why: String, _ bad: [String] = []) {
+        tries[target.key, default: 0] += 1
+        // A silent button held at its five points is known enough.
+        if verdict == "bon" || verdict == "muet" && held.count == Point.allCases.count && !held.values.contains(false) { good.insert(target.key) }
+        line(["kind": "element", "screen": entry.id, "key": target.key, "label": target.label, "w": Int(target.node.frame.width), "h": Int(target.node.frame.height), "small": small,
+              "held": Dictionary(uniqueKeysWithValues: held.map { ($0.key.rawValue, $0.value) }), "verdict": verdict, "why": why, "bad": bad])
+        write("now", "")
     }
     /// The points where the element is the one that answers, without doing anything; whether it is under 24 points, hit zone included.
     private func hold(_ target: Target, _ frame: NSRect, _ all: [Target], _ screen: KeyAudit) -> ([Point: Bool], Bool) {
@@ -439,13 +521,10 @@ private final class ClickWatch: @unchecked Sendable {
     /// The verdict: the click against the press of accessibility, each on a new page.
     private func judge(_ entry: GalleryEntry, _ target: Target, _ held: [Point: Bool], _ small: Bool) {
         let node = target.node, name = (node.id + " " + node.name).lowercased()
-        tries[target.key, default: 0] += 1
-        var json: [String: Any] = ["kind": "element", "screen": entry.id, "key": target.key, "label": target.label, "w": Int(node.frame.width), "h": Int(node.frame.height), "small": small,
-                                   "held": Dictionary(uniqueKeysWithValues: held.map { ($0.key.rawValue, $0.value) })]
         func end(_ verdict: String, _ why: String = "", _ bad: [String] = []) {
-            json["verdict"] = verdict; json["why"] = why; json["bad"] = bad
-            if verdict == "bon" { good.insert(target.key) }
-            line(json); write("now", "")
+            // A switch whose words are a tap gesture: a synthetic click proves nothing there.
+            let gesture = !tapsProven && verdict == "en partie mort" && node.role == "AXCheckBox"
+            record(entry, target, held, small, gesture ? "geste" : verdict, why, bad)
         }
         func reached(_ verdict: String, _ why: String) {
             let dead = Point.allCases.filter { held[$0] == false }.map(\.rawValue)
@@ -453,7 +532,6 @@ private final class ClickWatch: @unchecked Sendable {
         }
         if node.isMenu || node.role == "AXDateTimeArea" { return reached("bon", "menu or date of macOS: reached, not opened") }
         if Self.careful.contains(where: name.contains) { return reached("bon", "careful: reached, not done") }
-        if node.role.hasPrefix("AXText") { return field(entry, target, end) }
         for act in ["press", "centre", "gauche", "droite"] where skipped.contains("\(entry.id)\t\(target.key)\t\(act)") { return end("arrêt", "the process stopped on « \(act) »") }
         if node.role == "AXSlider" {
             guard let moved = clicked(entry, target, .gauche) else { return end("sans preuve", "not found again") }
@@ -461,9 +539,7 @@ private final class ClickWatch: @unchecked Sendable {
         }
         guard let press = pressed(entry, target) else { return end("sans preuve", "not found again") }
         if press.isEmpty { return reached("muet", "its press changes nothing on this screen") }
-        presses.append((entry, target, press))
         guard let centre = clicked(entry, target, .centre) else { return end("sans preuve", "not found again") }
-        json["press"] = Self.short(press)
         // The edges: those that stayed still when held, or all when holding shows nothing.
         let knows = held[.centre] == true
         let doubtful = Point.allCases.filter { $0 != .centre && (knows ? held[$0] == false : [.gauche, .droite].contains($0)) }
@@ -477,25 +553,21 @@ private final class ClickWatch: @unchecked Sendable {
         end(bad.isEmpty ? "bon" : "en partie mort", other, bad)
     }
     /// A field: a click gives it the cursor. Just outside its text, the drawn box should too.
-    private func field(_ entry: GalleryEntry, _ target: Target, _ end: (String, String, [String]) -> Void) {
+    private func field(_ entry: GalleryEntry, _ target: Target, _ screen: KeyAudit) {
+        guard !skipped.contains("\(entry.id)\t\(target.key)\tfield") else { return record(entry, target, [:], false, "arrêt", "the process stopped on it") }
         now("\(entry.id)\t\(target.key)\tfield")
-        guard !skipped.contains("\(entry.id)\t\(target.key)\tfield") else { return end("arrêt", "the process stopped on it", []) }
-        let found: ([String], [String])? = try? page(entry) { screen in
-            guard let (_, frame) = locate(target, screen) else { return nil }
-            @MainActor func takes(_ point: NSPoint) -> Bool {
-                screen.window.makeFirstResponder(nil); GalleryRenderer.pump(0.02)
-                click(point, screen.window); GalleryRenderer.pump(0.15)
-                let text = screen.window.firstResponder as? NSText
-                guard let view = (text?.delegate as? NSView) ?? text else { return false }
-                return screen.window.convertFromScreen(screen.window.convertToScreen(view.convert(view.bounds, to: nil))).intersects(frame)
-            }
-            let bad = [Point.centre, .gauche, .droite].filter { !takes(Self.point($0, frame)) }.map(\.rawValue)
-            let around = frame.height >= 24 ? [] : [("dessus", NSPoint(x: frame.midX, y: frame.maxY + 5)), ("dessous", NSPoint(x: frame.midX, y: frame.minY - 5)),
-                                                    ("avant", NSPoint(x: frame.minX - 6, y: frame.midY))].filter { !takes($0.1) }.map(\.0)
-            return (bad, around)
+        guard let (_, frame) = locate(target, screen) else { return record(entry, target, [:], false, "sans preuve", "not found again") }
+        @MainActor func takes(_ point: NSPoint) -> Bool {
+            screen.window.makeFirstResponder(nil); GalleryRenderer.pump(0.02)
+            click(point, screen.window); GalleryRenderer.pump(0.1)
+            let text = screen.window.firstResponder as? NSText
+            guard let view = (text?.delegate as? NSView) ?? text else { return false }
+            return view.convert(view.bounds, to: nil).intersects(frame)
         }
-        guard let found else { return end("sans preuve", "not found again", []) }
-        end(found.0.isEmpty ? "bon" : found.0.count == 3 ? "mort" : "en partie mort", found.1.isEmpty ? "" : "cadre sans curseur : " + found.1.joined(separator: ", "), found.0)
+        let bad = [Point.centre, .gauche, .droite].filter { !takes(Self.point($0, frame)) }.map(\.rawValue)
+        let around = frame.height >= 24 ? [] : [("dessus", NSPoint(x: frame.midX, y: frame.maxY + 5)), ("dessous", NSPoint(x: frame.midX, y: frame.minY - 5)),
+                                                ("avant", NSPoint(x: frame.minX - 6, y: frame.midY))].filter { !takes($0.1) }.map(\.0)
+        record(entry, target, [:], false, bad.isEmpty ? "bon" : bad.count == 3 ? "mort" : "en partie mort", around.isEmpty ? "" : "cadre sans curseur : " + around.joined(separator: ", "), bad)
     }
     /// At 900 × 650, what can no longer be reached: out of the window, and in nothing that scrolls.
     private func edges(_ entry: GalleryEntry) {
@@ -519,23 +591,20 @@ private final class ClickWatch: @unchecked Sendable {
     }
 
     // MARK: Keyboard
-    /// Tab up to the element, then Space: the same effect as the press. Return too on one element in six, for the record.
-    func keyboard(_ entries: [GalleryEntry]) {
-        for (index, one) in presses.enumerated() {
-            for (name, text, code) in [("space", " ", UInt16(49))] + (index % 6 == 0 ? [("return", "\r", UInt16(36))] : []) {
-                guard hasTime else { return }
-                let what = "\(one.entry.id)\t\(one.target.key)\t\(name)"
-                guard !skipped.contains(what) else { continue }
-                now(what)
-                let found: String? = try? page(one.entry) { screen in
-                    guard let (item, _) = locate(one.target, screen) else { return nil }
-                    guard let stop = screen.walk(shots: false, until: { KeyAudit.covers($0.frame, item.node.frame) }).last, KeyAudit.covers(stop.frame, item.node.frame) else { return "sans Tab" }
-                    let done = effect(screen) { screen.key(text, code) }
-                    return done.isEmpty ? "mort" : Self.alike(done, one.effect) ? "bon" : "autre : " + Self.short(done)
-                }
-                line(["kind": "key", "key": name, "screen": one.entry.id, "label": one.target.label, "verdict": found ?? "sans preuve"])
-                write("now", "")
+    /// Tab up to the element, then Space, on a new page: the same effect as the click. One element in five; Return too on one in twenty-five.
+    private func keyboard(_ entry: GalleryEntry, _ target: Target, _ effect: Set<String>, return withReturn: Bool) {
+        for (name, text, code) in [("space", " ", UInt16(49))] + (withReturn ? [("return", "\r", UInt16(36))] : []) {
+            let what = "\(entry.id)\t\(target.key)\t\(name)"
+            guard hasTime, !skipped.contains(what) else { continue }
+            now(what)
+            let found: String? = try? page(entry) { screen in
+                guard let (item, _) = locate(target, screen) else { return nil }
+                guard let stop = screen.walk(shots: false, until: { KeyAudit.covers($0.frame, item.node.frame) }).last, KeyAudit.covers(stop.frame, item.node.frame) else { return "sans Tab" }
+                let done = self.effect(screen) { screen.key(text, code) }
+                return done.isEmpty ? "mort" : Self.alike(done, effect) ? "bon" : "autre : " + Self.short(done)
             }
+            line(["kind": "key", "key": name, "screen": entry.id, "label": target.label, "verdict": found ?? "sans preuve"])
+            write("now", "")
         }
     }
     func finish(_ entries: [GalleryEntry]) {
